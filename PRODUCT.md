@@ -84,10 +84,11 @@ size cap. Keep interrupted takes and their available audio too. Escape-confirmed
 are intentional discards, not completed takes.
 
 **Long takes, no special mode.** Automatically split dictations beyond safe upload limits (4 min
-or 15 MB WAV, or sooner if the encoded request would be too large) at nearby silences when possible,
-without dropping speech. Stage every part; transcribe with bounded retries on network errors, 408,
-429 and 5xx, then stitch in recording order. A failure keeps all audio and completed parts; Retry
-transcribes only unresolved parts. Never send a partial result to the target.
+or 15 MB WAV, or sooner to stay safely below OpenRouter's 25 MB limit including encoding overhead)
+at nearby silences when possible, without dropping speech. Stage every part; transcribe with
+bounded retries on network errors, 408, 429 and 5xx, then stitch in recording order. A failure
+shows `Not transcribed` with a reason and keeps all audio and completed parts; Retry transcribes
+only unresolved parts. Never send a partial result to the target.
 
 **Validate before delivery.** With at least 15 s of detected speech, empty output, fewer than one
 word per 8 s of detected speech, or punctuation spam or extreme repetition makes the take suspect.
@@ -145,8 +146,8 @@ Overmind. No aliases, rules or regexes in v2.0.
 A **Post-Processing** switch sits next to the modes. Off: every dictation is Raw and no text goes
 to a language model. On: the selected mode applies (Raw never calls one). Short takes (up to ~150
 words) keep the fast 4 s rewrite deadline. Longer takes use bounded sentence/paragraph chunks with
-larger output budgets and deadlines scaled to each chunk, so a 30-minute take can be cleaned
-through the end. Any failed, empty, truncated or timed-out rewrite chunk uses its Raw span instead;
+scaled deadlines and an output budget of at least 1.5× estimated input tokens (minimum 1024 per
+chunk), so a 30-minute take can be cleaned through the end. Any failed, empty, truncated or timed-out rewrite chunk uses its Raw span instead;
 the HUD says `Raw (cleanup skipped)` and the original audio stays archived.
 
 ### 4. Record a meeting

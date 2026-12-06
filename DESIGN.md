@@ -1,7 +1,8 @@
 # Cantrip v2 — Design
 
 Behavior contracts, UI and evidence for [PRODUCT.md](PRODUCT.md): what must be observably true and
-never happen, not how to build it; nothing is built yet. Sources: the Slice #42 spike (2026-11-22)
+never happen, not how to build it. v2 is live in this repository; v2.1 hardens dictation reliability
+(see [runtime coverage](ARCHITECTURE.md#verification-boundaries)). Sources: the Slice #42 spike (2026-11-22)
 and the [OpenRouter STT guide](https://openrouter.ai/docs/guides/overview/multimodal/stt). Principles: [mistystack design](https://github.com/misty-step/mistystack/blob/master/skills/design/SKILL.md).
 
 ## Architecture freedom
@@ -10,8 +11,8 @@ Language, UI toolkit, shared core vs native clients, OS bindings, process model,
 layout are left to the implementing `recompile` agent, as are internal mechanics: audio formats,
 segmentation heuristics, staging layout and schemas, retry schedules, the order of internal checks,
 and how a file reaches the Meeting folder. v1's `docs/decisions/` are history, not constraints. This
-document fixes only what a user, a receiving app or the Meeting folder can observe, on every
-supported platform, verified on real machines. Named platform facts are constraints, not API choices.
+document fixes observable behavior at the UI, OS, storage and provider boundaries, on every
+supported platform, to be verified on real machines. Named platform facts are constraints, not API choices.
 
 ## Release bar
 
@@ -33,33 +34,100 @@ Missing any of the three on any platform or session blocks the release; no known
 fallback or new setting ships. Where an OS cannot support another promise, Cantrip takes the safer
 outcome (copy instead of paste, refuse instead of guess) and says so.
 
+For v2.1, the [dictation reliability checks](#verification-checklist) also block release.
+
 Stated identically in [PRODUCT.md › Release bar](PRODUCT.md#release-bar); tested by checklist item 1.
 
 ## Platform requirements
 
 | Concern | Required everywhere | Known platform constraint |
 | --- | --- | --- |
-| Shortcut | One user-chosen chord; default `⌃⌥Space` (macOS), `Ctrl+Alt+Space` (Linux); no modifier-only or Fn keys in v2.0. With release reported, held ≥ 300 ms = hold-to-talk, shorter = toggle. Escape cancels a take | Some Wayland desktops need consent; some report activation only (tap-to-toggle); Escape is captured only during a take |
-| Microphone | Chosen device stays bound through route changes (e.g. Bluetooth); system default input never changed | — |
+| Shortcut | One user-chosen chord; default `⌃⌥Space` (macOS), `Ctrl+Alt+Space` (Linux); no modifier-only or Fn keys in v2.0. With release reported, held ≥ 300 ms = hold-to-talk, shorter = toggle. Escape follows the [cancel contract](#dictation-capture-and-retention) | Some Wayland desktops need consent; some report activation only (tap-to-toggle); Escape is captured only during a take |
+| Microphone | Keep the chosen mic while available; never change the OS default. Report fallback or failure at start or on disconnect | — |
 | Focus, delivery | App, window and, where exposed, field captured at start; every automatic write or paste addressed to it | Many Wayland desktops hide the focused window (copy-only); most Linux sessions cannot address a paste |
-| Clipboard, secrets, storage | Snapshot and restore every clipboard item type, Cantrip's text transient where supported; key only in the OS secret store; owner-only, reboot-durable per-user staging, never a purgeable temp directory | Clipboard reads may prompt; Linux clipboards may need Cantrip running; a failed secret-store read is an error, not "no key" |
+| Clipboard, secrets, storage | Snapshot and restore every clipboard item type, Cantrip's text transient where supported; key only in the OS secret store; owner-only, reboot-durable per-user dictation archive and staging, never a purgeable temp directory | Clipboard reads may prompt; Linux clipboards may need Cantrip running; a failed secret-store read is an error, not "no key" |
+
+## Dictation capture and retention
+
+**Fail-loud capture.** Keep the chosen mic bound while available, even if a Bluetooth headset
+joins or the OS default changes. If the chosen device cannot open or disconnects, report the actual
+replacement as soon as it opens: `⚠ Using <active mic> — <chosen mic> unavailable`. If no mic can
+open, immediately say so (or show the permission-specific error); do not appear to be listening.
+If this stops capture mid-take, preserve captured audio and stage the take as interrupted. A
+switchover preserves earlier audio and records the device change rather than hiding a capture gap.
+
+**Live input guard.** Measure real PCM sample flow and RMS level, not the UI meter animation.
+After 5 continuous seconds with no samples or only samples below the noise floor, show the amber
+`⚠ No audio from <mic> — check mic`, including for a stall after healthy input. Keep recording;
+clear the warning when input above the floor resumes. A fallback notice or cancel prompt must not
+silence an active no-audio warning.
+
+**Cancel.** Measure elapsed *recorded audio*, not wall time. Escape below 30 s cancels and hides
+the HUD immediately. At 30 s or more, keep recording and show `Press Esc again to discard MM:SS`
+with the duration at the first press. A distinct second press within 2 s cancels; a held key's
+auto-repeat does not count. Expiry dismisses the prompt only. A normal stop during the prompt
+finishes the take as usual. An intentional cancellation discards that in-progress take; a late
+response cannot deliver it.
+
+**Durability.** Stage original audio as it is captured so quit, crash or reboot can recover the
+durably written portion, marked interrupted if unfinished. Commit the complete original recording
+(or its lossless parts) before requesting transcription, and commit valid text before any insert
+or copy. Every completed take automatically enters the private, non-temp local archive regardless
+of outcome: raw audio, raw transcript and final text when available, and timestamp, recorded
+duration, actual mic name(s), effective mode and outcome. Record failures or missing text honestly;
+persist progress and update outcome on Retry, without replacing the original audio. An ambiguous
+handoff on restart must not be replayed automatically. If storage cannot be written, say so, keep
+whatever is still recoverable, and do not claim archival or proceed to delivery.
+
+**Retention.** The per-user archive and staging directories are owner-only (`0700`), files
+readable/writable only by the owner. Never delete on delivery, copy, quit, Retry success or recovery
+dismissal. While the dictation archive exceeds 2 GB, prune oldest eligible takes first: only
+takes older than 30 days, outside the newest 50, and no longer pending recovery. The age and count
+floors and pending recovery take precedence over the size cap. Dismissal makes a take eligible
+for ordinary pruning but does not itself delete its archive. No retention setting, history
+browser, search or statistics UI.
 
 ## Speech and rewrite pipeline
 
-One HTTPS base (`https://openrouter.ai/api/v1`), one key, at most two calls per dictation. Every
-request, transcription and rewrite, dictation and meeting, carries `provider.data_collection: "deny"`.
-1. **Transcription.** `microsoft/mai-transcribe-2`, `language: "en"`, vocabulary as `keyterms`
-   (JSON) or `keyterms[]` (multipart); `prompt` is a no-op. No total deadline; an HTTP error or
-   empty transcript keeps the audio staged and never starts local recognition.
-2. **Rewrite**, only with Post-Processing on and a mode other than Raw: `openai/gpt-6-luna`,
-   `reasoning.effort: "none"`, `max_tokens: 400`, system prompt per mode, transcript after
-   `Source:`. Error, empty reply, `finish_reason != "stop"` or 4 s → Raw, `Raw (cleanup skipped)`.
-   A **cancelled** take is never delivered, even if a response arrives later.
+One HTTPS base (`https://openrouter.ai/api/v1`), one key. Every request, transcription and rewrite,
+dictation and meeting, carries `provider.data_collection: "deny"`.
 
-**Local recognition fails closed.** Only for a finished dictation with no key or no connection,
-never meetings; its OS permission is requested only then. It runs only if authorized, installed and
-**guaranteed** on-device (re-checked at start, never relaxed); nothing downloads implicitly. Success:
-Raw, HUD `On-device`. Otherwise no audio leaves the machine, it stays staged, and the HUD names the
+1. **Transcribe in durable parts.** `microsoft/mai-transcribe-2`, `language: "en"`, vocabulary as
+   `keyterms` (JSON) or `keyterms[]` (multipart); `prompt` is a no-op on this model. Split dictations
+   over 4 min or 15 MB WAV, or earlier if required to stay safely below OpenRouter's 25 MB upload
+   limit. Check the actual encoded size (base64 and request overhead included). Prefer nearby
+   silence boundaries; if none fits, cut at the hard limit without dropping samples. Each part
+   is at most 4 min and, for WAV, at most 15 MB, with the encoded request safely below 25 MB. Persist every ordered part and its progress. Retry
+   network errors, 408, 429 and 5xx boundedly, honoring `Retry-After` within the retry budget; other
+   4xx fail without automatic retries. Exhausted retries show `Not transcribed` with a reason and
+   keep all original audio and finished parts, with Retry offered. Retry after failure or relaunch
+   transcribes only unresolved parts. Stitch in recording order; never deliver partial text.
+2. **Check transcript health before cleanup or delivery.** Use detected non-silent speech duration,
+   not elapsed time. With at least 15 s of detected speech, mark empty text, word count strictly
+   below one per 8 s of detected speech, or degenerate text (e.g. more than 40% non-alphanumeric
+   spam, ignoring whitespace and ordinary punctuation, or extreme token repetition) as suspect.
+   Check results per part as well as after stitching so good parts cannot mask a suspect one.
+   A silent part may contribute no text; an empty overall result is never delivered. A suspect
+   part stays unresolved; if only the stitched check fails, mark contributing parts that cannot
+   be validated as unresolved. Show amber `⚠ Transcript looks corrupt — audio kept`, offer Retry,
+   and preserve the original audio. No insertion or clipboard write, including via
+   Copy last dictation: suspect text never replaces the last valid text.
+3. **Rewrite only with Post-Processing on and Clean or Elevated selected.**
+   `openai/gpt-6-luna`, `reasoning.effort: "none"`, system prompt per mode, transcript after
+   `Source:`. Up to ~150 words: one request with a 4 s deadline. Longer: split into bounded
+   sentence/paragraph chunks; give each an output budget of at least 1.5× its estimated source
+   tokens, rounded up, with a 1024-token minimum. Size chunks to fit both the input and output
+   budget; give each a proportional deadline (e.g. 15 s for a full-sized chunk). No flat
+   400-token cap or take-wide 4 s deadline. Stitch in source order without dropping spans. Error,
+   empty reply, timeout or `finish_reason != "stop"` (including `"length"`) uses the Raw span only
+   for that chunk; keep the successful chunks. Show `Raw (cleanup skipped)` alongside the honest
+   delivery outcome whenever any span fell back. Audio stays in the archive.
+
+**Local recognition fails closed.** Only for a finished dictation with no key or no connection
+before cloud processing, never after a cloud error or for meetings; request its OS permission only
+then. It runs only if authorized, installed and **guaranteed** on-device (re-checked at start, never
+relaxed); nothing downloads implicitly. Valid success: Raw, HUD `On-device`, with the same health
+and archive rules. Otherwise no audio leaves the machine, it stays staged, and the HUD names the
 fix (`Not transcribed. Allow speech recognition for Cantrip, or add an OpenRouter key`;
 `Not transcribed. No on-device English speech here. Add an OpenRouter key`).
 
@@ -91,7 +159,9 @@ A speech recognizer sometimes writes these as similar-sounding words (for exampl
 
 ## Delivery contract
 
-**Safety rule.** No supported OS offers an atomic check-and-deliver primitive or confirms receipt of
+**Safety rule.** Only complete, validated text can reach either delivery tier or the clipboard.
+Recovery Retry is copy-only; a delivery-only failure reuses saved valid text without speech or
+rewrite calls. No supported OS offers an atomic check-and-deliver primitive or confirms receipt of
 a synthesized keystroke. So every automatic delivery is addressed to the captured target, and
 immediately before dispatch (the **final verification**) Cantrip verifies that the captured app and
 its captured window still have focus; a second window of the same app fails. No other app ever
@@ -129,7 +199,7 @@ dropping it at once for "Use Copy last dictation" on any change before or while 
 | `confirmed` | the edit delta was read back from the field | `✓ Inserted` |
 | `unconfirmed` | direct write made or addressed paste sent; receipt not observed | `Sent — unconfirmed` (tier 1), `Posted — unconfirmed` (tier 2) |
 | `copied` | nothing was written or sent to any app | `Copied — focus changed` / `— target uncertain` / `— paste unsupported on this session` / `— allow <permission>` |
-| `failed` | even the clipboard write failed | `Not delivered. Use Copy last dictation`; audio stays staged, Retry / Discard offered |
+| `failed` | even the clipboard write failed | `Not delivered. Use Copy last dictation`; audio stays archived, Retry / Discard… offered |
 
 **Residual risks.** (1) A switch right after the final verification can still deliver to the
 captured app, never a newly focused one; after a same-app window switch, tier 1 writes only the
@@ -232,17 +302,26 @@ styling) and **Settings** (one pane, ~480 px); shortcuts read `⌃⌥Space` (mac
 └──────────────────────────────────────────┘
 ```
 
-The contextual row, absent when nothing is staged: `⚠ Dictation 10:42 failed` / `… not delivered` /
-`⚠ Meeting 14:00 interrupted` (Retry, Discard…); `⚠ Meeting 14:00: 2 parts failed` (adds Save partial
-notes); `⚠ Meeting 14:00 not saved: folder not writable` (Discard… warns notes and audio go).
+One contextual row, absent when nothing is pending recovery: `⚠ Dictation 10:42 failed` /
+`… interrupted` / `… transcript looks corrupt` / `… not delivered` (Retry, Discard…).
+Show the newest item first, then the next when resolved. Dictation Discard… confirms:
+“Remove from recovery? Audio and any transcript stay in the private archive under rolling retention.”
+Meeting examples: `⚠ Meeting 14:00 interrupted` (Retry, Discard…); `⚠ Meeting 14:00: 2 parts failed`
+(adds Save partial notes); `⚠ Meeting 14:00 not saved: folder not writable` (Discard… warns staged
+notes and audio go; the Meeting folder is untouched).
 
 **Recording HUD pill.** Bottom-centre of the pointer's display, every workspace, ~32 px, system
-material, never focusable or clickable; ≤ 100 ms after the press; Escape hides it at once.
+material, never focusable or clickable; ≤ 100 ms after the press; confirmed cancel hides it at once.
 ```
 ( ● Listening  ▂▅▇▅▂ )  recording     ( ⟳ Transcribing )  waiting for recognizer or rewrite
 ( ✓ Inserted )  ( Sent — unconfirmed )  0.8 s, fade    ( Posted — unconfirmed )  1.5 s, + claim*
 ( ⚠ Copied — focus changed )  ( ⚠ Copied — target uncertain )  ( ⚠ Raw (cleanup skipped) )  2 s
 ( ⚠ Copied — paste unsupported on this session )  2 s      ( ⚠ Microphone blocked. Open Settings )
+( ⚠ Using <active mic> — <chosen mic> unavailable )  immediately on fallback
+( ⚠ No microphone available )  immediately if no device opens
+( ⚠ No audio from <mic> — check mic )  after 5 s; remains until input returns or capture stops
+( Press Esc again to discard MM:SS )  2 s, still recording
+( ⚠ Transcript looks corrupt — audio kept )  6 s; Retry in popover
 ( ⚠ Not delivered. Use Copy last dictation )   6 s; audio kept, Retry in popover    ( ⚠ On-device )
 ( ⚠ Not transcribed. … )   6 s; recording kept, Retry in popover    ( ● 12:04 Meeting )  tabular timer
 * on Posted and Copied — …: "Text is on the clipboard" only while unchanged, else "Use Copy last dictation"
@@ -263,19 +342,20 @@ Escape during a take, or automation of other apps.
   and OpenAI, Amazon Bedrock or Azure for `openai/gpt-6-luna`. Cantrip sends
   `provider.data_collection: "deny"` on both transcription and rewrite requests as a routing
   preference; it is not proof of any upstream provider's retention, and is unverified.
-- **Retention.** The last dictation's text stays in memory until quit (and on the clipboard after a
-  copy or unconfirmed paste, until replaced). Delivered or copied dictation audio is deleted; Escape
-  deletes the take. Failed, refused, interrupted or `Not delivered` audio stays, owner-only, until
-  Retry succeeds or Discard is confirmed; meeting audio until the complete note is archived or
-  Discard is confirmed. Meetings record others; telling them is the user's duty.
+- **Retention.** The latest valid dictation text stays in memory for Copy last dictation until quit
+  (and on the clipboard after a copy or unconfirmed paste, until replaced). Dictation audio, text
+  and metadata are kept under the [private rolling archive contract](#dictation-capture-and-retention);
+  meeting audio stays until the complete note is archived or Discard is confirmed. Meetings
+  record others; telling them is the user's duty.
 - Installable without building from source; macOS builds signed and notarized; manual updates;
   v1's data untouched. Reused third-party open-source code (e.g. from either Hex repository) keeps
   the license notices its license requires.
 
 ## Verification checklist
 
-Not yet run. Real machines: macOS 15+; KDE Plasma, GNOME and wlroots on Wayland; X11. Results are
-recorded per platform; anything injected through a debug hook is recorded as injected.
+Release matrix: macOS 15+; KDE Plasma, GNOME and wlroots on Wayland; X11. Record results per
+platform and label injected faults. See [v2 coverage](ARCHITECTURE.md#verification-boundaries);
+the v2.1 checks below are acceptance criteria, not claims of implementation or verification.
 1. **Release bar**, each clause a blocker on every platform and session: (1) the global shortcut at
    its default (`⌃⌥Space` macOS, `Ctrl+Alt+Space` Linux), pressed while another app has focus, gives
    hold-to-talk and tap-to-toggle on macOS 15+ and X11; on Wayland (KDE Plasma, GNOME, wlroots) both
@@ -288,7 +368,7 @@ recorded per platform; anything injected through a debug hook is recorded as inj
    dictation, Settings…, Quit, the recovery row (Retry / Save partial notes / Discard…) only while
    an item is staged, and the Settings pane's Shortcut recorder, Microphone, OpenRouter API key,
    Custom Vocabulary, Meeting folder, Open at login, all six together in one single pane (no tabs);
-   none icon-only, missing or extra. No prompt at launch; Escape discards; a Bluetooth headset
+   none icon-only, missing or extra. No prompt at launch; Escape follows item 8; a Bluetooth headset
    joining mid-take does not end it.
 2. **Delivery**, receivers A (captured) and B logging every write, key event and paste. Cross-app: a
    switch to B before release, in processing, at dispatch or right after the final verification
@@ -306,8 +386,9 @@ recorded per platform; anything injected through a debug hook is recorded as inj
    delivered`, audio staged. Then a per-app matrix per platform.
 3. **Quality.** 50 real dictations per mode per OS (latency p50/p95, terms, meaning by eye); zero
    wrong substitutions on a 50-sentence negative set; Clean v4 keeps only the final statement on
-   every self-correction clip and passes v1's fidelity corpus; rewrite error, truncation and 4 s
-   timeout give `Raw (cleanup skipped)`; a transcription error or empty transcript keeps it staged.
+   every self-correction clip and passes v1's fidelity corpus; short-take rewrite error, truncation
+   and 4 s timeout give `Raw (cleanup skipped)`; a transcription error or empty transcript stays
+   staged without delivery.
 4. **Fail closed**, per OS: online, no key, local recognition denied / unsupported / missing; a
    packet capture shows zero outbound requests from Cantrip or speech services acting for it; fix
    shown, audio staged. With a key, both request kinds carry `provider.data_collection: "deny"`.
@@ -316,7 +397,7 @@ recorded per platform; anything injected through a debug hook is recorded as inj
    rebuilding from the same staging is byte-identical; stripped timestamps or a 400 keep order; a
    180 ms "no" survives; a part that fails or returns no words despite speech blocks the complete
    note and keeps its audio while all other parts succeed; failed cleanup leaves a marked span.
-6. **Archive.** Unresolved part: Retry / Save partial notes / Discard; changing partials never
+6. **Meeting archive.** Unresolved part: Retry / Save partial notes / Discard; changing partials never
    affects completion; a taken name gives `-2.md`, original byte-identical; an unwritable or
    overlapping folder gives a complete note `pending-archive`, offline Retry publishes with zero API
    calls; a symlink at `cantrip-meeting`, `YYYY` or `MM` into staging gets nothing created or
@@ -332,3 +413,34 @@ recorded per platform; anything injected through a debug hook is recorded as inj
    filesystem trace shows zero deletes, renames, truncations, overwrites, write-opens of
    pre-existing files or temp files in the Meeting folder; a crash mid-meeting offers the
    `interrupted` row on relaunch.
+
+7. **Long dictation.** Record ≥ 30 min of speech with known beginning, middle and end markers on
+   each OS. Inspect request sizes (including encoding) and durations; force a split with no nearby
+   silence and verify that no captured samples are dropped or duplicated. Inject network, 408,
+   429 and 5xx failures on a middle part; observe bounded retries, then zero delivery while
+   unresolved. Relaunch and click Retry: only unresolved parts are sent, all original audio
+   remains intact, markers stitch in time order and valid text is copied, never pasted. Run both
+   Clean and Elevated on long takes: verify scaled token budgets and deadlines, no
+   `finish_reason: "length"`, all non-retracted facts and the end marker preserved. Inject a rewrite
+   timeout and a truncated response: only the affected chunk uses Raw, with
+   `Raw (cleanup skipped)`, while both surrounding cleaned spans and original audio remain.
+8. **Dictation archive and cancel.** Inspect durable owner-only audio, available transcript and
+   metadata after insertion, copy, failure, interruption, Retry, confirmed recovery dismissal and
+   relaunch. Inject a kill during capture/processing and a storage write failure: durable audio
+   is recoverable and a write failure reports loudly rather than claiming delivery. With controlled
+   timestamps and sizes, verify under-cap old takes survive, over-cap archives keep all takes
+   aged ≤ 30 days, the newest 50 and unresolved takes, and only the oldest eligible takes prune.
+   Below 30 s of recorded audio one Escape discards; at 30 s and above test continued capture,
+   the exact prompt, key auto-repeat, expiry, an in-window second press and normal stop during
+   the prompt. No cancelled take is delivered; no new Settings or archive UI appears.
+9. **Microphone failure.** Start with a chosen mic missing and disconnect it during a take: observe
+   the named replacement warning as fallback opens, or an immediate error if no mic can open;
+   captured audio survives interruption. Feed zero samples, sub-floor PCM, and a mid-take stall
+   after healthy input. In each case at 5 continuous seconds see the amber named-mic warning
+   with capture still active. Restore input and verify the warning clears and recording continues.
+10. **Suspect transcript.** Feed ≥ 15 s of known speech, then inject empty, severely short,
+    punctuation-spam and extreme-repetition results, including a bad middle part among healthy
+    parts. See `⚠ Transcript looks corrupt — audio kept` and Retry / Discard…; verify zero
+    receiver events, unchanged clipboard and last valid text, and original audio intact. Retry
+    only unresolved parts, then copy valid text on success. A healthy transcript near the
+    threshold and a silent part in an otherwise healthy take must not trip the guard.
