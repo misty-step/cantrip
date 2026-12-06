@@ -1,11 +1,9 @@
 # Cantrip
 
 Cantrip v2 is a macOS + Linux tray app for dictation and meeting notes. Its
-present-tense intent is [PRODUCT.md](PRODUCT.md) (what and why) and
-[DESIGN.md](DESIGN.md) (observable contracts, UI, checklist); never edit them
-to fit code. How it is built is [ARCHITECTURE.md](ARCHITECTURE.md). SPEC.md,
-VISION.md, `docs/` and `docs/decisions/` are v1 history: context, not
-constraints.
+present-tense [Intent](intent/overview.md) describes the user journeys and
+[DESIGN.md](DESIGN.md) defines the surfaces. Never edit them to fit code. [ARCHITECTURE.md](ARCHITECTURE.md)
+describes the implementation. SPEC.md and `docs/` preserve v1 history.
 
 Design principles (UX/DX/AX) live in [mistystack design](https://github.com/misty-step/mistystack/blob/master/skills/design/SKILL.md#principles); point there, don't copy them.
 

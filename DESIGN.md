@@ -1,17 +1,15 @@
 # Cantrip v2 — Design
 
-Behavior contracts, UI and evidence for [PRODUCT.md](PRODUCT.md): what must be observably true and
-never happen, not how to build it; nothing is built yet. Sources: the Slice #42 spike (2026-11-22)
-and the [OpenRouter STT guide](https://openrouter.ai/docs/guides/overview/multimodal/stt). Principles: [mistystack design](https://github.com/misty-step/mistystack/blob/master/skills/design/SKILL.md).
+Cantrip's [Intent](intent/overview.md) defines the journeys. This document fixes
+what the speaker sees and hears on macOS and Linux. The visual principles come
+from [mistystack design](https://github.com/misty-step/mistystack/blob/master/skills/design/SKILL.md).
 
 ## Architecture freedom
 
-Language, UI toolkit, shared core vs native clients, OS bindings, process model, packaging and repo
-layout are left to the implementing `recompile` agent, as are internal mechanics: audio formats,
-segmentation heuristics, staging layout and schemas, retry schedules, the order of internal checks,
-and how a file reaches the Meeting folder. v1's `docs/decisions/` are history, not constraints. This
-document fixes only what a user, a receiving app or the Meeting folder can observe, on every
-supported platform, verified on real machines. Named platform facts are constraints, not API choices.
+Implementations choose their toolkit, OS bindings, process model and internal staging
+schema. The take's WAV path, retention, chunk boundaries and recovery behavior follow
+the [audio tape](intent/write-ahead-audio-tape.md) and [long takes](intent/chunked-long-takes.md)
+contracts. Platform verification uses the running app.
 
 ## Release bar
 
@@ -25,15 +23,13 @@ compositors) and on X11; no Windows port in v2.0. On every one, in every session
 2. **Floating HUD.** A non-activating pill that never takes focus or clicks, appears within 100 ms
    of the press and is visible on every workspace.
 3. **Full control surface.** The 7 standing controls, 1 contextual recovery row and 6-control
-   Settings pane of PRODUCT.md's Control surface, from the tray or menu-bar icon, or on trayless
+   Settings pane shown below, from the tray or menu-bar icon, or on trayless
    sessions (e.g. stock GNOME) in an equivalent floating popover opened from Cantrip's app-launcher
    entry. Never icon-only, never a missing control.
 
 Missing any of the three on any platform or session blocks the release; no known gap, icon-only
 fallback or new setting ships. Where an OS cannot support another promise, Cantrip takes the safer
 outcome (copy instead of paste, refuse instead of guess) and says so.
-
-Stated identically in [PRODUCT.md › Release bar](PRODUCT.md#release-bar); tested by checklist item 1.
 
 ## Platform requirements
 
@@ -46,9 +42,12 @@ Stated identically in [PRODUCT.md › Release bar](PRODUCT.md#release-bar); test
 
 ## Speech and rewrite pipeline
 
-One HTTPS base (`https://openrouter.ai/api/v1`), one key, at most two calls per dictation. Every
-request, transcription and rewrite, dictation and meeting, carries `provider.data_collection: "deny"`.
-1. **Transcription.** `microsoft/mai-transcribe-2`, `language: "en"`, vocabulary as `keyterms`
+Dictation reads from the durable WAV in overlapping 2–5 minute windows. Deepgram Nova-3,
+OpenRouter and ElevenLabs STT form the cloud fallback chain. An invalid reply or cloud
+error advances to the next available provider with the tape and accepted chunks intact.
+Every OpenRouter request carries `provider.data_collection: "deny"`.
+
+1. **OpenRouter transcription.** `microsoft/mai-transcribe-2`, `language: "en"`, vocabulary as `keyterms`
    (JSON) or `keyterms[]` (multipart); `prompt` is a no-op. No total deadline; an HTTP error or
    empty transcript keeps the audio staged and never starts local recognition.
 2. **Rewrite**, only with Post-Processing on and a mode other than Raw: `openai/gpt-6-luna`,
@@ -211,10 +210,26 @@ runs `-`, ≤ 60 chars, else `meeting`. Frontmatter: `source: "cantrip-meeting"`
 
 ## Visual design
 
+**Healthy dictation.** Calm Editorial restraint keeps the speaker's words prominent.
+A live waveform follows the bound input level. A streaming word ribbon displays
+provisional words as the speaker talks. Healthy capture is quiet.
+
+**Dead-Mic Alarm.** At 1.5 seconds of flat signal or missing input the HUD sounds
+a distinct alarm and shows “Dead mic” with the device name. Use crimson
+`#C81E1E` with white text in light mode and `#FF3B30` with near-black text in
+dark mode. An icon, explicit label and screen-reader announcement carry the
+same information with sound muted or colour unavailable.
+
+**Loud-Error banner.** A rejected transcript shows the reason and fallback
+provider in the same high-contrast palette. Exhausted retries leave the alarm
+visible until acknowledged. The menu's contextual recovery row opens the take
+list. Each retained take shows time, duration, status and one-click
+**Re-Transcribe**. A confirmed Delete is a separate action.
+
 Calm and native, light and dark with equal care: text contrast ≥ 4.5:1, indicators and focus rings
 ≥ 3:1; system sans-serif, tabular monospace for timers, shortcuts and timestamps; no display fonts,
-glows, gradients, pill-badge soup, decorative borders or cards. Colour means state only: red =
-recording, amber = attention, green check = confirmed. Motion ≤ 150 ms, none under reduced-motion.
+glows, gradients, pill-badge soup, decorative borders or cards. Crimson signals an alarm, amber calls for attention, and a green check confirms delivery.
+Motion ≤ 150 ms, none under reduced-motion.
 Every control is keyboard-reachable and screen-reader labelled. **Popover** (~280 px, native menu
 styling) and **Settings** (one pane, ~480 px); shortcuts read `⌃⌥Space` (macOS), `Ctrl+Alt+Space` (Linux):
 ```
@@ -232,7 +247,7 @@ styling) and **Settings** (one pane, ~480 px); shortcuts read `⌃⌥Space` (mac
 └──────────────────────────────────────────┘
 ```
 
-The contextual row, absent when nothing is staged: `⚠ Dictation 10:42 failed` / `… not delivered` /
+The contextual row, available whenever a take is retained or a meeting needs recovery: `⚠ Dictation 10:42 failed` / `… not delivered` /
 `⚠ Meeting 14:00 interrupted` (Retry, Discard…); `⚠ Meeting 14:00: 2 parts failed` (adds Save partial
 notes); `⚠ Meeting 14:00 not saved: folder not writable` (Discard… warns notes and audio go).
 
@@ -244,7 +259,7 @@ material, never focusable or clickable; ≤ 100 ms after the press; Escape hides
 ( ⚠ Copied — focus changed )  ( ⚠ Copied — target uncertain )  ( ⚠ Raw (cleanup skipped) )  2 s
 ( ⚠ Copied — paste unsupported on this session )  2 s      ( ⚠ Microphone blocked. Open Settings )
 ( ⚠ Not delivered. Use Copy last dictation )   6 s; audio kept, Retry in popover    ( ⚠ On-device )
-( ⚠ Not transcribed. … )   6 s; recording kept, Retry in popover    ( ● 12:04 Meeting )  tabular timer
+( ⚠ Not transcribed. … )   persistent Loud-Error banner and Re-Transcribe in take list    ( ● 12:04 Meeting )  tabular timer
 * on Posted and Copied — …: "Text is on the clipboard" only while unchanged, else "Use Copy last dictation"
 ```
 
@@ -258,16 +273,14 @@ Escape during a take, or automation of other apps.
 
 - **No telemetry.** Logs hold only outcomes, tier, app identifier, durations, counts, model names
   and error classes; never transcript text, audio, clipboard or field contents, or note file names.
-- **Upstream providers.** Audio and text go only to OpenRouter, only for the take being processed.
+- **Upstream providers.** Cloud STT receives only the current take’s chunk. Text rewrite uses OpenRouter.
   OpenRouter routes them to upstream model providers, such as Azure for `microsoft/mai-transcribe-2`
   and OpenAI, Amazon Bedrock or Azure for `openai/gpt-6-luna`. Cantrip sends
   `provider.data_collection: "deny"` on both transcription and rewrite requests as a routing
   preference; it is not proof of any upstream provider's retention, and is unverified.
 - **Retention.** The last dictation's text stays in memory until quit (and on the clipboard after a
-  copy or unconfirmed paste, until replaced). Delivered or copied dictation audio is deleted; Escape
-  deletes the take. Failed, refused, interrupted or `Not delivered` audio stays, owner-only, until
-  Retry succeeds or Discard is confirmed; meeting audio until the complete note is archived or
-  Discard is confirmed. Meetings record others; telling them is the user's duty.
+  copy or unconfirmed paste, until replaced). Dictation follows the [write-ahead tape retention contract](intent/write-ahead-audio-tape.md).
+  Meeting staging is held until the complete note is archived or Discard is confirmed. Meetings record others; telling them is the user's duty.
 - Installable without building from source; macOS builds signed and notarized; manual updates;
   v1's data untouched. Reused third-party open-source code (e.g. from either Hex repository) keeps
   the license notices its license requires.
@@ -285,10 +298,10 @@ recorded per platform; anything injected through a debug hook is recorded as inj
    press (measured), stays visible on every workspace; (3) by name, from the tray / menu-bar icon
    or, on trayless sessions such as stock GNOME, the launcher-opened equivalent popover: Start/stop
    dictation, Start/stop meeting, Mode (Raw / Clean / Elevated), Post-Processing, Copy last
-   dictation, Settings…, Quit, the recovery row (Retry / Save partial notes / Discard…) only while
-   an item is staged, and the Settings pane's Shortcut recorder, Microphone, OpenRouter API key,
+   dictation, Settings…, Quit, the recovery row (take list / Retry / Save partial notes / Discard…) while
+   a take is retained or a meeting needs recovery, and the Settings pane's Shortcut recorder, Microphone, OpenRouter API key,
    Custom Vocabulary, Meeting folder, Open at login, all six together in one single pane (no tabs);
-   none icon-only, missing or extra. No prompt at launch; Escape discards; a Bluetooth headset
+   none icon-only, missing or extra. No prompt at launch; Escape cancels delivery and keeps the tape; a Bluetooth headset
    joining mid-take does not end it.
 2. **Delivery**, receivers A (captured) and B logging every write, key event and paste. Cross-app: a
    switch to B before release, in processing, at dispatch or right after the final verification

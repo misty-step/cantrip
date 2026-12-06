@@ -5,10 +5,10 @@ speak; the text lands in the app you were using. Or start a meeting, and get a
 Markdown note with a summary, decisions, actions and a timestamped transcript.
 One shortcut, three modes, one vocabulary list, one API key.
 
-[Website](https://cantrip.mistystep.io) · [Product](PRODUCT.md) ·
+[Website](https://cantrip.mistystep.io) · [Intent](intent/overview.md) ·
 [Design](DESIGN.md) · [Architecture](ARCHITECTURE.md)
 
-> **v2 status:** implemented from the Active Folio and verified on Linux X11
+> **v2 status:** the dictation and meeting flows below have been verified on Linux X11
 > (see [ARCHITECTURE.md › Verification boundaries](ARCHITECTURE.md#verification-boundaries)).
 > The macOS build type-checks and its helpers are tested, but it has not yet run
 > on a Mac. Published releases and the website's install guide still describe v1.
@@ -61,11 +61,21 @@ DISPLAY=:0 cargo test -p cantrip -- --ignored --test-threads=1   # live desktop 
 cantrip e2e dictate <wav> --mode clean    # one real take over a recorded clip
 ```
 
+The [audio-tape safety model](specs/cantrip_tape.qnt) specifies the capture and
+recovery guarantees in Intent. The Rust app does not yet implement those guarantees.
+
+```sh
+npx --yes @informalsystems/quint typecheck specs/cantrip_tape.qnt
+npx --yes @informalsystems/quint test specs/cantrip_tape.qnt
+npx --yes @informalsystems/quint run --max-samples=10000 --invariant=inv_safety specs/cantrip_tape.qnt
+npx --yes @informalsystems/quint verify --max-steps=8 --invariant=inv_safety specs/cantrip_tape.qnt
+```
+
 ## History
 
 v1 (the local-first Parakeet dictation app, through 0.1.15) is preserved in
-git history. [SPEC.md](SPEC.md), [VISION.md](VISION.md), `docs/` and
+git history. [SPEC.md](SPEC.md), `docs/` and
 `docs/decisions/` describe v1. Where they disagree with v2,
-[PRODUCT.md](PRODUCT.md) wins.
+[Intent](intent/overview.md) defines the product.
 
 MIT licensed.

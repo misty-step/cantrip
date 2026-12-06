@@ -1,8 +1,7 @@
 # Cantrip behavior
 
-The [dictation, privacy, recovery, and native-platform stories](USER_STORIES.md)
-remain the product contract. This entry point adds the release/maintenance
-stories without copying those stories or their documentation.
+This historical specification records the v1 release and maintenance stories.
+The [Intent overview](intent/overview.md) describes Cantrip today.
 
 ## Download a verified Linux release
 

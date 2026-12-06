@@ -1,6 +1,6 @@
 # Cantrip v2 — Architecture
 
-How v2 is built. What it must do is fixed by [PRODUCT.md](PRODUCT.md) and
+How v2 is built. What it must do is fixed by [Intent](intent/overview.md) and
 [DESIGN.md](DESIGN.md); this file records the implementation choices DESIGN.md
 leaves open, and exactly what has and has not been verified.
 

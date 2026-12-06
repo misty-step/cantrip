@@ -19,7 +19,7 @@ import urllib.request
 ROOT = Path(__file__).resolve().parent.parent
 REPOSITORY = "misty-step/cantrip"
 BRANCH = "landmark/release"
-PLAN = ".landmark/release-plan.json"
+PLAN = "docs/releases/release-plan.json"
 LANDMARK_VERSION = "0.28.7"
 LANDMARK_SHA256 = "d3e7400abcf72428f801aae3d9ed74412d5ced31eecc6be753a48027a6441ed9"
 LANDMARK_URL = (
@@ -333,7 +333,7 @@ def ensure_release_pr(version):
         body = (
             "<!-- cantrip-landmark-release -->\n"
             "Landmark prepared the next CPU-only Linux release.\n\n"
-            "Reading order: `.landmark/release-plan.json`, the public notes in "
+            f"Reading order: `{PLAN}`, the public notes in "
             "`docs/releases/`, the separate technical changelog, then Cargo metadata. "
             "Public Markdown is reviewable/editable; published formats are rendered from the approved Markdown.\n\n"
             "After the author's real-path proof, merge the generated version/notes without PR CI. "
@@ -393,10 +393,12 @@ def prepare(binary, evidence):
         binary, "run", "--provider", "local", "--repository", REPOSITORY,
         "--release-tag", f"v{version}",
         "--technical-changelog-file", paths["technical"],
-        "--output-text-file", ".landmark/run/notes.txt",
-        "--output-html-file", ".landmark/run/notes.html",
-        "--output-json", ".landmark/run/releases.json",
-        "--rss-feed-file", ".landmark/run/feed.xml",
+        "--output-dir", "dist/release-notes",
+        "--evidence-file", "dist/release-notes/evidence.json",
+        "--output-text-file", "dist/release-notes/notes.txt",
+        "--output-html-file", "dist/release-notes/notes.html",
+        "--output-json", "dist/release-notes/releases.json",
+        "--rss-feed-file", "dist/release-notes/feed.xml",
     ]
     if (ROOT / paths["notes"]).is_file():
         command += ["--notes-file", paths["notes"]]
@@ -451,7 +453,6 @@ def decide():
     if release and release["draft"]:
         raise ReleaseError("existing draft requires its original valid release plan; nothing was replaced")
     with landmark() as binary:
-        run(binary, "doctor", "--format", "json")
         evidence = json.loads(run(binary, "run", "--provider", "local", "--repository", REPOSITORY, "--dry-run").stdout)
         prepare(binary, evidence)
 
