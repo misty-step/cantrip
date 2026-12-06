@@ -120,7 +120,7 @@ pub fn deliver(
         return copy_only(text, CopyReason::TargetUncertain, clipboard);
     }
     // Tier 2 is only for an *identified* field that cannot take direct
-    // insertion (PRODUCT.md journey 1.3); no identified field → copy-only.
+    // insertion (see the delivery contract in DESIGN.md); no identified field → copy-only.
     let support = match &target.field {
         None => FieldSupport::Gone,
         Some(_) => desktop.field_support(target),

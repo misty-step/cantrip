@@ -38,7 +38,6 @@ class MonotonicPromotion(unittest.TestCase):
         (self.root / "docs/releases/v0.1.4.md").write_text("Public fixture notes\n")
         technical = b"Technical fixture notes\n"
         (self.root / "docs/releases/v0.1.4-technical.md").write_bytes(technical)
-        (self.root / ".landmark").mkdir()
         plan = {"schema_version": 1, "version": "0.1.4", "tag": "v0.1.4", "base_revision": self.live,
                 "previous_tag": "v0.1.3", "technical_changelog_sha256": hashlib.sha256(technical).hexdigest()}
         (self.root / RELEASE["PLAN"]).write_text(json.dumps(plan))
