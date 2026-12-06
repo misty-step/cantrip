@@ -90,29 +90,25 @@ fn e2e_tapes() -> anyhow::Result<TapeStore> {
     Ok(TapeStore::open(&root)?)
 }
 
-/// The real take directory (or `CANTRIP_TAKES`) and, when no Cantrip is
-/// running, ownership of it (takes a dead process left mid-take are then
-/// marked Interrupted). With Cantrip running, its in-progress takes are left
-/// alone.
-fn user_tapes() -> anyhow::Result<(TapeStore, Option<cantrip_core::tape::OwnerLock>)> {
+/// The real take directory (or `CANTRIP_TAKES`). The CLI never claims it:
+/// only the app marks takes a dead process left mid-take `Interrupted`.
+fn user_tapes() -> anyhow::Result<(TapeStore, ())> {
     let root = std::env::var_os("CANTRIP_TAKES")
         .map(PathBuf::from)
         .unwrap_or_else(TapeStore::default_root);
-    let tapes = TapeStore::open(&root)?;
-    let owner = tapes.claim()?;
-    if let Some(o) = &owner {
-        tapes.recover_interrupted(o)?;
-    }
-    Ok((tapes, owner))
+    Ok((TapeStore::open(&root)?, ()))
 }
 
-/// Refuse to act on a take the running app is still recording or processing.
+/// Refuse to act on a take that is recording or being processed (or that a
+/// crash left so: launching Cantrip marks it Interrupted).
 fn not_in_progress(tapes: &TapeStore, id: &str) -> anyhow::Result<cantrip_core::tape::Take> {
     let t = tapes
         .get(id)
         .ok_or_else(|| anyhow::anyhow!("no take {id}"))?;
     if matches!(t.state, TakeState::Recording | TakeState::Processing) {
-        anyhow::bail!("take {id} is still in progress in the running Cantrip");
+        anyhow::bail!(
+            "take {id} is in progress (if Cantrip is not running, launch it once to mark it Interrupted)"
+        );
     }
     Ok(t)
 }
@@ -346,6 +342,7 @@ pub fn takes(args: &[String]) -> anyhow::Result<()> {
         }
         Some("ack") => {
             let (tapes, _owner) = user_tapes()?;
+            not_in_progress(&tapes, id()?)?;
             let t = tapes.update(id()?, |t| t.acknowledged = true)?;
             println!("{}", serde_json::to_string_pretty(&take_json(&t))?);
             Ok(())

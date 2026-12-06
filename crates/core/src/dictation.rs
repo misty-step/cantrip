@@ -412,6 +412,11 @@ impl Dictation {
             if !matches!(g.phase, Phase::Idle) {
                 return;
             }
+            // Capture is never blocked: a running Re-Transcribe yields (its
+            // accepted chunks stay; the take returns to its earlier state).
+            if let Some((_, flag)) = &g.retranscribing {
+                flag.store(true, Ordering::SeqCst);
+            }
             let item_id = TapeStore::new_id(started_unix);
             g.generation += 1;
             let generation = g.generation;
@@ -698,29 +703,28 @@ impl Dictation {
     /// Re-Transcribe any retained take with audio: resume an unfinished
     /// transcript at its first unfinished chunk, or start a new one for a
     /// delivered take; then copy only (never paste). The original WAV stays.
-    /// Runs beside live takes (the shortcut still records) and is cancelled
-    /// by [`Dictation::cancel_retranscribe`]. Returns false when another
-    /// Re-Transcribe runs, the take is in progress, or it has no audio.
+    /// Refused while a take is live or another Re-Transcribe runs; starting
+    /// a take (the shortcut) cancels it, so capture is never blocked: nothing
+    /// is copied and the take returns to its earlier state with any newly
+    /// accepted chunks kept.
     pub fn retranscribe(&self, id: &str, cfg: TakeConfig) -> bool {
-        let Some(take) = self.deps.tapes.get(id) else {
+        let Some(before) = self.deps.tapes.get(id) else {
             return false;
         };
         if self.deps.tapes.audio_ms(id) == 0
-            || matches!(take.state, TakeState::Recording | TakeState::Processing)
+            || matches!(before.state, TakeState::Recording | TakeState::Processing)
         {
             return false;
         }
-        let fresh = matches!(take.state, TakeState::Delivered { .. });
+        let fresh = matches!(before.state, TakeState::Delivered { .. });
         let cancelled = Arc::new(AtomicBool::new(false));
         {
             let mut g = self.lock();
-            if g.retranscribing.is_some() || g.take.as_ref().is_some_and(|t| t.item_id == id) {
+            if g.retranscribing.is_some() || !matches!(g.phase, Phase::Idle) {
                 return false;
             }
             g.retranscribing = Some((id.to_string(), cancelled.clone()));
-            if matches!(g.phase, Phase::Idle) {
-                g.set_hud(Hud::Transcribing, ClaimWatch::new(None));
-            }
+            g.set_hud(Hud::Transcribing, ClaimWatch::new(None));
         }
         let _ = self.deps.tapes.update(id, |t| {
             t.state = TakeState::Processing;
@@ -732,73 +736,66 @@ impl Dictation {
         let id = id.to_string();
         std::thread::spawn(move || {
             let is_cancelled = || cancelled.load(Ordering::SeqCst);
+            let restore = || {
+                let _ = deps.tapes.update(&id, |t| {
+                    t.state = before.state.clone();
+                    t.delivered = before.delivered;
+                });
+            };
             let progress = progress_reporter(&deps, &inner, None);
             let produced = produce(&deps, &id, &cfg, fresh, &is_cancelled, &progress);
-            let hud = match produced {
-                // Escape after the reply: never copied.
-                _ if is_cancelled() => {
-                    mark_cancelled(&deps.tapes, &id);
-                    Hud::Hidden
-                }
-                Ok(p) => {
-                    let outcome = match deps.clipboard.write_text(&p.text, true) {
-                        Ok(_) => {
-                            let _ = deps.tapes.update(&id, |t| {
-                                t.state = TakeState::Delivered {
-                                    outcome: "Copied".into(),
-                                };
-                                t.delivered = true;
-                            });
-                            Hud::Notice(RETRY_COPIED.into())
+            // Decide and copy under the controller lock, so a take starting
+            // now either cancelled this first or starts after the copy: the
+            // copy can never land inside a live take's delivery.
+            let mut g = lock(&inner);
+            let hud = if is_cancelled() || !matches!(g.phase, Phase::Idle) {
+                restore();
+                None
+            } else {
+                Some(match produced {
+                    Ok(p) => {
+                        let outcome = match deps.clipboard.write_text(&p.text, true) {
+                            Ok(_) => {
+                                let _ = deps.tapes.update(&id, |t| {
+                                    t.state = TakeState::Delivered {
+                                        outcome: "Copied".into(),
+                                    };
+                                    t.delivered = true;
+                                });
+                                Hud::Notice(RETRY_COPIED.into())
+                            }
+                            Err(_) => {
+                                let _ = deps.tapes.update(&id, |t| {
+                                    t.state = TakeState::NotDelivered;
+                                    t.incident = true;
+                                });
+                                Hud::NotDelivered
+                            }
+                        };
+                        g.last_text = Some(p.text);
+                        match p.note {
+                            Some(note) => note.with(outcome),
+                            None => outcome,
                         }
-                        Err(_) => {
-                            let _ = deps.tapes.update(&id, |t| {
-                                t.state = TakeState::NotDelivered;
-                                t.incident = true;
-                            });
-                            Hud::NotDelivered
-                        }
-                    };
-                    lock(&inner).last_text = Some(p.text);
-                    match p.note {
-                        Some(note) => note.with(outcome),
-                        None => outcome,
                     }
-                }
-                Err(Failure::Loud(fix)) => {
-                    mark_failed(&deps.tapes, &id, &fix);
-                    Hud::NotTranscribed(fix)
-                }
-                Err(Failure::Cancelled) => {
-                    mark_cancelled(&deps.tapes, &id);
-                    Hud::Hidden
-                }
+                    Err(Failure::Loud(fix)) => {
+                        mark_failed(&deps.tapes, &id, &fix);
+                        Hud::NotTranscribed(fix)
+                    }
+                    Err(Failure::Cancelled) => {
+                        restore();
+                        Hud::Hidden
+                    }
+                })
             };
-            {
-                let mut g = lock(&inner);
-                g.retranscribing = None;
-                // Never cover a live take's HUD.
-                if matches!(g.phase, Phase::Idle) {
-                    g.set_hud(hud, ClaimWatch::new(None));
-                }
+            g.retranscribing = None;
+            if let Some(hud) = hud {
+                g.set_hud(hud, ClaimWatch::new(None));
             }
+            drop(g);
             (deps.notify)();
         });
         true
-    }
-
-    /// Escape during a Re-Transcribe: nothing is copied; the take is kept
-    /// (`Cancelled`) with any chunks accepted so far.
-    pub fn cancel_retranscribe(&self) {
-        let mut g = self.lock();
-        if let Some((_, flag)) = &g.retranscribing {
-            flag.store(true, Ordering::SeqCst);
-            if matches!(g.phase, Phase::Idle) {
-                g.set_hud(Hud::Hidden, ClaimWatch::new(None));
-            }
-        }
-        drop(g);
-        self.notify();
     }
 
     /// The user's confirmed Delete of one take (recording and record).
@@ -881,7 +878,12 @@ fn progress_reporter<'a>(
             let ours = match generation {
                 Some(gen) => g.generation == gen && matches!(g.phase, Phase::Processing),
                 // A Re-Transcribe never covers a live take's HUD.
-                None => matches!(g.phase, Phase::Idle) && g.retranscribing.is_some(),
+                None => {
+                    matches!(g.phase, Phase::Idle)
+                        && g.retranscribing
+                            .as_ref()
+                            .is_some_and(|(_, c)| !c.load(Ordering::SeqCst))
+                }
             };
             if !ours {
                 return;

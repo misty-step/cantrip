@@ -239,7 +239,8 @@ fn take_list(ui: &mut Ui, p: &Palette, snap: &UiSnapshot, st: &mut PopoverState)
             ui.label(egui::RichText::new("No takes are kept").color(p.text_muted));
         });
     }
-    let busy = snap.dictating;
+    // Re-Transcribe waits while a take is live or another one runs.
+    let busy = snap.dictating || snap.retranscribing;
     egui::ScrollArea::vertical()
         .max_height(360.0)
         .auto_shrink([false, true])

@@ -724,10 +724,11 @@ fn long_takes_are_chunked_persisted_and_resumed() {
     );
 }
 
-/// A Re-Transcribe runs beside live takes: the shortcut still records, Escape
-/// cancels it without copying, and its take cannot be deleted meanwhile.
+/// Capture is never blocked by a Re-Transcribe: the shortcut cancels it
+/// (nothing copied, the take back in its earlier state); it cannot start
+/// while a take is live, and its take cannot be deleted meanwhile.
 #[test]
-fn retranscribe_never_blocks_capture_and_escape_cancels_it() {
+fn starting_a_take_cancels_a_retranscribe_without_copying() {
     let slow = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let s2 = slow.clone();
     let r = rig(FakeTransport::new(move |url, _| {
@@ -738,6 +739,7 @@ fn retranscribe_never_blocks_capture_and_escape_cancels_it() {
     }));
     take(&r, cfg(Mode::Raw, true));
     let id = only_take(&r).id;
+    let before = only_take(&r).state;
     let writes = r.clip.writes.load(Ordering::SeqCst);
     slow.store(true, Ordering::SeqCst);
     assert!(r.d.retranscribe(&id, cfg(Mode::Raw, true)));
@@ -747,17 +749,23 @@ fn retranscribe_never_blocks_capture_and_escape_cancels_it() {
         "one at a time"
     );
     assert!(r.d.delete(&id).is_err(), "in use");
-    // The shortcut still records a new take.
+    // The shortcut still records a new take, and the Re-Transcribe yields.
     r.d.start(cfg(Mode::Raw, true));
     assert!(r.d.recording());
     assert_eq!(r.d.hud(), Hud::Listening);
-    r.d.cancel(); // Escape cancels the live take first.
-    assert!(r.d.retranscribing());
-    r.d.cancel_retranscribe(); // then the Re-Transcribe.
-    assert!(r.d.wait_idle(Duration::from_secs(5)));
+    std::thread::sleep(Duration::from_millis(900));
+    assert!(!r.d.retranscribing());
+    assert_eq!(r.d.hud(), Hud::Listening, "the live take's HUD is kept");
     assert_eq!(r.clip.writes.load(Ordering::SeqCst), writes, "never copied");
-    assert_eq!(r.tapes.get(&id).unwrap().state, TakeState::Cancelled);
-    assert!(r.tapes.audio_path(&id).exists());
+    assert_eq!(
+        r.tapes.get(&id).unwrap().state,
+        before,
+        "earlier state back"
+    );
+    // No Re-Transcribe starts while a take is live.
+    assert!(!r.d.retranscribe(&id, cfg(Mode::Raw, true)));
+    r.d.cancel();
+    assert!(r.d.wait_idle(Duration::from_secs(5)));
     r.d.delete(&id).unwrap();
 }
 

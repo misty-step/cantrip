@@ -195,10 +195,10 @@ safety](intent/zero-config-safety.md), as modelled in
   continuously. Stop, Escape (`Cancelled`), a failure or rejection (`Failed`),
   `Not delivered`, a crash (`Interrupted` at the next launch, duration read
   from the file) and a delivery (`Delivered`) all keep it. The running app
-  holds an exclusive `flock` on `takes/.owner.lock`; only the owner turns
-  leftover `Recording`/`Processing` takes into `Interrupted` (so `cantrip
-  takes …` next to a running app never touches its live take, and refuses
-  Re-Transcribe / Delete of a take still in progress). At launch the owner
+  holds an exclusive `flock` on `takes/.owner.lock` and only it turns
+  leftover `Recording`/`Processing` takes into `Interrupted`; `cantrip takes …`
+  never claims the directory and refuses Re-Transcribe / Delete / ack of a
+  take in either state (a crash leaves one so until Cantrip is launched). At launch the owner
   also adopts dictations staged by pre-tape v2 builds
   (`v2/dictations/<id>/audio.wav`) by renaming them onto the tape. Sidecar
   read-modify-writes are serialized in-process; the WAV is `fsync`ed and
@@ -226,15 +226,16 @@ safety](intent/zero-config-safety.md), as modelled in
   starts a new transcript). Chunk texts are stitched by dropping, from each
   next chunk, the longest run of ≤ 25 normalized words that ends the text so
   far and starts that chunk; the run must be at least two words (one shared
-  word may be a real repetition), and a word cut by a window edge still
-  matches (the next chunk's first word may be a suffix of the earlier one,
+  word may be a real repetition), and, in a run of at least three, a word cut
+  by a window edge still matches (the next chunk's first word may be a suffix of the earlier one,
   the earlier text's last word a prefix of the next one), keeping the fuller
   spelling. The HUD shows `Transcribing — n of m chunks done`.
-- **Re-Transcribe** runs beside live takes: the shortcut still records,
-  and the HUD shows a live take first. Escape cancels a live take first,
-  then a running Re-Transcribe (nothing is copied, the take becomes
-  `Cancelled` with its accepted chunks). One Re-Transcribe at a time; its
-  take cannot be deleted meanwhile.
+- **Re-Transcribe** never blocks capture: it is refused while a take is
+  live, and the shortcut starting a take cancels a running one (nothing is
+  copied; the take returns to its earlier state, keeping chunks accepted so
+  far). The decision to copy is made under the controller lock, so a copy
+  can never land inside a live take's delivery. It does not grab Escape. One
+  at a time; its take cannot be deleted meanwhile.
 - **Mangle detection.** A candidate is rejected when it has no words, a
   repetition loop (one word 8× or a 2–8 word phrase 4× in a row), or fewer
   than 5 words for more than 30 s of active speech (30 ms frames above

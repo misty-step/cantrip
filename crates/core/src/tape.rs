@@ -400,9 +400,13 @@ impl TapeStore {
         if !valid_id(&take.id) {
             return Err(bad_id(&take.id));
         }
+        // Bumped before and after the rename: a reader between the two sees
+        // a key that is already stale once the rename has landed.
         self.changes.fetch_add(1, Ordering::SeqCst);
         let bytes = serde_json::to_vec_pretty(take).expect("take serialize");
-        durable_replace(&self.sidecar(&take.id), &bytes)
+        let r = durable_replace(&self.sidecar(&take.id), &bytes);
+        self.changes.fetch_add(1, Ordering::SeqCst);
+        r
     }
 
     /// After recording stops: re-assert owner-only (0600) on the take's WAV,
@@ -455,6 +459,7 @@ impl TapeStore {
                 Err(e) => return Err(e),
             }
         }
+        self.changes.fetch_add(1, Ordering::SeqCst);
         fsync_dir(&self.root)
     }
 

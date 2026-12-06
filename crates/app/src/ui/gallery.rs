@@ -79,6 +79,7 @@ pub fn fixture() -> UiSnapshot {
         mode: Mode::Clean,
         post_processing: true,
         has_last_dictation: true,
+        retranscribing: false,
         recovery: Some(RecoveryRow::for_item(
             "d1",
             &RecoveryKind::DictationNotDelivered,

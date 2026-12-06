@@ -143,7 +143,8 @@ pub fn window_count(total_ms: u64) -> usize {
 }
 
 /// Join chunk texts in tape order, emitting each shared overlap boundary
-/// once. The overlap is the longest run of at least two (normalized) words,
+/// once. The overlap is the longest run of at least two (normalized) words
+/// (three when an edge word is cut),
 /// up to `max_overlap_words`, that ends the text so far and starts the next
 /// chunk; a window edge may cut a word, so the run's first word in the next
 /// chunk may be a suffix of the earlier one and its last word in the earlier
@@ -163,12 +164,18 @@ pub fn stitch(chunks: &[&str], max_overlap_words: usize) -> String {
         for k in (2..=limit).rev() {
             let tail = &out[out.len() - k..];
             let head = &next[..k];
-            let matches = (0..k).all(|i| {
-                let (a, b) = (&tail[i].1, &head[i].1);
-                a == b
-                    || (i == 0 && !b.is_empty() && a.ends_with(b.as_str()))
-                    || (i == k - 1 && !a.is_empty() && b.starts_with(a.as_str()))
-            });
+            // Exact runs need two words; a run that relies on a cut word
+            // at either edge needs three, so a coincidence ("data set" /
+            // "a set") is not taken for an overlap.
+            let exact = (0..k).all(|i| tail[i].1 == head[i].1);
+            let matches = exact
+                || (k >= 3
+                    && (0..k).all(|i| {
+                        let (a, b) = (&tail[i].1, &head[i].1);
+                        a == b
+                            || (i == 0 && !b.is_empty() && a.ends_with(b.as_str()))
+                            || (i == k - 1 && !a.is_empty() && b.starts_with(a.as_str()))
+                    }));
             if matches {
                 overlap = k;
                 break;
@@ -293,8 +300,16 @@ mod tests {
             "the plan is to test on Thursday at noon"
         );
         assert_eq!(
-            stitch(&["ship the plan is", "lan is to test"], OVERLAP_WORDS),
+            stitch(&["ship the plan is to", "lan is to test"], OVERLAP_WORDS),
             "ship the plan is to test"
+        );
+        // A coincidental two-word near-match is not an overlap.
+        assert_eq!(
+            stitch(
+                &["we looked at the data set", "a set of tools helped"],
+                OVERLAP_WORDS
+            ),
+            "we looked at the data set a set of tools helped"
         );
     }
 

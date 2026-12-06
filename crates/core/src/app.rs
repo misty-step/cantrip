@@ -24,6 +24,8 @@ pub struct UiSnapshot {
     pub mode: Mode,
     pub post_processing: bool,
     pub has_last_dictation: bool,
+    /// A Re-Transcribe is running (the take list's buttons wait for it).
+    pub retranscribing: bool,
     /// The contextual recovery row, `None` when no take is retained and no
     /// meeting needs recovery.
     pub recovery: Option<RecoveryRow>,
@@ -208,8 +210,6 @@ impl AppCore {
             if self.dictation.busy() {
                 self.tracker.lock().unwrap().sync_active(false);
                 self.dictation.cancel();
-            } else if self.dictation.retranscribing() {
-                self.dictation.cancel_retranscribe();
             }
             return;
         }
@@ -246,10 +246,10 @@ impl AppCore {
         self.notice(Hud::Notice(MEETING_STOPPED_SLEEP.into()));
     }
 
-    /// Whether Escape should be grabbed now (a take or a Re-Transcribe is
-    /// active).
+    /// Whether Escape should be grabbed now (a take is active). A
+    /// Re-Transcribe never takes Escape from other apps.
     pub fn wants_escape(&self) -> bool {
-        self.dictation.busy() || self.dictation.retranscribing()
+        self.dictation.busy()
     }
 
     /// A new shortcut the platform must register (taken once).
@@ -526,6 +526,7 @@ impl Control for AppCore {
             mode: s.mode,
             post_processing: s.post_processing,
             has_last_dictation: self.dictation.last_text().is_some(),
+            retranscribing: self.dictation.retranscribing(),
             recovery: None,
             takes: self.take_rows(&takes),
             status: status.into(),
