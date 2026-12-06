@@ -60,6 +60,21 @@ pub fn unique_suffix() -> String {
     )
 }
 
+pub const RETENTION_DAYS: u64 = 30;
+
+fn validate_id(id: &str) -> io::Result<()> {
+    if id.is_empty()
+        || id.len() > 200
+        || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid take id",
+        ));
+    }
+    Ok(())
+}
+
 /// Lifecycle of one staged dictation.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DictationState {
@@ -68,11 +83,29 @@ pub enum DictationState {
     /// Stopped and waiting for transcription / delivery.
     Processing,
     /// Transcription failed, returned nothing, or local recognition refused.
-    Failed { reason: String },
+    Failed {
+        reason: String,
+    },
     /// Even the clipboard write failed.
     NotDelivered,
     /// The app stopped mid-take or mid-processing.
     Interrupted,
+    Delivered,
+    Cancelled,
+}
+
+impl DictationState {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Recording => "recording",
+            Self::Processing => "processing",
+            Self::Failed { .. } => "failed",
+            Self::NotDelivered => "not delivered",
+            Self::Delivered => "delivered",
+            Self::Interrupted => "interrupted",
+            Self::Cancelled => "cancelled",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,34 +114,99 @@ pub struct DictationItem {
     /// Unix seconds at take start.
     pub started_unix: u64,
     pub state: DictationState,
+    #[serde(default)]
+    pub incident: bool,
+    #[serde(default)]
+    pub chunks: Vec<crate::chunker::AcceptedChunk>,
 }
 
-/// The private data root: `<root>/dictations/<id>/{audio.wav,item.json}`,
-/// `<root>/meetings/…`.
+/// Take metadata and meeting staging, plus the private WAV tape directory.
 #[derive(Clone, Debug)]
 pub struct Staging {
     root: PathBuf,
+    takes: PathBuf,
+    revision: std::sync::Arc<AtomicU64>,
 }
 
 impl Staging {
     /// Open (creating owner-only) the staging root. Items found in
     /// `Recording`/`Processing` become `Interrupted`.
     pub fn open(root: &Path) -> io::Result<Staging> {
+        let takes = if root == Self::default_root() {
+            root.with_file_name("takes")
+        } else {
+            root.join("takes")
+        };
+        Self::open_dirs(root, takes)
+    }
+
+    pub fn new(root: impl AsRef<Path>) -> io::Result<Self> {
+        Self::open(root.as_ref())
+    }
+
+    pub fn open_default() -> io::Result<Self> {
+        Self::open(&Self::default_root())
+    }
+
+    fn open_dirs(root: &Path, takes: PathBuf) -> io::Result<Self> {
         ensure_private_dir(root)?;
-        let staging = Staging {
-            root: root.to_path_buf(),
+        ensure_private_dir(&takes)?;
+        let staging = Self {
+            root: root.to_owned(),
+            takes,
+            revision: Default::default(),
         };
         ensure_private_dir(&staging.root.join("dictations"))?;
         ensure_private_dir(&staging.meetings_dir())?;
-        for item in staging.all_dictations() {
+        fsync_dir(root)?;
+        fsync_dir(staging.private_root())?;
+        if let Some(parent) = staging
+            .private_root()
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+        {
+            fsync_dir(parent)?;
+        }
+        for entry in staging.list_takes() {
+            let Ok(_lease) = staging.lock_take(&entry.id) else {
+                continue;
+            };
+            let item = staging.read_item(&entry.id)?;
+            let audio = staging.dictation_audio(&item.id);
+            let legacy = staging.item_path(&item.id).with_file_name("audio.wav");
+            if legacy.is_file() && !audio.exists() {
+                fs::set_permissions(&legacy, fs::Permissions::from_mode(0o600))?;
+                fs::rename(&legacy, &audio)?;
+                fsync_dir(&staging.takes)?;
+                fsync_dir(legacy.parent().unwrap())?;
+            }
             if matches!(
                 item.state,
                 DictationState::Recording | DictationState::Processing
             ) {
-                staging.set_dictation_state(&item.id, DictationState::Interrupted)?;
+                // Older versions could die before their recorder created a file.
+                if !audio.exists() {
+                    durable_replace(&audio, &crate::wav::tape_header(0)?)?;
+                }
+                let state = match crate::wav::repair_tape(&audio) {
+                    Ok(()) => DictationState::Interrupted,
+                    Err(_) => DictationState::Failed {
+                        reason: "Cannot read interrupted tape".into(),
+                    },
+                };
+                staging.set_dictation_state(&item.id, state)?;
             }
         }
+        staging.sweep_now()?;
         Ok(staging)
+    }
+
+    pub fn sweep_now(&self) -> io::Result<()> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        self.sweep_retention(now)
     }
 
     /// Default per-user root: `$XDG_DATA_HOME/cantrip/v2` (Linux),
@@ -132,6 +230,17 @@ impl Staging {
         &self.root
     }
 
+    pub fn revision(&self) -> u64 {
+        self.revision.load(Ordering::Acquire)
+    }
+    pub fn duration_secs(&self, id: &str) -> u64 {
+        crate::chunker::Tape::open(&self.dictation_audio(id))
+            .map(|t| t.samples / 16000)
+            .unwrap_or_default()
+    }
+    pub fn private_root(&self) -> &Path {
+        self.takes.parent().unwrap_or(&self.root)
+    }
     pub fn meetings_dir(&self) -> PathBuf {
         self.root.join("meetings")
     }
@@ -152,26 +261,83 @@ impl Staging {
         id: &str,
         started_unix: u64,
     ) -> io::Result<(DictationItem, PathBuf)> {
-        let id = id.to_string();
-        let dir = self.root.join("dictations").join(&id);
-        ensure_private_dir(&dir)?;
+        let (item, path, _lease) = self.create_leased(id, started_unix)?;
+        Ok((item, path))
+    }
+    pub(crate) fn create_leased(
+        &self,
+        id: &str,
+        started_unix: u64,
+    ) -> io::Result<(DictationItem, PathBuf, File)> {
+        validate_id(id)?;
+        let dir = self.root.join("dictations").join(id);
+        fs::DirBuilder::new().mode(0o700).create(&dir)?;
+        let lease = self.lock_take(id)?;
         let item = DictationItem {
-            id: id.clone(),
+            id: id.into(),
             started_unix,
             state: DictationState::Recording,
+            incident: false,
+            chunks: Vec::new(),
         };
+        let audio = self.dictation_audio(id);
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&audio)?;
+        file.write_all(&crate::wav::tape_header(0)?)?;
+        file.sync_all()?;
+        fsync_dir(&self.takes)?;
         self.write_item(&item)?;
         fsync_dir(&self.root.join("dictations"))?;
-        Ok((item, dir.join("audio.wav")))
+        Ok((item, audio, lease))
     }
 
     pub fn dictation_audio(&self, id: &str) -> PathBuf {
-        self.root.join("dictations").join(id).join("audio.wav")
+        self.takes.join(format!("{id}.wav"))
+    }
+
+    pub fn lock_take(&self, id: &str) -> io::Result<File> {
+        validate_id(id)?;
+        let lock = File::open(self.root.join("dictations").join(id))?;
+        lock.try_lock().map_err(io::Error::from)?;
+        Ok(lock)
+    }
+
+    pub fn mark_incident(&self, id: &str) -> io::Result<()> {
+        let mut item = self.read_item(id)?;
+        if !item.incident {
+            item.incident = true;
+            self.write_item(&item)?
+        }
+        Ok(())
+    }
+
+    pub(crate) fn begin_processing(&self, id: &str) -> io::Result<DictationItem> {
+        let mut item = self.read_item(id)?;
+        item.incident |= matches!(
+            item.state,
+            DictationState::Interrupted
+                | DictationState::Cancelled
+                | DictationState::Failed { .. }
+                | DictationState::NotDelivered
+        );
+        if matches!(item.state, DictationState::Delivered) {
+            item.chunks.clear();
+        }
+        item.state = DictationState::Processing;
+        self.write_item(&item)?;
+        Ok(item)
     }
 
     /// Durably record a new state.
     pub fn set_dictation_state(&self, id: &str, state: DictationState) -> io::Result<()> {
         let mut item = self.read_item(id)?;
+        item.incident |= !matches!(
+            state,
+            DictationState::Delivered | DictationState::Recording | DictationState::Processing
+        );
         item.state = state;
         self.write_item(&item)
     }
@@ -183,18 +349,55 @@ impl Staging {
 
     /// Delete the item and its audio.
     pub fn delete_dictation(&self, id: &str) -> io::Result<()> {
+        self.delete_take(id)
+    }
+
+    pub fn delete_take(&self, id: &str) -> io::Result<()> {
+        let _lease = self.lock_take(id)?;
+        self.remove_take(id)
+    }
+
+    fn remove_take(&self, id: &str) -> io::Result<()> {
+        match fs::remove_file(self.dictation_audio(id)) {
+            Ok(()) => fsync_dir(&self.takes)?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e),
+        }
         let dir = self.root.join("dictations").join(id);
         match fs::remove_dir_all(&dir) {
-            Ok(()) => fsync_dir(&self.root.join("dictations")),
+            Ok(()) => {
+                self.revision.fetch_add(1, Ordering::Release);
+                fsync_dir(&self.root.join("dictations"))
+            }
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(e),
         }
     }
 
+    pub fn sweep_retention(&self, now: u64) -> io::Result<()> {
+        for entry in self.list_takes() {
+            if now.saturating_sub(entry.started_unix) < RETENTION_DAYS * 86400 {
+                continue;
+            }
+            let Ok(_lease) = self.lock_take(&entry.id) else {
+                continue;
+            };
+            let item = self.read_item(&entry.id)?;
+            if item.state == DictationState::Delivered
+                && !item.incident
+                && crate::chunker::Tape::open(&self.dictation_audio(&item.id))
+                    .is_ok_and(|t| t.samples <= 30 * 16000)
+            {
+                self.remove_take(&item.id)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Items needing recovery (Failed, NotDelivered, Interrupted), newest first.
     pub fn recoverable_dictations(&self) -> Vec<DictationItem> {
         let mut items: Vec<_> = self
-            .all_dictations()
+            .list_takes()
             .into_iter()
             .filter(|i| {
                 matches!(
@@ -214,24 +417,34 @@ impl Staging {
     }
 
     fn read_item(&self, id: &str) -> io::Result<DictationItem> {
+        validate_id(id)?;
         let bytes = fs::read(self.item_path(id))?;
-        serde_json::from_slice(&bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+        let item: DictationItem = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+        if item.id != id {
+            return Err(io::Error::other("take identity mismatch"));
+        }
+        Ok(item)
     }
 
-    fn write_item(&self, item: &DictationItem) -> io::Result<()> {
+    pub(crate) fn write_item(&self, item: &DictationItem) -> io::Result<()> {
         let bytes = serde_json::to_vec(item).expect("item serialize");
-        durable_replace(&self.item_path(&item.id), &bytes)
+        durable_replace(&self.item_path(&item.id), &bytes)?;
+        self.revision.fetch_add(1, Ordering::Release);
+        Ok(())
     }
 
     /// Every readable dictation item (unreadable ones are skipped, never deleted).
-    fn all_dictations(&self) -> Vec<DictationItem> {
+    pub fn list_takes(&self) -> Vec<DictationItem> {
         let Ok(rd) = fs::read_dir(self.root.join("dictations")) else {
             return Vec::new();
         };
-        rd.flatten()
+        let mut items: Vec<_> = rd
+            .flatten()
             .filter_map(|e| e.file_name().into_string().ok())
             .filter_map(|id| self.read_item(&id).ok())
-            .collect()
+            .collect();
+        items.sort_by(|a, b| b.started_unix.cmp(&a.started_unix).then(b.id.cmp(&a.id)));
+        items
     }
 }
 

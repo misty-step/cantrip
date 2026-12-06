@@ -81,6 +81,7 @@ impl SettingsControl {
 /// Actions the contextual recovery row may offer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecoveryAction {
+    Retranscribe,
     Retry,
     SavePartialNotes,
     Discard,
@@ -89,6 +90,7 @@ pub enum RecoveryAction {
 impl RecoveryAction {
     pub fn label(self) -> &'static str {
         match self {
+            RecoveryAction::Retranscribe => "Re-Transcribe",
             RecoveryAction::Retry => "Retry",
             RecoveryAction::SavePartialNotes => "Save partial notes",
             RecoveryAction::Discard => "Discard…",
@@ -120,18 +122,27 @@ pub struct RecoveryRow {
 }
 
 impl RecoveryRow {
+    pub fn for_take(id: &str, time: &str, duration: u64, status: &str) -> Self {
+        Self {
+            item_id: id.into(),
+            text: format!("Dictation {time} · {} · {status}", mm_ss(duration)),
+            actions: vec![RecoveryAction::Retranscribe, RecoveryAction::Discard],
+            discard_warning: "Discard this dictation's recording? It cannot be recovered.".into(),
+        }
+    }
+
     /// Build the row for one item. `hhmm` is the local start time.
     pub fn for_item(item_id: &str, kind: &RecoveryKind, hhmm: &str) -> RecoveryRow {
         use RecoveryAction::*;
         let (text, actions, warn) = match kind {
             RecoveryKind::DictationFailed => (
                 format!("⚠ Dictation {hhmm} failed"),
-                vec![Retry, Discard],
+                vec![Retranscribe, Discard],
                 "Discard this dictation's recording? It cannot be recovered.".to_string(),
             ),
             RecoveryKind::DictationNotDelivered => (
                 format!("⚠ Dictation {hhmm} not delivered"),
-                vec![Retry, Discard],
+                vec![Retranscribe, Discard],
                 "Discard this dictation's recording? It cannot be recovered.".to_string(),
             ),
             RecoveryKind::MeetingInterrupted => (
@@ -194,6 +205,7 @@ impl CopyReason {
 /// Visual tone of a HUD state. Colour means state only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
+    Alarm,
     /// Red dot: recording.
     Recording,
     /// Neutral progress.
@@ -211,6 +223,27 @@ pub enum Tone {
 pub enum Hud {
     Hidden,
     Listening,
+    LiveInput {
+        waveform: [u8; 5],
+        microphone: String,
+        partial_text: Option<String>,
+    },
+    DeadMicAlarm {
+        reason: String,
+    },
+    LoudError {
+        reason: String,
+        take_id: String,
+    },
+    ChunkProgress {
+        completed: usize,
+        total: usize,
+    },
+    ProviderRetry {
+        reason: String,
+        next: String,
+    },
+
     Transcribing,
     Inserted,
     SentUnconfirmed,
@@ -291,6 +324,20 @@ impl Hud {
     pub fn text(&self) -> String {
         match self {
             Hud::Hidden => String::new(),
+            Hud::LiveInput {
+                microphone,
+                partial_text,
+                ..
+            } => format!(
+                "{} · {microphone}",
+                partial_text.as_deref().unwrap_or("Listening")
+            ),
+            Hud::DeadMicAlarm { reason } => format!("Dead mic · {reason}"),
+            Hud::LoudError { reason, .. } => format!("{reason} · Re-Transcribe in menu"),
+            Hud::ProviderRetry { reason, next } => format!("{reason} · Trying {next}"),
+            Hud::ChunkProgress { completed, total } => {
+                format!("Transcribing · {completed}/{total} chunks")
+            }
             Hud::Listening => "Listening".into(),
             Hud::Transcribing => "Transcribing".into(),
             Hud::Inserted => "✓ Inserted".into(),
@@ -345,8 +392,11 @@ impl Hud {
 
     pub fn tone(&self) -> Tone {
         match self {
-            Hud::Listening | Hud::Meeting { .. } => Tone::Recording,
-            Hud::Transcribing => Tone::Working,
+            Hud::LiveInput { .. } | Hud::Listening | Hud::Meeting { .. } => Tone::Recording,
+            Hud::DeadMicAlarm { .. } | Hud::LoudError { .. } | Hud::ProviderRetry { .. } => {
+                Tone::Alarm
+            }
+            Hud::Transcribing | Hud::ChunkProgress { .. } => Tone::Working,
             Hud::Inserted => Tone::Confirmed,
             Hud::SentUnconfirmed | Hud::PostedUnconfirmed { .. } | Hud::Hidden => Tone::Neutral,
             _ => Tone::Attention,
@@ -362,7 +412,15 @@ impl Hud {
                 Some(2000)
             }
             Hud::NotTranscribed(_) | Hud::NotDelivered | Hud::MicrophoneBlocked => Some(6000),
-            Hud::Hidden | Hud::Listening | Hud::Transcribing | Hud::Meeting { .. } => None,
+            Hud::ProviderRetry { .. }
+            | Hud::ChunkProgress { .. }
+            | Hud::LoudError { .. }
+            | Hud::DeadMicAlarm { .. }
+            | Hud::LiveInput { .. }
+            | Hud::Hidden
+            | Hud::Listening
+            | Hud::Transcribing
+            | Hud::Meeting { .. } => None,
             // At least the note's own 2 s, else the outcome's longer dwell.
             Hud::Noted { outcome, .. } => outcome.dwell_ms().map(|d| d.max(2000)),
         }
@@ -431,7 +489,17 @@ mod tests {
             let row = RecoveryRow::for_item("x", &k, "10:42");
             assert_eq!(
                 row.actions,
-                vec![RecoveryAction::Retry, RecoveryAction::Discard]
+                vec![
+                    if matches!(
+                        k,
+                        RecoveryKind::DictationFailed | RecoveryKind::DictationNotDelivered
+                    ) {
+                        RecoveryAction::Retranscribe
+                    } else {
+                        RecoveryAction::Retry
+                    },
+                    RecoveryAction::Discard
+                ]
             );
         }
         let row = RecoveryRow::for_item(

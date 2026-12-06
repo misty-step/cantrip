@@ -46,6 +46,7 @@ fn main() {
             _ => Err(anyhow::anyhow!("Cantrip is not running")),
         },
         Some("gallery") => ui::gallery::run_gallery(&args[1..]),
+        Some("takes") => cli::takes(&args[1..]),
         Some("e2e") => cli::run(&args[1..]),
         Some("--version" | "-V") => {
             println!("cantrip {}", env!("CARGO_PKG_VERSION"));
@@ -86,7 +87,9 @@ fn run_app(request: Option<UiRequest>) -> anyhow::Result<()> {
     let (platform, tray) = platform::detect(req_tx.clone())?;
     eprintln!("[cantrip] session {}", platform.session);
 
-    let staging = Staging::open(&Staging::default_root())?;
+    let staging = Staging::open_default()?;
+    let retention = staging.clone();
+    let mut last_sweep = std::time::Instant::now();
     let openrouter = OpenRouter::new(platform.transport.clone());
     let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(ui::wake);
     let core = Arc::new(AppCore::new(AppDeps {
@@ -168,6 +171,15 @@ fn run_app(request: Option<UiRequest>) -> anyhow::Result<()> {
     let mut recording = false;
     let mut meeting = false;
     let tick = Box::new(move || {
+        if last_sweep.elapsed() >= std::time::Duration::from_secs(86400) {
+            last_sweep = std::time::Instant::now();
+            let staging = retention.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = staging.sweep_now() {
+                    eprintln!("[cantrip] retention sweep failed ({})", e.kind())
+                }
+            });
+        }
         if let Some(next) = tick_core.take_shortcut_change() {
             match hotkeys.register(&next, key_tx.clone()) {
                 Ok(mode) => {

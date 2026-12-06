@@ -26,6 +26,7 @@ pub struct UiSnapshot {
     pub has_last_dictation: bool,
     /// The contextual recovery row, `None` when nothing is staged.
     pub recovery: Option<RecoveryRow>,
+    pub other_takes: Vec<RecoveryRow>,
     /// One-word status shown in the popover header ("Idle", "Listening", …).
     pub status: String,
     // HUD
@@ -90,7 +91,7 @@ use crate::ports::{LoginItem, Recorder, SecretError, SecretStore};
 use crate::settings::Settings;
 use crate::shortcut::{KeyEvent, PressTracker, ShortcutAction};
 use crate::staging::Staging;
-use crate::surface::RecoveryKind;
+
 use crate::vocabulary;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -112,8 +113,15 @@ pub struct AppDeps {
     pub home: PathBuf,
 }
 
+struct TakeHistory {
+    revision: u64,
+    refreshed: Instant,
+    rows: Vec<(u64, RecoveryRow)>,
+}
+
 #[derive(Default)]
 struct Extras {
+    history: Option<TakeHistory>,
     key: Option<KeyState>,
     folder_error: Option<String>,
     login_error: Option<String>,
@@ -323,33 +331,41 @@ impl AppCore {
         (self.notify)();
     }
 
-    /// Newest staged item across dictations and meetings.
-    fn recovery_row(&self) -> Option<RecoveryRow> {
-        let dictation = self
+    fn history(&self) -> Vec<(u64, RecoveryRow)> {
+        let version = self.staging.revision();
+        let mut x = self.extras();
+        if let Some(history) = &x.history {
+            if history.revision == version && history.refreshed.elapsed() < Duration::from_secs(2) {
+                return history.rows.clone();
+            }
+        }
+        let rows: Vec<_> = self
             .staging
-            .recoverable_dictations()
+            .list_takes()
             .into_iter()
-            .next()
+            .filter(|d| {
+                !matches!(
+                    d.state,
+                    crate::staging::DictationState::Recording
+                        | crate::staging::DictationState::Processing
+                )
+            })
             .map(|d| {
-                let kind = match d.state {
-                    crate::staging::DictationState::NotDelivered => {
-                        RecoveryKind::DictationNotDelivered
-                    }
-                    _ => RecoveryKind::DictationFailed,
-                };
-                (d.started_unix, d.id, kind)
-            });
-        let meeting = self
-            .meetings
-            .recoverable()
-            .into_iter()
-            .next()
-            .map(|m| (m.started_unix, m.id, m.kind));
-        let newest = match (dictation, meeting) {
-            (Some(d), Some(m)) => Some(if m.0 > d.0 { m } else { d }),
-            (d, m) => d.or(m),
-        };
-        newest.map(|(t, id, kind)| RecoveryRow::for_item(&id, &kind, &local_hhmm(t)))
+                let row = RecoveryRow::for_take(
+                    &d.id,
+                    &local_hhmm(d.started_unix),
+                    self.staging.duration_secs(&d.id),
+                    d.state.label(),
+                );
+                (d.started_unix, row)
+            })
+            .collect();
+        x.history = Some(TakeHistory {
+            revision: version,
+            refreshed: Instant::now(),
+            rows: rows.clone(),
+        });
+        rows
     }
 
     /// A meeting finished processing since the last snapshot: say how.
@@ -432,6 +448,18 @@ impl Control for AppCore {
         } else {
             "Idle"
         };
+        let mut rows = self.history();
+        rows.extend(self.meetings.recoverable().into_iter().map(|m| {
+            (
+                m.started_unix,
+                RecoveryRow::for_item(&m.id, &m.kind, &local_hhmm(m.started_unix)),
+            )
+        }));
+        rows.sort_by_key(|(time, _)| std::cmp::Reverse(*time));
+        if let Hud::LoudError { take_id, .. } = &hud {
+            rows.sort_by_key(|(_, r)| r.item_id != *take_id);
+        }
+        let mut rows = rows.into_iter().map(|(_, r)| r);
         let x = self.extras();
         UiSnapshot {
             dictating,
@@ -439,7 +467,8 @@ impl Control for AppCore {
             mode: s.mode,
             post_processing: s.post_processing,
             has_last_dictation: self.dictation.last_text().is_some(),
-            recovery: None,
+            recovery: rows.next(),
+            other_takes: rows.collect(),
             status: status.into(),
             hud,
             level: self.dictation.level(),
@@ -454,7 +483,6 @@ impl Control for AppCore {
             login_error: x.login_error.clone(),
             key_error: x.key_error.clone(),
         }
-        .with_recovery(self.recovery_row_after(x))
     }
 
     fn send(&self, cmd: Command) {
@@ -561,31 +589,23 @@ impl Control for AppCore {
 }
 
 impl AppCore {
-    fn recovery_row_after(&self, extras: MutexGuard<'_, Extras>) -> Option<RecoveryRow> {
-        drop(extras);
-        self.recovery_row()
-    }
-
     fn recover(&self, id: &str, action: RecoveryAction) {
         let is_meeting = self.meetings.recoverable().iter().any(|m| m.id == id);
         match (is_meeting, action) {
-            (false, RecoveryAction::Retry) => self.dictation.retry(id, self.take_config()),
+            (false, RecoveryAction::Retry | RecoveryAction::Retranscribe) => {
+                self.dictation.retry(id, self.take_config())
+            }
             (false, RecoveryAction::Discard) => self.dictation.discard(id),
             (false, RecoveryAction::SavePartialNotes) => {}
-            (true, RecoveryAction::Retry) => self.meetings.retry(id, self.meeting_folder()),
+            (true, RecoveryAction::Retry | RecoveryAction::Retranscribe) => {
+                self.meetings.retry(id, self.meeting_folder())
+            }
             (true, RecoveryAction::SavePartialNotes) => {
                 self.meetings.save_partial(id, self.meeting_folder())
             }
             (true, RecoveryAction::Discard) => self.meetings.discard(id),
         }
         (self.notify)();
-    }
-}
-
-impl UiSnapshot {
-    fn with_recovery(mut self, row: Option<RecoveryRow>) -> UiSnapshot {
-        self.recovery = row;
-        self
     }
 }
 

@@ -474,6 +474,11 @@ impl eframe::App for Shell {
         } else {
             snap.hud.clone()
         };
+        if matches!(hud, Hud::DeadMicAlarm { .. })
+            && !matches!(self.hud_shown, Hud::DeadMicAlarm { .. })
+        {
+            crate::platform::sound_alarm();
+        }
         self.sync_hud(ctx, &hud, snap.level);
         let live = hud != Hud::Hidden;
         self.snap = Some(snap);
@@ -502,8 +507,14 @@ impl eframe::App for Shell {
                 hud::paint_pill(ui, &p, ui.max_rect().min, &hud, snap.level)
             };
             let desc = hud::describe(&hud);
-            ui.allocate_rect(rect, egui::Sense::hover())
-                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &desc));
+            let response = ui.allocate_rect(rect, egui::Sense::hover());
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &desc));
+            if hud.tone() == cantrip_core::surface::Tone::Alarm {
+                ctx.accesskit_node_builder(response.id, |node| {
+                    node.set_role(egui::accesskit::Role::Alert);
+                    node.set_live(egui::accesskit::Live::Assertive);
+                });
+            }
         }
         if self.popover.open {
             self.show_popover(&ctx, &snap);

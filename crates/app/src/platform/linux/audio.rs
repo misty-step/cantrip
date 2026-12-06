@@ -6,18 +6,18 @@
 //! from the tail of the growing file, read on a small thread.
 
 use cantrip_core::ports::{MicError, Recorder, Recording};
-use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use cantrip_core::{guards::InputSignal, wav::TapeWriter};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 /// pw-record's WAV header (RIFF + fmt + data chunk headers).
 pub const WAV_HEADER_BYTES: u64 = 44;
-const BYTES_PER_SEC: u64 = 32_000;
+
 /// How long a fresh pw-record may take to fail before we call it started.
 const STARTUP_PROBE: Duration = Duration::from_millis(300);
 const STOP_GRACE: Duration = Duration::from_secs(3);
@@ -122,15 +122,6 @@ pub struct PwRecord {
 }
 
 impl PwRecord {
-    /// Spawn pw-record and probe briefly for an immediate failure.
-    pub fn spawn(
-        target: Option<&str>,
-        props: Option<&str>,
-        path: &Path,
-    ) -> Result<PwRecord, MicError> {
-        PwRecord::launch(target, props, path)?.probe()
-    }
-
     /// Start pw-record without waiting; pair with [`PwRecord::probe`]. Lets
     /// two tracks start together instead of one probe apart.
     pub fn launch(
@@ -172,10 +163,6 @@ impl PwRecord {
                     if let Some(mut s) = self.child.stderr.take() {
                         let _ = s.read_to_string(&mut err);
                     }
-                    // Remove only a conclusively empty header, never audio.
-                    if std::fs::metadata(&self.path).is_ok_and(|m| m.len() <= WAV_HEADER_BYTES) {
-                        let _ = std::fs::remove_file(&self.path);
-                    }
                     return Err(classify_failure(&err));
                 }
                 Ok(None) => thread::sleep(Duration::from_millis(20)),
@@ -213,13 +200,6 @@ impl PwRecord {
             Ok(_) => Err("recorder produced no audio".into()),
             Err(e) => Err(format!("recorded audio missing: {}", e.kind())),
         }
-    }
-
-    /// Stop and delete the file (Escape).
-    pub fn cancel(self) {
-        let path = self.path.clone();
-        let _ = self.stop();
-        let _ = std::fs::remove_file(path);
     }
 }
 
@@ -271,85 +251,6 @@ pub fn classify_failure(stderr: &str) -> MicError {
 
 // ───────────────────────────── level meter ─────────────────────────────
 
-/// Background reader of a growing WAV file's newest ~50 ms.
-pub struct LevelMeter {
-    level: Arc<AtomicU32>,
-    /// Audio bytes seen so far (shared with the reader thread).
-    _bytes: Arc<std::sync::atomic::AtomicU64>,
-    stop: Arc<AtomicBool>,
-    thread: Option<JoinHandle<()>>,
-}
-
-impl LevelMeter {
-    pub fn start(path: &Path) -> LevelMeter {
-        let level = Arc::new(AtomicU32::new(0));
-        let bytes = Arc::new(std::sync::atomic::AtomicU64::new(0));
-        let stop = Arc::new(AtomicBool::new(false));
-        let (l, b, s, p) = (
-            level.clone(),
-            bytes.clone(),
-            stop.clone(),
-            path.to_path_buf(),
-        );
-        let thread = thread::spawn(move || {
-            let mut file: Option<File> = None;
-            while !s.load(Ordering::Relaxed) {
-                if file.is_none() {
-                    file = File::open(&p).ok();
-                }
-                if let Some(f) = file.as_mut() {
-                    if let Some((lvl, len)) = tail_level(f) {
-                        l.store(lvl.to_bits(), Ordering::Relaxed);
-                        b.store(len, Ordering::Relaxed);
-                    }
-                }
-                thread::sleep(Duration::from_millis(50));
-            }
-        });
-        LevelMeter {
-            level,
-            _bytes: bytes,
-            stop,
-            thread: Some(thread),
-        }
-    }
-
-    pub fn level(&self) -> f32 {
-        f32::from_bits(self.level.load(Ordering::Relaxed))
-    }
-}
-
-impl Drop for LevelMeter {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
-        }
-    }
-}
-
-/// Level of the newest 50 ms of a growing PCM16 WAV, with a perceptual gain so
-/// speech fills the meter. Returns (level, audio bytes).
-fn tail_level(f: &mut File) -> Option<(f32, u64)> {
-    let len = f.metadata().ok()?.len();
-    if len <= WAV_HEADER_BYTES {
-        return Some((0.0, 0));
-    }
-    let audio = len - WAV_HEADER_BYTES;
-    let want = (BYTES_PER_SEC / 20).min(audio) & !1;
-    let start = WAV_HEADER_BYTES + ((audio - want) & !1);
-    f.seek(SeekFrom::Start(start)).ok()?;
-    let mut buf = vec![0u8; want as usize];
-    f.read_exact(&mut buf).ok()?;
-    let samples: Vec<i16> = buf
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|c| i16::from_le_bytes(*c))
-        .collect();
-    Some((meter_level(cantrip_core::wav::rms(&samples)), audio))
-}
-
 /// Map RMS to a 0..1 meter on a dB scale (-60 dBFS → 0, -10 dBFS → 1).
 pub fn meter_level(rms: f32) -> f32 {
     if rms <= 0.0 {
@@ -388,32 +289,113 @@ impl Recorder for PipewireRecorder {
     }
 
     fn start(&self, device: Option<&str>, wav_path: &Path) -> Result<Box<dyn Recording>, MicError> {
-        let rec = PwRecord::spawn(device, None, wav_path)?;
-        let meter = LevelMeter::start(wav_path);
-        Ok(Box::new(PipewireRecording { rec, meter }))
+        let graph = pw_graph();
+        let target = device
+            .map(str::to_owned)
+            .or_else(|| graph.as_ref()?.2.clone());
+        let name = graph
+            .as_ref()
+            .and_then(|(nodes, _, _)| nodes.iter().find(|n| Some(&n.name) == target.as_ref()))
+            .map(|n| n.description.clone())
+            .or_else(|| target.clone())
+            .unwrap_or_else(|| "Default microphone".into());
+        let mut writer = TapeWriter::open(wav_path)
+            .map_err(|_| MicError::Unavailable("Cannot open tape".into()))?;
+        let signal = writer.signal.clone();
+        let mut cmd = Command::new("pw-record");
+        cmd.args([
+            "--rate",
+            "16000",
+            "--channels",
+            "1",
+            "--format",
+            "s16",
+            "--latency",
+            "20ms",
+        ]);
+        if let Some(target) = target {
+            cmd.args(["--target", &target]);
+        }
+        // '-' selects raw PCM on stdout. Reset the GUI's blocked quit signals
+        // in the child so SIGINT drains its final buffers.
+        use std::os::unix::process::CommandExt;
+        unsafe {
+            cmd.pre_exec(|| {
+                let mut mask = std::mem::zeroed();
+                libc::sigemptyset(&mut mask);
+                if libc::sigprocmask(libc::SIG_SETMASK, &mask, std::ptr::null_mut()) != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let mut child = cmd
+            .arg("-")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| MicError::Unavailable(format!("PipeWire: {}", e.kind())))?;
+        let mut pipe = child.stdout.take().unwrap();
+        let reader = thread::spawn(move || {
+            let mut buf = [0; 4096];
+            let mut carry = 0;
+            loop {
+                let n = pipe.read(&mut buf[carry..])?;
+                if n == 0 {
+                    break;
+                }
+                let len = carry + n;
+                writer.append(&buf[..len & !1])?;
+                carry = len % 2;
+                if carry > 0 {
+                    buf[0] = buf[len - 1]
+                }
+            }
+            if carry > 0 {
+                return Err(io::Error::other("Incomplete microphone sample"));
+            }
+            Ok(())
+        });
+        let rec = PwRecord {
+            child,
+            path: wav_path.into(),
+        }
+        .probe()?;
+        Ok(Box::new(PipewireRecording {
+            rec,
+            reader,
+            signal,
+            name,
+        }))
     }
 }
 
 struct PipewireRecording {
     rec: PwRecord,
-    meter: LevelMeter,
+    reader: JoinHandle<io::Result<()>>,
+    signal: Arc<Mutex<InputSignal>>,
+    name: String,
 }
-
 impl Recording for PipewireRecording {
     fn level(&self) -> f32 {
-        self.meter.level()
+        meter_level(self.signal.lock().unwrap().level)
     }
-
+    fn signal(&self) -> Option<Arc<Mutex<InputSignal>>> {
+        Some(self.signal.clone())
+    }
+    fn microphone(&self) -> &str {
+        &self.name
+    }
     fn stop(self: Box<Self>) -> Result<PathBuf, String> {
-        let PipewireRecording { rec, meter } = *self;
-        drop(meter);
-        rec.stop()
-    }
-
-    fn cancel(self: Box<Self>) {
-        let PipewireRecording { rec, meter } = *self;
-        drop(meter);
-        rec.cancel();
+        let path = self.rec.stop();
+        self.reader
+            .join()
+            .map_err(|_| "Microphone reader stopped")?
+            .map_err(|_| "Cannot write tape")?;
+        let path = path?;
+        cantrip_core::wav::repair_tape(&path).map_err(|_| "Cannot finalize tape")?;
+        Ok(path)
     }
 }
 
@@ -475,18 +457,6 @@ mod tests {
         assert_eq!(meter_level(0.0), 0.0);
         assert!(meter_level(0.001) < 0.05);
         assert!((meter_level(0.316) - 1.0).abs() < 0.01);
-    }
-
-    #[test]
-    fn tail_level_reads_newest_audio() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("a.wav");
-        let mut s = vec![0i16; 16000];
-        s.extend((0..1600).map(|i| if i % 2 == 0 { 8000 } else { -8000 }));
-        std::fs::write(&p, cantrip_core::wav::encode_pcm16(&s, 16000)).unwrap();
-        let (lvl, bytes) = tail_level(&mut File::open(&p).unwrap()).unwrap();
-        assert_eq!(bytes, 17600 * 2);
-        assert!(lvl > 0.7, "{lvl}");
     }
 }
 
@@ -571,12 +541,12 @@ pub(crate) mod live {
 
     #[test]
     #[ignore]
-    fn live_cancel_deletes_the_file() {
+    fn live_cancel_preserves_the_file() {
         let dir = tempfile::tempdir().unwrap();
         let wav = dir.path().join("c.wav");
         let r = PipewireRecorder::new().start(None, &wav).unwrap();
         thread::sleep(Duration::from_millis(400));
         r.cancel();
-        assert!(!wav.exists());
+        assert!(wav.exists());
     }
 }

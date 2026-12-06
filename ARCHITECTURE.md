@@ -51,7 +51,10 @@ crates/core/src            (no cfg(target_os) except default data paths)
   offline.rs      the fail-closed no-key / no-network gate
   delivery.rs     capture with deadline, the gate, tier 1 / tier 2, edit-delta
                   confirmation, clipboard snapshot/restore, sticky claim
-  dictation.rs    one take press → outcome, retention, Retry / Discard
+  dictation.rs    capture, cancellation, guarded delivery and re-transcription
+  dictation/      provisional words, per-window recognition and provider fallback
+  chunker.rs      bounded WAV reads and overlap stitching
+  guards.rs       dead-input watchdog and transcript quality checks
   meeting/        parts (split at silences, ≤5 min), transcript merge, note
                   rendering, crash-safe store, archive invariants 1–4, process
   staging.rs      owner-only durable private storage, dictation items
@@ -64,11 +67,12 @@ crates/app/src
   ui/             egui popover, Settings, HUD, theme (contrast-tested), gallery;
                   raster.rs renders the same HUD pill to pixels (CPU) for
                   native overlay surfaces
-  net.rs          ureq Transport (Offline vs Failed vs Timeout mapping)
+  net.rs          JSON, binary WAV and multipart HTTP transport
+  net/live.rs     Deepgram and ElevenLabs WebSocket recognition sessions
   ipc.rs          Unix-socket single-instance channel (popover/settings/toggle,
                   and hotkey-down/hotkey-up/cancel lines for user-written
                   compositor bindings)
-  cli.rs          `cantrip e2e …` headless verification over recorded audio
+  cli.rs          take history, re-transcription, deletion and headless e2e runs
   platform/mod.rs Platform bundle + Hotkeys/Tray/UiPlatform traits
   platform/linux/ X11/XWayland, AT-SPI, PipeWire, Secret Service, SNI, portals,
                   Sway IPC (sway.rs), wlr-layer-shell HUD (layer_hud.rs)
@@ -162,7 +166,18 @@ renders a `UiSnapshot` and emits `Command`s. `cfg(target_os)` appears only in
 - Staging (owner-only `0700`, durable, never a temp dir):
   `~/.local/share/cantrip/v2/` / `~/Library/Application Support/Cantrip/v2/`.
   v1 data is never read, moved or deleted.
-- The OpenRouter key lives only in the OS secret store.
+- Dictation WAVs live in `takes/<id>.wav` beside `v2/`. Both recorders flush
+  PCM16 to the tape before publishing its sample count to the live recognizer.
+  An exclusive per-take lease coordinates capture, recovery and deletion across
+  the tray and CLI. Startup repairs interrupted WAVs using their physical size.
+- Recognition reads 180-second windows with four seconds of overlap. Each
+  accepted sample interval and its text are committed to private metadata.
+  Re-Transcribe resumes unfinished work and starts a fresh pass for a delivered
+  take. The CLI writes the result to stdout. The popover copies it.
+- Startup and daily sweeps expire clean deliveries aged at least 30 days and
+  lasting at most 30 seconds. Incidents permanently protect a tape from expiry.
+- Dictation reads provider credentials from the environment or the OS secret
+  store. Settings writes the OpenRouter credential to the OS secret store.
 - Test hooks (not settings): `CANTRIP_OPENROUTER_BASE` (loopback stub),
   `CANTRIP_STAGING` and `--key-env` (`cantrip e2e` only, including
   `cantrip e2e meeting-retry`). The archive's directory flushes, `O_TMPFILE`

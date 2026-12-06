@@ -93,7 +93,7 @@ fn dictation_dirs(r: &Rig) -> usize {
 }
 
 #[test]
-fn clean_take_rewrites_inserts_and_deletes_audio() {
+fn clean_take_rewrites_inserts_and_keeps_audio() {
     let r = rig(speech("um open scrum", || {
         ok(&chat_json("Open Scry.", "stop"))
     }));
@@ -101,7 +101,7 @@ fn clean_take_rewrites_inserts_and_deletes_audio() {
     assert_eq!(r.desktop.field_text(), "Hello Open Scry.");
     assert_eq!(r.d.hud(), Hud::Inserted);
     assert_eq!(r.d.last_text().as_deref(), Some("Open Scry."));
-    assert_eq!(dictation_dirs(&r), 0, "delivered audio is deleted");
+    assert_eq!(dictation_dirs(&r), 1, "delivered audio is retained");
     let tb = &r.transport.bodies("/audio/transcriptions")[0];
     assert_eq!(tb["keyterms"], serde_json::json!(["Scry"]));
     assert_eq!(tb["provider"]["data_collection"], "deny");
@@ -158,7 +158,7 @@ fn rewrite_failures_deliver_raw_with_cleanup_skipped() {
         take(&r, cfg(Mode::Clean, true));
         assert_eq!(r.desktop.field_text(), "Hello raw words");
         assert_eq!(r.d.hud(), Hud::RawCleanupSkipped);
-        assert_eq!(dictation_dirs(&r), 0);
+        assert_eq!(dictation_dirs(&r), 1);
     }
 }
 
@@ -197,7 +197,7 @@ fn raw_fallback_on_copy_only_takes_shows_both_outcome_and_cleanup_skipped() {
         );
         assert_eq!(r.clip.text().as_deref(), Some("raw words"), "Raw copied");
         assert!(r.desktop.events().is_empty(), "copy-only: zero key events");
-        assert_eq!(dictation_dirs(&r), 0);
+        assert_eq!(dictation_dirs(&r), 1);
         // Sticky claim drop still works under the combined state.
         r.clip.external_copy("raw words", false);
         let hud = r.d.hud();
@@ -312,7 +312,13 @@ fn no_key_refuses_without_any_request_and_keeps_audio() {
         let r = rig_with(t, FakeSecrets::none(), avail);
         take(&r, cfg(Mode::Clean, true));
         assert_eq!(r.transport.total(), 0);
-        assert_eq!(r.d.hud(), Hud::NotTranscribed(fix.into()));
+        assert_eq!(
+            r.d.hud(),
+            Hud::LoudError {
+                reason: fix.into(),
+                take_id: r.d.list_takes()[0].id.clone()
+            }
+        );
         assert_eq!(staged(&r), 1);
         assert!(r
             .staging
@@ -331,7 +337,7 @@ fn no_key_with_ready_on_device_recognition_delivers_raw_on_device() {
     assert_eq!(r.transport.total(), 0);
     assert_eq!(r.desktop.field_text(), "Hello local words");
     assert_eq!(r.d.hud(), Hud::OnDevice);
-    assert_eq!(dictation_dirs(&r), 0);
+    assert_eq!(dictation_dirs(&r), 1);
 }
 
 #[test]
@@ -353,7 +359,7 @@ fn cloud_error_or_empty_keeps_audio_and_never_runs_local() {
         let r = rig_with(t, FakeSecrets::with_key(), LocalAvailability::Ready);
         take(&r, cfg(Mode::Clean, true));
         assert_eq!(r.local.checks.load(Ordering::SeqCst), 0);
-        assert!(matches!(r.d.hud(), Hud::NotTranscribed(_)));
+        assert!(matches!(r.d.hud(), Hud::LoudError { .. }));
         let items = r.staging.recoverable_dictations();
         assert_eq!(items.len(), 1);
         assert!(matches!(items[0].state, DictationState::Failed { .. }));
@@ -372,12 +378,18 @@ fn secret_store_error_is_not_no_key() {
         0,
         "never local on a keyring error"
     );
-    assert_eq!(r.d.hud(), Hud::NotTranscribed(FIX_KEY_UNREADABLE.into()));
+    assert_eq!(
+        r.d.hud(),
+        Hud::LoudError {
+            reason: FIX_KEY_UNREADABLE.into(),
+            take_id: r.d.list_takes()[0].id.clone()
+        }
+    );
     assert_eq!(staged(&r), 1);
 }
 
 #[test]
-fn escape_deletes_at_once_and_a_late_response_is_never_delivered() {
+fn escape_preserves_audio_and_a_late_response_is_never_delivered() {
     let r = rig(FakeTransport::new(|url, _| {
         if url.ends_with("/audio/transcriptions") {
             std::thread::sleep(Duration::from_millis(300));
@@ -387,7 +399,7 @@ fn escape_deletes_at_once_and_a_late_response_is_never_delivered() {
     // Escape while recording.
     r.d.start(cfg(Mode::Raw, true));
     r.d.cancel();
-    assert_eq!(dictation_dirs(&r), 0);
+    assert_eq!(dictation_dirs(&r), 1);
     assert_eq!(r.d.hud(), Hud::Hidden);
     assert!(!r.d.busy());
     // Escape while transcribing.
@@ -396,7 +408,13 @@ fn escape_deletes_at_once_and_a_late_response_is_never_delivered() {
     r.d.stop();
     std::thread::sleep(Duration::from_millis(100));
     r.d.cancel();
-    assert_eq!(dictation_dirs(&r), 0);
+    assert_eq!(dictation_dirs(&r), 2);
+    assert!(
+        r.d.list_takes()
+            .iter()
+            .all(|i| i.state == DictationState::Cancelled
+                && r.staging.dictation_audio(&i.id).exists())
+    );
     std::thread::sleep(Duration::from_millis(500));
     assert!(
         r.desktop.events().is_empty(),
@@ -408,7 +426,7 @@ fn escape_deletes_at_once_and_a_late_response_is_never_delivered() {
 }
 
 #[test]
-fn copied_and_unconfirmed_takes_delete_audio_but_not_delivered_keeps_it() {
+fn copied_and_not_delivered_takes_keep_audio() {
     let r = rig(speech("words", || panic!()));
     *r.desktop.focus.lock().unwrap() = Some(focus_b());
     take(&r, cfg(Mode::Raw, true));
@@ -419,7 +437,7 @@ fn copied_and_unconfirmed_takes_delete_audio_but_not_delivered_keeps_it() {
             ..
         }
     ));
-    assert_eq!(dictation_dirs(&r), 0);
+    assert_eq!(dictation_dirs(&r), 1);
 
     let r = rig(speech("words", || panic!()));
     *r.desktop.focus.lock().unwrap() = Some(focus_b());
@@ -449,7 +467,7 @@ fn hud_claim_drops_while_visible() {
 }
 
 #[test]
-fn retry_copies_only_and_deletes_audio_on_success() {
+fn retry_copies_only_and_keeps_audio_on_success() {
     let flaky = Arc::new(std::sync::atomic::AtomicBool::new(true));
     let f2 = flaky.clone();
     let t = FakeTransport::new(move |url, _| {
@@ -473,7 +491,7 @@ fn retry_copies_only_and_deletes_audio_on_success() {
     );
     assert_eq!(r.clip.text().as_deref(), Some("Recovered words."));
     assert_eq!(r.d.hud(), Hud::Notice(RETRY_COPIED.into()));
-    assert_eq!(dictation_dirs(&r), 0);
+    assert_eq!(dictation_dirs(&r), 1);
     assert!(r.d.copy_last());
 }
 
@@ -487,13 +505,13 @@ fn discard_deletes_a_staged_take() {
 }
 
 #[test]
-fn blocked_microphone_stages_nothing() {
+fn blocked_microphone_preserves_empty_tape() {
     let r = rig(speech("x", || panic!()));
     *r.recorder.blocked.lock().unwrap() = Some(MicError::Blocked);
     r.d.start(cfg(Mode::Raw, true));
     assert_eq!(r.d.hud(), Hud::MicrophoneBlocked);
     assert!(!r.d.busy());
-    assert_eq!(dictation_dirs(&r), 0);
+    assert_eq!(dictation_dirs(&r), 1);
 }
 
 /// The HUD shows `Listening` (and the UI is woken) before the durable staging
@@ -543,7 +561,7 @@ fn listening_is_published_before_the_staging_write() {
         std::fs::read_dir(staging.root().join("dictations"))
             .unwrap()
             .count(),
-        0
+        1
     );
 }
 
@@ -567,5 +585,44 @@ fn storage_failure_after_listening_shows_the_notice_and_stages_nothing() {
     r.d.start(cfg(Mode::Clean, true));
     assert!(r.d.recording(), "recovers once storage works");
     r.d.cancel();
-    assert_eq!(dictation_dirs(&r), 0);
+    assert_eq!(dictation_dirs(&r), 1);
+}
+
+#[test]
+fn escape_releases_a_processing_tape_for_immediate_retry_before_the_old_reply() {
+    use std::sync::{Condvar, Mutex};
+    let gate = Arc::new((Mutex::new((false, false)), Condvar::new()));
+    let old = gate.clone();
+    let r = rig(FakeTransport::new(move |_, _| {
+        let (mutex, ready) = &*old;
+        let mut state = mutex.lock().unwrap();
+        if !state.0 {
+            state.0 = true;
+            ready.notify_all();
+            let (s, _) = ready
+                .wait_timeout_while(state, Duration::from_secs(5), |s| !s.1)
+                .unwrap();
+            assert!(s.1);
+            return ok(&transcript_json("obsolete reply"));
+        }
+        ok(&transcript_json("requested retry"))
+    }));
+    r.d.start(cfg(Mode::Raw, false));
+    r.d.stop();
+    let (mutex, ready) = &*gate;
+    let (s, _) = ready
+        .wait_timeout_while(mutex.lock().unwrap(), Duration::from_secs(2), |s| !s.0)
+        .unwrap();
+    assert!(s.0);
+    drop(s);
+    r.d.cancel();
+    let id = r.d.list_takes()[0].id.clone();
+    r.d.retranscribe_take(&id, None).unwrap();
+    assert!(r.d.wait_idle(Duration::from_secs(2)));
+    mutex.lock().unwrap().1 = true;
+    ready.notify_all();
+    assert_eq!(r.d.last_text().as_deref(), Some("requested retry"));
+    assert_eq!(r.desktop.inserts() + r.desktop.pastes(), 0);
+    assert_eq!(r.d.list_takes()[0].state, DictationState::Delivered);
+    assert!(r.staging.dictation_audio(&id).is_file());
 }

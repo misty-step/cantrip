@@ -159,7 +159,13 @@ fn hold_to_talk_through_the_shortcut_inserts_the_rewrite() {
     assert_eq!(r.app.snapshot().hud, Hud::Inserted);
     assert!(r.desktop.field_text().contains("Open Scry and search."));
     assert!(r.app.snapshot().has_last_dictation);
-    assert!(r.app.snapshot().recovery.is_none());
+    assert!(r
+        .app
+        .snapshot()
+        .recovery
+        .unwrap()
+        .text
+        .ends_with("delivered"));
 }
 
 #[test]
@@ -178,7 +184,7 @@ fn tap_starts_and_the_next_press_stops() {
 }
 
 #[test]
-fn escape_while_transcribing_discards_the_take() {
+fn escape_while_transcribing_preserves_the_take() {
     let t = FakeTransport::new(|url, _| {
         std::thread::sleep(Duration::from_millis(400));
         if url.ends_with("/audio/transcriptions") {
@@ -198,7 +204,13 @@ fn escape_while_transcribing_discards_the_take() {
     idle(&r);
     std::thread::sleep(Duration::from_millis(600));
     assert_eq!(r.desktop.inserts() + r.desktop.pastes(), 0);
-    assert!(r.app.snapshot().recovery.is_none());
+    assert!(r
+        .app
+        .snapshot()
+        .recovery
+        .unwrap()
+        .text
+        .ends_with("cancelled"));
     assert_eq!(r.app.snapshot().hud, Hud::Hidden);
     assert!(!r.app.wants_escape());
 }
@@ -218,10 +230,10 @@ fn failed_take_shows_one_recovery_row_and_confirmed_discard_clears_it() {
         .snapshot()
         .recovery
         .expect("staged item shows the row");
-    assert!(row.text.starts_with("⚠ Dictation ") && row.text.ends_with(" failed"));
+    assert!(row.text.starts_with("Dictation ") && row.text.ends_with(" failed"));
     assert_eq!(
         row.actions,
-        vec![RecoveryAction::Retry, RecoveryAction::Discard]
+        vec![RecoveryAction::Retranscribe, RecoveryAction::Discard]
     );
     r.app.send(Command::Recovery {
         item_id: row.item_id,
@@ -232,7 +244,7 @@ fn failed_take_shows_one_recovery_row_and_confirmed_discard_clears_it() {
 }
 
 #[test]
-fn retry_from_the_row_copies_and_clears_the_item() {
+fn retry_from_the_row_copies_and_retains_the_item() {
     let fail = Arc::new(AtomicBool::new(true));
     let f = fail.clone();
     let t = FakeTransport::new(move |url, _| {
@@ -255,7 +267,13 @@ fn retry_from_the_row_copies_and_clears_the_item() {
         action: RecoveryAction::Retry,
     });
     idle(&r);
-    assert!(r.app.snapshot().recovery.is_none());
+    assert!(r
+        .app
+        .snapshot()
+        .recovery
+        .unwrap()
+        .text
+        .ends_with("delivered"));
     assert_eq!(
         r.desktop.inserts() + r.desktop.pastes(),
         0,

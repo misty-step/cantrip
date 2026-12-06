@@ -35,6 +35,49 @@ use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+pub fn takes(args: &[String]) -> anyhow::Result<()> {
+    use cantrip_core::{speech::Provider, staging::DictationState};
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    let staging = Staging::open_default()?;
+    const USAGE:&str="usage: cantrip takes list | retranscribe <id> [--provider deepgram|openrouter|elevenlabs] | delete <id>";
+    match args.as_slice() {
+        ["list"] => {
+            for item in staging.list_takes() {
+                let seconds = staging.duration_secs(&item.id);
+                println!(
+                    "{}\t{}\t{}s\t{}",
+                    item.id,
+                    item.started_unix,
+                    seconds,
+                    item.state.label()
+                );
+            }
+        }
+        ["delete", id] => staging.delete_take(id)?,
+        ["retranscribe", id] | ["retranscribe", id, "--provider", _] => {
+            let provider = args
+                .get(3)
+                .map(|name| {
+                    Provider::ALL
+                        .into_iter()
+                        .find(|p| p.name() == *name)
+                        .ok_or_else(|| anyhow::anyhow!("unknown speech provider"))
+                })
+                .transpose()?;
+            let dictation = Dictation::new(platform::recovery_deps(staging.clone()));
+            dictation.retranscribe_to(id, provider, Box::new(std::io::stdout()))?;
+            while !dictation.wait_idle(Duration::from_secs(1)) {}
+            match staging.dictation(id).map(|d| d.state) {
+                Some(DictationState::Delivered) => (),
+                Some(DictationState::Failed { reason }) => anyhow::bail!("{reason}"),
+                _ => anyhow::bail!("Could not deliver recovered transcript"),
+            }
+        }
+        _ => anyhow::bail!(USAGE),
+    }
+    Ok(())
+}
+
 pub fn run(args: &[String]) -> anyhow::Result<()> {
     match args.first().map(String::as_str) {
         Some("dictate") => dictate(&args[1..]),
@@ -251,7 +294,6 @@ impl SecretStore for EnvKey {
 struct FileRecorder(PathBuf);
 
 struct FileRecording {
-    source: PathBuf,
     dest: PathBuf,
 }
 
@@ -263,8 +305,17 @@ impl Recorder for FileRecorder {
         if !self.0.is_file() {
             return Err(MicError::Unavailable("no such WAV".into()));
         }
+        let copy = || -> std::io::Result<()> {
+            let mut source = std::fs::File::open(&self.0)?;
+            let mut dest = std::fs::OpenOptions::new()
+                .write(true)
+                .truncate(true)
+                .open(wav_path)?;
+            std::io::copy(&mut source, &mut dest)?;
+            dest.sync_all()
+        };
+        copy().map_err(|_| MicError::Unavailable("Cannot stage injected WAV".into()))?;
         Ok(Box::new(FileRecording {
-            source: self.0.clone(),
             dest: wav_path.to_path_buf(),
         }))
     }
@@ -275,11 +326,8 @@ impl Recording for FileRecording {
         0.0
     }
     fn stop(self: Box<Self>) -> Result<PathBuf, String> {
-        std::fs::copy(&self.source, &self.dest).map_err(|e| e.to_string())?;
+        cantrip_core::wav::repair_tape(&self.dest).map_err(|e| e.to_string())?;
         Ok(self.dest)
-    }
-    fn cancel(self: Box<Self>) {
-        let _ = std::fs::remove_file(&self.dest);
     }
 }
 

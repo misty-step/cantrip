@@ -13,6 +13,7 @@ pub const WIDTH: f32 = 288.0;
 #[derive(Default, Debug)]
 pub struct PopoverState {
     /// Item id whose Discard… is awaiting confirmation.
+    selected: Option<String>,
     pub confirm_discard: Option<String>,
 }
 
@@ -120,6 +121,29 @@ pub fn show(ui: &mut Ui, p: &Palette, snap: &UiSnapshot, st: &mut PopoverState) 
     // (8) Contextual recovery row — only while an item is staged.
     if let Some(row) = &snap.recovery {
         widgets::hairline(ui, p);
+        let row = if snap.other_takes.is_empty() {
+            row
+        } else {
+            let rows = std::iter::once(row).chain(&snap.other_takes);
+            let current = rows
+                .clone()
+                .find(|r| Some(&r.item_id) == st.selected.as_ref())
+                .unwrap_or(row);
+            egui::ComboBox::from_id_salt("retained-takes")
+                .selected_text(&current.text)
+                .show_ui(ui, |ui| {
+                    for take in rows {
+                        if ui.selectable_label(take == current, &take.text).clicked() {
+                            st.selected = Some(take.item_id.clone());
+                            st.confirm_discard = None;
+                        }
+                    }
+                });
+            std::iter::once(row)
+                .chain(&snap.other_takes)
+                .find(|r| Some(&r.item_id) == st.selected.as_ref())
+                .unwrap_or(row)
+        };
         if st.confirm_discard.as_deref() == Some(row.item_id.as_str()) {
             ui.horizontal(|ui| {
                 ui.add_space(10.0);
@@ -147,15 +171,19 @@ pub fn show(ui: &mut Ui, p: &Palette, snap: &UiSnapshot, st: &mut PopoverState) 
                 });
             });
         } else {
-            // Text on its own line (wraps), actions right-aligned beneath.
-            ui.horizontal(|ui| {
-                ui.add_space(10.0);
-                let (r, _) = ui.allocate_exact_size(Vec2::new(14.0, 18.0), Sense::hover());
-                widgets::warning(ui, r.center(), 13.0, p.amber, p.bg);
-                let text = row.text.trim_start_matches('⚠').trim_start();
-                ui.add(egui::Label::new(egui::RichText::new(text)).wrap())
-                    .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &row.text));
-            });
+            if snap.other_takes.is_empty() {
+                // Text on its own line (wraps), actions right-aligned beneath.
+                ui.horizontal(|ui| {
+                    ui.add_space(10.0);
+                    let (r, _) = ui.allocate_exact_size(Vec2::new(14.0, 18.0), Sense::hover());
+                    widgets::warning(ui, r.center(), 13.0, p.amber, p.bg);
+                    let text = row.text.trim_start_matches('⚠').trim_start();
+                    ui.add(egui::Label::new(egui::RichText::new(text)).wrap())
+                        .widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::Label, true, &row.text)
+                        });
+                });
+            }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -272,7 +300,7 @@ mod tests {
     #[test]
     fn recovery_row_adds_only_its_actions() {
         let names = controls(&fixture()).into_iter().map(|(_, n)| n).collect();
-        assert_eq!(sorted(names), expected(&["Retry", "Discard…"]));
+        assert_eq!(sorted(names), expected(&["Re-Transcribe", "Discard…"]));
     }
 
     #[test]
