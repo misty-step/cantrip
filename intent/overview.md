@@ -7,6 +7,8 @@ Cantrip is nuclear-reactor speech-to-text for macOS and Linux. A person holds
 the shortcut, speaks, and gets text in the field where they started. A meeting
 produces a Markdown note with decisions, actions and a timestamped transcript.
 
+The shortcut checks readiness before the microphone opens. With zero ready engines it opens Engine & Models. During capture the HUD sits at top center, 14 points below the usable screen edge. Recent Takes provides recovery and copying from Settings.
+
 “If a user has a problem with your application, it is your fault — the failure
 case should not be possible.” Losing captured speech is architecturally
 impossible. The microphone writes to a local tape first. Every transcript,

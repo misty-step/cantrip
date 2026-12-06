@@ -293,6 +293,19 @@ pub fn spinner(ui: &Ui, c: Pos2, r: f32, color: Color32) {
 }
 
 /// Hairline horizontal separator spanning the available width.
+pub fn section(ui: &mut Ui, p: &Palette, title: &str, body: impl FnOnce(&mut Ui)) {
+    ui.label(egui::RichText::new(title).size(18.).strong().color(p.text));
+    egui::Frame::new()
+        .fill(p.control)
+        .stroke(Stroke::new(1., p.hairline))
+        .corner_radius(10)
+        .inner_margin(14)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            body(ui);
+        });
+}
+
 pub fn hairline(ui: &mut Ui, p: &Palette) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 9.0), Sense::hover());
     ui.painter().hline(

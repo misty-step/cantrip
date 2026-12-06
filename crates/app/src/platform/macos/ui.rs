@@ -20,9 +20,6 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSURL};
 use std::path::{Path, PathBuf};
 
-/// Distance of the HUD's bottom edge above the Dock / screen bottom, points.
-const HUD_MARGIN: f64 = 72.0;
-
 pub struct MacUi;
 
 impl MacUi {
@@ -102,7 +99,7 @@ impl UiPlatform for MacUi {
         // Hidden = parked off-screen by the UI; never ordered out (see trait).
     }
 
-    fn hud_anchor(&self) -> Option<(f32, f32)> {
+    fn hud_anchor(&self, top: bool, height: f32, _scale: f32) -> Option<(f32, f32)> {
         let mtm = MainThreadMarker::new()?;
         let screens = NSScreen::screens(mtm);
         let primary = screens.iter().next()?;
@@ -123,11 +120,10 @@ impl UiPlatform for MacUi {
         let (x, y) = logic::hud_anchor_from_visible_frame(
             primary_h,
             (v.origin.x, v.origin.y, v.size.width, v.size.height),
-            HUD_MARGIN,
+            top,
+            height as f64,
         );
-        // Points → physical pixels (the trait's unit).
-        let scale = screen.backingScaleFactor() as f32;
-        Some((x * scale, y * scale))
+        Some((x, y))
     }
 
     fn prefers_dark(&self) -> bool {

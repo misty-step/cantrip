@@ -1,6 +1,4 @@
-//! The persisted user choices: the six Settings-pane values (the OpenRouter key
-//! lives only in the OS secret store, never here) plus the popover's Mode and
-//! Post-Processing switch. Nothing else is configurable.
+//! Persisted user choices. Credentials are resolved separately.
 
 use crate::shortcut::Chord;
 use crate::speech::Mode;
@@ -9,9 +7,42 @@ use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HudPosition {
+    #[default]
+    TopCenter,
+    BottomCenter,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TranscriptionProvider {
+    #[default]
+    Auto,
+    Deepgram,
+    ElevenLabs,
+    OpenRouter,
+    Local,
+}
+
+impl TranscriptionProvider {
+    pub fn cloud(self) -> Option<crate::speech::Provider> {
+        use crate::speech::Provider;
+        match self {
+            Self::Deepgram => Some(Provider::Deepgram),
+            Self::ElevenLabs => Some(Provider::ElevenLabs),
+            Self::OpenRouter => Some(Provider::OpenRouter),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    pub transcription_provider: TranscriptionProvider,
+    pub transcription_model: String,
+    pub post_processing_model: String,
+    pub hud_position: HudPosition,
     /// Settings (1): the one global shortcut.
     pub shortcut: Chord,
     /// Settings (2): `None` = system default input.
@@ -31,6 +62,10 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            transcription_provider: TranscriptionProvider::Auto,
+            transcription_model: "nova-3".into(),
+            post_processing_model: crate::speech::REWRITE_MODEL.into(),
+            hud_position: HudPosition::TopCenter,
             shortcut: Chord::platform_default(),
             microphone: None,
             vocabulary: vocabulary::seed(),
@@ -134,4 +169,17 @@ mod tests {
         std::fs::write(&path, b"{not json").unwrap();
         assert!(Settings::load(&path).is_err());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn legacy_settings_keep_user_choices_and_receive_engine_defaults() {
+    let settings: Settings =
+        serde_json::from_str(r#"{"mode":"Elevated","microphone":"usb"}"#).unwrap();
+    assert_eq!(settings.mode, Mode::Elevated);
+    assert_eq!(settings.microphone.as_deref(), Some("usb"));
+    assert_eq!(settings.transcription_provider, TranscriptionProvider::Auto);
+    assert_eq!(settings.transcription_model, "nova-3");
+    assert_eq!(settings.hud_position, HudPosition::TopCenter);
+    assert_eq!(settings.post_processing_model, crate::speech::REWRITE_MODEL);
 }

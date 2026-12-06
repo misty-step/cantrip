@@ -23,7 +23,7 @@ leaves open, and exactly what has and has not been verified.
 - **Native UI per OS (AppKit + GTK4/Qt) over a shared core** gives the best
   platform fidelity, but doubles every UI change, splits screenshots and tests,
   and GTK4 cannot make a non-activating overlay on Wayland anyway. The closed
-  surface (7 + 1 + 6 controls and one pill) is small enough that one renderer
+  surface (popover, single-pane Settings and one HUD pill) is small enough that one renderer
   drawn with system fonts and OS-matched palettes reads as native. If a
   platform later demands it, the UI is a pure view over `app::Control`, so a
   native client can replace it without touching policy.
@@ -59,7 +59,7 @@ crates/core/src            (no cfg(target_os) except default data paths)
                   rendering, crash-safe store, archive invariants 1–4, process
   staging.rs      owner-only durable private storage, dictation items
   surface.rs      the closed control surface and every HUD text
-  settings.rs     the six Settings values + Mode + Post-Processing
+  settings.rs     persisted engine, placement, capture and editing choices
   app.rs          AppCore: commands in, UiSnapshot out (implements Control)
 
 crates/app/src
@@ -176,8 +176,9 @@ renders a `UiSnapshot` and emits `Command`s. `cfg(target_os)` appears only in
   take. The CLI writes the result to stdout. The popover copies it.
 - Startup and daily sweeps expire clean deliveries aged at least 30 days and
   lasting at most 30 seconds. Incidents permanently protect a tape from expiry.
-- Dictation reads provider credentials from the environment or the OS secret
-  store. Settings writes the OpenRouter credential to the OS secret store.
+- Provider credentials resolve from environment, OS secret store, then owner-only
+  `v2/credentials.json`. A fixed public audio fixture probes cloud recognition before capture.
+  The current take retains its ordered readiness snapshot throughout processing.
 - Test hooks (not settings): `CANTRIP_OPENROUTER_BASE` (loopback stub),
   `CANTRIP_STAGING` and `--key-env` (`cantrip e2e` only, including
   `cantrip e2e meeting-retry`). The archive's directory flushes, `O_TMPFILE`

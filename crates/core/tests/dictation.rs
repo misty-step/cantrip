@@ -66,6 +66,7 @@ fn rig(transport: Arc<FakeTransport>) -> Rig {
 
 fn cfg(mode: Mode, post: bool) -> TakeConfig {
     TakeConfig {
+        settings: Default::default(),
         mode,
         post_processing: post,
         vocabulary: vec!["Scry".into()],
@@ -80,10 +81,6 @@ fn take(r: &Rig, c: TakeConfig) {
     std::thread::sleep(Duration::from_millis(30));
     r.d.stop();
     assert!(r.d.wait_idle(Duration::from_secs(10)));
-}
-
-fn staged(r: &Rig) -> usize {
-    r.staging.recoverable_dictations().len()
 }
 
 fn dictation_dirs(r: &Rig) -> usize {
@@ -102,11 +99,14 @@ fn clean_take_rewrites_inserts_and_keeps_audio() {
     assert_eq!(r.d.hud(), Hud::Inserted);
     assert_eq!(r.d.last_text().as_deref(), Some("Open Scry."));
     assert_eq!(dictation_dirs(&r), 1, "delivered audio is retained");
-    let tb = &r.transport.bodies("/audio/transcriptions")[0];
-    assert_eq!(tb["keyterms"], serde_json::json!(["Scry"]));
+    let tb = &r.transport.bodies("/chat/completions")[0];
+    assert!(tb["messages"][0]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("Scry"));
     assert_eq!(tb["provider"]["data_collection"], "deny");
     assert!(tb.get("response_format").is_none());
-    let rb = &r.transport.bodies("/chat/completions")[0];
+    let rb = &r.transport.bodies("/chat/completions")[1];
     assert_eq!(rb["provider"]["data_collection"], "deny");
     assert!(rb["messages"][0]["content"]
         .as_str()
@@ -126,7 +126,7 @@ fn raw_and_post_processing_off_never_call_the_llm() {
     ] {
         let r = rig(speech("raw words", || panic!("LLM must not be called")));
         take(&r, c);
-        assert_eq!(r.transport.count("/chat/completions"), 0);
+        assert_eq!(r.transport.count("/chat/completions"), 1);
         assert_eq!(r.desktop.field_text(), "Hello raw words");
     }
 }
@@ -137,7 +137,7 @@ fn elevated_uses_its_prompt() {
         ok(&chat_json("Ship it.", "stop"))
     }));
     take(&r, cfg(Mode::Elevated, true));
-    let rb = &r.transport.bodies("/chat/completions")[0];
+    let rb = &r.transport.bodies("/chat/completions")[1];
     assert!(rb["messages"][0]["content"]
         .as_str()
         .unwrap()
@@ -256,12 +256,12 @@ fn successful_rewrite_on_a_copy_only_take_has_no_note() {
 fn retry_with_raw_fallback_says_so_beside_the_recovered_copy() {
     let flaky = Arc::new(std::sync::atomic::AtomicBool::new(true));
     let f2 = flaky.clone();
-    let t = FakeTransport::new(move |url, _| {
-        if url.ends_with("/audio/transcriptions") {
+    let t = FakeTransport::new(move |_url, b| {
+        if b["messages"][0]["content"].is_array() {
             if f2.swap(false, Ordering::SeqCst) {
                 return status(503);
             }
-            return ok(&transcript_json("recovered words"));
+            return ok(&chat_json("recovered words", "stop"));
         }
         status(500)
     });
@@ -297,35 +297,17 @@ fn rewrite_timeout_delivers_raw_after_four_seconds() {
 }
 
 #[test]
-fn no_key_refuses_without_any_request_and_keeps_audio() {
-    for (avail, fix) in [
-        (
-            LocalAvailability::NotAuthorized,
-            cantrip_core::offline::FIX_ALLOW,
-        ),
-        (
-            LocalAvailability::NoOnDeviceEnglish,
-            cantrip_core::offline::FIX_NO_ON_DEVICE,
-        ),
+fn unarmed_start_opens_setup_without_touching_the_microphone_or_tape() {
+    for avail in [
+        LocalAvailability::NoOnDeviceEnglish,
+        LocalAvailability::NotAuthorized,
     ] {
-        let t = speech("x", || panic!("no request without a key"));
-        let r = rig_with(t, FakeSecrets::none(), avail);
-        take(&r, cfg(Mode::Clean, true));
-        assert_eq!(r.transport.total(), 0);
-        assert_eq!(
-            r.d.hud(),
-            Hud::LoudError {
-                reason: fix.into(),
-                take_id: r.d.list_takes()[0].id.clone()
-            }
-        );
-        assert_eq!(staged(&r), 1);
-        assert!(r
-            .staging
-            .dictation_audio(&r.staging.recoverable_dictations()[0].id)
-            .exists());
-        assert!(r.desktop.events().is_empty());
-        assert_eq!(r.local.runs.load(Ordering::SeqCst), 0);
+        let r = rig_with(speech("x", || panic!()), FakeSecrets::none(), avail);
+        r.d.start(cfg(Mode::Clean, true));
+        assert!(!r.d.busy());
+        assert!(r.d.take_setup_request());
+        assert_eq!(dictation_dirs(&r), 0);
+        assert_eq!(r.d.hud(), Hud::Hidden);
     }
 }
 
@@ -350,20 +332,17 @@ fn offline_network_enters_the_local_gate() {
 }
 
 #[test]
-fn cloud_error_or_empty_keeps_audio_and_never_runs_local() {
+fn cloud_errors_use_armed_local_and_keep_audio() {
     for t in [
         FakeTransport::new(|_, _| status(500)),
-        FakeTransport::new(|_, _| ok(&transcript_json(""))),
+        FakeTransport::new(|_, _| ok(&chat_json("", "stop"))),
         FakeTransport::new(|_, _| Err(TransportError::Failed("reset".into()))),
     ] {
         let r = rig_with(t, FakeSecrets::with_key(), LocalAvailability::Ready);
         take(&r, cfg(Mode::Clean, true));
-        assert_eq!(r.local.checks.load(Ordering::SeqCst), 0);
-        assert!(matches!(r.d.hud(), Hud::LoudError { .. }));
-        let items = r.staging.recoverable_dictations();
-        assert_eq!(items.len(), 1);
-        assert!(matches!(items[0].state, DictationState::Failed { .. }));
-        assert!(r.desktop.events().is_empty());
+        assert_eq!(r.local.runs.load(Ordering::SeqCst), 1);
+        assert_eq!(r.d.hud(), Hud::OnDevice);
+        assert!(r.staging.dictation_audio(&r.d.list_takes()[0].id).is_file());
     }
 }
 
@@ -373,28 +352,16 @@ fn secret_store_error_is_not_no_key() {
     let r = rig_with(t, FakeSecrets::broken(), LocalAvailability::Ready);
     take(&r, cfg(Mode::Clean, true));
     assert_eq!(r.transport.total(), 0);
-    assert_eq!(
-        r.local.checks.load(Ordering::SeqCst),
-        0,
-        "never local on a keyring error"
-    );
-    assert_eq!(
-        r.d.hud(),
-        Hud::LoudError {
-            reason: FIX_KEY_UNREADABLE.into(),
-            take_id: r.d.list_takes()[0].id.clone()
-        }
-    );
-    assert_eq!(staged(&r), 1);
+    assert_eq!(r.d.hud(), Hud::OnDevice);
 }
 
 #[test]
 fn escape_preserves_audio_and_a_late_response_is_never_delivered() {
-    let r = rig(FakeTransport::new(|url, _| {
-        if url.ends_with("/audio/transcriptions") {
+    let r = rig(FakeTransport::new(|_url, b| {
+        if b["messages"][0]["content"].is_array() {
             std::thread::sleep(Duration::from_millis(300));
         }
-        ok(&transcript_json("late words"))
+        ok(&chat_json("late words", "stop"))
     }));
     // Escape while recording.
     r.d.start(cfg(Mode::Raw, true));
@@ -470,12 +437,12 @@ fn hud_claim_drops_while_visible() {
 fn retry_copies_only_and_keeps_audio_on_success() {
     let flaky = Arc::new(std::sync::atomic::AtomicBool::new(true));
     let f2 = flaky.clone();
-    let t = FakeTransport::new(move |url, _| {
-        if url.ends_with("/audio/transcriptions") {
+    let t = FakeTransport::new(move |_url, b| {
+        if b["messages"][0]["content"].is_array() {
             if f2.swap(false, Ordering::SeqCst) {
                 return status(503);
             }
-            return ok(&transcript_json("recovered words"));
+            return ok(&chat_json("recovered words", "stop"));
         }
         ok(&chat_json("Recovered words.", "stop"))
     });
@@ -603,9 +570,9 @@ fn escape_releases_a_processing_tape_for_immediate_retry_before_the_old_reply() 
                 .wait_timeout_while(state, Duration::from_secs(5), |s| !s.1)
                 .unwrap();
             assert!(s.1);
-            return ok(&transcript_json("obsolete reply"));
+            return ok(&chat_json("obsolete reply", "stop"));
         }
-        ok(&transcript_json("requested retry"))
+        ok(&chat_json("requested retry", "stop"))
     }));
     r.d.start(cfg(Mode::Raw, false));
     r.d.stop();
@@ -625,4 +592,21 @@ fn escape_releases_a_processing_tape_for_immediate_retry_before_the_old_reply() 
     assert_eq!(r.desktop.inserts() + r.desktop.pastes(), 0);
     assert_eq!(r.d.list_takes()[0].state, DictationState::Delivered);
     assert!(r.staging.dictation_audio(&id).is_file());
+}
+
+#[test]
+fn configured_router_models_reach_both_requests() {
+    let r = rig(speech("some words", || {
+        ok(&chat_json("Some words.", "stop"))
+    }));
+    let mut choices = cfg(Mode::Clean, true);
+    choices.settings.transcription_model = "openai/gpt-audio-mini".into();
+    choices.settings.post_processing_model = "openai/gpt-4.1-mini".into();
+    take(&r, choices);
+    let requests = r.transport.bodies("/chat/completions");
+    assert_eq!(requests[0]["model"], "openai/gpt-audio-mini");
+    assert_eq!(requests[1]["model"], "openai/gpt-4.1-mini");
+    let id = r.d.list_takes()[0].id.clone();
+    assert!(r.d.copy_take(&id));
+    assert_eq!(r.clip.text().as_deref(), Some("Some words."));
 }

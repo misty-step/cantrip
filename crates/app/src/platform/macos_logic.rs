@@ -327,16 +327,24 @@ pub fn cocoa_to_top_left(primary_height: f64, x: f64, y: f64) -> (f64, f64) {
     (x, primary_height - y)
 }
 
-/// HUD anchor: bottom-centre of a visible frame given in Cocoa coordinates
-/// (x, y, w, h), converted to top-left logical coordinates, lifted by
-/// `margin` points from the bottom edge.
+/// Horizontal centre and HUD top edge in global top-left logical coordinates.
 pub fn hud_anchor_from_visible_frame(
     primary_height: f64,
     frame: (f64, f64, f64, f64),
-    margin: f64,
+    top: bool,
+    height: f64,
 ) -> (f32, f32) {
-    let (x, y, w, _h) = frame;
-    let (tx, ty) = cocoa_to_top_left(primary_height, x + w / 2.0, y + margin);
+    let (x, y, w, h) = frame;
+    let margin = 14.0_f64.min((h - height).max(0.0));
+    let (tx, ty) = cocoa_to_top_left(
+        primary_height,
+        x + w / 2.0,
+        if top {
+            y + h - margin
+        } else {
+            y + height.min(h) + margin
+        },
+    );
     (tx as f32, ty as f32)
 }
 
@@ -520,8 +528,20 @@ mod tests {
     fn geometry_converts_cocoa_to_top_left() {
         assert_eq!(cocoa_to_top_left(900.0, 10.0, 100.0), (10.0, 800.0));
         // Visible frame above an 80-pt dock on a 1440×900 primary screen.
-        let a = hud_anchor_from_visible_frame(900.0, (0.0, 80.0, 1440.0, 795.0), 24.0);
-        assert_eq!(a, (720.0, 796.0));
+        let a = hud_anchor_from_visible_frame(900.0, (0.0, 80.0, 1440.0, 795.0), true, 46.0);
+        assert_eq!(a, (720.0, 39.0));
+        assert_eq!(
+            hud_anchor_from_visible_frame(900., (-1920., 900., 1920., 1040.), true, 46.),
+            (-960., -1026.)
+        );
+        assert_eq!(
+            hud_anchor_from_visible_frame(900., (0., 0., 120., 48.), true, 46.),
+            (60., 854.)
+        );
+        assert_eq!(
+            hud_anchor_from_visible_frame(900., (0., 80., 1440., 795.), false, 46.),
+            (720., 760.)
+        );
         assert!(frame_contains((0.0, 0.0, 10.0, 10.0), 5.0, 5.0));
         assert!(!frame_contains((0.0, 0.0, 10.0, 10.0), 11.0, 5.0));
     }

@@ -12,15 +12,19 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        content = body.get("messages", [{}])[0].get("content")
+        audio = isinstance(content, list) and any(p.get("type") == "input_audio" for p in content)
         rec = {"path": self.path, "model": body.get("model"), "provider": body.get("provider"),
                "keyterms": body.get("keyterms"), "language": body.get("language"),
                "reasoning": body.get("reasoning"), "max_tokens": body.get("max_tokens"),
-               "has_audio": "input_audio" in body, "auth_bearer": self.headers.get("Authorization", "").startswith("Bearer ")}
+               "has_audio": audio, "auth_bearer": self.headers.get("Authorization", "").startswith("Bearer ")}
         with open(log, "a") as f: f.write(json.dumps(rec) + "\n")
-        if self.path.endswith("/audio/transcriptions"):
+        if audio:
             if scenario == "stt500": return self.reply(500, {"error": {"message": "upstream"}})
-            if scenario == "sttempty": return self.reply(200, {"text": "  "})
-            return self.reply(200, {"text": "send it to ana on monday wait no actually tuesday"})
+            words = "" if scenario == "sttempty" else "send it to ana on monday wait no actually tuesday"
+            if body.get("response_format"):
+                words = json.dumps({"text": words, "segments": []})
+            return self.reply(200, {"choices": [{"finish_reason": "stop", "message": {"content": words}}]})
         if scenario == "llm500": return self.reply(500, {"error": {"message": "x"}})
         if scenario == "llmempty": return self.reply(200, {"choices": [{"finish_reason": "stop", "message": {"content": ""}}]})
         if scenario == "llmlength": return self.reply(200, {"choices": [{"finish_reason": "length", "message": {"content": "Send it to"}}]})

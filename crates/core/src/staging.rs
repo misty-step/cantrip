@@ -116,6 +116,8 @@ pub struct DictationItem {
     pub state: DictationState,
     #[serde(default)]
     pub incident: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub final_text: Option<String>,
     #[serde(default)]
     pub chunks: Vec<crate::chunker::AcceptedChunk>,
 }
@@ -277,6 +279,7 @@ impl Staging {
             id: id.into(),
             started_unix,
             state: DictationState::Recording,
+            final_text: None,
             incident: false,
             chunks: Vec::new(),
         };
@@ -326,6 +329,7 @@ impl Staging {
         if matches!(item.state, DictationState::Delivered) {
             item.chunks.clear();
         }
+        item.final_text = None;
         item.state = DictationState::Processing;
         self.write_item(&item)?;
         Ok(item)
@@ -333,11 +337,22 @@ impl Staging {
 
     /// Durably record a new state.
     pub fn set_dictation_state(&self, id: &str, state: DictationState) -> io::Result<()> {
+        self.finish_dictation(id, state, None)
+    }
+    pub(crate) fn finish_dictation(
+        &self,
+        id: &str,
+        state: DictationState,
+        text: Option<&str>,
+    ) -> io::Result<()> {
         let mut item = self.read_item(id)?;
         item.incident |= !matches!(
             state,
             DictationState::Delivered | DictationState::Recording | DictationState::Processing
         );
+        if let Some(text) = text {
+            item.final_text = Some(text.into())
+        }
         item.state = state;
         self.write_item(&item)
     }

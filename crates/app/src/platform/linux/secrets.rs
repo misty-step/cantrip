@@ -19,15 +19,14 @@ const SERVICE_PATH: &str = "/org/freedesktop/secrets";
 const IFACE_SERVICE: &str = "org.freedesktop.Secret.Service";
 const IFACE_COLLECTION: &str = "org.freedesktop.Secret.Collection";
 const IFACE_ITEM: &str = "org.freedesktop.Secret.Item";
-const IFACE_PROMPT: &str = "org.freedesktop.Secret.Prompt";
 const CALL_TIMEOUT: Duration = Duration::from_secs(5);
-/// An unlock prompt waits for a person typing a password, but not forever.
-const PROMPT_TIMEOUT: Duration = Duration::from_secs(120);
-
 /// Attributes identifying Cantrip's one item.
 pub fn attributes() -> HashMap<String, String> {
     HashMap::from([
-        ("application".to_string(), "cantrip".to_string()),
+        (
+            "application".to_string(),
+            "io.mistystep.cantrip".to_string(),
+        ),
         ("key".to_string(), "openrouter".to_string()),
     ])
 }
@@ -88,39 +87,33 @@ impl<'c> Session<'c> {
         if &*prompt == "/" {
             return Ok(());
         }
-        let pending = dbus_util::subscribe(self.conn, &prompt, IFACE_PROMPT, "Completed")
-            .map_err(|e| unavailable("prompt", e))?;
-        self.conn
-            .with_proxy(SERVICE, prompt.clone(), CALL_TIMEOUT)
-            .method_call::<(), _, _, _>(IFACE_PROMPT, "Prompt", ("",))
-            .map_err(|e| unavailable("prompt", e))?;
-        let msg = pending
-            .wait(PROMPT_TIMEOUT)
-            .ok_or_else(|| SecretError::Unavailable("Secret store prompt timed out".into()))?;
-        let dismissed: bool = msg.read1().unwrap_or(true);
-        if dismissed {
-            Err(SecretError::Unavailable(
-                "Secret store unlock was dismissed".into(),
-            ))
-        } else {
-            Ok(())
-        }
+        Err(SecretError::Unavailable(
+            "Secret store requires an unlock prompt".into(),
+        ))
     }
 
-    fn find(&self, account: &str) -> Result<Vec<Path<'static>>, SecretError> {
+    fn find_in(&self, account: &str, application: &str) -> Result<Vec<Path<'static>>, SecretError> {
         let mut attrs = attributes();
         attrs.insert("key".into(), account.into());
-        let (mut unlocked, locked): (Vec<Path<'static>>, Vec<Path<'static>>) = self
+        attrs.insert("application".into(), application.into());
+        let (unlocked, locked): (Vec<Path<'static>>, Vec<Path<'static>>) = self
             .service()
             .method_call(IFACE_SERVICE, "SearchItems", (attrs,))
             .map_err(|e| unavailable("search", e))?;
         if !locked.is_empty() {
-            self.unlock(locked.clone())?;
-            unlocked.extend(locked);
+            return Err(SecretError::Unavailable("Secret store locked".into()));
         }
         Ok(unlocked)
     }
 
+    fn find(&self, account: &str) -> Result<Vec<Path<'static>>, SecretError> {
+        let current = self.find_in(account, "io.mistystep.cantrip")?;
+        if current.is_empty() {
+            self.find_in(account, "cantrip")
+        } else {
+            Ok(current)
+        }
+    }
     fn get_secret(&self, item: &Path<'static>) -> Result<Vec<u8>, SecretError> {
         let (secret,): (Secret,) = self
             .conn
@@ -225,6 +218,11 @@ impl SecretStore for SecretService {
         self.read_account("openrouter")
     }
     fn set_key(&self, key: &str) -> Result<(), SecretError> {
+        self.set_provider_key(Provider::OpenRouter, key)
+    }
+    fn set_provider_key(&self, p: Provider, key: &str) -> Result<(), SecretError> {
+        let mut attrs = attributes();
+        attrs.insert("key".into(), p.name().into());
         let conn = connect()?;
         let s = Session::open(&conn)?;
         let collection = s.default_collection()?;
@@ -232,11 +230,11 @@ impl SecretStore for SecretService {
         let mut props: PropMap = HashMap::new();
         props.insert(
             "org.freedesktop.Secret.Item.Label".into(),
-            Variant(Box::new("Cantrip OpenRouter key".to_string())),
+            Variant(Box::new(format!("Cantrip {} key", p.name()))),
         );
         props.insert(
             "org.freedesktop.Secret.Item.Attributes".into(),
-            Variant(Box::new(attributes())),
+            Variant(Box::new(attrs)),
         );
         let secret: Secret = (
             s.path.clone(),
@@ -254,7 +252,11 @@ impl SecretStore for SecretService {
     fn delete_key(&self) -> Result<(), SecretError> {
         let conn = connect()?;
         let s = Session::open(&conn)?;
-        for item in s.find("openrouter")? {
+        for item in s
+            .find_in("openrouter", "io.mistystep.cantrip")?
+            .into_iter()
+            .chain(s.find_in("openrouter", "cantrip")?)
+        {
             let (prompt,): (Path<'static>,) = conn
                 .with_proxy(SERVICE, item, CALL_TIMEOUT)
                 .method_call(IFACE_ITEM, "Delete", ())
@@ -273,7 +275,7 @@ mod tests {
     fn attributes_identify_one_cantrip_item() {
         let a = attributes();
         assert_eq!(a.len(), 2);
-        assert_eq!(a["application"], "cantrip");
+        assert_eq!(a["application"], "io.mistystep.cantrip");
         assert_eq!(a["key"], "openrouter");
     }
 

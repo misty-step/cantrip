@@ -39,7 +39,9 @@ pub fn recovery_deps(
         recorder: Arc::new(audio::MacRecorder::new()),
         desktop: Arc::new(desktop::MacDesktop::new()),
         clipboard: Arc::new(clipboard::MacClipboard::new()),
-        secrets: Arc::new(system::KeychainSecrets),
+        secrets: Arc::new(crate::credentials::Credentials::new(Arc::new(
+            system::KeychainSecrets,
+        ))),
         local: Arc::new(speech::MacLocalRecognizer::new()),
         openrouter: cantrip_core::speech::OpenRouter::new(Arc::new(
             crate::net::UreqTransport::new(),
@@ -67,7 +69,9 @@ pub fn platform(requests: Sender<UiRequest>) -> anyhow::Result<(Platform, Option
         recorder,
         meeting,
         local: Arc::new(speech::MacLocalRecognizer::new()),
-        secrets: Arc::new(system::KeychainSecrets),
+        secrets: Arc::new(crate::credentials::Credentials::new(Arc::new(
+            system::KeychainSecrets,
+        ))),
         login: Arc::new(system::MacLoginItem),
         transport: Arc::new(crate::net::UreqTransport::new()),
         hotkeys: Box::new(hotkeys::MacHotkeys::new(mtm)?),

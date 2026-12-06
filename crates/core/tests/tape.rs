@@ -99,6 +99,7 @@ fn controller(
 }
 fn raw() -> TakeConfig {
     TakeConfig {
+        settings: Default::default(),
         mode: Mode::Raw,
         post_processing: false,
         vocabulary: vec![],
@@ -116,9 +117,9 @@ fn alarm_fires_on_flat_pcm_and_stalled_callbacks_recovers_and_preserves_cancelle
     let mic = Arc::new(Mic::default());
     let d = controller(
         &stage,
-        FakeTransport::new(|_, _| ok(&transcript_json("some speech"))),
+        FakeTransport::new(|_, _| ok(&chat_json("some speech", "stop"))),
         mic.clone(),
-        vec![],
+        vec![Provider::OpenRouter],
     );
     d.start(raw());
     let id = d.list_takes()[0].id.clone();
@@ -163,7 +164,7 @@ fn live_words_come_from_committed_audio_and_never_deliver() {
     let mic = Arc::new(Mic::default());
     let transport = FakeTransport::new(|_, body| {
         assert_eq!(body["provider"]["data_collection"], "deny");
-        ok(&transcript_json("provisional words"))
+        ok(&chat_json("provisional words", "stop"))
     });
     let d = controller(&stage, transport, mic.clone(), vec![Provider::OpenRouter]);
     d.start(raw());
@@ -192,7 +193,7 @@ impl Transport for Fallback {
     ) -> Result<HttpReply, TransportError> {
         self.calls.lock().unwrap().push(Provider::OpenRouter);
         assert_eq!(b["provider"]["data_collection"], "deny");
-        ok(&transcript_json("two words"))
+        ok(&chat_json("two words", "stop"))
     }
     fn post_bytes(
         &self,
@@ -246,7 +247,14 @@ fn rejected_cloud_candidates_fall_back_per_chunk_and_exhaustion_can_be_retried()
         );
         d.retranscribe_take(&item.id, None).unwrap();
         idle(&d);
-        assert_eq!(*transport.calls.lock().unwrap(), Provider::ALL);
+        assert_eq!(
+            *transport.calls.lock().unwrap(),
+            if exhaust {
+                Provider::ALL.to_vec()
+            } else {
+                Provider::ALL[..2].to_vec()
+            }
+        );
         if exhaust {
             assert!(matches!(d.hud(),Hud::LoudError{take_id,..} if take_id==item.id));
             assert_eq!(d.hud().tone(), Tone::Alarm);
@@ -295,7 +303,7 @@ fn crash_repairs_physical_pcm_prefix_and_retention_only_expires_clean_short_deli
     );
     let d = controller(
         &stage,
-        FakeTransport::new(|_, _| ok(&transcript_json("recovered"))),
+        FakeTransport::new(|_, _| ok(&chat_json("recovered", "stop"))),
         Arc::default(),
         vec![Provider::OpenRouter],
     );

@@ -230,6 +230,13 @@ pub enum LocalAvailability {
 }
 
 pub trait LocalRecognizer: Send + Sync {
+    fn request_permission(&self) {}
+    fn model_name(&self) -> &'static str {
+        "On-Device"
+    }
+    fn preflight(&self) -> bool {
+        self.availability() == LocalAvailability::Ready
+    }
     /// Re-checked at the start of every attempt, never cached or relaxed.
     /// May request the OS permission (only ever called for a finished no-key /
     /// no-network dictation).
@@ -260,6 +267,15 @@ pub trait SecretStore: Send + Sync {
     }
     /// `Ok(None)` only when the store answered that no key exists.
     fn get_key(&self) -> Result<Option<String>, SecretError>;
+    fn set_provider_key(&self, p: crate::speech::Provider, key: &str) -> Result<(), SecretError> {
+        if p == crate::speech::Provider::OpenRouter {
+            self.set_key(key)
+        } else {
+            Err(SecretError::Unavailable(
+                "Provider key storage unavailable".into(),
+            ))
+        }
+    }
     fn set_key(&self, key: &str) -> Result<(), SecretError>;
     fn delete_key(&self) -> Result<(), SecretError>;
 }
@@ -294,9 +310,20 @@ pub trait LiveWords: Send {
     fn partial(&mut self, pcm: &[u8]) -> Result<Option<String>, TransportError>;
 }
 pub trait Transport: Send + Sync {
+    fn ready_model(
+        &self,
+        _provider: crate::speech::Provider,
+        _key: &str,
+        _base: &str,
+        _model: &str,
+        _audio: bool,
+    ) -> Option<String> {
+        None
+    }
     fn live_words(
         &self,
         _provider: crate::speech::Provider,
+        _model: &str,
         _key: &str,
     ) -> Option<Box<dyn LiveWords>> {
         None

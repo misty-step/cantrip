@@ -48,6 +48,7 @@ pub struct DictationDeps {
 /// Per-take choices, read from Settings when the take starts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TakeConfig {
+    pub settings: crate::settings::Settings,
     pub mode: Mode,
     pub post_processing: bool,
     pub vocabulary: Vec<String>,
@@ -57,6 +58,7 @@ pub struct TakeConfig {
 /// A finished take's record for evidence and logs (no text).
 #[derive(Clone, Debug, PartialEq)]
 pub struct TakeReport {
+    pub models: Vec<String>,
     pub outcome: String,
     pub transcribe_ms: Option<u64>,
     pub rewrite_ms: Option<u64>,
@@ -64,7 +66,26 @@ pub struct TakeReport {
     pub chars: usize,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct ReadinessReport {
+    pub checking: bool,
+    pub backends: Vec<BackendStatus>,
+    pub rewrite_model: Option<String>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct BackendStatus {
+    pub provider: String,
+    pub model: String,
+    pub configured: bool,
+    pub ready: bool,
+}
+impl ReadinessReport {
+    pub fn armed(&self) -> impl Iterator<Item = &BackendStatus> {
+        self.backends.iter().filter(|s| s.ready)
+    }
+}
 enum Phase {
+    Checking,
     Idle,
     Starting { stop_requested: bool },
     Recording(Box<dyn Recording>),
@@ -72,6 +93,7 @@ enum Phase {
 }
 
 struct Take {
+    readiness: Option<ReadinessReport>,
     id: String,
     cfg: TakeConfig,
     target: Option<mpsc::Receiver<CaptureContext>>,
@@ -80,6 +102,9 @@ struct Take {
 }
 
 struct Inner {
+    setup_requested: bool,
+    readiness: ReadinessReport,
+    probe_generation: u64,
     phase: Phase,
     take: Option<Take>,
     generation: u64,
@@ -133,6 +158,9 @@ impl Dictation {
         Self {
             deps,
             inner: Arc::new(Mutex::new(Inner {
+                setup_requested: false,
+                readiness: Default::default(),
+                probe_generation: 0,
                 phase: Phase::Idle,
                 take: None,
                 generation: 0,
@@ -155,6 +183,9 @@ impl Dictation {
     pub fn busy(&self) -> bool {
         !matches!(self.lock().phase, Phase::Idle)
     }
+    pub fn checking(&self) -> bool {
+        matches!(self.lock().phase, Phase::Checking)
+    }
     pub fn recording(&self) -> bool {
         matches!(
             self.lock().phase,
@@ -162,9 +193,104 @@ impl Dictation {
         )
     }
 
+    pub fn probe(&self, settings: &crate::settings::Settings) -> ReadinessReport {
+        let probe_generation = {
+            let mut g = self.lock();
+            g.probe_generation += 1;
+            g.readiness.checking = true;
+            g.probe_generation
+        };
+        self.notify();
+        let mut providers = Provider::ALL;
+        providers.sort_by_key(|p| Some(*p) != settings.transcription_provider.cloud());
+        let (mut backends, rewrite_model) = std::thread::scope(|scope| {
+            let rewrite = scope.spawn(|| {
+                self.deps
+                    .secrets
+                    .provider_key(Provider::OpenRouter)
+                    .ok()
+                    .flatten()
+                    .filter(|k| !k.trim().is_empty())
+                    .and_then(|key| {
+                        self.deps.openrouter.ready_model(
+                            Provider::OpenRouter,
+                            &key,
+                            &settings.post_processing_model,
+                            false,
+                        )
+                    })
+            });
+            let backends: Vec<_> = providers
+                .map(|provider| {
+                    scope.spawn(move || {
+                        let key = self
+                            .deps
+                            .secrets
+                            .provider_key(provider)
+                            .ok()
+                            .flatten()
+                            .filter(|k| !k.trim().is_empty());
+                        let selected = provider.model(&settings.transcription_model);
+                        let model = key.as_ref().and_then(|k| {
+                            self.deps
+                                .openrouter
+                                .ready_model(provider, k, selected, true)
+                        });
+                        BackendStatus {
+                            provider: provider.name().into(),
+                            model: model.clone().unwrap_or_else(|| selected.into()),
+                            configured: key.is_some(),
+                            ready: model.is_some(),
+                        }
+                    })
+                })
+                .into_iter()
+                .map(|t| t.join().unwrap())
+                .collect();
+            (backends, rewrite.join().unwrap())
+        });
+        let ready = self.deps.local.preflight();
+        let local = BackendStatus {
+            provider: "local".into(),
+            model: self.deps.local.model_name().into(),
+            configured: ready,
+            ready,
+        };
+        if settings.transcription_provider == crate::settings::TranscriptionProvider::Local {
+            backends.insert(0, local)
+        } else {
+            backends.push(local)
+        }
+        let report = ReadinessReport {
+            checking: false,
+            backends,
+            rewrite_model,
+        };
+        {
+            let mut g = self.lock();
+            if g.probe_generation == probe_generation {
+                g.readiness = report.clone();
+            }
+        }
+        self.notify();
+        report
+    }
+    pub fn request_local_permission(&self) {
+        self.deps.local.request_permission()
+    }
+    pub fn readiness(&self) -> ReadinessReport {
+        self.lock().readiness.clone()
+    }
+    pub fn take_setup_request(&self) -> bool {
+        std::mem::take(&mut self.lock().setup_requested)
+    }
     pub fn start(&self, cfg: TakeConfig) {
-        let now = unix_now();
-        let id = Staging::dictation_id(now);
+        self.begin(cfg, false)
+    }
+    pub fn start_async(&self, cfg: TakeConfig) {
+        self.begin(cfg, true)
+    }
+    fn begin(&self, cfg: TakeConfig, background: bool) {
         let mut g = self.lock();
         if !matches!(g.phase, Phase::Idle) {
             return;
@@ -174,14 +300,43 @@ impl Dictation {
         std::thread::spawn(move || {
             let _ = tx.send(delivery::capture_with_deadline(desktop, CAPTURE_DEADLINE));
         });
+        g.phase = Phase::Checking;
         g.generation += 1;
         let generation = g.generation;
+        g.set_hud(Hud::Notice("Checking speech engines…".into()));
+        drop(g);
+        self.notify();
+        let controller = self.clone();
+        let arm = move || controller.arm(cfg, generation, rx);
+        if background {
+            std::thread::spawn(arm);
+        } else {
+            arm();
+        }
+    }
+    fn arm(&self, cfg: TakeConfig, generation: u64, rx: mpsc::Receiver<CaptureContext>) {
+        let now = unix_now();
+        let id = Staging::dictation_id(now);
+        let report = self.probe(&cfg.settings);
+        let mut g = self.lock();
+        if g.generation != generation || !matches!(g.phase, Phase::Checking) {
+            return;
+        }
+        if report.armed().next().is_none() {
+            g.phase = Phase::Idle;
+            g.setup_requested = true;
+            g.set_hud(Hud::Hidden);
+            drop(g);
+            self.notify();
+            return;
+        }
         g.phase = Phase::Starting {
             stop_requested: false,
         };
         g.set_hud(Hud::Listening);
         g.partial = None;
         g.take = Some(Take {
+            readiness: Some(report),
             id: id.clone(),
             cfg: cfg.clone(),
             target: Some(rx),
@@ -295,6 +450,14 @@ impl Dictation {
 
     pub fn stop(&self) {
         let mut g = self.lock();
+        if matches!(g.phase, Phase::Checking) {
+            g.generation += 1;
+            g.phase = Phase::Idle;
+            g.set_hud(Hud::Hidden);
+            drop(g);
+            self.notify();
+            return;
+        }
         if let Phase::Starting { stop_requested } = &mut g.phase {
             *stop_requested = true;
             return;
@@ -354,6 +517,14 @@ impl Dictation {
 
     pub fn cancel(&self) {
         let mut g = self.lock();
+        if matches!(g.phase, Phase::Checking) {
+            g.generation += 1;
+            g.phase = Phase::Idle;
+            g.set_hud(Hud::Hidden);
+            drop(g);
+            self.notify();
+            return;
+        }
         let Some(take) = g.take.take() else { return };
         g.generation += 1;
         let old = std::mem::replace(&mut g.phase, Phase::Idle);
@@ -379,6 +550,13 @@ impl Dictation {
                     return Hud::DeadMicAlarm { reason: mic };
                 }
                 return Hud::LiveInput {
+                    model: g
+                        .take
+                        .as_ref()
+                        .and_then(|t| t.readiness.as_ref())
+                        .and_then(|r| r.armed().next())
+                        .map(|b| b.model.clone())
+                        .unwrap_or_default(),
                     waveform: signal.waveform,
                     microphone: mic,
                     partial_text: g.partial.clone(),
@@ -438,6 +616,21 @@ impl Dictation {
     pub fn discard(&self, id: &str) {
         let _ = self.delete_take(id);
     }
+    pub fn copy_take(&self, id: &str) -> bool {
+        self.deps
+            .staging
+            .dictation(id)
+            .and_then(|d| {
+                d.final_text.or_else(|| {
+                    (matches!(
+                        d.state,
+                        DictationState::Delivered | DictationState::NotDelivered
+                    ) && !d.chunks.is_empty())
+                    .then(|| chunker::stitch_chunks(&d.chunks))
+                })
+            })
+            .is_some_and(|text| self.deps.clipboard.write_text(&text, true).is_ok())
+    }
     pub fn retry(&self, id: &str, cfg: TakeConfig) {
         let _ = self.retry_with(id, cfg, None, Destination::Clipboard);
     }
@@ -456,6 +649,22 @@ impl Dictation {
     ) -> io::Result<()> {
         self.retry_raw(id, provider, Destination::Output(output))
     }
+    pub fn retranscribe_configured(
+        &self,
+        id: &str,
+        settings: crate::settings::Settings,
+        provider: Option<Provider>,
+        output: Box<dyn io::Write + Send>,
+    ) -> io::Result<()> {
+        let cfg = TakeConfig {
+            mode: settings.mode,
+            post_processing: settings.post_processing,
+            vocabulary: settings.vocabulary.clone(),
+            microphone: None,
+            settings,
+        };
+        self.retry_with(id, cfg, provider, Destination::Output(output))
+    }
     fn retry_raw(
         &self,
         id: &str,
@@ -465,6 +674,7 @@ impl Dictation {
         self.retry_with(
             id,
             TakeConfig {
+                settings: Default::default(),
                 mode: Mode::Raw,
                 post_processing: false,
                 vocabulary: vec![],
@@ -496,6 +706,7 @@ impl Dictation {
             generation: g.generation,
         };
         g.take = Some(Take {
+            readiness: None,
             id: id.clone(),
             cfg: cfg.clone(),
             target: None,
@@ -521,6 +732,7 @@ enum Destination {
 }
 
 struct Produced {
+    models: Vec<String>,
     text: String,
     note: Option<HudNote>,
     transcribe_ms: u64,
@@ -557,6 +769,7 @@ impl Worker {
         let deps = &self.controller.deps;
         // Hold the generation guard through dispatch. Escape and a completed
         // handoff therefore have an unambiguous order, including for retries.
+        let success = result.is_ok();
         let (hud, state) = match result {
             Err(reason) => (
                 Hud::LoudError {
@@ -601,6 +814,7 @@ impl Worker {
                 };
                 g.claim = ClaimWatch::new(claim);
                 g.last_report = Some(TakeReport {
+                    models: p.models,
                     outcome: format!("{outcome:?}"),
                     transcribe_ms: Some(p.transcribe_ms),
                     rewrite_ms: p.rewrite_ms,
@@ -631,7 +845,11 @@ impl Worker {
                 }
             }
         };
-        g.hud = if self.staging().set_dictation_state(&id, state).is_ok() {
+        g.hud = if self
+            .staging()
+            .finish_dictation(&id, state, g.last_text.as_deref().filter(|_| success))
+            .is_ok()
+        {
             hud
         } else {
             Hud::LoudError {

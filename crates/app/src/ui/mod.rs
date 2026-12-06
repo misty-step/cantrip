@@ -48,8 +48,7 @@ const IDLE_POLL: Duration = Duration::from_millis(200);
 /// Repaint cadence while the HUD is animating (meter, timer, spinner).
 const LIVE_POLL: Duration = Duration::from_millis(50);
 const THEME_POLL: Duration = Duration::from_secs(2);
-/// Distance of the HUD's bottom edge above the anchor (display bottom-centre).
-const HUD_BOTTOM_MARGIN: f32 = 72.0;
+
 /// Where the hidden HUD waits: off every display, still mapped, so eframe can
 /// keep creating the popover and Settings windows (it cannot while its root
 /// window is invisible). Click-through and never focusable either way.
@@ -151,6 +150,8 @@ struct Shell {
     theme_checked: Instant,
     snap: Option<UiSnapshot>,
     /// What the HUD window currently shows (`Hidden` = unmapped).
+    preview_until: Option<Instant>,
+    hud_top: bool,
     hud_shown: Hud,
     hud_size: Vec2,
     popover: Child<popover::PopoverState>,
@@ -211,6 +212,8 @@ impl Shell {
             dark,
             theme_checked: Instant::now(),
             snap: None,
+            preview_until: None,
+            hud_top: true,
             hud_shown: Hud::Hidden,
             hud_size: Vec2::new(160.0, hud::PILL_H),
             popover: Child {
@@ -218,7 +221,7 @@ impl Shell {
                 ..Default::default()
             },
             settings: Child {
-                height: 520.0,
+                height: 620.0,
                 ..Default::default()
             },
             quitting: false,
@@ -242,7 +245,7 @@ impl Shell {
 
     /// Show, update or hide the native HUD surface to match `hud`. `false`
     /// when there is none (or it just failed: the HUD window takes over).
-    fn sync_native_hud(&mut self, ctx: &egui::Context, hud: &Hud, level: f32) -> bool {
+    fn sync_native_hud(&mut self, ctx: &egui::Context, hud: &Hud, level: f32, top: bool) -> bool {
         let p = self.palette();
         let Some(n) = self.native.as_mut() else {
             return false;
@@ -252,7 +255,7 @@ impl Shell {
             self.hud_shown == Hud::Hidden || n.hud.present(None)
         } else {
             let px = n.raster.render(hud, level, &p, n.hud.scale());
-            if n.last.as_ref() == Some(&px) {
+            if self.hud_top == top && n.last.as_ref() == Some(&px) {
                 true
             } else {
                 let frame = HudFrame {
@@ -260,7 +263,7 @@ impl Shell {
                     height: px.height,
                     scale: px.scale,
                     argb: px.argb.clone(),
-                    bottom_margin: HUD_BOTTOM_MARGIN as u32,
+                    top,
                 };
                 n.last = Some(px);
                 n.hud.present(Some(frame))
@@ -280,8 +283,9 @@ impl Shell {
     }
 
     /// Show, resize, move or park the HUD window to match `hud`.
-    fn sync_hud(&mut self, ctx: &egui::Context, hud: &Hud, level: f32) {
-        if self.sync_native_hud(ctx, hud, level) {
+    fn sync_hud(&mut self, ctx: &egui::Context, hud: &Hud, level: f32, top: bool) {
+        if self.sync_native_hud(ctx, hud, level, top) {
+            self.hud_top = top;
             return;
         }
         if *hud == Hud::Hidden {
@@ -297,7 +301,8 @@ impl Shell {
         }
         let size = hud::pill_size(ctx, hud);
         let was_hidden = self.hud_shown == Hud::Hidden;
-        if was_hidden || size != self.hud_size {
+        if was_hidden || size != self.hud_size || self.hud_top != top {
+            self.hud_top = top;
             self.hud_size = size;
             ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::InnerSize(size));
             let ppp = ctx.native_pixels_per_point().unwrap_or(1.0);
@@ -307,20 +312,14 @@ impl Shell {
                 (size.y * ppp).round() as u32,
             );
             let scale = ctx.native_pixels_per_point().unwrap_or(1.0).max(0.1);
-            let anchor = self
-                .platform
-                .hud_anchor()
-                .map(|(x, y)| (x / scale, y / scale));
+            let anchor = self.platform.hud_anchor(top, size.y, scale);
             let (ax, ay) = anchor.unwrap_or_else(|| {
                 let m = ctx
                     .input(|i| i.viewport().monitor_size)
                     .unwrap_or(Vec2::new(1280.0, 800.0));
-                (m.x / 2.0, m.y)
+                (m.x / 2.0, if top { 14. } else { m.y - size.y - 14. })
             });
-            let pos = Pos2::new(
-                (ax - size.x / 2.0).round(),
-                (ay - HUD_BOTTOM_MARGIN - size.y).round(),
-            );
+            let pos = Pos2::new((ax - size.x / 2.0).round(), ay.round());
             ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::OuterPosition(pos));
         }
         if was_hidden {
@@ -414,7 +413,7 @@ impl Shell {
         let just_opened = std::mem::take(&mut self.settings.just_opened);
         let platform = self.platform.clone();
         let mut cmds = Vec::new();
-        let mut measured = self.settings.height;
+
         let mut close_req = false;
         let st = &mut self.settings.state;
         ctx.show_viewport_immediate(id, builder, |ui, _class| {
@@ -425,17 +424,8 @@ impl Shell {
             egui::Frame::new().fill(p.bg).show(ui, |ui| {
                 ui.set_width(settings::WIDTH);
                 cmds = settings::show(ui, &p, snap, st, platform.as_ref());
-                measured = ui.min_rect().height();
             });
-            if (measured - size.y).abs() > 0.5 {
-                ui.ctx()
-                    .send_viewport_cmd(ViewportCommand::InnerSize(Vec2::new(
-                        settings::WIDTH,
-                        measured,
-                    )));
-            }
         });
-        self.settings.height = measured;
         for c in cmds {
             self.handle(ctx, c);
         }
@@ -454,8 +444,14 @@ impl eframe::App for Shell {
         (self.tick)();
         while let Ok(req) = self.requests.try_recv() {
             match req {
+                UiRequest::PreviewHud => {
+                    self.preview_until = Some(Instant::now() + Duration::from_secs(5))
+                }
                 UiRequest::ShowPopover => self.popover.open(),
-                UiRequest::ShowSettings => self.settings.open(),
+                UiRequest::ShowSettings => {
+                    self.settings.state.scroll_to_engine = true;
+                    self.settings.open()
+                }
                 UiRequest::ToggleDictation => self.control.send(Command::ToggleDictation),
                 UiRequest::Quit => self.handle(ctx, Command::Quit),
             }
@@ -471,6 +467,19 @@ impl eframe::App for Shell {
         let snap = self.control.snapshot();
         let hud = if self.quitting {
             Hud::Hidden
+        } else if snap.hud == Hud::Hidden && self.preview_until.is_some_and(|t| t > Instant::now())
+        {
+            Hud::LiveInput {
+                model: snap
+                    .readiness
+                    .armed()
+                    .next()
+                    .map(|b| b.model.clone())
+                    .unwrap_or_else(|| snap.settings.transcription_model.clone()),
+                microphone: "Preview".into(),
+                partial_text: Some("Preview".into()),
+                waveform: [60, 140, 225, 164, 45],
+            }
         } else {
             snap.hud.clone()
         };
@@ -479,7 +488,12 @@ impl eframe::App for Shell {
         {
             crate::platform::sound_alarm();
         }
-        self.sync_hud(ctx, &hud, snap.level);
+        self.sync_hud(
+            ctx,
+            &hud,
+            snap.level,
+            snap.settings.hud_position == cantrip_core::settings::HudPosition::TopCenter,
+        );
         let live = hud != Hud::Hidden;
         self.snap = Some(snap);
         if self.popover.open || self.settings.open {

@@ -51,6 +51,16 @@ impl FakeTransport {
 }
 
 impl Transport for FakeTransport {
+    fn ready_model(
+        &self,
+        _: cantrip_core::speech::Provider,
+        _: &str,
+        _: &str,
+        model: &str,
+        _: bool,
+    ) -> Option<String> {
+        Some(model.into())
+    }
     fn post_json(
         &self,
         url: &str,
@@ -99,8 +109,10 @@ pub fn speech(
     heard: &'static str,
     rewrite: impl Fn() -> Result<HttpReply, TransportError> + Send + Sync + 'static,
 ) -> Arc<FakeTransport> {
-    FakeTransport::new(move |url, _| {
-        if url.ends_with("/audio/transcriptions") {
+    FakeTransport::new(move |url, b| {
+        if b["messages"][0]["content"].is_array() {
+            ok(&chat_json(heard, "stop"))
+        } else if url.ends_with("/audio/transcriptions") {
             ok(&transcript_json(heard))
         } else {
             rewrite()

@@ -63,6 +63,7 @@ pub enum Request {
 pub fn parse_command(line: &str) -> Option<Request> {
     Some(match line.trim() {
         "popover" => Request::Ui(UiRequest::ShowPopover),
+        "hud-preview" => Request::Ui(UiRequest::PreviewHud),
         "settings" => Request::Ui(UiRequest::ShowSettings),
         "toggle" => Request::Ui(UiRequest::ToggleDictation),
         "hotkey-down" => Request::Key(KeyLine::Down),

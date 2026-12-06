@@ -22,8 +22,8 @@ compositors) and on X11; no Windows port in v2.0. On every one, in every session
    release matrix records the verified behavior per desktop.
 2. **Floating HUD.** A non-activating pill that never takes focus or clicks, appears within 100 ms
    of the press and is visible on every workspace.
-3. **Full control surface.** The 7 standing controls, 1 contextual recovery row and 6-control
-   Settings pane shown below, from the tray or menu-bar icon, or on trayless
+3. **Full control surface.** The 7 standing controls, 1 contextual recovery row and single-pane
+   Settings window shown below, from the tray or menu-bar icon, or on trayless
    sessions (e.g. stock GNOME) in an equivalent floating popover opened from Cantrip's app-launcher
    entry. Never icon-only, never a missing control.
 
@@ -38,29 +38,17 @@ outcome (copy instead of paste, refuse instead of guess) and says so.
 | Shortcut | One user-chosen chord; default `⌃⌥Space` (macOS), `Ctrl+Alt+Space` (Linux); no modifier-only or Fn keys in v2.0. With release reported, held ≥ 300 ms = hold-to-talk, shorter = toggle. Escape cancels a take | Some Wayland desktops need consent; some report activation only (tap-to-toggle); Escape is captured only during a take |
 | Microphone | Chosen device stays bound through route changes (e.g. Bluetooth); system default input never changed | — |
 | Focus, delivery | App, window and, where exposed, field captured at start; every automatic write or paste addressed to it | Many Wayland desktops hide the focused window (copy-only); most Linux sessions cannot address a paste |
-| Clipboard, secrets, storage | Snapshot and restore every clipboard item type, Cantrip's text transient where supported; key only in the OS secret store; owner-only, reboot-durable per-user staging, never a purgeable temp directory | Clipboard reads may prompt; Linux clipboards may need Cantrip running; a failed secret-store read is an error, not "no key" |
+| Clipboard, secrets, storage | Snapshot and restore every clipboard item type, Cantrip's text transient where supported; provider credentials resolved in precedence order; owner-only, reboot-durable per-user staging, never a purgeable temp directory | Clipboard reads may prompt; Linux clipboards may need Cantrip running; a failed secret-store read is an error, not "no key" |
 
 ## Speech and rewrite pipeline
 
-Dictation reads from the durable WAV in overlapping 2–5 minute windows. Deepgram Nova-3,
-OpenRouter and ElevenLabs STT form the cloud fallback chain. An invalid reply or cloud
-error advances to the next available provider with the tape and accepted chunks intact.
-Every OpenRouter request carries `provider.data_collection: "deny"`.
+Dictation checks engine readiness at launch and again before starting the microphone. A cloud check sends a short, fixed excerpt of the public JFK fixture using the selected model and the same inference endpoint as a take. Local readiness requires an installed, executable on-device recognizer. With zero armed backends, the shortcut opens Settings at Engine & Models. No tape is created.
 
-1. **OpenRouter transcription.** `microsoft/mai-transcribe-2`, `language: "en"`, vocabulary as `keyterms`
-   (JSON) or `keyterms[]` (multipart); `prompt` is a no-op. No total deadline; an HTTP error or
-   empty transcript keeps the audio staged and never starts local recognition.
-2. **Rewrite**, only with Post-Processing on and a mode other than Raw: `openai/gpt-6-luna`,
-   `reasoning.effort: "none"`, `max_tokens: 400`, system prompt per mode, transcript after
-   `Source:`. Error, empty reply, `finish_reason != "stop"` or 4 s → Raw, `Raw (cleanup skipped)`.
-   A **cancelled** take is never delivered, even if a response arrives later.
+Auto tries Deepgram (`nova-3`), ElevenLabs (`scribe_v1`), OpenRouter and On-Device, in that order. An explicit selection goes first. Deepgram and ElevenLabs provide provisional streaming words. Final transcription reads overlapping windows from the durable WAV. A rejected window moves to the next available recognizer. Exhaustion preserves the WAV and all accepted chunks for recovery.
 
-**Local recognition fails closed.** Only for a finished dictation with no key or no connection,
-never meetings; its OS permission is requested only then. It runs only if authorized, installed and
-**guaranteed** on-device (re-checked at start, never relaxed); nothing downloads implicitly. Success:
-Raw, HUD `On-device`. Otherwise no audio leaves the machine, it stays staged, and the HUD names the
-fix (`Not transcribed. Allow speech recognition for Cantrip, or add an OpenRouter key`;
-`Not transcribed. No on-device English speech here. Add an OpenRouter key`).
+OpenRouter dictation sends WAV `input_audio` to chat completions. The saved audio and cleanup default is `google/gemini-2.5-flash`. When the audio route returns 404, Cantrip tries `google/gemini-2.5-flash-lite`. Every OpenRouter inference request carries `provider.data_collection: "deny"`. Clean and Elevated rewrite under a shared four-second deadline. Errors, truncation and empty replies deliver Raw. Local recognition always stays on device and produces Raw. Cancellation prevents delivery.
+
+Credentials resolve from the environment, then the platform secret store, then the current user's mode-0600 `v2/credentials.json`. Settings saves to the secret store when available and uses the private file when the store refuses a save.
 
 ### Prompt contract
 
@@ -197,7 +185,7 @@ failed: MM:SS–MM:SS]`; a later complete note never opens a partial. Parts are 
 staging, byte-identical note) and chronological by turn start (`You` first on a tie), never joining
 turns across speakers or markers. Without usable timestamps, order stays deterministic, no detected
 speech is dropped (a 180 ms "no" survives), and coarse placement reads `[approximate order:
-MM:SS–MM:SS]`. `gpt-6-luna` cleans every turn faithfully before the summary (speaker, timestamp,
+MM:SS–MM:SS]`. The post-processing model cleans every turn faithfully before the summary (speaker, timestamp,
 facts, self-corrections kept; no turn added, dropped or merged); transient failures may retry
 boundedly (policy and count: the implementer's), then the turn stays uncleaned under `[cleanup
 failed: MM:SS–MM:SS]`. The summary gives title, summary, decisions, actions, else "Summary failed".
@@ -221,7 +209,7 @@ dark mode. An icon, explicit label and screen-reader announcement carry the
 same information with sound muted or colour unavailable.
 
 **Loud-Error banner.** A rejected transcript shows the reason and fallback
-provider in the same high-contrast palette. Exhausted retries leave the alarm
+provider in the neutral capsule. Crimson is reserved for the dead microphone. Exhausted retries leave the alarm
 visible until acknowledged. The menu's contextual recovery row opens the take
 list. Each retained take shows time, duration, status and one-click
 **Re-Transcribe**. A confirmed Delete is a separate action.
@@ -230,29 +218,15 @@ Calm and native, light and dark with equal care: text contrast ≥ 4.5:1, indica
 ≥ 3:1; system sans-serif, tabular monospace for timers, shortcuts and timestamps; no display fonts,
 glows, gradients, pill-badge soup, decorative borders or cards. Crimson signals an alarm, amber calls for attention, and a green check confirms delivery.
 Motion ≤ 150 ms, none under reduced-motion.
-Every control is keyboard-reachable and screen-reader labelled. **Popover** (~280 px, native menu
-styling) and **Settings** (one pane, ~480 px); shortcuts read `⌃⌥Space` (macOS), `Ctrl+Alt+Space` (Linux):
-```
-┌──────────────────────────────────────────┐  Shortcut        [ ⌃⌥Space ]  Record         (macOS)
-│  Cantrip                        ● Idle   │                  [ Ctrl+Alt+Space ]  Record  (Linux)
-│  Start dictation               ⌃⌥Space   │  Microphone      [ System default   ▾ ]
-│    Linux:                Ctrl+Alt+Space  │  OpenRouter key  saved ✓  Replace…  Remove
-│  Start meeting                           │  Vocabulary      Scry, Codex, …  [ + ] [ − ]
-│  Mode   [ Raw | Clean | Elevated ]       │  Meeting folder  …/captures/voice  Choose…
-│  Post-Processing                   [on]  │  ☐ Open at login
-│  Copy last dictation                     │  A key never set shows "Add key".
-│  Settings…                        Quit   │
-├──────────────────────────────────────────┤
-│  ⚠ 10:42 not delivered  Retry  Discard…  │
-└──────────────────────────────────────────┘
-```
+Every control is keyboard-reachable and screen-reader labelled. The popover retains Start/Stop Dictation, Start/Stop Meeting, Mode, Post-Processing, Copy Last Dictation, Settings and Quit.
+
+Settings is a single scrollable pane, approximately 620 × 620 points, with 24-point margins. **Engine & Models** shows readiness, active model and ordered fallbacks, provider and model selectors, Clean / Elevated / Raw, the post-processing model, Test Engine and masked provider keys. **Audio & Placement** contains the shortcut, microphone, HUD placement, vocabulary, meeting folder and open-at-login preference. **Recent Takes** lists recordings newest first with time, duration, status, Re-Transcribe and Copy.
 
 The contextual row, available whenever a take is retained or a meeting needs recovery: `⚠ Dictation 10:42 failed` / `… not delivered` /
 `⚠ Meeting 14:00 interrupted` (Retry, Discard…); `⚠ Meeting 14:00: 2 parts failed` (adds Save partial
 notes); `⚠ Meeting 14:00 not saved: folder not writable` (Discard… warns notes and audio go).
 
-**Recording HUD pill.** Bottom-centre of the pointer's display, every workspace, ~32 px, system
-material, never focusable or clickable; ≤ 100 ms after the press; Escape hides it at once.
+**Recording HUD pill.** Top-centre on the active display, 14 points inside its usable top edge below the menu bar or notch. Bottom-centre is an explicit preference. The 320–360 × 44 capsule is click-through and non-activating on every workspace; Escape hides it at once.
 ```
 ( ● Listening  ▂▅▇▅▂ )  recording     ( ⟳ Transcribing )  waiting for recognizer or rewrite
 ( ✓ Inserted )  ( Sent — unconfirmed )  0.8 s, fade    ( Posted — unconfirmed )  1.5 s, + claim*
@@ -268,16 +242,13 @@ material, never focusable or clickable; ≤ 100 ms after the press; Escape hides
 Just in time, never at launch: microphone at the first recording; accessibility / input control at
 the first delivery (copy-only until granted); Wayland shortcut or input consent at first use;
 clipboard access at the first tier-2 paste; system audio at the first meeting; speech recognition at
-the first no-key dictation. No screen recording, keystroke monitoring beyond the shortcut and
+the explicit local engine permission check. No screen recording, keystroke monitoring beyond the shortcut and
 Escape during a take, or automation of other apps.
 
 - **No telemetry.** Logs hold only outcomes, tier, app identifier, durations, counts, model names
   and error classes; never transcript text, audio, clipboard or field contents, or note file names.
 - **Upstream providers.** Cloud STT receives only the current take’s chunk. Text rewrite uses OpenRouter.
-  OpenRouter routes them to upstream model providers, such as Azure for `microsoft/mai-transcribe-2`
-  and OpenAI, Amazon Bedrock or Azure for `openai/gpt-6-luna`. Cantrip sends
-  `provider.data_collection: "deny"` on both transcription and rewrite requests as a routing
-  preference; it is not proof of any upstream provider's retention, and is unverified.
+  Every OpenRouter inference request requires the upstream data-collection deny policy.
 - **Retention.** The last dictation's text stays in memory until quit (and on the clipboard after a
   copy or unconfirmed paste, until replaced). Dictation follows the [write-ahead tape retention contract](intent/write-ahead-audio-tape.md).
   Meeting staging is held until the complete note is archived or Discard is confirmed. Meetings record others; telling them is the user's duty.
@@ -299,9 +270,7 @@ recorded per platform; anything injected through a debug hook is recorded as inj
    or, on trayless sessions such as stock GNOME, the launcher-opened equivalent popover: Start/stop
    dictation, Start/stop meeting, Mode (Raw / Clean / Elevated), Post-Processing, Copy last
    dictation, Settings…, Quit, the recovery row (take list / Retry / Save partial notes / Discard…) while
-   a take is retained or a meeting needs recovery, and the Settings pane's Shortcut recorder, Microphone, OpenRouter API key,
-   Custom Vocabulary, Meeting folder, Open at login, all six together in one single pane (no tabs);
-   none icon-only, missing or extra. No prompt at launch; Escape cancels delivery and keeps the tape; a Bluetooth headset
+   a take is retained or a meeting needs recovery, and the three Settings sections described above. No prompt at launch; Escape cancels delivery and keeps the tape; a Bluetooth headset
    joining mid-take does not end it.
 2. **Delivery**, receivers A (captured) and B logging every write, key event and paste. Cross-app: a
    switch to B before release, in processing, at dispatch or right after the final verification
@@ -323,7 +292,7 @@ recorded per platform; anything injected through a debug hook is recorded as inj
    timeout give `Raw (cleanup skipped)`; a transcription error or empty transcript keeps it staged.
 4. **Fail closed**, per OS: online, no key, local recognition denied / unsupported / missing; a
    packet capture shows zero outbound requests from Cantrip or speech services acting for it; fix
-   shown, audio staged. With a key, both request kinds carry `provider.data_collection: "deny"`.
+   shown in Settings before capture. With a key, both request kinds carry `provider.data_collection: "deny"`.
 5. **Meetings** (20 min, plus a scripted 8 min with headphones): every section; script order, right
    labels, timestamps within 1 s; a click within 100 ms on both tracks at start and after 60 min;
    rebuilding from the same staging is byte-identical; stripped timestamps or a 400 keep order; a

@@ -74,11 +74,35 @@ fn home() -> PathBuf {
 /// The fixture snapshot used for evidence screenshots.
 pub fn fixture() -> UiSnapshot {
     UiSnapshot {
+        settings: Default::default(),
+        readiness: cantrip_core::dictation::ReadinessReport {
+            checking: false,
+            backends: [
+                ("deepgram", "nova-3"),
+                ("openrouter", "google/gemini-2.5-flash-lite"),
+            ]
+            .map(|(p, m)| cantrip_core::dictation::BackendStatus {
+                provider: p.into(),
+                model: m.into(),
+                configured: true,
+                ready: true,
+            })
+            .to_vec(),
+            rewrite_model: Some("google/gemini-2.5-flash-lite".into()),
+        },
         dictating: false,
         meeting_active: false,
         mode: Mode::Clean,
         post_processing: true,
         has_last_dictation: true,
+        recent_takes: vec![cantrip_core::app::RecentTake {
+            id: "d1".into(),
+            time: "10:42".into(),
+            seconds: 42,
+            bytes: 1344044,
+            status: "delivered".into(),
+            can_copy: true,
+        }],
         other_takes: vec![],
         recovery: Some(RecoveryRow::for_item(
             "d1",
@@ -113,7 +137,15 @@ pub fn fixture() -> UiSnapshot {
 /// Every HUD state the gallery shows, in order, with the level used.
 pub fn hud_states() -> Vec<(Hud, f32)> {
     vec![
-        (Hud::Listening, 0.22),
+        (
+            Hud::LiveInput {
+                model: "nova-3".into(),
+                partial_text: Some("Send the meeting notes".into()),
+                microphone: "Studio".into(),
+                waveform: [44, 119, 204, 86, 52],
+            },
+            0.22,
+        ),
         (Hud::Transcribing, 0.0),
         (Hud::Inserted, 0.0),
         (Hud::SentUnconfirmed, 0.0),
@@ -181,7 +213,7 @@ pub fn fc_font(pattern: &str) -> Option<Vec<u8>> {
 impl UiPlatform for GalleryPlatform {
     fn configure_hud(&self, _raw: Raw) {}
     fn show_hud(&self, _raw: Raw, _visible: bool) {}
-    fn hud_anchor(&self) -> Option<(f32, f32)> {
+    fn hud_anchor(&self, _top: bool, _height: f32, _scale: f32) -> Option<(f32, f32)> {
         None
     }
     fn prefers_dark(&self) -> bool {
@@ -258,7 +290,7 @@ pub fn run_gallery(args: &[String]) -> anyhow::Result<()> {
     let control = Arc::new(FakeControl::new(fixture()));
     let initial = match args.surface {
         Surface::Popover => Vec2::new(popover::WIDTH + 48.0, 420.0),
-        Surface::Settings => Vec2::new(settings::WIDTH, 600.0),
+        Surface::Settings => Vec2::new(settings::WIDTH, 620.0),
         Surface::Hud => Vec2::new(560.0, 640.0),
     };
     let viewport = ViewportBuilder::default()

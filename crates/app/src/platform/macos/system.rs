@@ -17,7 +17,21 @@ const ITEM_NOT_FOUND: i32 = -25300;
 pub struct KeychainSecrets;
 
 impl KeychainSecrets {
+    fn noninteractive() -> Result<(), SecretError> {
+        // This is a tray process. Keychain access must never put an unlock dialog over dictation.
+        static LOCK: std::sync::OnceLock<
+            Result<security_framework::os::macos::keychain::KeychainUserInteractionLock, i32>,
+        > = std::sync::OnceLock::new();
+        LOCK.get_or_init(|| {
+            security_framework::os::macos::keychain::SecKeychain::disable_user_interaction()
+                .map_err(|e| e.code())
+        })
+        .as_ref()
+        .map(|_| ())
+        .map_err(|code| SecretError::Unavailable(format!("Keychain error {code}")))
+    }
     fn read_account(&self, account: &str) -> Result<Option<String>, SecretError> {
+        Self::noninteractive()?;
         match passwords::get_generic_password(SERVICE, account) {
             Ok(bytes) => String::from_utf8(bytes)
                 .map(Some)
@@ -42,11 +56,16 @@ impl SecretStore for KeychainSecrets {
         self.read_account("openrouter")
     }
     fn set_key(&self, key: &str) -> Result<(), SecretError> {
-        passwords::set_generic_password(SERVICE, ACCOUNT, key.as_bytes())
+        self.set_provider_key(Provider::OpenRouter, key)
+    }
+    fn set_provider_key(&self, p: Provider, key: &str) -> Result<(), SecretError> {
+        Self::noninteractive()?;
+        passwords::set_generic_password(SERVICE, p.name(), key.as_bytes())
             .map_err(|e| SecretError::Unavailable(format!("Keychain error {}", e.code())))
     }
 
     fn delete_key(&self) -> Result<(), SecretError> {
+        Self::noninteractive()?;
         match passwords::delete_generic_password(SERVICE, ACCOUNT) {
             Ok(()) => Ok(()),
             Err(e) if e.code() == ITEM_NOT_FOUND => Ok(()),

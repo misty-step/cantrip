@@ -12,7 +12,7 @@ struct Session {
     provider: Provider,
 }
 
-pub(super) fn connect(provider: Provider, key: &str) -> Option<Box<dyn LiveWords>> {
+pub(super) fn connect(provider: Provider, model: &str, key: &str) -> Option<Box<dyn LiveWords>> {
     const DEEPGRAM: &str = concat!(
         "wss://api.deepgram.com/v1/listen?model=nova-3",
         "&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&punctuate=true"
@@ -21,8 +21,9 @@ pub(super) fn connect(provider: Provider, key: &str) -> Option<Box<dyn LiveWords
         "wss://api.elevenlabs.io/v1/speech-to-text/realtime",
         "?model_id=scribe_v2_realtime&audio_format=pcm_16000&commit_strategy=vad"
     );
+    let deepgram = DEEPGRAM.replace("nova-3", Provider::Deepgram.model(model));
     let (url, auth, value) = match provider {
-        Provider::Deepgram => (DEEPGRAM, "Authorization", format!("Token {key}")),
+        Provider::Deepgram => (deepgram.as_str(), "Authorization", format!("Token {key}")),
         Provider::ElevenLabs => (ELEVENLABS, "xi-api-key", key.to_owned()),
         Provider::OpenRouter => return None,
     };

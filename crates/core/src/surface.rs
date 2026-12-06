@@ -224,6 +224,7 @@ pub enum Hud {
     Hidden,
     Listening,
     LiveInput {
+        model: String,
         waveform: [u8; 5],
         microphone: String,
         partial_text: Option<String>,

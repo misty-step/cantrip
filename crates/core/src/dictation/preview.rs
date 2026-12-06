@@ -7,20 +7,38 @@ impl Dictation {
     }
 
     fn preview(&self, generation: u64) {
-        let (id, terms) = {
+        let (id, terms, report) = {
             let g = self.lock();
             let Some(take) = &g.take else { return };
             if g.generation != generation {
                 return;
             }
-            (take.id.clone(), take.cfg.vocabulary.clone())
+            (
+                take.id.clone(),
+                take.cfg.vocabulary.clone(),
+                take.readiness.clone(),
+            )
         };
         let path = self.deps.staging.dictation_audio(&id);
-        let keys = ProviderKeys::load(self.deps.secrets.as_ref(), None);
+        let Some(report) = report else { return };
+        let Some(active) = report.armed().next() else {
+            return;
+        };
+        let Some(provider) = Provider::ALL
+            .into_iter()
+            .find(|p| p.name() == active.provider)
+        else {
+            return;
+        };
+        let mut engine = self.deps.openrouter.clone();
+        engine.transcription_model.clone_from(&active.model);
+        let mut keys = ProviderKeys::load(self.deps.secrets.as_ref(), Some(provider));
+        keys.available
+            .retain(|(p, _)| report.armed().any(|b| b.provider == p.name()));
         let mut live = keys
             .available
             .first()
-            .and_then(|(provider, key)| self.deps.openrouter.live_words(*provider, key));
+            .and_then(|(provider, key)| engine.live_words(*provider, key));
         if keys.available.is_empty() {
             return;
         }
@@ -69,8 +87,7 @@ impl Dictation {
                         return None;
                     }
                     keys.available.iter().find_map(|(provider, key)| {
-                        self.deps
-                            .openrouter
+                        engine
                             .recognize(*provider, key, &wav, &terms)
                             .ok()
                             .filter(|s| check_transcript(s, 0.0).is_ok())

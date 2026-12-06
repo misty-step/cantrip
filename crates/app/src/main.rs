@@ -12,6 +12,7 @@
 //! `cantrip e2e …`      headless end-to-end runs over recorded audio (verification)
 
 mod cli;
+mod credentials;
 mod ipc;
 mod net;
 mod platform;
@@ -40,12 +41,14 @@ fn main() {
     let code = match args.first().map(String::as_str) {
         None => run_app(None),
         Some("popover") => run_app(Some(UiRequest::ShowPopover)),
+        Some("hud-preview") => run_app(Some(UiRequest::PreviewHud)),
         Some("settings") => run_app(Some(UiRequest::ShowSettings)),
         Some("toggle") => match ipc::send("toggle") {
             Ok(true) => Ok(()),
             _ => Err(anyhow::anyhow!("Cantrip is not running")),
         },
         Some("gallery") => ui::gallery::run_gallery(&args[1..]),
+        Some("doctor") => cli::doctor(),
         Some("takes") => cli::takes(&args[1..]),
         Some("e2e") => cli::run(&args[1..]),
         Some("--version" | "-V") => {
@@ -71,6 +74,7 @@ fn home() -> PathBuf {
 /// Run the app, or hand `request` to the instance that already runs.
 fn run_app(request: Option<UiRequest>) -> anyhow::Result<()> {
     let cmd = match request {
+        Some(UiRequest::PreviewHud) => "hud-preview",
         Some(UiRequest::ShowSettings) => "settings",
         _ => "popover",
     };
@@ -179,6 +183,9 @@ fn run_app(request: Option<UiRequest>) -> anyhow::Result<()> {
                     eprintln!("[cantrip] retention sweep failed ({})", e.kind())
                 }
             });
+        }
+        if tick_core.dictation().take_setup_request() {
+            let _ = req_tx.send(UiRequest::ShowSettings);
         }
         if let Some(next) = tick_core.take_shortcut_change() {
             match hotkeys.register(&next, key_tx.clone()) {

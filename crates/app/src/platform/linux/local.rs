@@ -1,11 +1,4 @@
-//! Local (no-key / no-network) speech recognition on Linux.
-//!
-//! The contract requires recognition that is authorized, installed and
-//! *guaranteed* on-device, with no implicit model download. No Linux desktop
-//! ships such a recognizer as part of the OS, and Cantrip v2 bundles none, so
-//! this backend always answers `NoOnDeviceEnglish`: the core then refuses,
-//! keeps the recording staged and shows `Not transcribed. No on-device English
-//! speech here. Add an OpenRouter key`. Nothing is ever sent anywhere.
+//! Offline inference using a locally installed Parakeet model and sherpa-onnx runtime.
 
 use cantrip_core::ports::{LocalAvailability, LocalRecognizer};
 use std::path::Path;
@@ -14,12 +7,22 @@ use std::path::Path;
 pub struct NoLocalRecognizer;
 
 impl LocalRecognizer for NoLocalRecognizer {
+    fn model_name(&self) -> &'static str {
+        "parakeet-tdt-0.6b-v3-int8"
+    }
+    fn preflight(&self) -> bool {
+        super::super::parakeet::preflight()
+    }
     fn availability(&self) -> LocalAvailability {
-        LocalAvailability::NoOnDeviceEnglish
+        if super::super::parakeet::command().is_some() {
+            LocalAvailability::Ready
+        } else {
+            LocalAvailability::NoOnDeviceEnglish
+        }
     }
 
-    fn recognize_on_device(&self, _wav: &Path) -> Result<String, String> {
-        Err("no on-device English recognizer on this Linux session".into())
+    fn recognize_on_device(&self, wav: &Path) -> Result<String, String> {
+        super::super::parakeet::recognize(wav).ok_or_else(|| "On-device engine unavailable".into())
     }
 }
 

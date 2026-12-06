@@ -13,23 +13,26 @@ fn terms() -> Vec<String> {
 #[test]
 fn transcription_payload_carries_keyterms_language_and_deny() {
     let b = transcription_body(b"RIFFxxxxWAVE", &terms(), false);
-    assert_eq!(b["model"], "microsoft/mai-transcribe-2");
-    assert_eq!(b["language"], "en");
-    assert_eq!(b["keyterms"], serde_json::json!(["Scry", "T3 Code"]));
+    assert_eq!(b["model"], TRANSCRIBE_MODEL);
     assert_eq!(b["provider"]["data_collection"], "deny");
-    assert_eq!(b["input_audio"]["format"], "wav");
-    assert_eq!(b["input_audio"]["data"], "UklGRnh4eHhXQVZF");
+    let content = &b["messages"][0]["content"];
+    assert!(content[0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("Scry, T3 Code"));
+    assert_eq!(content[1]["input_audio"]["format"], "wav");
+    assert_eq!(content[1]["input_audio"]["data"], "UklGRnh4eHhXQVZF");
     assert!(b.get("response_format").is_none());
-    let t = transcription_body(b"x", &[], true);
-    assert!(t.get("keyterms").is_none());
-    assert_eq!(t["response_format"], "verbose_json");
-    assert_eq!(t["timestamp_granularities"], serde_json::json!(["segment"]));
+    assert_eq!(
+        transcription_body(b"x", &[], true)["response_format"]["type"],
+        "json_object"
+    );
 }
 
 #[test]
 fn rewrite_payload_has_model_effort_tokens_deny_and_source() {
     let b = rewrite_body(Mode::Clean, "um hi", &terms()).unwrap();
-    assert_eq!(b["model"], "openai/gpt-6-luna");
+    assert_eq!(b["model"], "google/gemini-2.5-flash");
     assert_eq!(b["reasoning"]["effort"], "none");
     assert_eq!(b["max_tokens"], 400);
     assert_eq!(b["provider"]["data_collection"], "deny");
@@ -121,7 +124,7 @@ fn transcribe_maps_errors() {
             ..
         })
     ));
-    let t = FakeTransport::new(|_, _| ok(&transcript_json("hello")));
+    let t = FakeTransport::new(|_, _| ok(&chat_json("hello", "stop")));
     let client = OpenRouter::with_base(t.clone(), "http://stub/api/v1/");
     assert_eq!(
         client.transcribe("k", &wav, &[], false).unwrap().text,
@@ -129,7 +132,7 @@ fn transcribe_maps_errors() {
     );
     assert_eq!(
         t.calls.lock().unwrap()[0].0,
-        "http://stub/api/v1/audio/transcriptions"
+        "http://stub/api/v1/chat/completions"
     );
 }
 

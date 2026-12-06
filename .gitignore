@@ -1,5 +1,6 @@
 /target
 *.wav
+!crates/app/assets/engine-check.wav
 !samples/*.wav
 !samples/eval/*.wav
 /eval/results*/

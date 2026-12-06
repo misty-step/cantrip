@@ -8,7 +8,7 @@ use cantrip_core::app::{Command, UiSnapshot};
 use cantrip_core::surface::{RecoveryAction, StandingControl, MODES};
 use eframe::egui::{self, Align, Layout, Sense, Ui, Vec2};
 
-pub const WIDTH: f32 = 288.0;
+pub const WIDTH: f32 = 304.0;
 
 #[derive(Default, Debug)]
 pub struct PopoverState {
@@ -46,7 +46,7 @@ pub fn show(ui: &mut Ui, p: &Palette, snap: &UiSnapshot, st: &mut PopoverState) 
             );
             let (r, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
             let busy = snap.dictating || snap.meeting_active;
-            let color = if busy { p.red } else { p.text_muted };
+            let color = if busy { p.green } else { p.text_muted };
             widgets::dot(ui, r.center(), if busy { 4.0 } else { 3.5 }, color);
         });
     });

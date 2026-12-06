@@ -1,7 +1,7 @@
 //! The recording HUD on native Wayland compositors with `zwlr_layer_shell_v1`
 //! (Sway and other wlroots compositors, KDE Plasma, Hyprland): a layer
-//! surface on `Layer::Overlay`, anchored to the bottom edge (horizontally
-//! centred) with a bottom margin, `KeyboardInteractivity::None` (it can never
+//! surface on `Layer::Overlay`, horizontally centered on the selected edge
+//! with a 14-point margin, `KeyboardInteractivity::None` (it can never
 //! take focus) and an empty input region (pointer clicks pass through). Layer
 //! surfaces belong to an output, not a workspace, so the pill stays visible on
 //! every workspace. Pixels come from the UI's CPU rendering of the same pill
@@ -256,6 +256,10 @@ impl State {
     fn show(&mut self, f: HudFrame, qh: &QueueHandle<State>) -> Result<(), String> {
         let s = f.scale.max(1);
         let logical = (f.width / s, f.height / s);
+        if let Some(layer) = &self.layer {
+            layer.set_anchor(if f.top { Anchor::TOP } else { Anchor::BOTTOM });
+            layer.set_margin(if f.top { 14 } else { 0 }, 0, if f.top { 0 } else { 14 }, 0);
+        }
         match &self.layer {
             None => {
                 let surface = self.compositor.create_surface(qh);
@@ -266,8 +270,8 @@ impl State {
                     Some("cantrip-hud"),
                     None,
                 );
-                layer.set_anchor(Anchor::BOTTOM);
-                layer.set_margin(0, 0, f.bottom_margin as i32, 0);
+                layer.set_anchor(if f.top { Anchor::TOP } else { Anchor::BOTTOM });
+                layer.set_margin(if f.top { 14 } else { 0 }, 0, if f.top { 0 } else { 14 }, 0);
                 layer.set_exclusive_zone(0);
                 layer.set_keyboard_interactivity(KeyboardInteractivity::None);
                 layer.set_size(logical.0, logical.1);

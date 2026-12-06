@@ -142,6 +142,13 @@ fn clean_speech() -> Arc<FakeTransport> {
     })
 }
 
+fn wait_armed(r: &Rig) {
+    let end = Instant::now() + Duration::from_secs(3);
+    while r.app.dictation().checking() && Instant::now() < end {
+        std::thread::yield_now()
+    }
+    assert!(r.app.dictation().recording());
+}
 fn idle(r: &Rig) {
     assert!(r.app.dictation().wait_idle(Duration::from_secs(10)));
 }
@@ -151,6 +158,7 @@ fn hold_to_talk_through_the_shortcut_inserts_the_rewrite() {
     let r = rig(clean_speech(), FakeSecrets::with_key());
     let t = Instant::now();
     r.app.on_key(KeyEvent::Pressed(t));
+    wait_armed(&r);
     assert_eq!(r.app.snapshot().hud, Hud::Listening);
     assert!(r.app.wants_escape());
     r.app
@@ -173,6 +181,7 @@ fn tap_starts_and_the_next_press_stops() {
     let r = rig(clean_speech(), FakeSecrets::with_key());
     let t = Instant::now();
     r.app.on_key(KeyEvent::Pressed(t));
+    wait_armed(&r);
     r.app
         .on_key(KeyEvent::Released(t + Duration::from_millis(120)));
     assert!(r.app.dictation().recording(), "a tap keeps recording");
@@ -185,10 +194,10 @@ fn tap_starts_and_the_next_press_stops() {
 
 #[test]
 fn escape_while_transcribing_preserves_the_take() {
-    let t = FakeTransport::new(|url, _| {
+    let t = FakeTransport::new(|_url, b| {
         std::thread::sleep(Duration::from_millis(400));
-        if url.ends_with("/audio/transcriptions") {
-            ok(&transcript_json("late words"))
+        if b["messages"][0]["content"].is_array() {
+            ok(&chat_json("late words", "stop"))
         } else {
             ok(&chat_json("Late words.", "stop"))
         }
@@ -196,6 +205,7 @@ fn escape_while_transcribing_preserves_the_take() {
     let r = rig(t, FakeSecrets::with_key());
     let now = Instant::now();
     r.app.on_key(KeyEvent::Pressed(now));
+    wait_armed(&r);
     r.app
         .on_key(KeyEvent::Released(now + Duration::from_millis(500)));
     std::thread::sleep(Duration::from_millis(50));
@@ -223,6 +233,7 @@ fn failed_take_shows_one_recovery_row_and_confirmed_discard_clears_it() {
     );
     assert!(r.app.snapshot().recovery.is_none());
     r.app.send(Command::ToggleDictation);
+    wait_armed(&r);
     r.app.send(Command::ToggleDictation);
     idle(&r);
     let row = r
@@ -247,17 +258,18 @@ fn failed_take_shows_one_recovery_row_and_confirmed_discard_clears_it() {
 fn retry_from_the_row_copies_and_retains_the_item() {
     let fail = Arc::new(AtomicBool::new(true));
     let f = fail.clone();
-    let t = FakeTransport::new(move |url, _| {
+    let t = FakeTransport::new(move |_url, b| {
         if f.load(Ordering::SeqCst) {
             status(503)
-        } else if url.ends_with("/audio/transcriptions") {
-            ok(&transcript_json("hello"))
+        } else if b["messages"][0]["content"].is_array() {
+            ok(&chat_json("hello", "stop"))
         } else {
             ok(&chat_json("Hello.", "stop"))
         }
     });
     let r = rig(t, FakeSecrets::with_key());
     r.app.send(Command::ToggleDictation);
+    wait_armed(&r);
     r.app.send(Command::ToggleDictation);
     idle(&r);
     let row = r.app.snapshot().recovery.unwrap();
@@ -288,15 +300,17 @@ fn mode_and_post_processing_persist_and_raw_skips_the_llm() {
     let saved = Settings::load(&r.settings_path).unwrap();
     assert_eq!(saved.mode, Mode::Raw);
     r.app.send(Command::ToggleDictation);
+    wait_armed(&r);
     r.app.send(Command::ToggleDictation);
     idle(&r);
-    assert_eq!(r.transport.count("/chat/completions"), 0);
+    assert_eq!(r.transport.count("/chat/completions"), 1);
     r.app.send(Command::SetMode(Mode::Clean));
     r.app.send(Command::SetPostProcessing(false));
     r.app.send(Command::ToggleDictation);
+    wait_armed(&r);
     r.app.send(Command::ToggleDictation);
     idle(&r);
-    assert_eq!(r.transport.count("/chat/completions"), 0);
+    assert_eq!(r.transport.count("/chat/completions"), 2);
     assert!(!Settings::load(&r.settings_path).unwrap().post_processing);
 }
 

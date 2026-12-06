@@ -35,11 +35,35 @@ use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+fn settings() -> anyhow::Result<cantrip_core::settings::Settings> {
+    Ok(cantrip_core::settings::Settings::load(
+        &cantrip_core::app::default_settings_path(&crate::home()),
+    )?)
+}
+pub fn doctor() -> anyhow::Result<()> {
+    let s = settings()?;
+    let d = Dictation::new(platform::recovery_deps(Staging::open_default()?));
+    let report = d.probe(&s);
+    let router = report
+        .backends
+        .iter()
+        .find(|b| b.provider == "openrouter")
+        .unwrap();
+    let model = platform::parakeet::model_dir();
+    println!(
+        "{}",
+        serde_json::to_string_pretty(
+            &json!({"transcription":report,"provider":s.transcription_provider,"transcription_model":s.transcription_model,"post_processing":{"model":s.post_processing_model,"enabled":s.post_processing,"configured":router.configured,"ready":report.rewrite_model.is_some(),"active_model":report.rewrite_model},"parakeet_model_directory":model.is_dir(),"hud_position":s.hud_position})
+        )?
+    );
+    Ok(())
+}
+
 pub fn takes(args: &[String]) -> anyhow::Result<()> {
     use cantrip_core::{speech::Provider, staging::DictationState};
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let staging = Staging::open_default()?;
-    const USAGE:&str="usage: cantrip takes list | retranscribe <id> [--provider deepgram|openrouter|elevenlabs] | delete <id>";
+    const USAGE: &str = "usage: cantrip takes list | retranscribe <id-or-path> [--provider auto|deepgram|elevenlabs|openrouter] [--no-post-process] | delete <id>";
     match args.as_slice() {
         ["list"] => {
             for item in staging.list_takes() {
@@ -54,20 +78,76 @@ pub fn takes(args: &[String]) -> anyhow::Result<()> {
             }
         }
         ["delete", id] => staging.delete_take(id)?,
-        ["retranscribe", id] | ["retranscribe", id, "--provider", _] => {
-            let provider = args
-                .get(3)
-                .map(|name| {
-                    Provider::ALL
-                        .into_iter()
-                        .find(|p| p.name() == *name)
-                        .ok_or_else(|| anyhow::anyhow!("unknown speech provider"))
-                })
-                .transpose()?;
+        ["retranscribe", source, flags @ ..] => {
+            let mut s = settings()?;
+            let mut provider = None;
+            let mut flags = flags.iter();
+            while let Some(flag) = flags.next() {
+                match *flag {
+                    "--no-post-process" => s.post_processing = false,
+                    "--provider" => {
+                        let name = flags.next().ok_or_else(|| anyhow::anyhow!(USAGE))?;
+                        provider = if *name == "auto" {
+                            s.transcription_provider =
+                                cantrip_core::settings::TranscriptionProvider::Auto;
+                            None
+                        } else {
+                            Some(
+                                Provider::ALL
+                                    .into_iter()
+                                    .find(|p| p.name() == *name)
+                                    .ok_or_else(|| anyhow::anyhow!("unknown speech provider"))?,
+                            )
+                        };
+                    }
+                    _ => anyhow::bail!(USAGE),
+                }
+            }
+            let scratch;
+            let (staging, id) = if Path::new(source).is_file() {
+                scratch = tempfile::tempdir()?;
+                let tmp = Staging::open(scratch.path())?;
+                let id = "import".to_string();
+                let (_, path) = tmp.create_dictation(&id, 0)?;
+                if cantrip_core::chunker::Tape::open(Path::new(source)).is_ok() {
+                    std::fs::copy(source, &path)?;
+                } else {
+                    let result = std::process::Command::new("ffmpeg")
+                        .args([
+                            "-nostdin",
+                            "-loglevel",
+                            "error",
+                            "-y",
+                            "-i",
+                            source,
+                            "-ac",
+                            "1",
+                            "-ar",
+                            "16000",
+                            "-c:a",
+                            "pcm_s16le",
+                        ])
+                        .arg(&path)
+                        .output()?;
+                    anyhow::ensure!(result.status.success(), "Could not decode WAV");
+                }
+                (tmp, id)
+            } else {
+                (staging, source.to_string())
+            };
             let dictation = Dictation::new(platform::recovery_deps(staging.clone()));
-            dictation.retranscribe_to(id, provider, Box::new(std::io::stdout()))?;
+            dictation.retranscribe_configured(&id, s, provider, Box::new(std::io::stdout()))?;
             while !dictation.wait_idle(Duration::from_secs(1)) {}
-            match staging.dictation(id).map(|d| d.state) {
+            if let Some(mut r) = dictation.last_report() {
+                r.models.dedup();
+                let models = if r.models.is_empty() {
+                    "Saved transcript".into()
+                } else {
+                    r.models.join(", ")
+                };
+                eprintln!("{models} · {} ms", r.total_ms);
+            }
+            match staging.dictation(&id).map(|d| d.state) {
                 Some(DictationState::Delivered) => (),
                 Some(DictationState::Failed { reason }) => anyhow::bail!("{reason}"),
                 _ => anyhow::bail!("Could not deliver recovered transcript"),
@@ -139,6 +219,7 @@ fn dictate(args: &[String]) -> anyhow::Result<()> {
     });
     let started = Instant::now();
     dictation.start(TakeConfig {
+        settings: Default::default(),
         mode,
         post_processing: post,
         vocabulary: vocabulary::seed(),

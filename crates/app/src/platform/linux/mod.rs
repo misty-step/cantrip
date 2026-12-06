@@ -43,7 +43,9 @@ pub fn recovery_deps(
         recorder: Arc::new(audio::PipewireRecorder::new()),
         desktop: Arc::new(desktop::LinuxDesktop::new()),
         clipboard: Arc::new(clipboard::LinuxClipboard::new()),
-        secrets: Arc::new(secrets::SecretService::new()),
+        secrets: Arc::new(crate::credentials::Credentials::new(Arc::new(
+            secrets::SecretService::new(),
+        ))),
         local: Arc::new(local::NoLocalRecognizer),
         openrouter: cantrip_core::speech::OpenRouter::new(Arc::new(
             crate::net::UreqTransport::new(),
@@ -68,7 +70,9 @@ pub fn platform(requests: Sender<UiRequest>) -> anyhow::Result<(Platform, Option
         recorder: Arc::new(audio::PipewireRecorder::new()),
         meeting: Arc::new(meeting_capture::PipewireMeetingCapture::new()),
         local: Arc::new(local::NoLocalRecognizer),
-        secrets: Arc::new(secrets::SecretService::new()),
+        secrets: Arc::new(crate::credentials::Credentials::new(Arc::new(
+            secrets::SecretService::new(),
+        ))),
         login: Arc::new(login::XdgAutostart::new()),
         transport: Arc::new(crate::net::UreqTransport::new()),
         hotkeys: Box::new(hotkeys::LinuxHotkeys::new()),

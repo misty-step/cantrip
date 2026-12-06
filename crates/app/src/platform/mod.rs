@@ -76,6 +76,7 @@ pub fn watch_sleep(on_sleep: Arc<dyn Fn() + Send + Sync>) -> Box<dyn SleepWatch>
 pub enum UiRequest {
     ShowPopover,
     ShowSettings,
+    PreviewHud,
     ToggleDictation,
     /// Quit like the Quit control (a termination signal).
     Quit,
@@ -102,10 +103,8 @@ pub trait UiPlatform: Send + Sync {
     /// The HUD was resized to `width`×`height` physical pixels: clip it to
     /// its pill shape where the session cannot composite transparency.
     fn shape_hud(&self, _raw: raw_window::Raw, _width: u32, _height: u32) {}
-    /// Bottom-centre of the work area of the display under the pointer, in
-    /// *physical* pixels of the global desktop, if known. The UI converts with
-    /// its window's own scale factor.
-    fn hud_anchor(&self) -> Option<(f32, f32)>;
+    /// Horizontal centre and top edge in global logical points for the active display.
+    fn hud_anchor(&self, top: bool, height: f32, scale: f32) -> Option<(f32, f32)>;
     /// The system appearance right now.
     fn prefers_dark(&self) -> bool;
     /// (sans-serif, monospace) system font bytes.
@@ -123,8 +122,7 @@ pub trait UiPlatform: Send + Sync {
 
 /// One rendered HUD pill for a native surface: `width`×`height` physical
 /// pixels at integer `scale` (both divisible by it), ARGB8888 premultiplied
-/// little-endian, placed bottom-centre `bottom_margin` logical px above the
-/// bottom of the usable area.
+/// little-endian, horizontally centered on the selected usable edge.
 #[derive(Clone, Debug)]
 #[cfg_attr(target_os = "macos", allow(dead_code))] // read by the Wayland layer-shell HUD
 pub struct HudFrame {
@@ -132,7 +130,7 @@ pub struct HudFrame {
     pub height: u32,
     pub scale: u32,
     pub argb: Vec<u8>,
-    pub bottom_margin: u32,
+    pub top: bool,
 }
 
 /// A compositor-native HUD surface: non-activating, click-through, on every
@@ -229,3 +227,5 @@ pub fn sound_alarm() {
 pub use linux::recovery_deps;
 #[cfg(target_os = "macos")]
 pub use macos::recovery_deps;
+
+pub mod parakeet;

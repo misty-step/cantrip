@@ -22,7 +22,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// Replies are small JSON documents; refuse absurd bodies.
 const MAX_REPLY_BYTES: u64 = 8 * 1024 * 1024;
 
+#[derive(Clone)]
 pub struct UreqTransport {
+    deadline: Option<Duration>,
     agent: ureq::Agent,
 }
 
@@ -42,6 +44,7 @@ impl UreqTransport {
             .tls_config(tls_config())
             .build();
         UreqTransport {
+            deadline: None,
             agent: ureq::Agent::new_with_config(config),
         }
     }
@@ -60,12 +63,62 @@ fn tls_config() -> ureq::tls::TlsConfig {
 mod live;
 
 impl Transport for UreqTransport {
+    fn ready_model(
+        &self,
+        provider: cantrip_core::speech::Provider,
+        key: &str,
+        base: &str,
+        model: &str,
+        audio: bool,
+    ) -> Option<String> {
+        use cantrip_core::speech::Provider;
+        use cantrip_core::speech::{Mode, OpenRouter, SpeechError, ROUTER_FALLBACK};
+        let transport = Self {
+            agent: self.agent.clone(),
+            deadline: Some(Duration::from_secs(5)),
+        };
+        let mut engine = OpenRouter::with_base(std::sync::Arc::new(transport), base);
+        if !audio {
+            // Validate the actual rewrite route and privacy policy with a fixed, non-user phrase.
+            for selected in [model, ROUTER_FALLBACK] {
+                engine.post_processing_model = selected.into();
+                if engine
+                    .rewrite(key, Mode::Clean, "Ready.", &[], Duration::from_secs(4))
+                    .is_ok()
+                {
+                    return Some(selected.into());
+                }
+                if selected == ROUTER_FALLBACK {
+                    break;
+                }
+            }
+            return None;
+        }
+        // Public JFK fixture, never the microphone. An authenticated but unfunded key cannot arm capture.
+        engine.transcription_model = model.into();
+        let wav = include_bytes!("../assets/engine-check.wav");
+        match engine.recognize(provider, key, wav, &[]) {
+            Ok(_) => Some(model.into()),
+            Err(SpeechError::Http { status: 404, .. })
+                if provider == Provider::OpenRouter && model != ROUTER_FALLBACK =>
+            {
+                engine.transcription_model = ROUTER_FALLBACK.into();
+                engine
+                    .recognize(provider, key, wav, &[])
+                    .ok()
+                    .map(|_| ROUTER_FALLBACK.into())
+            }
+            _ => None,
+        }
+    }
+
     fn live_words(
         &self,
         p: cantrip_core::speech::Provider,
+        model: &str,
         key: &str,
     ) -> Option<Box<dyn cantrip_core::ports::LiveWords>> {
-        live::connect(p, key)
+        live::connect(p, model, key)
     }
     fn post_json(
         &self,
@@ -115,7 +168,7 @@ impl UreqTransport {
             .agent
             .post(url)
             .config()
-            .timeout_global(timeout)
+            .timeout_global(self.deadline.or(timeout))
             .build()
             .header(auth.0, auth.1)
             .header("Content-Type", content_type)

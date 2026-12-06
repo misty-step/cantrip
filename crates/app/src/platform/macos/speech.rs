@@ -62,19 +62,51 @@ fn english_recognizer() -> Option<Retained<SFSpeechRecognizer>> {
 }
 
 impl LocalRecognizer for MacLocalRecognizer {
+    fn request_permission(&self) {
+        if super::super::parakeet::command().is_none() {
+            authorization();
+        }
+    }
+
+    fn model_name(&self) -> &'static str {
+        if super::super::parakeet::command().is_some() {
+            "parakeet-tdt-0.6b-v3-int8"
+        } else {
+            "Apple Speech"
+        }
+    }
+    fn preflight(&self) -> bool {
+        if super::super::parakeet::command().is_some() {
+            super::super::parakeet::preflight()
+        } else {
+            self.availability() == LocalAvailability::Ready
+        }
+    }
     fn availability(&self) -> LocalAvailability {
-        if authorization() != SFSpeechRecognizerAuthorizationStatus::Authorized {
+        if super::super::parakeet::command().is_some() {
+            return LocalAvailability::Ready;
+        }
+        if unsafe { SFSpeechRecognizer::authorizationStatus() }
+            != SFSpeechRecognizerAuthorizationStatus::Authorized
+        {
             return LocalAvailability::NotAuthorized;
         }
         match english_recognizer() {
-            Some(r) if unsafe { r.supportsOnDeviceRecognition() } => LocalAvailability::Ready,
+            Some(r) if unsafe { r.isAvailable() && r.supportsOnDeviceRecognition() } => {
+                LocalAvailability::Ready
+            }
             _ => LocalAvailability::NoOnDeviceEnglish,
         }
     }
 
     fn recognize_on_device(&self, wav: &Path) -> Result<String, String> {
-        if self.availability() != LocalAvailability::Ready {
-            return Err("on-device recognition unavailable".into());
+        if let Some(text) = super::super::parakeet::recognize(wav) {
+            return Ok(text);
+        }
+        if unsafe { SFSpeechRecognizer::authorizationStatus() }
+            != SFSpeechRecognizerAuthorizationStatus::Authorized
+        {
+            return Err("Apple speech permission unavailable".into());
         }
         let recognizer = english_recognizer().ok_or("no English recognizer")?;
         unsafe {

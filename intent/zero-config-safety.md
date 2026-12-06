@@ -8,7 +8,7 @@ checks:
 
 ## Journey
 
-Start the first take on a fresh install. Speak, stop, and open the take list.
+Press the shortcut on a fresh install. If no engine is ready, Engine & Models opens. Configure and test an engine, then start a take. Speak, stop, and open the take list.
 The WAV is already there. A long first take gets the same chunking, alarms,
 quality checks and recovery as the hundredth.
 
@@ -18,5 +18,4 @@ quality checks and recovery as the hundredth.
   alarm, chunking, mangle detection and cloud fallback apply to every dictation.
 - Settings contains no safety switches. No environment variable or hidden
   opt-in enables these guarantees. `labs.keep_recordings` does not exist.
-- With no usable provider, Cantrip shows the failure and keeps the recording
-  ready for Re-Transcribe. Provider availability never gates local capture.
+- With zero armed engines, starting dictation opens Engine & Models before audio capture. If all armed engines fail after capture, Recent Takes retains the WAV for Re-Transcribe.

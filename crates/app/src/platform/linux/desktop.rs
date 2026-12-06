@@ -348,7 +348,7 @@ mod tests {
         let _ = c.backend_name();
         let mut h = crate::platform::linux::hotkeys::LinuxHotkeys::new();
         h.set_escape_grab(false);
-        let _ = crate::platform::linux::window::WindowPatcher::new().hud_anchor();
+        let _ = crate::platform::linux::window::WindowPatcher::new().hud_anchor(true, 46., 1.);
     }
 
     #[test]

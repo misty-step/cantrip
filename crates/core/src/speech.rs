@@ -11,8 +11,9 @@ use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
 pub const DEFAULT_BASE_URL: &str = "https://openrouter.ai/api/v1";
-pub const TRANSCRIBE_MODEL: &str = "microsoft/mai-transcribe-2";
-pub const REWRITE_MODEL: &str = "openai/gpt-6-luna";
+pub const TRANSCRIBE_MODEL: &str = "google/gemini-2.5-flash";
+pub const ROUTER_FALLBACK: &str = "google/gemini-2.5-flash-lite";
+pub const REWRITE_MODEL: &str = "google/gemini-2.5-flash";
 pub const REWRITE_TIMEOUT: Duration = Duration::from_secs(4);
 pub const REWRITE_MAX_TOKENS: u32 = 400;
 /// Test hook only (loopback stub servers); not a user setting.
@@ -26,7 +27,26 @@ pub enum Provider {
 }
 
 impl Provider {
-    pub const ALL: [Self; 3] = [Self::Deepgram, Self::OpenRouter, Self::ElevenLabs];
+    pub const ALL: [Self; 3] = [Self::Deepgram, Self::ElevenLabs, Self::OpenRouter];
+    pub fn models(self) -> &'static [&'static str] {
+        match self {
+            Self::Deepgram => &["nova-3", "nova-2"],
+            Self::ElevenLabs => &["scribe_v1", "scribe_v2"],
+            Self::OpenRouter => &[
+                TRANSCRIBE_MODEL,
+                "openai/gpt-4o-audio-preview",
+                ROUTER_FALLBACK,
+                "openai/gpt-audio-mini",
+            ],
+        }
+    }
+    pub fn model(self, selected: &str) -> &str {
+        if self.models().contains(&selected) {
+            selected
+        } else {
+            self.models()[0]
+        }
+    }
     pub fn name(self) -> &'static str {
         match self {
             Self::Deepgram => "deepgram",
@@ -44,6 +64,15 @@ impl Provider {
             .ok()
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty())
+            .or_else(|| {
+                if self == Self::ElevenLabs {
+                    std::env::var("ELEVENLABS_API_KEY_STT")
+                        .ok()
+                        .filter(|s| !s.trim().is_empty())
+                } else {
+                    None
+                }
+            })
     }
 }
 
@@ -143,25 +172,23 @@ fn deny() -> Value {
     json!({ "data_collection": "deny" })
 }
 
-/// JSON body for `POST /audio/transcriptions`: model, base64 `input_audio`
-/// (`format: "wav"`), `language: "en"`, `keyterms`, provider deny; with
-/// `timestamps`, `response_format: "verbose_json"` + segment granularity.
+/// OpenRouter audio chat request. Meeting segments use seconds relative to the submitted window.
 pub fn transcription_body(wav: &[u8], terms: &[String], timestamps: bool) -> Value {
-    let mut body = json!({
-        "model": TRANSCRIBE_MODEL,
-        "input_audio": {
-            "data": base64::engine::general_purpose::STANDARD.encode(wav),
-            "format": "wav",
-        },
-        "language": "en",
-        "provider": deny(),
-    });
+    let mut prompt =
+        String::from("Transcribe this English audio verbatim. Return only spoken words.");
     if !terms.is_empty() {
-        body["keyterms"] = json!(terms);
+        prompt.push_str(&format!(
+            " Vocabulary (canonical spellings): {}.",
+            terms.join(", ")
+        ))
     }
     if timestamps {
-        body["response_format"] = json!("verbose_json");
-        body["timestamp_granularities"] = json!(["segment"]);
+        prompt.push_str(r#" Return a JSON object with "text" and "segments". Each segment has numeric "start" and "end" in seconds and a "text" string."#)
+    }
+    let mut body = json!({"model":TRANSCRIBE_MODEL,"max_tokens":4096,"provider":deny(),"messages":[{"role":"user","content":[
+        {"type":"text","text":prompt},{"type":"input_audio","input_audio":{"format":"wav","data":base64::engine::general_purpose::STANDARD.encode(wav)}}]}]});
+    if timestamps {
+        body["response_format"] = json!({"type":"json_object"})
     }
     body
 }
@@ -277,6 +304,8 @@ fn parse_chat(body: &str) -> Result<(String, String), SpeechError> {
 pub struct OpenRouter {
     transport: Arc<dyn Transport>,
     base: String,
+    pub transcription_model: String,
+    pub post_processing_model: String,
 }
 
 impl OpenRouter {
@@ -288,11 +317,23 @@ impl OpenRouter {
 
     pub fn with_base(transport: Arc<dyn Transport>, base: &str) -> Self {
         OpenRouter {
+            transcription_model: "nova-3".into(),
+            post_processing_model: REWRITE_MODEL.into(),
             transport,
             base: base.trim_end_matches('/').to_string(),
         }
     }
 
+    pub fn ready_model(
+        &self,
+        provider: Provider,
+        key: &str,
+        model: &str,
+        audio: bool,
+    ) -> Option<String> {
+        self.transport
+            .ready_model(provider, key, &self.base, model, audio)
+    }
     pub fn base(&self) -> &str {
         &self.base
     }
@@ -310,7 +351,15 @@ impl OpenRouter {
         timestamps: bool,
     ) -> Result<Transcript, SpeechError> {
         let bytes = std::fs::read(wav).map_err(|e| SpeechError::Transport(e.to_string()))?;
-        self.transcribe_bytes(key, &bytes, terms, timestamps)
+        let result = self.transcribe_bytes(key, &bytes, terms, timestamps);
+        if matches!(&result, Err(SpeechError::Http { status: 404, .. }))
+            && self.transcription_model != ROUTER_FALLBACK
+        {
+            let mut next = self.clone();
+            next.transcription_model = ROUTER_FALLBACK.into();
+            return next.transcribe_bytes(key, &bytes, terms, timestamps);
+        }
+        result
     }
 
     /// Transcribe in-memory WAV bytes. No total deadline.
@@ -321,15 +370,38 @@ impl OpenRouter {
         terms: &[String],
         timestamps: bool,
     ) -> Result<Transcript, SpeechError> {
-        let body = transcription_body(wav, terms, timestamps);
+        let mut body = transcription_body(wav, terms, timestamps);
+        body["model"] = json!(Provider::OpenRouter.model(&self.transcription_model));
         let reply = self
             .transport
-            .post_json(&self.url("/audio/transcriptions"), key, &body, None)
+            .post_json(
+                &self.url("/chat/completions"),
+                key,
+                &body,
+                Some(Duration::from_secs(180)),
+            )
             .map_err(map_transport)?;
         if !(200..300).contains(&reply.status) {
             return Err(http_error(&reply));
         }
-        parse_transcript(&reply.body)
+        let (text, finish) = parse_chat(&reply.body)?;
+        if finish != "stop" || text.is_empty() {
+            return Err(SpeechError::Empty);
+        }
+        let cost = parse_json(&reply.body)?
+            .pointer("/usage/cost")
+            .and_then(Value::as_f64);
+        if timestamps {
+            let mut parsed = parse_transcript(&text)?;
+            parsed.cost_usd = cost;
+            Ok(parsed)
+        } else {
+            Ok(Transcript {
+                text,
+                segments: vec![],
+                cost_usd: cost,
+            })
+        }
     }
 
     pub(crate) fn live_words(
@@ -337,7 +409,8 @@ impl OpenRouter {
         provider: Provider,
         key: &str,
     ) -> Option<Box<dyn crate::ports::LiveWords>> {
-        self.transport.live_words(provider, key)
+        self.transport
+            .live_words(provider, provider.model(&self.transcription_model), key)
     }
     pub fn recognize(
         &self,
@@ -346,12 +419,11 @@ impl OpenRouter {
         wav: &[u8],
         terms: &[String],
     ) -> Result<String, SpeechError> {
+        let model = provider.model(&self.transcription_model);
         let reply = match provider {
-            Provider::OpenRouter => {
-                return self.transcribe_bytes(key, wav, terms, false).map(|t| t.text);
-            }
+            Provider::OpenRouter => return self.transcribe_bytes(key,wav,terms,false).map(|t|t.text),
             Provider::Deepgram => self.transport.post_bytes(
-                "https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&punctuate=true",
+                &format!("https://api.deepgram.com/v1/listen?model={model}&smart_format=true&punctuate=true"),
                 ("Authorization", &format!("Token {key}")),
                 "audio/wav",
                 wav,
@@ -359,7 +431,7 @@ impl OpenRouter {
             Provider::ElevenLabs => {
                 let boundary = format!("cantrip-{}", crate::staging::unique_suffix());
                 let fields=format!(
-                    "--{boundary}\r\nContent-Disposition: form-data; name=\"model_id\"\r\n\r\nscribe_v1\r\n\
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"model_id\"\r\n\r\n{model}\r\n\
                      --{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"chunk.wav\"\r\n\
                      Content-Type: audio/wav\r\n\r\n"
                 );
@@ -401,8 +473,9 @@ impl OpenRouter {
         terms: &[String],
         deadline: Duration,
     ) -> Result<String, RewriteSkip> {
-        let body = rewrite_body(mode, text, terms)
+        let mut body = rewrite_body(mode, text, terms)
             .ok_or_else(|| RewriteSkip::Error("Raw has no rewrite".into()))?;
+        body["model"] = json!(self.post_processing_model);
         let (tx, rx) = mpsc::channel();
         let transport = self.transport.clone();
         let url = self.url("/chat/completions");
@@ -430,7 +503,7 @@ impl OpenRouter {
         Ok(content)
     }
 
-    /// Generic `gpt-6-luna` chat call for meeting cleanup and summary
+    /// Generic OpenRouter chat call for meeting cleanup and summary
     /// (provider deny, reasoning none). Returns the content when
     /// `finish_reason == "stop"` and non-empty.
     pub fn chat(
@@ -441,7 +514,8 @@ impl OpenRouter {
         max_tokens: u32,
         timeout: Option<Duration>,
     ) -> Result<String, SpeechError> {
-        let body = chat_body(system, user, max_tokens);
+        let mut body = chat_body(system, user, max_tokens);
+        body["model"] = json!(self.post_processing_model);
         let reply = self
             .transport
             .post_json(&self.url("/chat/completions"), key, &body, timeout)

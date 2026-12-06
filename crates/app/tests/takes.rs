@@ -60,7 +60,7 @@ fn list_repair_retranscribe_and_delete_a_legacy_interrupted_take() {
         let mut reader = BufReader::new(&socket);
         let mut line = String::new();
         reader.read_line(&mut line).unwrap();
-        assert!(line.starts_with("POST /audio/transcriptions "));
+        assert!(line.starts_with("POST /chat/completions "));
         let mut size = None;
         loop {
             line.clear();
@@ -76,7 +76,7 @@ fn list_repair_retranscribe_and_delete_a_legacy_interrupted_take() {
         reader.read_exact(&mut bytes).unwrap();
         let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(body["provider"]["data_collection"], "deny");
-        let body = r#"{"text":"words from the recovered take"}"#;
+        let body = r#"{"choices":[{"finish_reason":"stop","message":{"content":"words from the recovered take"}}]}"#;
         write!(
             socket,
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
@@ -86,7 +86,13 @@ fn list_repair_retranscribe_and_delete_a_legacy_interrupted_take() {
         .unwrap();
     });
     assert_eq!(
-        run(&["retranscribe", id, "--provider", "openrouter"]),
+        run(&[
+            "retranscribe",
+            id,
+            "--provider",
+            "openrouter",
+            "--no-post-process"
+        ]),
         "words from the recovered take\n"
     );
     server.join().unwrap();

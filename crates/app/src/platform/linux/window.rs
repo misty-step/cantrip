@@ -143,7 +143,7 @@ impl WindowPatcher {
     /// Bottom-centre (physical px) of the monitor under the pointer, inside the
     /// EWMH work area when the WM publishes one. The UI converts with its own
     /// scale factor and subtracts its size and margin.
-    pub fn hud_anchor(&self) -> Option<(f32, f32)> {
+    pub fn hud_anchor(&self, top: bool, height: f32, scale: f32) -> Option<(f32, f32)> {
         let x = self.x.as_ref()?;
         let p = x.conn.query_pointer(x.root).ok()?.reply().ok()?;
         let (px, py) = (p.root_x as i32, p.root_y as i32);
@@ -174,7 +174,14 @@ impl WindowPatcher {
                 }
             }
         }
-        Some(((rect.0 + rect.2 / 2) as f32, (rect.1 + rect.3) as f32))
+        Some((
+            (rect.0 + rect.2 / 2) as f32 / scale,
+            if top {
+                rect.1 as f32 / scale + 14.
+            } else {
+                (rect.1 + rect.3) as f32 / scale - height - 14.
+            },
+        ))
     }
 
     fn set_types(&self, x: &X11, win: Window, types: &[Atom]) {
@@ -305,7 +312,7 @@ mod tests {
         p.configure_hud(Raw::Wayland(1));
         p.configure_hud(Raw::X11(42));
         p.show_hud(Raw::AppKit(1), true);
-        assert_eq!(p.hud_anchor(), None);
+        assert_eq!(p.hud_anchor(true, 46., 1.), None);
         assert_eq!(
             WindowPatcher::window(Raw::X11(0x1a0_0007)),
             Some(0x1a0_0007)
@@ -368,7 +375,7 @@ mod live {
         );
         let hints = x.prop32(win, x.atoms.WM_HINTS).unwrap();
         assert_eq!((hints[0] & INPUT_HINT, hints[1]), (INPUT_HINT, 0));
-        let anchor = p.hud_anchor().unwrap();
+        let anchor = p.hud_anchor(true, 46., 1.).unwrap();
         eprintln!("hud anchor (bottom-centre of pointer's monitor): {anchor:?}; focus {focus_before:x} unchanged");
         // Hiding is parking off-screen (done by the UI); the window stays
         // mapped so the toolkit can keep creating child windows.

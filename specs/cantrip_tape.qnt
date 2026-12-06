@@ -4,12 +4,13 @@
 // A persisted cursor stands for accepted text plus its unique source interval.
 // Recognition, the audio driver, physical storage faults and text alignment are abstract.
 module cantrip_tape {
-  type Phase = Idle | Recording | DeadMicAlarm | Transcribing | Delivered
+  type Phase = Idle | NeedsSetup | Recording | DeadMicAlarm | Transcribing | Delivered
              | LoudError | Interrupted | Cancelled | Deleted | Expired
   type Provider = DeepgramNova3 | OpenRouter | ElevenLabsSTT
   type Removal = Retained | UserDeletion | RollingExpiry
   type Reply = NoReply | Accepted | Rejected
 
+  var armed_backends: int
   var receivedMs: int           // history, survives even legal disposal
   var tape: { exists: bool, ms: int, speechMs: int, stitchedMs: int, chunks: int, validPrefix: bool }
   var ui: { phase: Phase, loud: bool, flatMs: int, provider: Provider, reply: Reply }
@@ -20,7 +21,7 @@ module cantrip_tape {
   pure val alarmMs = 1500
 
   action init = all {
-    receivedMs' = 0,
+    armed_backends' = 0, receivedMs' = 0,
     tape' = { exists: false, ms: 0, speechMs: 0, stitchedMs: 0, chunks: 0, validPrefix: true },
     ui' = { phase: Idle, loud: false, flatMs: 0, provider: DeepgramNova3, reply: NoReply },
     retention' = { days: 0, incident: false, acknowledged: false, delivered: false, removal: Retained },
@@ -36,10 +37,10 @@ module cantrip_tape {
                  (not(protectedTake) or retention.acknowledged)
 
   action startRecording = all {
-    ui.phase == Idle,
+    Set(Idle, NeedsSetup).contains(ui.phase), armed_backends > 0,
     tape' = tape.with("exists", true), // durable, owner-only WAV header
     ui' = ui.with("phase", Recording),
-    receivedMs' = receivedMs, retention' = retention,
+    armed_backends' = armed_backends, receivedMs' = receivedMs, retention' = retention,
   }
 
   // The watchdog also advances on a missing callback, with zero PCM bytes.
@@ -55,7 +56,7 @@ module cantrip_tape {
     all {
       capturing, elapsed > 0,
       samples == elapsed or (samples == 0 and not(speech)),
-      receivedMs' = receivedMs + samples,
+      armed_backends' = armed_backends, receivedMs' = receivedMs + samples,
       tape' = tape.with("ms", tape.ms + samples)
                   .with("speechMs", tape.speechMs + (if (speech) samples else 0)),
       if (flat >= alarmMs) triggerDeadMicAlarm(flat) else all {
@@ -71,7 +72,7 @@ module cantrip_tape {
     capturing,
     ui' = if (tape.ms > 0) startingSTT else ui.with("phase", LoudError).with("loud", true),
     retention' = if (tape.ms > 0) retention else incident,
-    tape' = tape, receivedMs' = receivedMs,
+    tape' = tape, armed_backends' = armed_backends, receivedMs' = receivedMs,
   }
 
   // First request starts at zero. Later requests include the trailing overlap.
@@ -97,53 +98,53 @@ module cantrip_tape {
       tape' = tape.with("stitchedMs", chunkEnd).with("chunks", tape.chunks + 1)
                   .with("validPrefix", tape.validPrefix and not(mangled(activeMs, words, repeated))),
       ui' = startingSTT.with("phase", if (done) Delivered else Transcribing).with("reply", Accepted),
-      retention' = retention.with("delivered", done), receivedMs' = receivedMs,
+      retention' = retention.with("delivered", done), armed_backends' = armed_backends, receivedMs' = receivedMs,
     }
   }
 
   action transcribeMangledOrFailed(activeMs: int, words: int, repeated: bool, failed: bool): bool = {
-    val exhausted = ui.provider == ElevenLabsSTT
-    val nextProvider = if (ui.provider == DeepgramNova3) OpenRouter else ElevenLabsSTT
+    val exhausted = ui.provider == OpenRouter
+    val nextProvider = if (ui.provider == DeepgramNova3) ElevenLabsSTT else OpenRouter
     all {
       processing, possibleSpeech(activeMs), failed or mangled(activeMs, words, repeated),
       ui' = ui.with("reply", Rejected).with("loud", true).with("provider", nextProvider)
               .with("phase", if (exhausted) LoudError else Transcribing),
-      retention' = incident, receivedMs' = receivedMs, tape' = tape,
+      retention' = incident, armed_backends' = armed_backends, receivedMs' = receivedMs, tape' = tape,
     }
   }
 
   action crashMidTake = all {
     capturing or processing,
     ui' = ui.with("phase", Interrupted).with("loud", true).with("reply", NoReply),
-    retention' = incident, tape' = tape, receivedMs' = receivedMs,
+    retention' = incident, tape' = tape, armed_backends' = armed_backends, receivedMs' = receivedMs,
   }
   action cancelTake = all {
     capturing or processing,
     ui' = ui.with("phase", Cancelled).with("loud", false).with("reply", NoReply),
-    retention' = incident, tape' = tape, receivedMs' = receivedMs,
+    retention' = incident, tape' = tape, armed_backends' = armed_backends, receivedMs' = receivedMs,
   }
   action recoverFromDisk = all {
     ui.phase == Interrupted, tape.exists,
     ui' = if (tape.ms > 0) startingSTT else ui.with("phase", LoudError),
-    tape' = tape, receivedMs' = receivedMs, retention' = retention,
+    tape' = tape, armed_backends' = armed_backends, receivedMs' = receivedMs, retention' = retention,
   }
   action retranscribeTake = all {
     Set(Delivered, LoudError, Interrupted, Cancelled, DeadMicAlarm).contains(ui.phase),
     tape.exists, tape.ms > 0,
     // A delivered take starts a new transcript. An unfinished one resumes.
     tape' = if (ui.phase == Delivered) tape.with("stitchedMs", 0).with("chunks", 0) else tape,
-    ui' = startingSTT, receivedMs' = receivedMs, retention' = retention.with("delivered", false),
+    ui' = startingSTT, armed_backends' = armed_backends, receivedMs' = receivedMs, retention' = retention.with("delivered", false),
   }
 
   action age(days: int): bool = all {
     tape.exists, not(capturing), days > 0,
     retention' = retention.with("days", retention.days + days),
-    tape' = tape, receivedMs' = receivedMs, ui' = ui,
+    tape' = tape, armed_backends' = armed_backends, receivedMs' = receivedMs, ui' = ui,
   }
   action acknowledgeTake = all {
     ui.phase == Delivered, protectedTake,
     retention' = retention.with("acknowledged", true),
-    tape' = tape, receivedMs' = receivedMs, ui' = ui,
+    tape' = tape, armed_backends' = armed_backends, receivedMs' = receivedMs, ui' = ui,
   }
   // Manual deletion is the only unconditional unlink. Rolling expiry has its
   // own clean-delivery, age and acknowledgement guards.
@@ -152,15 +153,26 @@ module cantrip_tape {
   action explicitUserDelete = all {
     tape.exists, not(capturing), not(processing),
     tape' = removed, ui' = ui.with("phase", Deleted).with("loud", false),
-    receivedMs' = receivedMs, retention' = retention.with("removal", UserDeletion),
+    armed_backends' = armed_backends, receivedMs' = receivedMs, retention' = retention.with("removal", UserDeletion),
   }
   action expireRetention = all {
     ui.phase == Delivered, eligible,
     tape' = removed, ui' = ui.with("phase", Expired),
-    receivedMs' = receivedMs, retention' = retention.with("removal", RollingExpiry),
+    armed_backends' = armed_backends, receivedMs' = receivedMs, retention' = retention.with("removal", RollingExpiry),
   }
 
+  action probe(count: int): bool = all {
+    Set(Idle, NeedsSetup).contains(ui.phase), count >= 0, count <= 4,
+    armed_backends' = count, ui' = ui, tape' = tape, receivedMs' = receivedMs, retention' = retention,
+  }
+  action needsSetup = all {
+    Set(Idle, NeedsSetup).contains(ui.phase), armed_backends == 0,
+    ui' = ui.with("phase", NeedsSetup), armed_backends' = armed_backends,
+    tape' = tape, receivedMs' = receivedMs, retention' = retention,
+  }
   action step = any {
+    { nondet count = 0.to(4).oneOf()
+      probe(count) }, needsSetup,
     startRecording,
     { nondet ms = Set(1, 1499, 1500, 30000, 30001, 300000).oneOf()
       nondet speech = Bool.oneOf()
@@ -181,7 +193,7 @@ module cantrip_tape {
       age(days) },
     acknowledgeTake, explicitUserDelete, expireRetention,
     // Quiescence after disposal and waiting for input/provider response.
-    all { ui' = ui, tape' = tape, receivedMs' = receivedMs, retention' = retention },
+    all { ui' = ui, tape' = tape, armed_backends' = armed_backends, receivedMs' = receivedMs, retention' = retention },
   }
 
   val inv_no_audio_loss = receivedMs > 0 implies
@@ -199,20 +211,22 @@ module cantrip_tape {
     ui.phase == Delivered implies
       (ui.reply == Accepted and tape.ms > 0 and tape.stitchedMs == receivedMs and tape.chunks > 0),
   }
-  val inv_safety = inv_no_audio_loss and inv_loud_failure_preserves_tape and
+  val inv_no_unarmed_record = capturing implies armed_backends > 0
+  run unarmedTest = init.then(needsSetup).expect(ui.phase == NeedsSetup and not(tape.exists) and inv_no_unarmed_record)
+  val inv_safety = inv_no_unarmed_record and inv_no_audio_loss and inv_loud_failure_preserves_tape and
                    inv_dead_mic_fires_at_1500ms and inv_mangle_never_silently_delivered
 
-  run crashRecoveryTest = init.then(startRecording).then(appendAudioChunk(2000, true))
+  run crashRecoveryTest = init.then(probe(1)).then(startRecording).then(appendAudioChunk(2000, true))
     .then(crashMidTake).expect(ui.phase == Interrupted and inv_safety)
     .then(recoverFromDisk).then(transcribeSuccess(2000, 4, false))
     .expect(ui.phase == Delivered and tape.ms == 2000)
 
-  run deadMicTest = init.then(startRecording).then(appendAudioChunk(1499, false))
+  run deadMicTest = init.then(probe(1)).then(startRecording).then(appendAudioChunk(1499, false))
     .expect(ui.phase == Recording and not(ui.loud)).then(missingInput(1))
     .expect(ui.phase == DeadMicAlarm and ui.loud and tape.ms == 1499)
     .then(appendAudioChunk(1, true)).expect(ui.phase == Recording and retention.incident)
 
-  run longTakeTest = init.then(startRecording).then(7.reps(_ => appendAudioChunk(300000, true)))
+  run longTakeTest = init.then(probe(1)).then(startRecording).then(7.reps(_ => appendAudioChunk(300000, true)))
     .then(stopAndChunk).then(transcribeSuccess(300000, 600, false))
     .expect(chunkStart == 295000 and tape.stitchedMs == 300000)
     .then(crashMidTake).then(recoverFromDisk).expect(tape.chunks == 1 and chunkStart == 295000)
@@ -221,32 +235,32 @@ module cantrip_tape {
     .then(transcribeSuccess(35000, 70, false))
     .expect(ui.phase == Delivered and tape.chunks == 8 and tape.stitchedMs == 35 * 60000)
 
-  run mangleFallbackTest = init.then(startRecording).then(appendAudioChunk(30001, true))
+  run mangleFallbackTest = init.then(probe(1)).then(startRecording).then(appendAudioChunk(30001, true))
     .then(stopAndChunk).then(transcribeMangledOrFailed(30001, 4, false, false))
-    .expect(ui.provider == OpenRouter and processing and ui.loud and tape.chunks == 0)
+    .expect(ui.provider == ElevenLabsSTT and processing and ui.loud and tape.chunks == 0)
     .then(transcribeMangledOrFailed(30001, 35, true, false))
-    .expect(ui.provider == ElevenLabsSTT and tape.stitchedMs == 0)
+    .expect(ui.provider == OpenRouter and tape.stitchedMs == 0)
     .then(transcribeSuccess(30001, 12, false)).expect(ui.phase == Delivered and inv_safety)
 
-  run exhaustedProvidersTest = init.then(startRecording).then(appendAudioChunk(2000, true))
+  run exhaustedProvidersTest = init.then(probe(1)).then(startRecording).then(appendAudioChunk(2000, true))
     .then(stopAndChunk).then(3.reps(_ => transcribeMangledOrFailed(2000, 0, false, true)))
     .expect(ui.phase == LoudError and ui.loud and tape.ms == 2000)
     .then(retranscribeTake).expect(processing and ui.provider == DeepgramNova3)
 
-  run cancelPreservesTapeTest = init.then(startRecording).then(appendAudioChunk(2000, true))
+  run cancelPreservesTapeTest = init.then(probe(1)).then(startRecording).then(appendAudioChunk(2000, true))
     .then(stopAndChunk).then(cancelTake).then(age(31))
     .expect(ui.phase == Cancelled and tape.ms == 2000 and not(eligible))
     .then(retranscribeTake).then(transcribeSuccess(2000, 4, false)).expect(not(eligible))
     .then(acknowledgeTake).then(expireRetention).expect(ui.phase == Expired and inv_safety)
 
-  run retentionBoundaryTest = init.then(startRecording).then(appendAudioChunk(30000, true))
+  run retentionBoundaryTest = init.then(probe(1)).then(startRecording).then(appendAudioChunk(30000, true))
     .then(stopAndChunk).then(transcribeSuccess(30000, 4, false)).then(age(29))
     .expect(not(eligible)).then(age(1)).then(expireRetention).expect(ui.phase == Expired and inv_safety)
 
-  run longRetentionTest = init.then(startRecording).then(appendAudioChunk(30001, true))
+  run longRetentionTest = init.then(probe(1)).then(startRecording).then(appendAudioChunk(30001, true))
     .then(stopAndChunk).then(transcribeSuccess(30001, 5, false)).then(age(30))
     .expect(not(eligible)).then(acknowledgeTake).then(expireRetention).expect(inv_safety)
 
-  run userDeleteTest = init.then(startRecording).then(appendAudioChunk(1, true))
+  run userDeleteTest = init.then(probe(1)).then(startRecording).then(appendAudioChunk(1, true))
     .then(cancelTake).then(explicitUserDelete).expect(ui.phase == Deleted and not(tape.exists) and inv_safety)
 }

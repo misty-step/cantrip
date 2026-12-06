@@ -18,6 +18,8 @@ pub enum KeyState {
 /// Everything the popover, Settings window and HUD render.
 #[derive(Clone, Debug, PartialEq)]
 pub struct UiSnapshot {
+    pub settings: Settings,
+    pub readiness: crate::dictation::ReadinessReport,
     // Popover
     pub dictating: bool,
     pub meeting_active: bool,
@@ -26,6 +28,7 @@ pub struct UiSnapshot {
     pub has_last_dictation: bool,
     /// The contextual recovery row, `None` when nothing is staged.
     pub recovery: Option<RecoveryRow>,
+    pub recent_takes: Vec<RecentTake>,
     pub other_takes: Vec<RecoveryRow>,
     /// One-word status shown in the popover header ("Idle", "Listening", …).
     pub status: String,
@@ -67,6 +70,13 @@ pub enum Command {
         action: RecoveryAction,
     },
     // Settings pane
+    TestEngine,
+    SetProvider(crate::settings::TranscriptionProvider),
+    SetModel(String),
+    SetRewriteModel(String),
+    SetPlacement(crate::settings::HudPosition),
+    SaveProviderKey(crate::speech::Provider, String),
+    CopyTake(String),
     SetShortcut(Chord),
     SetMicrophone(Option<String>),
     SaveKey(String),
@@ -113,7 +123,17 @@ pub struct AppDeps {
     pub home: PathBuf,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecentTake {
+    pub id: String,
+    pub time: String,
+    pub seconds: u64,
+    pub bytes: u64,
+    pub status: String,
+    pub can_copy: bool,
+}
 struct TakeHistory {
+    takes: Vec<RecentTake>,
     revision: u64,
     refreshed: Instant,
     rows: Vec<(u64, RecoveryRow)>,
@@ -205,7 +225,7 @@ impl AppCore {
             let mut t = self.tracker.lock().unwrap();
             // Keep the machine in step with takes started or ended elsewhere
             // (popover, failures); Escape still cancels while transcribing.
-            let recording = self.dictation.recording();
+            let recording = self.dictation.recording() || self.dictation.checking();
             if !self.dictation.busy() || recording != t.active() {
                 t.sync_active(recording);
             }
@@ -257,6 +277,7 @@ impl AppCore {
     /// Read the key state (may touch the secret store) and device list.
     /// Blocking: call off the UI thread (see [`AppCore::refresh_async`]).
     pub fn refresh(&self) {
+        self.dictation.probe(&self.settings());
         let key = read_key_state(self.secrets.as_ref());
         let mics = self.recorder.devices();
         {
@@ -276,8 +297,11 @@ impl AppCore {
         let secrets = self.secrets.clone();
         let extras = self.extras.clone();
         let notify = self.notify.clone();
+        let d = self.dictation.clone();
+        let settings = self.settings();
         std::thread::spawn(move || {
             let result = change(secrets.as_ref());
+            d.probe(&settings);
             let key = read_key_state(secrets.as_ref());
             {
                 let mut x = extras.lock().unwrap();
@@ -291,6 +315,7 @@ impl AppCore {
     fn take_config(&self) -> TakeConfig {
         let s = self.settings.lock().unwrap();
         TakeConfig {
+            settings: s.clone(),
             mode: s.mode,
             post_processing: s.post_processing,
             vocabulary: s.vocabulary.clone(),
@@ -300,7 +325,7 @@ impl AppCore {
 
     fn start_dictation(&self) {
         self.extras().notice = None;
-        self.dictation.start(self.take_config());
+        self.dictation.start_async(self.take_config());
     }
 
     fn meeting_folder(&self) -> PathBuf {
@@ -339,6 +364,7 @@ impl AppCore {
                 return history.rows.clone();
             }
         }
+        let mut takes = Vec::new();
         let rows: Vec<_> = self
             .staging
             .list_takes()
@@ -351,6 +377,24 @@ impl AppCore {
                 )
             })
             .map(|d| {
+                takes.push(RecentTake {
+                    id: d.id.clone(),
+                    time: local_hhmm(d.started_unix),
+                    seconds: self.staging.duration_secs(&d.id),
+                    bytes: self
+                        .staging
+                        .dictation_audio(&d.id)
+                        .metadata()
+                        .map_or(0, |m| m.len()),
+                    status: d.state.label().into(),
+                    can_copy: d.final_text.is_some()
+                        || (!d.chunks.is_empty()
+                            && matches!(
+                                d.state,
+                                crate::staging::DictationState::Delivered
+                                    | crate::staging::DictationState::NotDelivered
+                            )),
+                });
                 let row = RecoveryRow::for_take(
                     &d.id,
                     &local_hhmm(d.started_unix),
@@ -361,6 +405,7 @@ impl AppCore {
             })
             .collect();
         x.history = Some(TakeHistory {
+            takes,
             revision: version,
             refreshed: Instant::now(),
             rows: rows.clone(),
@@ -437,7 +482,9 @@ impl Control for AppCore {
         let s = self.settings();
         let dictating = self.dictation.busy();
         let meeting_active = self.meetings.active();
-        let status = if self.dictation.recording() {
+        let status = if self.dictation.checking() {
+            "Checking"
+        } else if self.dictation.recording() {
             "Listening"
         } else if dictating {
             "Transcribing"
@@ -449,6 +496,12 @@ impl Control for AppCore {
             "Idle"
         };
         let mut rows = self.history();
+        let recent_takes = self
+            .extras()
+            .history
+            .as_ref()
+            .map(|h| h.takes.clone())
+            .unwrap_or_default();
         rows.extend(self.meetings.recoverable().into_iter().map(|m| {
             (
                 m.started_unix,
@@ -462,12 +515,15 @@ impl Control for AppCore {
         let mut rows = rows.into_iter().map(|(_, r)| r);
         let x = self.extras();
         UiSnapshot {
+            settings: s.clone(),
+            readiness: self.dictation.readiness(),
             dictating,
             meeting_active,
             mode: s.mode,
             post_processing: s.post_processing,
             has_last_dictation: self.dictation.last_text().is_some(),
             recovery: rows.next(),
+            recent_takes,
             other_takes: rows.collect(),
             status: status.into(),
             hud,
@@ -489,7 +545,7 @@ impl Control for AppCore {
         match cmd {
             Command::ToggleDictation => {
                 if self.dictation.busy() {
-                    if self.dictation.recording() {
+                    if self.dictation.recording() || self.dictation.checking() {
                         self.dictation.stop();
                     }
                 } else {
@@ -498,7 +554,7 @@ impl Control for AppCore {
                 self.tracker
                     .lock()
                     .unwrap()
-                    .sync_active(self.dictation.recording());
+                    .sync_active(self.dictation.recording() || self.dictation.checking());
             }
             Command::ToggleMeeting => {
                 if self.meetings.active() {
@@ -524,12 +580,40 @@ impl Control for AppCore {
                     self.notice(Hud::NotDelivered);
                 }
             }
+            Command::TestEngine => {
+                let d = self.dictation.clone();
+                let s = self.settings();
+                let notify = self.notify.clone();
+                std::thread::spawn(move || {
+                    d.request_local_permission();
+                    d.probe(&s);
+                    notify();
+                });
+            }
+            Command::SetProvider(p) => self.update_settings(|s| {
+                s.transcription_provider = p;
+                s.transcription_model = p
+                    .cloud()
+                    .unwrap_or(crate::speech::Provider::Deepgram)
+                    .models()[0]
+                    .into();
+            }),
+            Command::SetModel(m) => self.update_settings(|s| s.transcription_model = m),
+            Command::SetRewriteModel(m) => self.update_settings(|s| s.post_processing_model = m),
+            Command::SetPlacement(p) => self.update_settings(|s| s.hud_position = p),
+            Command::CopyTake(id) => {
+                self.dictation.copy_take(&id);
+            }
+            Command::SaveProviderKey(p, key) => self.key_change_async(move |s| {
+                s.set_provider_key(p, &key)
+                    .map_err(|SecretError::Unavailable(m)| m)
+            }),
             Command::OpenSettings => {}
             Command::Quit => {
                 if self.meetings.active() {
                     self.meetings.stop();
                 }
-                if self.dictation.recording() {
+                if self.dictation.recording() || self.dictation.checking() {
                     self.dictation.cancel();
                 }
                 self.extras().quit = true;

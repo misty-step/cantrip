@@ -1,23 +1,23 @@
-//! The Settings window: one pane, exactly six controls — Shortcut, Microphone,
-//! OpenRouter key, Vocabulary, Meeting folder, Open at login. No tabs.
+//! The single-pane engine, capture and take history settings.
 
 use super::theme::{self, Palette};
 use super::widgets;
 use crate::platform::UiPlatform;
-use cantrip_core::app::{Command, KeyState, UiSnapshot};
+use cantrip_core::app::{Command, UiSnapshot};
 use cantrip_core::shortcut::Chord;
 use cantrip_core::surface::{SettingsControl, SETTINGS_CONTROLS};
 use eframe::egui::{self, Align, Layout, RichText, Ui, Vec2};
 use std::path::{Path, PathBuf};
 
-pub const WIDTH: f32 = 500.0;
+pub const WIDTH: f32 = 620.0;
 const LABEL_W: f32 = 118.0;
 
-#[derive(Default, Debug)]
+#[derive(Default)]
 pub struct SettingsState {
+    pub scroll_to_engine: bool,
     recording_shortcut: bool,
     shortcut_hint: Option<String>,
-    key_editing: bool,
+    key_editing: Option<cantrip_core::speech::Provider>,
     key_buf: String,
     new_term: String,
     selected_term: Option<String>,
@@ -34,26 +34,287 @@ pub fn show(
     platform: &dyn UiPlatform,
 ) -> Vec<Command> {
     let mut out = Vec::new();
-    egui::Frame::new()
-        .inner_margin(egui::Margin::symmetric(22, 20))
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            for (i, control) in SETTINGS_CONTROLS.iter().enumerate() {
-                if i > 0 {
-                    ui.add_space(12.0);
-                    widgets::hairline(ui, p);
-                    ui.add_space(12.0);
-                }
-                row(ui, p, *control, |ui| match control {
-                    SettingsControl::Shortcut => shortcut(ui, p, snap, st, &mut out),
-                    SettingsControl::Microphone => microphone(ui, snap, &mut out),
-                    SettingsControl::OpenRouterKey => key(ui, p, snap, st, &mut out),
-                    SettingsControl::Vocabulary => vocabulary(ui, p, snap, st, &mut out),
-                    SettingsControl::MeetingFolder => folder(ui, p, snap, st, platform, &mut out),
-                    SettingsControl::OpenAtLogin => login(ui, p, snap, &mut out),
+    use cantrip_core::{
+        settings::{HudPosition, TranscriptionProvider as Choice},
+        speech::{Mode, Provider},
+        surface::RecoveryAction,
+    };
+    let mut scroll = egui::ScrollArea::vertical();
+    if std::mem::take(&mut st.scroll_to_engine) {
+        scroll = scroll.vertical_scroll_offset(0.)
+    }
+    scroll.show(ui, |ui| {
+        egui::Frame::new().inner_margin(24).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 9.;
+            widgets::section(ui, p, "Engine & Models", |ui| {
+                let ready: Vec<_> = snap.readiness.armed().collect();
+                let status = match ready.first() {
+                    _ if snap.readiness.checking => "Checking engines…".into(),
+                    Some(first) => format!(
+                        "Ready · {} {} (+{} fallbacks)",
+                        first.provider,
+                        first.model,
+                        ready.len() - 1
+                    ),
+                    None if snap.readiness.backends.is_empty() => "Checking engines…".into(),
+                    None if snap.readiness.backends.iter().any(|b| b.configured) => {
+                        "Setup needed — check the configured speech engines".into()
+                    }
+                    None => "Setup needed — add a speech key".into(),
+                };
+                egui::Frame::new()
+                    .fill(p.control)
+                    .corner_radius(8)
+                    .inner_margin(12)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width() - 2.);
+                        ui.horizontal(|ui| {
+                            ui.colored_label(
+                                if ready.is_empty() { p.amber } else { p.green },
+                                status,
+                            );
+                            if widgets::button(ui, p, "Test Engine").clicked() {
+                                out.push(Command::TestEngine)
+                            }
+                        });
+                        if ready.len() > 1 {
+                            ui.small(
+                                ready
+                                    .iter()
+                                    .map(|b| b.provider.as_str())
+                                    .collect::<Vec<_>>()
+                                    .join(" → "),
+                            );
+                        }
+                    });
+                let choice = snap.settings.transcription_provider;
+                let label = |p| match p {
+                    Choice::Auto => "Auto",
+                    Choice::Deepgram => "Deepgram",
+                    Choice::ElevenLabs => "ElevenLabs",
+                    Choice::OpenRouter => "OpenRouter",
+                    Choice::Local => "On-Device",
+                };
+                egui::ComboBox::from_label("Transcription Provider")
+                    .selected_text(label(choice))
+                    .show_ui(ui, |ui| {
+                        for c in [
+                            Choice::Auto,
+                            Choice::Deepgram,
+                            Choice::ElevenLabs,
+                            Choice::OpenRouter,
+                            Choice::Local,
+                        ] {
+                            if ui.selectable_label(choice == c, label(c)).clicked() {
+                                out.push(Command::SetProvider(c));
+                                out.push(Command::TestEngine)
+                            }
+                        }
+                    });
+                let provider = choice.cloud().unwrap_or_else(|| {
+                    ready
+                        .first()
+                        .and_then(|b| Provider::ALL.into_iter().find(|p| p.name() == b.provider))
+                        .unwrap_or(Provider::Deepgram)
                 });
-            }
-        });
+                if choice != Choice::Local {
+                    let model = provider.model(&snap.settings.transcription_model);
+                    egui::ComboBox::from_label("Transcription Model")
+                        .selected_text(model)
+                        .show_ui(ui, |ui| {
+                            for m in provider.models() {
+                                if ui.selectable_label(model == *m, *m).clicked() {
+                                    out.push(Command::SetModel((*m).into()));
+                                    out.push(Command::TestEngine)
+                                }
+                            }
+                        });
+                }
+                ui.horizontal(|ui| {
+                    ui.label("Post-Processing");
+                    let modes = [Mode::Clean, Mode::Elevated, Mode::Raw];
+                    let selected = if snap.post_processing {
+                        snap.mode
+                    } else {
+                        Mode::Raw
+                    };
+                    if let Some(i) = widgets::segmented(
+                        ui,
+                        p,
+                        "cleanup",
+                        &["Clean", "Elevated", "Raw (Off)"],
+                        modes.iter().position(|m| *m == selected).unwrap_or(2),
+                    ) {
+                        out.push(Command::SetMode(modes[i]));
+                        out.push(Command::SetPostProcessing(modes[i] != Mode::Raw));
+                    }
+                });
+                egui::ComboBox::from_label("Post-Processing Model")
+                    .selected_text(&snap.settings.post_processing_model)
+                    .show_ui(ui, |ui| {
+                        for m in [
+                            "google/gemini-2.5-flash",
+                            "openai/gpt-4.1-mini",
+                            "anthropic/claude-haiku-4.5",
+                        ] {
+                            if ui
+                                .selectable_label(snap.settings.post_processing_model == m, m)
+                                .clicked()
+                            {
+                                out.push(Command::SetRewriteModel(m.into()))
+                            }
+                        }
+                    });
+                ui.strong("API Keys");
+                for provider in [
+                    Provider::Deepgram,
+                    Provider::OpenRouter,
+                    Provider::ElevenLabs,
+                ] {
+                    ui.push_id(provider.name(), |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(match provider {
+                                Provider::Deepgram => "Deepgram",
+                                Provider::OpenRouter => "OpenRouter",
+                                Provider::ElevenLabs => "ElevenLabs",
+                            });
+                            let backend = snap
+                                .readiness
+                                .backends
+                                .iter()
+                                .find(|b| b.provider == provider.name());
+                            let configured = backend.is_some_and(|b| b.configured);
+                            let connected = backend.is_some_and(|b| b.ready);
+                            if st.key_editing == Some(provider) {
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut st.key_buf)
+                                        .password(true)
+                                        .desired_width(170.),
+                                );
+                                if widgets::button(ui, p, "Save").clicked()
+                                    && !st.key_buf.trim().is_empty()
+                                {
+                                    out.push(Command::SaveProviderKey(
+                                        provider,
+                                        std::mem::take(&mut st.key_buf),
+                                    ));
+                                    st.key_editing = None
+                                }
+                                if widgets::button(ui, p, "Cancel").clicked() {
+                                    st.key_buf.clear();
+                                    st.key_editing = None
+                                }
+                            } else {
+                                ui.colored_label(
+                                    if connected { p.green } else { p.text_muted },
+                                    if connected {
+                                        "Connected"
+                                    } else if configured {
+                                        "Configured"
+                                    } else {
+                                        "Not set"
+                                    },
+                                );
+                                if widgets::button(
+                                    ui,
+                                    p,
+                                    if configured { "Replace" } else { "Set" },
+                                )
+                                .clicked()
+                                {
+                                    st.key_buf.clear();
+                                    st.key_editing = Some(provider)
+                                }
+                                if configured
+                                    && provider == Provider::OpenRouter
+                                    && widgets::button(ui, p, "Remove").clicked()
+                                {
+                                    out.push(Command::RemoveKey);
+                                }
+                            }
+                        })
+                    });
+                }
+                if let Some(e) = &snap.key_error {
+                    inline_error(ui, p, e);
+                }
+            });
+            ui.add_space(8.);
+            widgets::hairline(ui, p);
+            widgets::section(ui, p, "Audio & Placement", |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("HUD Placement");
+                    if let Some(i) = widgets::segmented(
+                        ui,
+                        p,
+                        "placement",
+                        &["Top Center", "Bottom Center"],
+                        usize::from(snap.settings.hud_position == HudPosition::BottomCenter),
+                    ) {
+                        out.push(Command::SetPlacement(if i == 0 {
+                            HudPosition::TopCenter
+                        } else {
+                            HudPosition::BottomCenter
+                        }))
+                    }
+                });
+                for control in SETTINGS_CONTROLS {
+                    if control == SettingsControl::OpenRouterKey {
+                        continue;
+                    }
+                    row(ui, p, control, |ui| match control {
+                        SettingsControl::Shortcut => shortcut(ui, p, snap, st, &mut out),
+                        SettingsControl::Microphone => microphone(ui, snap, &mut out),
+                        SettingsControl::Vocabulary => {
+                            ui.collapsing(format!("{} terms", snap.vocabulary.len()), |ui| {
+                                vocabulary(ui, p, snap, st, &mut out)
+                            });
+                        }
+                        SettingsControl::MeetingFolder => {
+                            folder(ui, p, snap, st, platform, &mut out)
+                        }
+                        SettingsControl::OpenAtLogin => login(ui, p, snap, &mut out),
+                        SettingsControl::OpenRouterKey => {}
+                    });
+                }
+            });
+            ui.add_space(8.);
+            widgets::hairline(ui, p);
+            widgets::section(ui, p, "Recent Takes", |ui| {
+                let mut takes = snap.recent_takes.iter().peekable();
+                if takes.peek().is_none() {
+                    ui.weak("No recordings yet");
+                }
+                for take in takes {
+                    ui.push_id(&take.id, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.strong(&take.time);
+                                ui.small(format!(
+                                    "{} · {:.1} MB",
+                                    cantrip_core::surface::mm_ss(take.seconds),
+                                    take.bytes as f64 / 1e6
+                                ));
+                            });
+                            ui.label(egui::RichText::new(&take.status).color(p.text_muted));
+                            if widgets::button(ui, p, "Re-Transcribe").clicked() {
+                                out.push(Command::Recovery {
+                                    item_id: take.id.clone(),
+                                    action: RecoveryAction::Retranscribe,
+                                })
+                            }
+                            if ui
+                                .add_enabled(take.can_copy, egui::Button::new("Copy"))
+                                .clicked()
+                            {
+                                out.push(Command::CopyTake(take.id.clone()))
+                            }
+                        })
+                    });
+                }
+            });
+        })
+    });
     out
 }
 
@@ -217,70 +478,6 @@ fn microphone(ui: &mut Ui, snap: &UiSnapshot, out: &mut Vec<Command>) {
                 }
             }
         });
-}
-
-fn key(
-    ui: &mut Ui,
-    p: &Palette,
-    snap: &UiSnapshot,
-    st: &mut SettingsState,
-    out: &mut Vec<Command>,
-) {
-    if st.key_editing {
-        ui.horizontal(|ui| {
-            let edit = ui.add(
-                egui::TextEdit::singleline(&mut st.key_buf)
-                    .password(true)
-                    .hint_text("sk-or-…")
-                    .desired_width(182.0),
-            );
-            edit.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::TextInput, true, "OpenRouter key")
-            });
-            let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if (widgets::button(ui, p, "Save").clicked() || enter) && !st.key_buf.trim().is_empty()
-            {
-                out.push(Command::SaveKey(st.key_buf.trim().to_string()));
-                st.key_buf.clear();
-                st.key_editing = false;
-            }
-            if widgets::button(ui, p, "Cancel").clicked() {
-                st.key_buf.clear();
-                st.key_editing = false;
-            }
-        });
-    } else {
-        ui.horizontal(|ui| match &snap.key {
-            KeyState::Saved => {
-                ui.label(RichText::new("saved").color(p.text));
-                let (r, _) = ui.allocate_exact_size(Vec2::new(14.0, 18.0), egui::Sense::hover());
-                widgets::check(ui, r.center(), 12.0, p.green);
-                ui.add_space(4.0);
-                if widgets::button(ui, p, "Replace…").clicked() {
-                    st.key_editing = true;
-                }
-                if widgets::button(ui, p, "Remove").clicked() {
-                    out.push(Command::RemoveKey);
-                }
-            }
-            KeyState::NotSet => {
-                if widgets::button(ui, p, "Add key").clicked() {
-                    st.key_editing = true;
-                }
-            }
-            KeyState::Error(_) => {
-                if widgets::button(ui, p, "Replace…").clicked() {
-                    st.key_editing = true;
-                }
-            }
-        });
-        if let KeyState::Error(msg) = &snap.key {
-            inline_error(ui, p, msg);
-        }
-    }
-    if let Some(e) = &snap.key_error {
-        inline_error(ui, p, e);
-    }
 }
 
 fn vocabulary(
@@ -511,7 +708,7 @@ mod tests {
     }
 
     #[test]
-    fn exactly_six_settings_rows() {
+    fn legacy_settings_controls_remain_available() {
         assert_eq!(SETTINGS_CONTROLS.len(), 6);
     }
 }
@@ -543,7 +740,7 @@ mod ui_tests {
     }
 
     #[test]
-    fn one_pane_with_the_six_named_controls_and_no_tabs() {
+    fn settings_exposes_named_controls_and_sections_without_tabs() {
         let nodes = nodes(&fixture());
         let labels: Vec<&str> = nodes
             .iter()
@@ -553,7 +750,7 @@ mod ui_tests {
         for name in [
             "Shortcut",
             "Microphone",
-            "OpenRouter key",
+            "API Keys",
             "Vocabulary",
             "Meeting folder",
         ] {
@@ -571,7 +768,7 @@ mod ui_tests {
         assert!(nodes
             .iter()
             .all(|(r, _)| *r != Role::Tab && *r != Role::TabList));
-        for button in ["Record", "Replace…", "Remove", "Choose…", "Add term"] {
+        for button in ["Record", "Set", "Test Engine", "Choose…"] {
             assert!(
                 nodes.iter().any(|(r, l)| *r == Role::Button && l == button),
                 "missing {button}"

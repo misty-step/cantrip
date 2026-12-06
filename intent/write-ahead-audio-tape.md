@@ -9,8 +9,8 @@ checks:
 ## Journey
 
 Start dictating and quit mid-sentence. Relaunch Cantrip, find the interrupted
-take in the menu by time and duration, and click **Re-Transcribe**. The CLI
-offers the same operation by take ID. Both use the original recording.
+take in Recent Takes by time and duration, and click **Re-Transcribe**. The CLI
+offers the same operation by take ID or WAV path. Both use the original recording.
 
 ## Contracts
 
