@@ -66,6 +66,7 @@ fn rig(transport: Arc<FakeTransport>) -> Rig {
 
 fn cfg(mode: Mode, post: bool) -> TakeConfig {
     TakeConfig {
+        engine: Default::default(),
         mode,
         post_processing: post,
         vocabulary: vec!["Scry".into()],
@@ -80,10 +81,6 @@ fn take(r: &Rig, c: TakeConfig) {
     std::thread::sleep(Duration::from_millis(30));
     r.d.stop();
     assert!(r.d.wait_idle(Duration::from_secs(10)));
-}
-
-fn staged(r: &Rig) -> usize {
-    r.staging.recoverable_dictations().len()
 }
 
 fn dictation_dirs(r: &Rig) -> usize {
@@ -297,36 +294,17 @@ fn rewrite_timeout_delivers_raw_after_four_seconds() {
 }
 
 #[test]
-fn no_key_refuses_without_any_request_and_keeps_audio() {
-    for (avail, fix) in [
-        (
-            LocalAvailability::NotAuthorized,
-            cantrip_core::offline::FIX_ALLOW,
-        ),
-        (
-            LocalAvailability::NoOnDeviceEnglish,
-            cantrip_core::offline::FIX_NO_ON_DEVICE,
-        ),
-    ] {
-        let t = speech("x", || panic!("no request without a key"));
-        let r = rig_with(t, FakeSecrets::none(), avail);
-        take(&r, cfg(Mode::Clean, true));
-        assert_eq!(r.transport.total(), 0);
-        assert_eq!(
-            r.d.hud(),
-            Hud::LoudError {
-                reason: fix.into(),
-                take_id: r.d.list_takes()[0].id.clone()
-            }
-        );
-        assert_eq!(staged(&r), 1);
-        assert!(r
-            .staging
-            .dictation_audio(&r.staging.recoverable_dictations()[0].id)
-            .exists());
-        assert!(r.desktop.events().is_empty());
-        assert_eq!(r.local.runs.load(Ordering::SeqCst), 0);
-    }
+fn unarmed_take_opens_setup_before_capture() {
+    let r = rig_with(
+        speech("x", || panic!("no cloud call")),
+        FakeSecrets::none(),
+        LocalAvailability::NoOnDeviceEnglish,
+    );
+    r.d.start(cfg(Mode::Raw, false));
+    assert!(!r.d.recording());
+    assert_eq!(r.d.hud(), Hud::NeedsSetup);
+    assert!(r.d.list_takes().is_empty());
+    assert_eq!(r.transport.total(), 0);
 }
 
 #[test]
@@ -350,42 +328,44 @@ fn offline_network_enters_the_local_gate() {
 }
 
 #[test]
-fn cloud_error_or_empty_keeps_audio_and_never_runs_local() {
-    for t in [
-        FakeTransport::new(|_, _| status(500)),
-        FakeTransport::new(|_, _| ok(&transcript_json(""))),
-        FakeTransport::new(|_, _| Err(TransportError::Failed("reset".into()))),
-    ] {
-        let r = rig_with(t, FakeSecrets::with_key(), LocalAvailability::Ready);
-        take(&r, cfg(Mode::Clean, true));
-        assert_eq!(r.local.checks.load(Ordering::SeqCst), 0);
-        assert!(matches!(r.d.hud(), Hud::LoudError { .. }));
-        let items = r.staging.recoverable_dictations();
-        assert_eq!(items.len(), 1);
-        assert!(matches!(items[0].state, DictationState::Failed { .. }));
-        assert!(r.desktop.events().is_empty());
+fn cloud_errors_persist_failed_attempt_before_local_and_raw_pass() {
+    for code in [401, 402, 429, 500] {
+        let r = rig_with(
+            FakeTransport::new(move |_, _| status(code)),
+            FakeSecrets::with_key(),
+            LocalAvailability::Ready,
+        );
+        take(&r, cfg(Mode::Raw, false));
+        let item = &r.d.list_takes()[0];
+        let wav = r.staging.dictation_audio(&item.id);
+        let entries = std::fs::read_to_string(wav.with_extension("transcripts.jsonl")).unwrap();
+        let attempts: Vec<serde_json::Value> = entries
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(attempts.len(), 2);
+        assert_eq!(attempts[0]["error"], format!("HTTP {code}"));
+        assert_eq!(attempts[1]["provider"], "local");
+        assert_eq!(attempts[1]["raw_text"], "local words");
+        let pass: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(wav.with_extension("postproc.jsonl")).unwrap())
+                .unwrap();
+        assert_eq!(pass["mode"], "Raw");
+        assert_eq!(pass["output_text"], "local words");
+        assert!(wav.exists());
     }
 }
 
 #[test]
-fn secret_store_error_is_not_no_key() {
-    let t = speech("x", || panic!("no rewrite"));
-    let r = rig_with(t, FakeSecrets::broken(), LocalAvailability::Ready);
+fn unavailable_secret_store_still_allows_local_speech() {
+    let r = rig_with(
+        speech("x", || panic!("no rewrite")),
+        FakeSecrets::broken(),
+        LocalAvailability::Ready,
+    );
     take(&r, cfg(Mode::Clean, true));
     assert_eq!(r.transport.total(), 0);
-    assert_eq!(
-        r.local.checks.load(Ordering::SeqCst),
-        0,
-        "never local on a keyring error"
-    );
-    assert_eq!(
-        r.d.hud(),
-        Hud::LoudError {
-            reason: FIX_KEY_UNREADABLE.into(),
-            take_id: r.d.list_takes()[0].id.clone()
-        }
-    );
-    assert_eq!(staged(&r), 1);
+    assert_eq!(r.d.hud(), Hud::OnDevice);
 }
 
 #[test]
@@ -493,15 +473,6 @@ fn retry_copies_only_and_keeps_audio_on_success() {
     assert_eq!(r.d.hud(), Hud::Notice(RETRY_COPIED.into()));
     assert_eq!(dictation_dirs(&r), 1);
     assert!(r.d.copy_last());
-}
-
-#[test]
-fn discard_deletes_a_staged_take() {
-    let r = rig(FakeTransport::new(|_, _| status(500)));
-    take(&r, cfg(Mode::Raw, true));
-    let id = r.staging.recoverable_dictations()[0].id.clone();
-    r.d.discard(&id);
-    assert_eq!(dictation_dirs(&r), 0);
 }
 
 #[test]

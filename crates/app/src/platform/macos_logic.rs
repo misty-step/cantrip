@@ -321,23 +321,13 @@ impl WavWriter {
 
 // ───────────────────────────── geometry ─────────────────────────────
 
-/// Convert a Cocoa point (origin bottom-left of the primary screen, y up) to
-/// top-left logical coordinates (y down) given the primary screen height.
-pub fn cocoa_to_top_left(primary_height: f64, x: f64, y: f64) -> (f64, f64) {
-    (x, primary_height - y)
-}
-
-/// HUD anchor: bottom-centre of a visible frame given in Cocoa coordinates
-/// (x, y, w, h), converted to top-left logical coordinates, lifted by
-/// `margin` points from the bottom edge.
-pub fn hud_anchor_from_visible_frame(
-    primary_height: f64,
-    frame: (f64, f64, f64, f64),
-    margin: f64,
-) -> (f32, f32) {
-    let (x, y, w, _h) = frame;
-    let (tx, ty) = cocoa_to_top_left(primary_height, x + w / 2.0, y + margin);
-    (tx as f32, ty as f32)
+/// Bottom-left window origin in Cocoa points, including on secondary Retina screens.
+pub fn hud_origin(frame: (f64, f64, f64, f64), size: (f64, f64), top: bool) -> (f64, f64) {
+    let (x, y, w, h) = frame;
+    (
+        x + (w - size.0) / 2.0,
+        if top { y + h - size.1 - 14.0 } else { y + 14.0 },
+    )
 }
 
 /// Whether Cocoa point (px, py) lies within frame (x, y, w, h).
@@ -517,11 +507,18 @@ mod tests {
     }
 
     #[test]
-    fn geometry_converts_cocoa_to_top_left() {
-        assert_eq!(cocoa_to_top_left(900.0, 10.0, 100.0), (10.0, 800.0));
-        // Visible frame above an 80-pt dock on a 1440×900 primary screen.
-        let a = hud_anchor_from_visible_frame(900.0, (0.0, 80.0, 1440.0, 795.0), 24.0);
-        assert_eq!(a, (720.0, 796.0));
+    fn top_center_hud_stays_in_the_visible_top_band_on_each_display() {
+        for frame in [
+            (0.0, 80.0, 1440.0, 795.0),
+            (-1920.0, -160.0, 1920.0, 1040.0),
+        ] {
+            let (x, y, w, h) = frame;
+            let (left, bottom) = hud_origin(frame, (326.0, 46.0), true);
+            assert_eq!(left + 163.0, x + w / 2.0);
+            assert_eq!(bottom + 46.0, y + h - 14.0);
+            assert!(bottom > y + h * 0.75);
+            assert_eq!(hud_origin(frame, (326.0, 46.0), false).1, y + 14.0);
+        }
         assert!(frame_contains((0.0, 0.0, 10.0, 10.0), 5.0, 5.0));
         assert!(!frame_contains((0.0, 0.0, 10.0, 10.0), 11.0, 5.0));
     }

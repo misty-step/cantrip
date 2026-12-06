@@ -46,7 +46,7 @@ pub fn show(ui: &mut Ui, p: &Palette, snap: &UiSnapshot, st: &mut PopoverState) 
             );
             let (r, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
             let busy = snap.dictating || snap.meeting_active;
-            let color = if busy { p.red } else { p.text_muted };
+            let color = if busy { p.green } else { p.text_muted };
             widgets::dot(ui, r.center(), if busy { 4.0 } else { 3.5 }, color);
         });
     });
@@ -87,6 +87,9 @@ pub fn show(ui: &mut Ui, p: &Palette, snap: &UiSnapshot, st: &mut PopoverState) 
             out.push(Action::Send(Command::SetPostProcessing(!on)));
         }
     });
+    if let Some(error) = &snap.key_error {
+        ui.colored_label(p.amber, error);
+    }
     // (5) Copy last dictation (visible, disabled when empty).
     if widgets::menu_row(
         ui,
@@ -300,7 +303,7 @@ mod tests {
     #[test]
     fn recovery_row_adds_only_its_actions() {
         let names = controls(&fixture()).into_iter().map(|(_, n)| n).collect();
-        assert_eq!(sorted(names), expected(&["Re-Transcribe", "Discard…"]));
+        assert_eq!(sorted(names), expected(&["Re-Transcribe"]));
     }
 
     #[test]

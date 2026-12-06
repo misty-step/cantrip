@@ -260,6 +260,19 @@ pub trait SecretStore: Send + Sync {
     }
     /// `Ok(None)` only when the store answered that no key exists.
     fn get_key(&self) -> Result<Option<String>, SecretError>;
+    fn set_provider_key(
+        &self,
+        provider: crate::speech::Provider,
+        key: &str,
+    ) -> Result<(), SecretError> {
+        if provider == crate::speech::Provider::OpenRouter {
+            self.set_key(key)
+        } else {
+            Err(SecretError::Unavailable(
+                "Provider key storage unavailable".into(),
+            ))
+        }
+    }
     fn set_key(&self, key: &str) -> Result<(), SecretError>;
     fn delete_key(&self) -> Result<(), SecretError>;
 }

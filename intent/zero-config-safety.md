@@ -14,9 +14,12 @@ quality checks and recovery as the hundredth.
 
 ## Contracts
 
-- Tape persistence, a minimum 30-day retention window, the 1.5-second dead-mic
+- Tape persistence, permanent artifact retention, the 1.5-second dead-mic
   alarm, chunking, mangle detection and cloud fallback apply to every dictation.
 - Settings contains no safety switches. No environment variable or hidden
   opt-in enables these guarantees. `labs.keep_recordings` does not exist.
-- With no usable provider, Cantrip shows the failure and keeps the recording
-  ready for Re-Transcribe. Provider availability never gates local capture.
+- On first launch Cantrip installs verified Parakeet weights in its private model directory.
+  The release executable includes the archive for offline setup. The development executable
+  fetches it automatically. While the model installs, Settings and the HUD show progress.
+- With no armed engine, the record shortcut opens setup before capture. Local recognition
+  requires zero cloud keys. Selecting a cloud service without its key shows an inline warning.

@@ -225,6 +225,9 @@ impl SecretStore for SecretService {
         self.read_account("openrouter")
     }
     fn set_key(&self, key: &str) -> Result<(), SecretError> {
+        self.set_provider_key(Provider::OpenRouter, key)
+    }
+    fn set_provider_key(&self, provider: Provider, key: &str) -> Result<(), SecretError> {
         let conn = connect()?;
         let s = Session::open(&conn)?;
         let collection = s.default_collection()?;
@@ -232,11 +235,15 @@ impl SecretStore for SecretService {
         let mut props: PropMap = HashMap::new();
         props.insert(
             "org.freedesktop.Secret.Item.Label".into(),
-            Variant(Box::new("Cantrip OpenRouter key".to_string())),
+            Variant(Box::new(format!("Cantrip {provider:?} key"))),
         );
         props.insert(
             "org.freedesktop.Secret.Item.Attributes".into(),
-            Variant(Box::new(attributes())),
+            Variant(Box::new({
+                let mut attrs = attributes();
+                attrs.insert("key".into(), provider.name().into());
+                attrs
+            })),
         );
         let secret: Secret = (
             s.path.clone(),

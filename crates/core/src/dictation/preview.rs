@@ -7,16 +7,27 @@ impl Dictation {
     }
 
     fn preview(&self, generation: u64) {
-        let (id, terms) = {
+        let (id, terms, selected, model) = {
             let g = self.lock();
             let Some(take) = &g.take else { return };
             if g.generation != generation {
                 return;
             }
-            (take.id.clone(), take.cfg.vocabulary.clone())
+            (
+                take.id.clone(),
+                take.cfg.vocabulary.clone(),
+                take.cfg.engine.transcription_provider,
+                take.cfg.engine.transcription_model.clone(),
+            )
         };
         let path = self.deps.staging.dictation_audio(&id);
-        let keys = ProviderKeys::load(self.deps.secrets.as_ref(), None);
+        if selected == crate::settings::TranscriptionProvider::Local {
+            return;
+        }
+        let mut keys = ProviderKeys::load(self.deps.secrets.as_ref(), selected.cloud());
+        if let Some(selected) = selected.cloud() {
+            keys.available.retain(|(p, _)| *p == selected)
+        }
         let mut live = keys
             .available
             .first()
@@ -43,6 +54,7 @@ impl Dictation {
                     .and_then(|mut t| t.window(start, end))
                     .ok()
             };
+            let started = Instant::now();
             let text = if let Some(stream) = live.as_mut() {
                 // Keep up with the live edge after a slow handshake. The final
                 // recognizer will independently read every sample from zero.
@@ -54,8 +66,55 @@ impl Dictation {
                 };
                 cursor = samples;
                 match stream.partial(bytes.as_ref().map_or(&[], |w| &w[44..])) {
-                    Ok(text) => text,
+                    Ok(None) => None,
+                    Ok(Some(text)) => {
+                        let provider = keys.available[0].0;
+                        let model = if provider == Provider::ElevenLabs {
+                            "scribe_v2_realtime"
+                        } else {
+                            provider.model()
+                        };
+                        if self
+                            .deps
+                            .staging
+                            .append_attempt(
+                                &id,
+                                provider.name(),
+                                model,
+                                &text,
+                                started,
+                                None,
+                                "live",
+                            )
+                            .is_err()
+                        {
+                            return;
+                        }
+                        Some(text)
+                    }
                     Err(_) => {
+                        let provider = keys.available[0].0;
+                        let model = if provider == Provider::ElevenLabs {
+                            "scribe_v2_realtime"
+                        } else {
+                            provider.model()
+                        };
+                        if self
+                            .deps
+                            .staging
+                            .append_attempt(
+                                &id,
+                                provider.name(),
+                                model,
+                                "",
+                                started,
+                                Some("disconnected"),
+                                "live",
+                            )
+                            .is_err()
+                        {
+                            return;
+                        }
                         live = None;
                         None
                     }
@@ -69,11 +128,37 @@ impl Dictation {
                         return None;
                     }
                     keys.available.iter().find_map(|(provider, key)| {
-                        self.deps
+                        let model = if *provider == Provider::OpenRouter
+                            && model == "google/gemini-4-neon"
+                        {
+                            &model
+                        } else {
+                            provider.model()
+                        };
+                        let start = Instant::now();
+                        let result = self
+                            .deps
                             .openrouter
-                            .recognize(*provider, key, &wav, &terms)
-                            .ok()
-                            .filter(|s| check_transcript(s, 0.0).is_ok())
+                            .recognize_model(*provider, model, key, &wav, &terms);
+                        let raw = result.as_deref().unwrap_or("");
+                        let error = if result.is_err() {
+                            Some("preview failed".to_owned())
+                        } else {
+                            check_transcript(raw, 0.0).err().map(|e| e.to_string())
+                        };
+                        self.deps
+                            .staging
+                            .append_attempt(
+                                &id,
+                                provider.name(),
+                                model,
+                                raw,
+                                start,
+                                error.as_deref(),
+                                "preview",
+                            )
+                            .ok()?;
+                        result.ok().filter(|_| error.is_none())
                     })
                 })
             } else {

@@ -1,6 +1,4 @@
-//! The persisted user choices: the six Settings-pane values (the OpenRouter key
-//! lives only in the OS secret store, never here) plus the popover's Mode and
-//! Post-Processing switch. Nothing else is configurable.
+//! Persisted engine, placement and dictation preferences. Keys stay in the OS secret store.
 
 use crate::shortcut::Chord;
 use crate::speech::Mode;
@@ -9,9 +7,48 @@ use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
 
+pub const LOCAL_MODEL: &str = "parakeet-tdt-0.6b-v3-int8";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HudPosition {
+    #[default]
+    TopCenter,
+    BottomCenter,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TranscriptionProvider {
+    #[default]
+    Auto,
+    Local,
+    Deepgram,
+    OpenRouter,
+    ElevenLabs,
+}
+
+impl TranscriptionProvider {
+    pub fn cloud(self) -> Option<crate::speech::Provider> {
+        use crate::speech::Provider;
+        match self {
+            Self::Deepgram => Some(Provider::Deepgram),
+            Self::OpenRouter => Some(Provider::OpenRouter),
+            Self::ElevenLabs => Some(Provider::ElevenLabs),
+            _ => None,
+        }
+    }
+    pub fn model(self) -> &'static str {
+        self.cloud().map_or(LOCAL_MODEL, |p| p.model())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    pub transcription_provider: TranscriptionProvider,
+    pub transcription_model: String,
+    pub post_processing_model: String,
+    pub hud_position: HudPosition,
+
     /// Settings (1): the one global shortcut.
     pub shortcut: Chord,
     /// Settings (2): `None` = system default input.
@@ -31,6 +68,10 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            transcription_provider: Default::default(),
+            transcription_model: LOCAL_MODEL.into(),
+            post_processing_model: crate::speech::REWRITE_MODEL.into(),
+            hud_position: Default::default(),
             shortcut: Chord::platform_default(),
             microphone: None,
             vocabulary: vocabulary::seed(),
@@ -127,6 +168,17 @@ mod tests {
         assert_eq!(Settings::load(&path).unwrap(), s);
     }
 
+    #[test]
+    fn legacy_settings_keep_existing_choices_and_gain_engine_defaults() {
+        let old: Settings =
+            serde_json::from_str(r#"{"mode":"Elevated","microphone":"usb-mic"}"#).unwrap();
+        assert_eq!(old.mode, Mode::Elevated);
+        assert_eq!(old.microphone.as_deref(), Some("usb-mic"));
+        assert_eq!(old.transcription_provider, TranscriptionProvider::Auto);
+        assert_eq!(old.transcription_model, LOCAL_MODEL);
+        assert_eq!(old.hud_position, HudPosition::TopCenter);
+        assert_eq!(old.post_processing_model, crate::speech::REWRITE_MODEL);
+    }
     #[test]
     fn corrupt_file_is_an_error_not_a_reset() {
         let dir = tempfile::tempdir().unwrap();

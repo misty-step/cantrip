@@ -5,7 +5,7 @@ use std::net::TcpListener;
 use std::process::Command;
 
 #[test]
-fn list_repair_retranscribe_and_delete_a_legacy_interrupted_take() {
+fn list_repair_and_retranscribe_a_legacy_interrupted_take() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
     let app = if cfg!(target_os = "macos") {
@@ -40,6 +40,7 @@ fn list_repair_retranscribe_and_delete_a_legacy_interrupted_take() {
             // Isolate every provider lookup from the host's secret store.
             .env("DEEPGRAM_API_KEY", "test")
             .env("ELEVENLABS_API_KEY", "test")
+            .env("XDG_CONFIG_HOME", dir.path().join("config"))
             .arg("takes")
             .args(args)
             .output()
@@ -85,14 +86,14 @@ fn list_repair_retranscribe_and_delete_a_legacy_interrupted_take() {
         )
         .unwrap();
     });
-    assert_eq!(
-        run(&["retranscribe", id, "--provider", "openrouter"]),
-        "words from the recovered take\n"
-    );
+    let report: serde_json::Value =
+        serde_json::from_str(&run(&["retranscribe", id, "--provider", "openrouter"])).unwrap();
+    assert_eq!(report["transcript"], "words from the recovered take");
+    for kind in ["transcripts", "postproc"] {
+        assert!(fs::metadata(report[kind].as_str().unwrap()).unwrap().len() > 0);
+    }
     server.join().unwrap();
     assert_eq!(fs::read(&path).unwrap(), original);
     assert!(run(&["list"]).contains("delivered"));
-    run(&["delete", id]);
-    assert!(!path.exists());
-    assert!(run(&["list"]).is_empty());
+    assert!(path.exists());
 }

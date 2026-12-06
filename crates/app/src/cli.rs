@@ -20,6 +20,7 @@
 //! under the user's data dir).
 
 use crate::platform;
+use anyhow::Context;
 use cantrip_core::dictation::{Dictation, DictationDeps, TakeConfig};
 use cantrip_core::meeting::{MeetingDeps, Meetings};
 use cantrip_core::ports::{
@@ -36,10 +37,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub fn takes(args: &[String]) -> anyhow::Result<()> {
-    use cantrip_core::{speech::Provider, staging::DictationState};
+    use cantrip_core::{
+        settings::{Settings, TranscriptionProvider},
+        staging::DictationState,
+    };
     let args: Vec<_> = args.iter().map(String::as_str).collect();
-    let staging = Staging::open_default()?;
-    const USAGE:&str="usage: cantrip takes list | retranscribe <id> [--provider deepgram|openrouter|elevenlabs] | delete <id>";
+    let mut staging = Staging::open_default()?;
+    const USAGE:&str="usage: cantrip takes list | retranscribe <id-or-wav-path> [--provider auto|local|deepgram|openrouter|elevenlabs]";
     match args.as_slice() {
         ["list"] => {
             for item in staging.list_takes() {
@@ -53,24 +57,77 @@ pub fn takes(args: &[String]) -> anyhow::Result<()> {
                 );
             }
         }
-        ["delete", id] => staging.delete_take(id)?,
         ["retranscribe", id] | ["retranscribe", id, "--provider", _] => {
-            let provider = args
-                .get(3)
-                .map(|name| {
-                    Provider::ALL
-                        .into_iter()
-                        .find(|p| p.name() == *name)
-                        .ok_or_else(|| anyhow::anyhow!("unknown speech provider"))
-                })
-                .transpose()?;
-            let dictation = Dictation::new(platform::recovery_deps(staging.clone()));
-            dictation.retranscribe_to(id, provider, Box::new(std::io::stdout()))?;
+            let mut settings =
+                Settings::load(&cantrip_core::app::default_settings_path(&crate::home()))?;
+            if let Some(name) = args.get(3) {
+                settings.transcription_provider = match *name {
+                    "auto" => TranscriptionProvider::Auto,
+                    "local" => TranscriptionProvider::Local,
+                    "deepgram" => TranscriptionProvider::Deepgram,
+                    "openrouter" => TranscriptionProvider::OpenRouter,
+                    "elevenlabs" => TranscriptionProvider::ElevenLabs,
+                    _ => anyhow::bail!("unknown speech provider"),
+                };
+                settings.transcription_model = settings.transcription_provider.model().into();
+            }
+            let source = Path::new(id);
+            let id = if source.extension().is_some_and(|ext| ext == "wav") {
+                staging.resolve_wav(source)?
+            } else {
+                (*id).to_owned()
+            };
+            let audio = staging.dictation_audio(&id);
+            let deps = platform::recovery_deps(staging.clone());
+            let selected = settings.transcription_provider;
+            if selected == TranscriptionProvider::Local
+                || !cantrip_core::speech::Provider::ALL
+                    .into_iter()
+                    .filter(|p| selected.cloud().is_none_or(|s| s == *p))
+                    .any(|p| {
+                        deps.secrets
+                            .provider_key(p)
+                            .is_ok_and(|v| v.is_some_and(|k| !k.trim().is_empty()))
+                    })
+            {
+                crate::models::pull()?;
+            }
+            let dictation = Dictation::new(deps);
+            dictation.retranscribe_configured(&id, settings)?;
             while !dictation.wait_idle(Duration::from_secs(1)) {}
-            match staging.dictation(id).map(|d| d.state) {
-                Some(DictationState::Delivered) => (),
-                Some(DictationState::Failed { reason }) => anyhow::bail!("{reason}"),
-                _ => anyhow::bail!("Could not deliver recovered transcript"),
+            let item = staging.dictation(&id).context("take unavailable")?;
+            match item.state {
+                DictationState::Delivered => {
+                    let (provider, model) =
+                        item.model.split_once(" · ").unwrap_or(("", &item.model));
+                    let sidecars = if source.extension().is_some_and(|ext| ext == "wav") {
+                        source.canonicalize()?
+                    } else {
+                        audio.clone()
+                    };
+                    let engines: std::collections::BTreeSet<_> = item
+                        .chunks
+                        .iter()
+                        .map(|c| &c.engine)
+                        .filter(|s| !s.is_empty())
+                        .collect();
+                    let report = json!({
+                        "take_id": id,
+                        "provider": provider.to_lowercase(),
+                        "model": model,
+                        "engines": engines,
+                        "latency_ms": dictation.last_report().and_then(|r| r.transcribe_ms),
+                        "transcript": cantrip_core::chunker::stitch_chunks(&item.chunks),
+                        "output": item.output,
+                        "post_processing_model": item.output_model,
+                        "audio": audio,
+                        "transcripts": sidecars.with_extension("transcripts.jsonl"),
+                        "postproc": sidecars.with_extension("postproc.jsonl")
+                    });
+                    println!("{report}");
+                }
+                DictationState::Failed { reason } => anyhow::bail!("{reason}"),
+                _ => anyhow::bail!("Could not recover transcript"),
             }
         }
         _ => anyhow::bail!(USAGE),
@@ -139,6 +196,7 @@ fn dictate(args: &[String]) -> anyhow::Result<()> {
     });
     let started = Instant::now();
     dictation.start(TakeConfig {
+        engine: Default::default(),
         mode,
         post_processing: post,
         vocabulary: vocabulary::seed(),
@@ -371,5 +429,70 @@ impl MeetingRecording for FileMeetingRecording {
             you_offset_ms: 0,
             others_offset_ms: 0,
         })
+    }
+}
+
+pub fn doctor() -> anyhow::Result<()> {
+    use cantrip_core::settings::TranscriptionProvider::*;
+    let deps = platform::recovery_deps(Staging::open_default()?);
+    for selected in [Local, Deepgram, OpenRouter, ElevenLabs] {
+        let status = match selected.cloud().map(|p| deps.secrets.provider_key(p)) {
+            Some(Ok(None)) => format!("API key required for {selected:?}"),
+            Some(Err(_)) => format!("{selected:?} · key store unavailable"),
+            _ => test_engine(selected, selected.model())
+                .unwrap_or_else(|e| format!("{selected:?} · {e}")),
+        };
+        println!("{status}");
+    }
+    Ok(())
+}
+
+/// Probe the actual inference path using the packaged English speech fixture.
+pub fn test_engine(
+    selected: cantrip_core::settings::TranscriptionProvider,
+    model: &str,
+) -> anyhow::Result<String> {
+    use cantrip_core::settings::TranscriptionProvider;
+    use cantrip_core::speech::Provider;
+    use std::io::Write;
+    let deps = platform::recovery_deps(Staging::open_default()?);
+    let sample = include_bytes!("../../../samples/jfk.wav");
+    let provider = if selected == TranscriptionProvider::Auto {
+        Provider::ALL.into_iter().find(|p| {
+            deps.secrets
+                .provider_key(*p)
+                .is_ok_and(|v| v.is_some_and(|s| !s.trim().is_empty()))
+        })
+    } else {
+        selected.cloud()
+    };
+    if let Some(p) = provider {
+        let key = deps
+            .secrets
+            .provider_key(p)
+            .ok()
+            .flatten()
+            .filter(|s| !s.trim().is_empty())
+            .with_context(|| format!("API key required for {p:?}"))?;
+        let model = if p == Provider::OpenRouter && model == "google/gemini-4-neon" {
+            model
+        } else {
+            p.model()
+        };
+        let text = deps
+            .openrouter
+            .recognize_model(p, model, &key, sample, &[])
+            .map_err(|e| anyhow::anyhow!("{}", e.summary()))?;
+        anyhow::ensure!(!text.trim().is_empty(), "{p:?} returned no words");
+        Ok(format!("Ready · {p:?} · {model}"))
+    } else {
+        let mut wav = tempfile::Builder::new().suffix(".wav").tempfile()?;
+        wav.write_all(sample)?;
+        let text = deps
+            .local
+            .recognize_on_device(wav.path())
+            .map_err(anyhow::Error::msg)?;
+        anyhow::ensure!(!text.trim().is_empty(), "Parakeet returned no words");
+        Ok("Ready · Local Parakeet TDT 0.6B v3".into())
     }
 }

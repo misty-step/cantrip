@@ -74,6 +74,9 @@ fn home() -> PathBuf {
 /// The fixture snapshot used for evidence screenshots.
 pub fn fixture() -> UiSnapshot {
     UiSnapshot {
+        settings: Default::default(),
+        archive: vec![],
+        keyed: vec![cantrip_core::speech::Provider::OpenRouter],
         dictating: false,
         meeting_active: false,
         mode: Mode::Clean,
@@ -181,7 +184,7 @@ pub fn fc_font(pattern: &str) -> Option<Vec<u8>> {
 impl UiPlatform for GalleryPlatform {
     fn configure_hud(&self, _raw: Raw) {}
     fn show_hud(&self, _raw: Raw, _visible: bool) {}
-    fn hud_anchor(&self) -> Option<(f32, f32)> {
+    fn hud_anchor(&self, _top: bool) -> Option<(f32, f32)> {
         None
     }
     fn prefers_dark(&self) -> bool {

@@ -3,7 +3,7 @@
 Dictation and meeting notes for **macOS and Linux**. Press one shortcut and
 speak; the text lands in the app you were using. Or start a meeting, and get a
 Markdown note with a summary, decisions, actions and a timestamped transcript.
-One shortcut, three modes, one vocabulary list, one API key.
+Dictation works locally without an API key.
 
 [Website](https://cantrip.mistystep.io) · [Intent](intent/overview.md) ·
 [Design](DESIGN.md) · [Architecture](ARCHITECTURE.md)
@@ -13,10 +13,31 @@ One shortcut, three modes, one vocabulary list, one API key.
 > The macOS build type-checks and its helpers are tested, but it has not yet run
 > on a Mac. Published releases and the website's install guide still describe v1.
 
+## Dictation engines and takes
+
+Release executables include the verified Parakeet English STT model for offline
+first launch. Development builds fetch it on first launch. Settings shows
+installation progress, cloud credentials, model choices, and the permanent archive.
+
+```sh
+cantrip models status
+cantrip models pull
+cantrip doctor
+cantrip settings
+cantrip hud-preview
+cantrip takes list
+cantrip takes retranscribe path/to/take.wav --provider local
+```
+
+Re-Transcribe prints JSON and appends the attempt and post-processing ledgers beside
+the WAV. For an external WAV it also saves a private archive copy. Doctor and
+Test Engine use a packaged speech sample to check inference. Cloud checks send
+that sample to configured providers.
+
 ## Use
 
 - **Dictate.** Hold `Ctrl+Alt+Space` (`⌃⌥Space` on macOS) to talk and let go,
-  or tap it to start and tap again to stop. Escape discards the take.
+  or tap it to start and tap again to stop. Escape cancels delivery and keeps the recording.
 - **Modes.** `Raw` (exactly what was heard), `Clean` (fixes punctuation,
   fillers, stutters, misheard vocabulary and self-corrections) and `Elevated`
   (crisp prose). Turn **Post-Processing** off and no text reaches a language
@@ -28,20 +49,15 @@ One shortcut, three modes, one vocabulary list, one API key.
   system's audio (`Others`). The note is written under
   `cantrip-meeting/YYYY/MM/` in your Meeting folder, which Cantrip only ever
   adds files to.
-- **Recovery.** A failed or undelivered take keeps its audio until you choose
-  Retry or Discard in the menu.
-
-Speech goes to OpenRouter (`microsoft/mai-transcribe-2`, `openai/gpt-6-luna`)
-with `provider.data_collection: "deny"`. Without a key or network, Cantrip uses
-on-device recognition only where it's guaranteed. Otherwise it refuses and
-keeps the recording.
+- **Recovery.** Open Takes Archive and choose Re-Transcribe. The original audio and
+  the history of transcription and post-processing attempts remain available.
 
 ## Build and run from source
 
 Linux (Debian/Ubuntu package names):
 
 ```sh
-sudo apt install build-essential pkg-config libdbus-1-dev pipewire-bin
+sudo apt install curl build-essential pkg-config libdbus-1-dev pipewire-bin
 cargo build --release
 ./target/release/cantrip            # tray app; `cantrip popover` opens the menu
 cp contrib/linux/cantrip.desktop ~/.local/share/applications/   # launcher entry
@@ -50,8 +66,9 @@ cp contrib/linux/cantrip.desktop ~/.local/share/applications/   # launcher entry
 On sessions without a tray (stock GNOME), the launcher entry opens the menu.
 On native Wayland you can bind `cantrip toggle` as a compositor shortcut.
 
-macOS 15+: `cargo build --release` on a Mac. App bundling, signing and
-notarization for v2 are not done yet.
+On an Apple Silicon Mac, build a local development bundle with
+`scripts/package-macos --target aarch64-apple-darwin --ad-hoc`. Release signing and
+notarization require the production signing identity and notary profile.
 
 ## Check
 
@@ -62,7 +79,7 @@ cantrip e2e dictate <wav> --mode clean    # one real take over a recorded clip
 ```
 
 The [audio-tape safety model](specs/cantrip_tape.qnt) specifies the capture and
-recovery guarantees in Intent. The Rust app does not yet implement those guarantees.
+recovery guarantees in Intent.
 
 ```sh
 npx --yes @informalsystems/quint typecheck specs/cantrip_tape.qnt

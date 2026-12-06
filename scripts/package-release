@@ -260,8 +260,11 @@ def publish_files(output, files):
         raise
 
 
-def workspace_version(cargo):
+def workspace_version(cargo, read_source=None):
     package = cargo.get("package", {})
+    if not package and "crates/app" in cargo.get("workspace", {}).get("members", []) and read_source:
+        member = tomllib.loads(read_source("crates/app/Cargo.toml").decode())
+        package = member.get("package", {})
     version = cargo.get("workspace", {}).get("package", {}).get("version")
     if (
         package.get("name") != "cantrip"
@@ -280,7 +283,7 @@ def package_release(root, binary, output, version, revision):
         raise ReleaseError("--version must be a SemVer version without a v prefix")
     verify_checkout(root, revision)
     cargo = tomllib.loads(committed_file(root, revision, "Cargo.toml").decode("utf-8"))
-    if workspace_version(cargo) != version:
+    if workspace_version(cargo, lambda name: committed_file(root, revision, name)) != version:
         raise ReleaseError("--version does not match the workspace package version in Cargo.toml")
     toolchain = tomllib.loads(committed_file(root, revision, "rust-toolchain.toml").decode("utf-8"))
     rust = toolchain.get("toolchain", {}).get("channel")

@@ -39,7 +39,7 @@ pub struct Palette {
 
 pub const LIGHT: Palette = Palette {
     dark: false,
-    bg: Color32::from_rgb(0xF6, 0xF6, 0xF7),
+    bg: Color32::from_rgb(0xF5, 0xF4, 0xEF),
     control: Color32::from_rgb(0xFF, 0xFF, 0xFF),
     control_hover: Color32::from_rgb(0xE9, 0xE9, 0xEC),
     control_active: Color32::from_rgb(0xDE, 0xDE, 0xE2),
@@ -75,7 +75,7 @@ pub const DARK: Palette = Palette {
     red: Color32::from_rgb(0xFF, 0x5F, 0x57),
     amber: Color32::from_rgb(0xE8, 0xB3, 0x4A),
     green: Color32::from_rgb(0x4C, 0xC3, 0x6A),
-    hud_fill: Color32::from_rgb(0x2A, 0x2A, 0x2D),
+    hud_fill: Color32::from_rgb(0x20, 0x21, 0x20),
     hud_border: Color32::from_rgb(0x48, 0x48, 0x4E),
     hud_text: Color32::from_rgb(0xF1, 0xF1, 0xF3),
     hud_muted: Color32::from_rgb(0xAE, 0xAE, 0xB6),

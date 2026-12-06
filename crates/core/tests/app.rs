@@ -216,7 +216,7 @@ fn escape_while_transcribing_preserves_the_take() {
 }
 
 #[test]
-fn failed_take_shows_one_recovery_row_and_confirmed_discard_clears_it() {
+fn failed_take_can_be_retranscribed_and_is_always_retained() {
     let r = rig(
         FakeTransport::new(|_, _| status(500)),
         FakeSecrets::with_key(),
@@ -231,16 +231,13 @@ fn failed_take_shows_one_recovery_row_and_confirmed_discard_clears_it() {
         .recovery
         .expect("staged item shows the row");
     assert!(row.text.starts_with("Dictation ") && row.text.ends_with(" failed"));
-    assert_eq!(
-        row.actions,
-        vec![RecoveryAction::Retranscribe, RecoveryAction::Discard]
-    );
+    assert_eq!(row.actions, vec![RecoveryAction::Retranscribe]);
     r.app.send(Command::Recovery {
         item_id: row.item_id,
         action: RecoveryAction::Discard,
     });
-    assert!(r.app.snapshot().recovery.is_none());
-    assert!(r.staging.recoverable_dictations().is_empty());
+    assert!(r.app.snapshot().recovery.is_some());
+    assert_eq!(r.staging.recoverable_dictations().len(), 1);
 }
 
 #[test]
@@ -298,6 +295,30 @@ fn mode_and_post_processing_persist_and_raw_skips_the_llm() {
     idle(&r);
     assert_eq!(r.transport.count("/chat/completions"), 0);
     assert!(!Settings::load(&r.settings_path).unwrap().post_processing);
+}
+
+#[test]
+fn missing_keys_reject_cloud_selection_and_leave_raw_local_armed_choice() {
+    use cantrip_core::settings::TranscriptionProvider::*;
+    let r = rig(clean_speech(), FakeSecrets::none());
+    r.app.refresh();
+    for cloud in [Deepgram, OpenRouter, ElevenLabs] {
+        r.app.send(Command::SetProvider(cloud));
+        let snap = r.app.snapshot();
+        assert_eq!(
+            snap.key_error,
+            Some(format!("API key required for {cloud:?}"))
+        );
+        assert_eq!(snap.settings.transcription_provider, Local);
+    }
+    r.app.send(Command::SetMode(Mode::Clean));
+    let snap = r.app.snapshot();
+    assert_eq!(snap.mode, Mode::Raw);
+    assert!(!snap.post_processing);
+    assert_eq!(
+        snap.key_error.as_deref(),
+        Some("API key required for OpenRouter")
+    );
 }
 
 #[test]

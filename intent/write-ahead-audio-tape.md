@@ -10,7 +10,7 @@ checks:
 
 Start dictating and quit mid-sentence. Relaunch Cantrip, find the interrupted
 take in the menu by time and duration, and click **Re-Transcribe**. The CLI
-offers the same operation by take ID. Both use the original recording.
+offers the same operation by take ID or WAV path. Both use the original recording.
 
 ## Contracts
 
@@ -20,9 +20,8 @@ offers the same operation by take ID. Both use the original recording.
   `${XDG_DATA_HOME:-~/.local/share}/cantrip/takes/<id>.wav` on Linux.
 - Stopping, cancelling, crashing or accepting a transcript preserves the tape.
   Cancelling prevents delivery, including late replies.
-- The rolling retention window is at least 30 days. Only cleanly delivered
-  takes can expire. Any failure, warning, cancellation, interruption or duration
-  over 30 seconds protects the take from expiry until the user acknowledges it.
-  The user can explicitly delete an individual take at any age.
+- Every WAV stays in the archive indefinitely. The corresponding `.transcripts.jsonl`
+  and `.postproc.jsonl` ledgers append and flush each attempt, including failed cloud
+  attempts, local fallback, and Raw delivery. They retain model identity, timing and text.
 - **Re-Transcribe Any Take** works in one click for every retained recording,
   including a previously delivered take. A retry leaves the original intact.

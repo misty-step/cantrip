@@ -5,7 +5,7 @@ use cantrip_core::{
     guards::{check_transcript, InputSignal, MangleError},
     ports::*,
     speech::{Mode, OpenRouter, Provider},
-    staging::{DictationState, Staging, RETENTION_DAYS},
+    staging::{DictationState, Staging},
     surface::{Hud, Tone},
     wav::{self, TapeWriter},
 };
@@ -99,6 +99,7 @@ fn controller(
 }
 fn raw() -> TakeConfig {
     TakeConfig {
+        engine: Default::default(),
         mode: Mode::Raw,
         post_processing: false,
         vocabulary: vec![],
@@ -118,7 +119,7 @@ fn alarm_fires_on_flat_pcm_and_stalled_callbacks_recovers_and_preserves_cancelle
         &stage,
         FakeTransport::new(|_, _| ok(&transcript_json("some speech"))),
         mic.clone(),
-        vec![],
+        vec![Provider::OpenRouter],
     );
     d.start(raw());
     let id = d.list_takes()[0].id.clone();
@@ -140,7 +141,7 @@ fn alarm_fires_on_flat_pcm_and_stalled_callbacks_recovers_and_preserves_cancelle
         second.dictation(&id).unwrap().state,
         DictationState::Recording
     );
-    assert!(second.delete_take(&id).is_err());
+    assert!(second.lock_take(&id).is_err());
     d.cancel();
     assert_eq!(d.hud(), Hud::Hidden);
     assert_eq!(
@@ -214,7 +215,7 @@ impl Transport for Fallback {
         assert_eq!(auth, ("xi-api-key", "test"));
         assert_eq!(url, "https://api.elevenlabs.io/v1/speech-to-text");
         assert!(mime.starts_with("multipart/form-data; boundary="));
-        assert!(data.windows(9).any(|s| s == b"scribe_v1"));
+        assert!(data.windows(9).any(|s| s == b"scribe_v2"));
         assert!(data.windows(4).any(|s| s == b"RIFF"));
         self.calls.lock().unwrap().push(Provider::ElevenLabs);
         if self.fail.load(Ordering::SeqCst) {
@@ -269,7 +270,7 @@ fn rejected_cloud_candidates_fall_back_per_chunk_and_exhaustion_can_be_retried()
 }
 
 #[test]
-fn crash_repairs_physical_pcm_prefix_and_retention_only_expires_clean_short_delivery() {
+fn crash_repairs_physical_pcm_prefix_and_all_takes_survive_reopening() {
     let dir = tempfile::tempdir().unwrap();
     let stage = Staging::new(dir.path()).unwrap();
     let (crashed, path) = stage.new_dictation(100).unwrap();
@@ -303,7 +304,7 @@ fn crash_repairs_physical_pcm_prefix_and_retention_only_expires_clean_short_deli
     idle(&d);
     assert_eq!(d.last_text().as_deref(), Some("recovered"));
     assert_eq!(fs::read(&path).unwrap(), bytes);
-    let age = RETENTION_DAYS * 86400;
+
     let mut protected = vec![crashed.id];
     for state in [
         DictationState::Failed {
@@ -331,16 +332,12 @@ fn crash_repairs_physical_pcm_prefix_and_retention_only_expires_clean_short_deli
     protected.push(create(30 * 16000 + 1, false));
     protected.push(create(100, true));
     let clean = create(30 * 16000, false);
-    stage.sweep_retention(100 + age - 1).unwrap();
-    assert!(stage.dictation_audio(&clean).exists());
-    stage.sweep_retention(100 + age).unwrap();
-    assert!(!stage.dictation_audio(&clean).exists());
+    let stage = Staging::open(stage.root()).unwrap();
+    protected.push(clean);
     for id in protected {
         assert!(stage.dictation_audio(&id).exists());
-        stage.delete_take(&id).unwrap();
-        assert!(!stage.dictation_audio(&id).exists());
     }
-    assert!(stage.delete_take("../takes").is_err());
+    assert!(stage.lock_take("../takes").is_err());
 }
 
 struct LongTake {

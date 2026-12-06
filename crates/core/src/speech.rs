@@ -27,6 +27,13 @@ pub enum Provider {
 
 impl Provider {
     pub const ALL: [Self; 3] = [Self::Deepgram, Self::OpenRouter, Self::ElevenLabs];
+    pub fn model(self) -> &'static str {
+        match self {
+            Self::Deepgram => "nova-3",
+            Self::OpenRouter => TRANSCRIBE_MODEL,
+            Self::ElevenLabs => "scribe_v2",
+        }
+    }
     pub fn name(self) -> &'static str {
         match self {
             Self::Deepgram => "deepgram",
@@ -97,6 +104,20 @@ pub enum SpeechError {
     Empty,
     /// 2xx with an unparseable body.
     Malformed(String),
+}
+
+impl SpeechError {
+    /// Suitable for the archive or Settings. Service bodies may contain private content.
+    pub fn summary(&self) -> String {
+        match self {
+            Self::Http { status, .. } => format!("HTTP {status}"),
+            Self::Offline(_) => "no connection".into(),
+            Self::Transport(reason) if reason == "timeout" => "timeout".into(),
+            Self::Transport(_) => "transport failed".into(),
+            Self::Empty => "no words".into(),
+            Self::Malformed(_) => "invalid provider response".into(),
+        }
+    }
 }
 
 /// Why a rewrite gave Raw (`Raw (cleanup skipped)`).
@@ -346,9 +367,23 @@ impl OpenRouter {
         wav: &[u8],
         terms: &[String],
     ) -> Result<String, SpeechError> {
+        self.recognize_model(provider, provider.model(), key, wav, terms)
+    }
+    pub fn recognize_model(
+        &self,
+        provider: Provider,
+        model: &str,
+        key: &str,
+        wav: &[u8],
+        terms: &[String],
+    ) -> Result<String, SpeechError> {
         let reply = match provider {
             Provider::OpenRouter => {
-                return self.transcribe_bytes(key, wav, terms, false).map(|t| t.text);
+                let mut body = transcription_body(wav, terms, false);
+                body["model"] = model.into();
+                let reply = self.transport.post_json(&self.url("/audio/transcriptions"), key, &body, Some(Duration::from_secs(180))).map_err(map_transport)?;
+                if !(200..300).contains(&reply.status) {return Err(http_error(&reply))}
+                return parse_transcript(&reply.body).map(|t| t.text);
             }
             Provider::Deepgram => self.transport.post_bytes(
                 "https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&punctuate=true",
@@ -359,7 +394,7 @@ impl OpenRouter {
             Provider::ElevenLabs => {
                 let boundary = format!("cantrip-{}", crate::staging::unique_suffix());
                 let fields=format!(
-                    "--{boundary}\r\nContent-Disposition: form-data; name=\"model_id\"\r\n\r\nscribe_v1\r\n\
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"model_id\"\r\n\r\nscribe_v2\r\n\
                      --{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"chunk.wav\"\r\n\
                      Content-Type: audio/wav\r\n\r\n"
                 );
@@ -401,8 +436,24 @@ impl OpenRouter {
         terms: &[String],
         deadline: Duration,
     ) -> Result<String, RewriteSkip> {
-        let body = rewrite_body(mode, text, terms)
+        let (text, status) =
+            self.rewrite_candidate(REWRITE_MODEL, key, mode, text, terms, deadline)?;
+        status.map(|()| text)
+    }
+
+    /// Keep a parsed candidate available for the take ledger even when truncated.
+    pub(crate) fn rewrite_candidate(
+        &self,
+        model: &str,
+        key: &str,
+        mode: Mode,
+        text: &str,
+        terms: &[String],
+        deadline: Duration,
+    ) -> Result<(String, Result<(), RewriteSkip>), RewriteSkip> {
+        let mut body = rewrite_body(mode, text, terms)
             .ok_or_else(|| RewriteSkip::Error("Raw has no rewrite".into()))?;
+        body["model"] = model.into();
         let (tx, rx) = mpsc::channel();
         let transport = self.transport.clone();
         let url = self.url("/chat/completions");
@@ -421,13 +472,14 @@ impl OpenRouter {
         }
         let (content, finish) =
             parse_chat(&reply.body).map_err(|e| RewriteSkip::Error(format!("{e:?}")))?;
-        if finish != "stop" {
-            return Err(RewriteSkip::Truncated(finish));
-        }
-        if content.is_empty() {
-            return Err(RewriteSkip::Empty);
-        }
-        Ok(content)
+        let status = if finish != "stop" {
+            Err(RewriteSkip::Truncated(finish))
+        } else if content.is_empty() {
+            Err(RewriteSkip::Empty)
+        } else {
+            Ok(())
+        };
+        Ok((content, status))
     }
 
     /// Generic `gpt-6-luna` chat call for meeting cleanup and summary

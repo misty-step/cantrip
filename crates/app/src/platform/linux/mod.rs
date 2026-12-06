@@ -6,7 +6,7 @@
 //! - login: XDG autostart entry ([`login`])
 //! - tray: StatusNotifierItem when a watcher exists ([`tray`]); trayless
 //!   sessions open the popover from the launcher entry (`cantrip popover`)
-//! - local recognition: none guaranteed on-device → fails closed ([`local`])
+//! - local recognition: shared Parakeet ONNX engine ([`crate::models`])
 //! - focus, delivery, clipboard, shortcut, window behavior: [`desktop`],
 //!   [`clipboard`], [`hotkeys`], [`window`]
 //! - Sway: compositor IPC for the shortcut and Escape ([`sway`])
@@ -20,7 +20,7 @@ pub mod dbus_util;
 pub mod desktop;
 pub mod hotkeys;
 pub mod layer_hud;
-pub mod local;
+
 pub mod login;
 pub mod meeting_capture;
 pub mod secrets;
@@ -44,7 +44,7 @@ pub fn recovery_deps(
         desktop: Arc::new(desktop::LinuxDesktop::new()),
         clipboard: Arc::new(clipboard::LinuxClipboard::new()),
         secrets: Arc::new(secrets::SecretService::new()),
-        local: Arc::new(local::NoLocalRecognizer),
+        local: Arc::new(crate::models::Parakeet),
         openrouter: cantrip_core::speech::OpenRouter::new(Arc::new(
             crate::net::UreqTransport::new(),
         )),
@@ -67,7 +67,7 @@ pub fn platform(requests: Sender<UiRequest>) -> anyhow::Result<(Platform, Option
         clipboard: Arc::new(clipboard),
         recorder: Arc::new(audio::PipewireRecorder::new()),
         meeting: Arc::new(meeting_capture::PipewireMeetingCapture::new()),
-        local: Arc::new(local::NoLocalRecognizer),
+        local: Arc::new(crate::models::Parakeet),
         secrets: Arc::new(secrets::SecretService::new()),
         login: Arc::new(login::XdgAutostart::new()),
         transport: Arc::new(crate::net::UreqTransport::new()),

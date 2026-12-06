@@ -42,7 +42,10 @@ impl SecretStore for KeychainSecrets {
         self.read_account("openrouter")
     }
     fn set_key(&self, key: &str) -> Result<(), SecretError> {
-        passwords::set_generic_password(SERVICE, ACCOUNT, key.as_bytes())
+        self.set_provider_key(Provider::OpenRouter, key)
+    }
+    fn set_provider_key(&self, provider: Provider, key: &str) -> Result<(), SecretError> {
+        passwords::set_generic_password(SERVICE, provider.name(), key.as_bytes())
             .map_err(|e| SecretError::Unavailable(format!("Keychain error {}", e.code())))
     }
 

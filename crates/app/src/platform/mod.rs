@@ -19,6 +19,17 @@ pub mod macos;
 #[cfg(any(target_os = "macos", test))]
 pub mod macos_logic;
 
+pub fn models_root() -> PathBuf {
+    #[cfg(target_os = "macos")]
+    {
+        crate::home().join("Library/Application Support/cantrip/models")
+    }
+    #[cfg(target_os = "linux")]
+    {
+        cantrip_core::staging::Staging::default_root().with_file_name("models")
+    }
+}
+
 /// How the registered shortcut reports presses on this session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HotkeyMode {
@@ -76,6 +87,7 @@ pub fn watch_sleep(on_sleep: Arc<dyn Fn() + Send + Sync>) -> Box<dyn SleepWatch>
 pub enum UiRequest {
     ShowPopover,
     ShowSettings,
+    HudPreview,
     ToggleDictation,
     /// Quit like the Quit control (a termination signal).
     Quit,
@@ -102,10 +114,16 @@ pub trait UiPlatform: Send + Sync {
     /// The HUD was resized to `width`×`height` physical pixels: clip it to
     /// its pill shape where the session cannot composite transparency.
     fn shape_hud(&self, _raw: raw_window::Raw, _width: u32, _height: u32) {}
-    /// Bottom-centre of the work area of the display under the pointer, in
+    /// Centre of the requested edge of the work area of the display under the pointer, in
     /// *physical* pixels of the global desktop, if known. The UI converts with
     /// its window's own scale factor.
-    fn hud_anchor(&self) -> Option<(f32, f32)>;
+    fn hud_anchor(&self, _top: bool) -> Option<(f32, f32)> {
+        None
+    }
+    /// Place the window in native screen coordinates when the platform supports it.
+    fn position_hud(&self, _raw: raw_window::Raw, _size: (f32, f32), _top: bool) -> Option<()> {
+        None
+    }
     /// The system appearance right now.
     fn prefers_dark(&self) -> bool;
     /// (sans-serif, monospace) system font bytes.
@@ -123,7 +141,7 @@ pub trait UiPlatform: Send + Sync {
 
 /// One rendered HUD pill for a native surface: `width`×`height` physical
 /// pixels at integer `scale` (both divisible by it), ARGB8888 premultiplied
-/// little-endian, placed bottom-centre `bottom_margin` logical px above the
+/// little-endian, placed at the selected edge of the
 /// bottom of the usable area.
 #[derive(Clone, Debug)]
 #[cfg_attr(target_os = "macos", allow(dead_code))] // read by the Wayland layer-shell HUD
@@ -132,7 +150,7 @@ pub struct HudFrame {
     pub height: u32,
     pub scale: u32,
     pub argb: Vec<u8>,
-    pub bottom_margin: u32,
+    pub top: bool,
 }
 
 /// A compositor-native HUD surface: non-activating, click-through, on every

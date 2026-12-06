@@ -18,6 +18,8 @@ pub struct AcceptedChunk {
     pub active_ms: u64,
     #[serde(default)]
     pub on_device: bool,
+    #[serde(default)]
+    pub engine: String,
 }
 
 pub struct Tape {

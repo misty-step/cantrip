@@ -112,8 +112,8 @@ impl UiPlatform for LinuxUi {
         self.windows.show_hud(raw, visible)
     }
 
-    fn hud_anchor(&self) -> Option<(f32, f32)> {
-        self.windows.hud_anchor()
+    fn hud_anchor(&self, top: bool) -> Option<(f32, f32)> {
+        self.windows.hud_anchor(top)
     }
 
     fn prefers_dark(&self) -> bool {

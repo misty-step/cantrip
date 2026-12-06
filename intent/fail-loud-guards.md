@@ -23,6 +23,6 @@ the failure and shows the next provider or the take's Re-Transcribe action.
 - More than 30 seconds of active speech yielding fewer than five words, a
   Whisper repetition loop, an empty reply or a provider failure rejects the
   candidate. The original WAV and accepted chunks stay on disk.
-- Rejection is visible. Cantrip retries the chunk across available Deepgram
-  Nova-3, OpenRouter and ElevenLabs STT providers. Exhaustion leaves a
+- Rejection is visible. Cantrip retries a failed cloud chunk with armed local Parakeet.
+  Auto can also use another keyed cloud provider when Parakeet is unavailable. Exhaustion leaves a
   persistent Loud-Error banner with one-click Re-Transcribe.

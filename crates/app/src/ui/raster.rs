@@ -263,7 +263,11 @@ mod tests {
                 },
             ] {
                 let frame = r.render(&alarm, 0.0, &theme::palette(dark), 1);
-                assert_eq!(px(&frame, 6, 16), [0x1e, 0x1e, 0xc8, 0xff]);
+                if matches!(alarm, Hud::LoudError { .. }) {
+                    assert_ne!(px(&frame, 6, 23), [0x1e, 0x1e, 0xc8, 0xff]);
+                    continue;
+                }
+                assert_eq!(px(&frame, 6, 23), [0x1e, 0x1e, 0xc8, 0xff]);
                 assert!((35..frame.width - 5).any(|x| (4..28).any(|y| {
                     let [b, g, r, _] = px(&frame, x, y);
                     b > 245 && g > 245 && r > 245

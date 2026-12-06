@@ -1,8 +1,9 @@
 //! The facade the UI drives. The UI is a pure view: each frame it reads one
 //! [`UiSnapshot`] and turns user input into [`Command`]s. It never holds policy.
 
+use crate::settings::{HudPosition, TranscriptionProvider};
 use crate::shortcut::Chord;
-use crate::speech::Mode;
+use crate::speech::{Mode, Provider};
 use crate::surface::{Hud, RecoveryAction, RecoveryRow};
 use std::path::PathBuf;
 
@@ -18,6 +19,9 @@ pub enum KeyState {
 /// Everything the popover, Settings window and HUD render.
 #[derive(Clone, Debug, PartialEq)]
 pub struct UiSnapshot {
+    pub settings: Settings,
+    pub archive: Vec<ArchiveRow>,
+    pub keyed: Vec<Provider>,
     // Popover
     pub dictating: bool,
     pub meeting_active: bool,
@@ -50,6 +54,17 @@ pub struct UiSnapshot {
     pub key_error: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct ArchiveRow {
+    pub id: String,
+    pub started: u64,
+    pub bytes: u64,
+    pub raw: String,
+    pub output: String,
+    pub model: String,
+    pub output_model: String,
+}
+
 /// Every action a user can take from the closed control surface.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
@@ -67,6 +82,12 @@ pub enum Command {
         action: RecoveryAction,
     },
     // Settings pane
+    SetProvider(TranscriptionProvider),
+    SetTranscriptionModel(String),
+    SetPostModel(String),
+    SetPlacement(HudPosition),
+    SaveProviderKey(Provider, String),
+    CopyTake(String),
     SetShortcut(Chord),
     SetMicrophone(Option<String>),
     SaveKey(String),
@@ -117,11 +138,13 @@ struct TakeHistory {
     revision: u64,
     refreshed: Instant,
     rows: Vec<(u64, RecoveryRow)>,
+    archive: Vec<ArchiveRow>,
 }
 
 #[derive(Default)]
 struct Extras {
     history: Option<TakeHistory>,
+    keyed: Vec<Provider>,
     key: Option<KeyState>,
     folder_error: Option<String>,
     login_error: Option<String>,
@@ -258,11 +281,13 @@ impl AppCore {
     /// Blocking: call off the UI thread (see [`AppCore::refresh_async`]).
     pub fn refresh(&self) {
         let key = read_key_state(self.secrets.as_ref());
+        let keyed = keyed_providers(self.secrets.as_ref());
         let mics = self.recorder.devices();
         {
             let mut x = self.extras();
             x.key = Some(key);
             x.microphones = mics;
+            x.keyed = keyed;
         }
         (self.notify)();
     }
@@ -279,8 +304,10 @@ impl AppCore {
         std::thread::spawn(move || {
             let result = change(secrets.as_ref());
             let key = read_key_state(secrets.as_ref());
+            let keyed = keyed_providers(secrets.as_ref());
             {
                 let mut x = extras.lock().unwrap();
+                x.keyed = keyed;
                 x.key_error = result.err();
                 x.key = Some(key);
             }
@@ -291,6 +318,7 @@ impl AppCore {
     fn take_config(&self) -> TakeConfig {
         let s = self.settings.lock().unwrap();
         TakeConfig {
+            engine: s.clone(),
             mode: s.mode,
             post_processing: s.post_processing,
             vocabulary: s.vocabulary.clone(),
@@ -339,6 +367,7 @@ impl AppCore {
                 return history.rows.clone();
             }
         }
+        let mut archive = Vec::new();
         let rows: Vec<_> = self
             .staging
             .list_takes()
@@ -351,6 +380,34 @@ impl AppCore {
                 )
             })
             .map(|d| {
+                archive.push(ArchiveRow {
+                    id: d.id.clone(),
+                    started: d.started_unix,
+                    bytes: self
+                        .staging
+                        .dictation_audio(&d.id)
+                        .metadata()
+                        .map_or(0, |m| m.len()),
+                    raw: crate::chunker::stitch_chunks(&d.chunks)
+                        .chars()
+                        .take(180)
+                        .collect(),
+                    output: d.output.chars().take(180).collect(),
+                    model: {
+                        let models: std::collections::BTreeSet<_> = d
+                            .chunks
+                            .iter()
+                            .map(|c| c.engine.as_str())
+                            .filter(|s| !s.is_empty())
+                            .collect();
+                        if models.is_empty() {
+                            d.model
+                        } else {
+                            models.into_iter().collect::<Vec<_>>().join(", ")
+                        }
+                    },
+                    output_model: d.output_model,
+                });
                 let row = RecoveryRow::for_take(
                     &d.id,
                     &local_hhmm(d.started_unix),
@@ -364,6 +421,7 @@ impl AppCore {
             revision: version,
             refreshed: Instant::now(),
             rows: rows.clone(),
+            archive,
         });
         rows
     }
@@ -434,7 +492,7 @@ impl Control for AppCore {
     fn snapshot(&self) -> UiSnapshot {
         self.meeting_outcome_notice();
         let hud = self.hud();
-        let s = self.settings();
+        let mut s = self.settings();
         let dictating = self.dictation.busy();
         let meeting_active = self.meetings.active();
         let status = if self.dictation.recording() {
@@ -461,11 +519,30 @@ impl Control for AppCore {
         }
         let mut rows = rows.into_iter().map(|(_, r)| r);
         let x = self.extras();
+        let missing = s
+            .transcription_provider
+            .cloud()
+            .filter(|p| x.key.is_some() && !x.keyed.contains(p));
+        if missing.is_some() {
+            s.transcription_provider = TranscriptionProvider::Local;
+            s.transcription_model = crate::settings::LOCAL_MODEL.into();
+        }
         UiSnapshot {
+            settings: s.clone(),
+            keyed: x.keyed.clone(),
+            archive: x
+                .history
+                .as_ref()
+                .map(|h| h.archive.clone())
+                .unwrap_or_default(),
             dictating,
             meeting_active,
-            mode: s.mode,
-            post_processing: s.post_processing,
+            mode: if x.keyed.contains(&Provider::OpenRouter) {
+                s.mode
+            } else {
+                Mode::Raw
+            },
+            post_processing: s.post_processing && x.keyed.contains(&Provider::OpenRouter),
             has_last_dictation: self.dictation.last_text().is_some(),
             recovery: rows.next(),
             other_takes: rows.collect(),
@@ -481,7 +558,10 @@ impl Control for AppCore {
             folder_error: x.folder_error.clone(),
             open_at_login: s.open_at_login,
             login_error: x.login_error.clone(),
-            key_error: x.key_error.clone(),
+            key_error: x
+                .key_error
+                .clone()
+                .or_else(|| missing.map(|p| format!("API key required for {p:?}"))),
         }
     }
 
@@ -516,6 +596,42 @@ impl Control for AppCore {
                     }
                 }
                 (self.notify)();
+            }
+            Command::SetProvider(provider) => {
+                let missing = provider
+                    .cloud()
+                    .filter(|p| !self.extras().keyed.contains(p));
+                self.extras().key_error = missing.map(|p| format!("API key required for {p:?}"));
+                let provider = if missing.is_some() {
+                    TranscriptionProvider::Local
+                } else {
+                    provider
+                };
+                self.update_settings(|s| {
+                    s.transcription_provider = provider;
+                    s.transcription_model = provider.model().into()
+                })
+            }
+            Command::SetTranscriptionModel(m) => {
+                self.update_settings(|s| s.transcription_model = m)
+            }
+            Command::SetPostModel(m) => self.update_settings(|s| s.post_processing_model = m),
+            Command::SetPlacement(p) => self.update_settings(|s| s.hud_position = p),
+            Command::CopyTake(id) => {
+                self.dictation.copy_take(&id);
+            }
+            Command::SaveProviderKey(p, key) => self.key_change_async(move |s| {
+                s.set_provider_key(p, key.trim())
+                    .map_err(|_| "Cannot save provider key".into())
+            }),
+            Command::SetMode(Mode::Clean | Mode::Elevated) | Command::SetPostProcessing(true)
+                if !self.extras().keyed.contains(&Provider::OpenRouter) =>
+            {
+                self.extras().key_error = Some("API key required for OpenRouter".into());
+                self.update_settings(|s| {
+                    s.post_processing = false;
+                    s.mode = Mode::Raw
+                })
             }
             Command::SetMode(m) => self.update_settings(|s| s.mode = m),
             Command::SetPostProcessing(on) => self.update_settings(|s| s.post_processing = on),
@@ -595,7 +711,7 @@ impl AppCore {
             (false, RecoveryAction::Retry | RecoveryAction::Retranscribe) => {
                 self.dictation.retry(id, self.take_config())
             }
-            (false, RecoveryAction::Discard) => self.dictation.discard(id),
+            (false, RecoveryAction::Discard) => {}
             (false, RecoveryAction::SavePartialNotes) => {}
             (true, RecoveryAction::Retry | RecoveryAction::Retranscribe) => {
                 self.meetings.retry(id, self.meeting_folder())
@@ -607,6 +723,17 @@ impl AppCore {
         }
         (self.notify)();
     }
+}
+
+fn keyed_providers(secrets: &dyn SecretStore) -> Vec<Provider> {
+    Provider::ALL
+        .into_iter()
+        .filter(|p| {
+            secrets
+                .provider_key(*p)
+                .is_ok_and(|key| key.is_some_and(|s| !s.trim().is_empty()))
+        })
+        .collect()
 }
 
 fn read_key_state(secrets: &dyn SecretStore) -> KeyState {

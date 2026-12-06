@@ -16,7 +16,8 @@ chunk. Read one transcript in speaking order.
 
 - Recognition consumes overlapping 2–5 minute windows from the durable tape.
   The final tail may be shorter. Every request fits its provider's payload limit
-  independently of the total recording length.
+  independently of the total recording length. Parakeet divides each window into
+  segments of at most 30 seconds before running the ONNX encoder.
 - Each completed chunk's bounds, accepted text and progress survive restart.
   A failure in a later chunk leaves earlier results available for partial recovery.
 - Stitching emits the shared boundary once, preserving intentional repetitions

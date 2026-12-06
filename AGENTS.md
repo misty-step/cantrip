@@ -18,8 +18,8 @@ Design principles (UX/DX/AX) live in [mistystack design](https://github.com/mist
 ## Contracts that are easy to break
 
 - **Closed control surface.** The popover has 7 standing controls, plus 1
-  contextual recovery row, and Settings has 6 controls in one pane. Add
-  nothing. Labels come from `cantrip_core::surface`.
+  contextual recovery row. Settings has Engine & Models, Audio & Placement,
+  and Takes Archive in one scrollable pane. Labels come from `cantrip_core::surface`.
 - **Delivery.** Every write or paste is addressed to the target captured at
   start (250 ms deadline, else `uncertain` forever), and focus is verified
   again just before dispatch.
@@ -30,9 +30,9 @@ Design principles (UX/DX/AX) live in [mistystack design](https://github.com/mist
     unchanged by identity (not text).
 - **Speech.** Every OpenRouter request carries
   `provider.data_collection: "deny"`. A rewrite error, empty reply, truncation
-  or 4 s timeout gives Raw. A transcription error keeps the audio staged and
-  never falls back to local recognition. Local recognition only with no key or
-  no connection, and only when guaranteed on-device.
+  or 4 s timeout gives Raw. Cloud transcription errors fall back to armed on-device Parakeet.
+  Gate capture on engine readiness. Preserve every take and append its
+  transcription attempts and post-processing passes to private, fsynced ledgers.
 - **Meeting folder is append-only.** A note appears only by a no-clobber
   step (Linux `O_TMPFILE` + `linkat`, macOS `renameatx_np(RENAME_EXCL)` from
   staging, else `O_EXCL` create): no temp names, overwrites, renames or

@@ -48,7 +48,7 @@ crates/core/src            (no cfg(target_os) except default data paths)
   shortcut.rs     chord model, hold (≥300 ms) vs tap vs Escape state machine
   speech.rs       OpenRouter contracts: payloads, exact prompts, parsing,
                   rewrite watchdog and Raw fallback
-  offline.rs      the fail-closed no-key / no-network gate
+  offline.rs      on-device recognition readiness and error handling
   delivery.rs     capture with deadline, the gate, tier 1 / tier 2, edit-delta
                   confirmation, clipboard snapshot/restore, sticky claim
   dictation.rs    capture, cancellation, guarded delivery and re-transcription
@@ -59,7 +59,7 @@ crates/core/src            (no cfg(target_os) except default data paths)
                   rendering, crash-safe store, archive invariants 1–4, process
   staging.rs      owner-only durable private storage, dictation items
   surface.rs      the closed control surface and every HUD text
-  settings.rs     the six Settings values + Mode + Post-Processing
+  settings.rs     engine, model, placement and user preferences
   app.rs          AppCore: commands in, UiSnapshot out (implements Control)
 
 crates/app/src
@@ -98,11 +98,11 @@ renders a `UiSnapshot` and emits `Command`s. `cfg(target_os)` appears only in
 | Clipboard | NSPasteboard, changeCount token, Transient/Concealed markers | own CLIPBOARD owner (`x11rb`), ownership token, KDE password hint | `wl-copy`/`wl-paste` when present, else XWayland selection |
 | Microphone | AVCaptureSession bound to the chosen device | `pw-record` (PipeWire), chosen node | same |
 | System audio (`Others`) | Core Audio process tap (macOS 14.2+) | `pw-record` of the default sink monitor | same |
-| Local recognition | SFSpeechRecognizer, `requiresOnDeviceRecognition` | none guaranteed on-device → refuses | same |
+| Local recognition | Parakeet int8 via transcribe-rs and CPU ONNX Runtime | same | same |
 | Key storage | Keychain (generic password) | Secret Service (gnome-keyring, KWallet) | same |
 | Open at login | SMAppService main app | XDG autostart entry | same |
 | Sleep during a meeting | `NSProcessInfo` activity with `IdleSystemSleepDisabled`; `NSWorkspaceWillSleepNotification` stops the meeting | systemd-logind inhibitor locks while recording (`idle` block, `sleep` delay); `PrepareForSleep(true)` from `org.freedesktop.login1` stops the meeting, then the locks are released. No system bus or no logind: nothing held, no error | same as X11 |
-| HUD window | egui window patched to status level, ignores mouse, all Spaces, never activates (accessory app) | override-redirect, notification type, empty input shape, sticky; XShape pill when uncomposited | **With `zwlr_layer_shell_v1`** (wlroots/Sway, KDE, Hyprland): a layer surface on `Layer::Overlay`, `Anchor::BOTTOM` (horizontally centred) with the HUD's 72 px bottom margin above any panel's exclusive zone, `KeyboardInteractivity::None`, empty `wl_region` input region: never focused, click-through, on every workspace (layer surfaces belong to the output). Pixels: `ui::raster` runs the real `hud::paint_pill` with the same fonts and theme palette offscreen and fills its feathered meshes into an ARGB8888 `wl_shm` buffer at the output's integer scale; the surface is created on show and destroyed on hide. **Without it** (GNOME): the egui window as before |
+| HUD window | egui window patched to status level, ignores mouse, all Spaces, never activates (accessory app) | override-redirect, notification type, empty input shape, sticky; XShape pill when uncomposited | **With `zwlr_layer_shell_v1`** (wlroots/Sway, KDE, Hyprland): a layer surface on `Layer::Overlay`, `Anchor::TOP` by default (bottom selectable) with a 14 px margin above any panel's exclusive zone, `KeyboardInteractivity::None`, empty `wl_region` input region: never focused, click-through, on every workspace (layer surfaces belong to the output). Pixels: `ui::raster` runs the real `hud::paint_pill` with the same fonts and theme palette offscreen and fills its feathered meshes into an ARGB8888 `wl_shm` buffer at the output's integer scale; the surface is created on show and destroyed on hide. **Without it** (GNOME): the egui window as before |
 | Control surface | menu-bar status item → popover | SNI tray when a watcher exists; else the launcher entry `cantrip popover` (stock GNOME) | same |
 
 ## Choices DESIGN.md leaves open
@@ -168,16 +168,16 @@ renders a `UiSnapshot` and emits `Command`s. `cfg(target_os)` appears only in
   v1 data is never read, moved or deleted.
 - Dictation WAVs live in `takes/<id>.wav` beside `v2/`. Both recorders flush
   PCM16 to the tape before publishing its sample count to the live recognizer.
-  An exclusive per-take lease coordinates capture, recovery and deletion across
+  An exclusive per-take lease coordinates capture and recovery across
   the tray and CLI. Startup repairs interrupted WAVs using their physical size.
 - Recognition reads 180-second windows with four seconds of overlap. Each
   accepted sample interval and its text are committed to private metadata.
   Re-Transcribe resumes unfinished work and starts a fresh pass for a delivered
   take. The CLI writes the result to stdout. The popover copies it.
-- Startup and daily sweeps expire clean deliveries aged at least 30 days and
-  lasting at most 30 seconds. Incidents permanently protect a tape from expiry.
+- Owner-only JSONL ledgers beside the permanent WAV append and fsync raw attempts and
+  post-processing passes. The archive has no expiry or delete control.
 - Dictation reads provider credentials from the environment or the OS secret
-  store. Settings writes the OpenRouter credential to the OS secret store.
+  store. Settings writes each provider credential to the OS secret store.
 - Test hooks (not settings): `CANTRIP_OPENROUTER_BASE` (loopback stub),
   `CANTRIP_STAGING` and `--key-env` (`cantrip e2e` only, including
   `cantrip e2e meeting-retry`). The archive's directory flushes, `O_TMPFILE`
@@ -241,7 +241,7 @@ or permissions):
 - AVCaptureAudioFileOutput's WAV settings and device binding through
   Bluetooth route changes.
 - The Core Audio process tap and its permission denial behaviour.
-- SFSpeechRecognizer on-device refusal.
+- Parakeet model loading and offline inference.
 - SMAppService.
 - `NSWorkspaceWillSleepNotification` stopping a meeting before sleep.
 - Signing and notarization (not part of this slice).

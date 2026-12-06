@@ -126,8 +126,8 @@ impl RecoveryRow {
         Self {
             item_id: id.into(),
             text: format!("Dictation {time} · {} · {status}", mm_ss(duration)),
-            actions: vec![RecoveryAction::Retranscribe, RecoveryAction::Discard],
-            discard_warning: "Discard this dictation's recording? It cannot be recovered.".into(),
+            actions: vec![RecoveryAction::Retranscribe],
+            discard_warning: String::new(),
         }
     }
 
@@ -137,13 +137,13 @@ impl RecoveryRow {
         let (text, actions, warn) = match kind {
             RecoveryKind::DictationFailed => (
                 format!("⚠ Dictation {hhmm} failed"),
-                vec![Retranscribe, Discard],
-                "Discard this dictation's recording? It cannot be recovered.".to_string(),
+                vec![Retranscribe],
+                String::new(),
             ),
             RecoveryKind::DictationNotDelivered => (
                 format!("⚠ Dictation {hhmm} not delivered"),
-                vec![Retranscribe, Discard],
-                "Discard this dictation's recording? It cannot be recovered.".to_string(),
+                vec![Retranscribe],
+                String::new(),
             ),
             RecoveryKind::MeetingInterrupted => (
                 format!("⚠ Meeting {hhmm} interrupted"),
@@ -222,8 +222,10 @@ pub enum Tone {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Hud {
     Hidden,
+    NeedsSetup,
     Listening,
     LiveInput {
+        engine: String,
         waveform: [u8; 5],
         microphone: String,
         partial_text: Option<String>,
@@ -324,12 +326,14 @@ impl Hud {
     pub fn text(&self) -> String {
         match self {
             Hud::Hidden => String::new(),
+            Hud::NeedsSetup => "Needs setup · check Engine & Models".into(),
             Hud::LiveInput {
+                engine,
                 microphone,
                 partial_text,
                 ..
             } => format!(
-                "{} · {microphone}",
+                "{} · {engine} · {microphone}",
                 partial_text.as_deref().unwrap_or("Listening")
             ),
             Hud::DeadMicAlarm { reason } => format!("Dead mic · {reason}"),
@@ -411,7 +415,10 @@ impl Hud {
             Hud::Copied { .. } | Hud::RawCleanupSkipped | Hud::OnDevice | Hud::Notice(_) => {
                 Some(2000)
             }
-            Hud::NotTranscribed(_) | Hud::NotDelivered | Hud::MicrophoneBlocked => Some(6000),
+            Hud::NeedsSetup
+            | Hud::NotTranscribed(_)
+            | Hud::NotDelivered
+            | Hud::MicrophoneBlocked => Some(6000),
             Hud::ProviderRetry { .. }
             | Hud::ChunkProgress { .. }
             | Hud::LoudError { .. }
@@ -489,17 +496,14 @@ mod tests {
             let row = RecoveryRow::for_item("x", &k, "10:42");
             assert_eq!(
                 row.actions,
-                vec![
-                    if matches!(
-                        k,
-                        RecoveryKind::DictationFailed | RecoveryKind::DictationNotDelivered
-                    ) {
-                        RecoveryAction::Retranscribe
-                    } else {
-                        RecoveryAction::Retry
-                    },
-                    RecoveryAction::Discard
-                ]
+                if matches!(
+                    k,
+                    RecoveryKind::DictationFailed | RecoveryKind::DictationNotDelivered
+                ) {
+                    vec![RecoveryAction::Retranscribe]
+                } else {
+                    vec![RecoveryAction::Retry, RecoveryAction::Discard]
+                }
             );
         }
         let row = RecoveryRow::for_item(

@@ -1,5 +1,4 @@
-//! The Settings window: one pane, exactly six controls — Shortcut, Microphone,
-//! OpenRouter key, Vocabulary, Meeting folder, Open at login. No tabs.
+//! Engine, placement, and permanent take archive in one scrollable pane.
 
 use super::theme::{self, Palette};
 use super::widgets;
@@ -10,11 +9,14 @@ use cantrip_core::surface::{SettingsControl, SETTINGS_CONTROLS};
 use eframe::egui::{self, Align, Layout, RichText, Ui, Vec2};
 use std::path::{Path, PathBuf};
 
-pub const WIDTH: f32 = 500.0;
-const LABEL_W: f32 = 118.0;
+pub const WIDTH: f32 = 640.0;
+const LABEL_W: f32 = 148.0;
 
 #[derive(Default, Debug)]
 pub struct SettingsState {
+    provider_keys: [String; 2],
+    test_result: String,
+    test_rx: Option<std::sync::mpsc::Receiver<String>>,
     recording_shortcut: bool,
     shortcut_hint: Option<String>,
     key_editing: bool,
@@ -35,28 +37,301 @@ pub fn show(
 ) -> Vec<Command> {
     let mut out = Vec::new();
     egui::Frame::new()
-        .inner_margin(egui::Margin::symmetric(22, 20))
+        .inner_margin(egui::Margin::same(24))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            for (i, control) in SETTINGS_CONTROLS.iter().enumerate() {
-                if i > 0 {
-                    ui.add_space(12.0);
-                    widgets::hairline(ui, p);
-                    ui.add_space(12.0);
-                }
-                row(ui, p, *control, |ui| match control {
-                    SettingsControl::Shortcut => shortcut(ui, p, snap, st, &mut out),
-                    SettingsControl::Microphone => microphone(ui, snap, &mut out),
-                    SettingsControl::OpenRouterKey => key(ui, p, snap, st, &mut out),
-                    SettingsControl::Vocabulary => vocabulary(ui, p, snap, st, &mut out),
-                    SettingsControl::MeetingFolder => folder(ui, p, snap, st, platform, &mut out),
-                    SettingsControl::OpenAtLogin => login(ui, p, snap, &mut out),
+            section(ui, p, "Engine & Models", |ui| {
+                engines(ui, p, snap, st, &mut out)
+            });
+            section(ui, p, "Audio & Placement", |ui| {
+                let mut top = snap.settings.hud_position;
+                use cantrip_core::settings::HudPosition::*;
+                ui.horizontal(|ui| {
+                    ui.label("HUD placement");
+                    ui.selectable_value(&mut top, TopCenter, "Top Center");
+                    ui.selectable_value(&mut top, BottomCenter, "Bottom Center");
+                    if top != snap.settings.hud_position {
+                        out.push(Command::SetPlacement(top))
+                    }
                 });
-            }
+                for (i, control) in SETTINGS_CONTROLS.iter().enumerate() {
+                    if *control == SettingsControl::OpenRouterKey {
+                        continue;
+                    }
+                    if i > 0 {
+                        ui.add_space(12.0);
+                        widgets::hairline(ui, p);
+                        ui.add_space(12.0);
+                    }
+                    row(ui, p, *control, |ui| match control {
+                        SettingsControl::Shortcut => shortcut(ui, p, snap, st, &mut out),
+                        SettingsControl::Microphone => microphone(ui, snap, &mut out),
+                        SettingsControl::OpenRouterKey => key(ui, p, snap, st, &mut out),
+                        SettingsControl::Vocabulary => vocabulary(ui, p, snap, st, &mut out),
+                        SettingsControl::MeetingFolder => {
+                            folder(ui, p, snap, st, platform, &mut out)
+                        }
+                        SettingsControl::OpenAtLogin => login(ui, p, snap, &mut out),
+                    });
+                }
+            });
+            section(ui, p, "Takes Archive", |ui| {
+                if snap.archive.is_empty() {
+                    note(ui, p, "Recorded takes appear here.")
+                }
+                for take in &snap.archive {
+                    ui.horizontal(|ui| {
+                        ui.label(format!(
+                            "{} · {:.1} MB",
+                            cantrip_core::meeting::time::iso8601(take.started),
+                            take.bytes as f64 / 1e6
+                        ));
+                        ui.label(&take.model);
+                    });
+                    if !take.raw.is_empty() {
+                        ui.label(format!("Raw · {}", take.raw));
+                    }
+                    if !take.output.is_empty() {
+                        ui.label(format!("{} · {}", take.output_model, take.output));
+                    }
+                    ui.horizontal(|ui| {
+                        if widgets::button(ui, p, "Re-Transcribe").clicked() {
+                            out.push(Command::Recovery {
+                                item_id: take.id.clone(),
+                                action: cantrip_core::surface::RecoveryAction::Retranscribe,
+                            })
+                        }
+                        if ui
+                            .add_enabled(!take.output.is_empty(), egui::Button::new("Copy"))
+                            .clicked()
+                        {
+                            out.push(Command::CopyTake(take.id.clone()))
+                        }
+                    });
+                    widgets::hairline(ui, p);
+                }
+            });
         });
     out
 }
 
+fn section(ui: &mut Ui, p: &Palette, title: &str, body: impl FnOnce(&mut Ui)) {
+    egui::Frame::new()
+        .fill(p.control)
+        .stroke(egui::Stroke::new(1.0, p.hairline))
+        .corner_radius(10)
+        .inner_margin(16)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.label(
+                RichText::new(title)
+                    .font(theme::sans(theme::TITLE))
+                    .strong(),
+            );
+            widgets::hairline(ui, p);
+            body(ui)
+        });
+    ui.add_space(12.0);
+}
+fn dropdown(ui: &mut Ui, p: &Palette, label: &str, current: &str, items: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        ui.add_sized(
+            [148.0, 26.0],
+            egui::Label::new(RichText::new(label).color(p.text_muted)).halign(Align::Min),
+        );
+        egui::ComboBox::from_id_salt(label)
+            .width(260.0)
+            .selected_text(current)
+            .show_ui(ui, items);
+    });
+}
+
+fn engines(
+    ui: &mut Ui,
+    p: &Palette,
+    snap: &UiSnapshot,
+    st: &mut SettingsState,
+    out: &mut Vec<Command>,
+) {
+    use cantrip_core::settings::TranscriptionProvider::*;
+    use cantrip_core::speech::{Mode, Provider};
+    let selected = snap.settings.transcription_provider;
+    let active = selected.cloud().or_else(|| {
+        if selected == Auto {
+            snap.keyed.first().copied()
+        } else {
+            None
+        }
+    });
+    let status = match active {
+        Some(p) if snap.keyed.contains(&p) => format!("Ready · {p:?}"),
+        Some(p) => format!("API key required for {p:?}"),
+        None => crate::models::status(),
+    };
+    let tint = if status.contains("Ready") {
+        p.green
+    } else if status.starts_with("Downloading") || status.starts_with("Installing") {
+        p.accent
+    } else {
+        p.amber
+    };
+
+    let mut provider = selected;
+    let models = match active {
+        Some(Provider::OpenRouter) => vec![
+            cantrip_core::speech::TRANSCRIBE_MODEL,
+            "google/gemini-4-neon",
+        ],
+        Some(p) => vec![p.model()],
+        None => vec![cantrip_core::settings::LOCAL_MODEL],
+    };
+    let model = if models.contains(&snap.settings.transcription_model.as_str()) {
+        snap.settings.transcription_model.as_str()
+    } else {
+        models[0]
+    };
+    ui.horizontal(|ui| {
+        widgets::status_pill(ui, &status, tint);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui
+                .add_enabled(st.test_rx.is_none(), egui::Button::new("Test Engine"))
+                .clicked()
+            {
+                let (tx, rx) = std::sync::mpsc::channel();
+                st.test_rx = Some(rx);
+                st.test_result = "Testing engine…".into();
+                let model = model.to_string();
+                std::thread::spawn(move || {
+                    let result = crate::cli::test_engine(selected, &model);
+                    let _ = tx.send(result.unwrap_or_else(|e| e.to_string()));
+                });
+            }
+        });
+    });
+    dropdown(
+        ui,
+        p,
+        "Transcription provider",
+        &format!("{selected:?}"),
+        |ui| {
+            for v in [Auto, Local, Deepgram, OpenRouter, ElevenLabs] {
+                ui.selectable_value(&mut provider, v, format!("{v:?}"));
+            }
+        },
+    );
+    if provider != selected {
+        out.push(Command::SetProvider(provider))
+    }
+    dropdown(ui, p, "Transcription model", model, |ui| {
+        for m in models {
+            if ui.selectable_label(m == model, m).clicked() {
+                out.push(Command::SetTranscriptionModel(m.into()))
+            }
+        }
+    });
+    if let Some(result) = st.test_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+        st.test_result = result;
+        st.test_rx = None;
+    }
+    if !st.test_result.is_empty() {
+        note(ui, p, &st.test_result)
+    }
+    let mode = if snap.post_processing {
+        snap.mode
+    } else {
+        Mode::Raw
+    };
+    dropdown(
+        ui,
+        p,
+        "Post-processing",
+        if mode == Mode::Raw {
+            "Off (Raw)"
+        } else {
+            mode.label()
+        },
+        |ui| {
+            for m in [Mode::Raw, Mode::Clean, Mode::Elevated] {
+                if ui
+                    .selectable_label(
+                        m == mode,
+                        if m == Mode::Raw {
+                            "Off (Raw)"
+                        } else {
+                            m.label()
+                        },
+                    )
+                    .clicked()
+                {
+                    out.push(Command::SetMode(m));
+                    out.push(Command::SetPostProcessing(m != Mode::Raw));
+                }
+            }
+        },
+    );
+    dropdown(
+        ui,
+        p,
+        "Post-processing model",
+        &snap.settings.post_processing_model,
+        |ui| {
+            for m in [
+                cantrip_core::speech::REWRITE_MODEL,
+                "google/gemini-4-neon",
+                "anthropic/claude-haiku-5.5",
+            ] {
+                if ui
+                    .selectable_label(m == snap.settings.post_processing_model, m)
+                    .clicked()
+                {
+                    out.push(Command::SetPostModel(m.into()))
+                }
+            }
+        },
+    );
+    if !snap.keyed.contains(&Provider::OpenRouter) {
+        inline_error(
+            ui,
+            p,
+            "API key required for OpenRouter · Clean and Elevated",
+        )
+    }
+    widgets::hairline(ui, p);
+    row(ui, p, SettingsControl::OpenRouterKey, |ui| {
+        key(ui, p, snap, st, out)
+    });
+    for (i, provider) in [Provider::Deepgram, Provider::ElevenLabs]
+        .into_iter()
+        .enumerate()
+    {
+        ui.horizontal(|ui| {
+            ui.add_sized(
+                [148.0, 26.0],
+                egui::Label::new(RichText::new(format!("{provider:?} key")).color(p.text_muted))
+                    .halign(Align::Min),
+            );
+            let buf = &mut st.provider_keys[i];
+            let hint = if snap.keyed.contains(&provider) {
+                "Saved · replace key"
+            } else {
+                "Add API key"
+            };
+            ui.add(
+                egui::TextEdit::singleline(buf)
+                    .password(true)
+                    .hint_text(hint)
+                    .desired_width(180.0),
+            );
+            if ui
+                .add_enabled(!buf.trim().is_empty(), egui::Button::new("Save"))
+                .clicked()
+            {
+                out.push(Command::SaveProviderKey(provider, std::mem::take(buf)))
+            }
+        });
+    }
+}
 fn row(ui: &mut Ui, p: &Palette, control: SettingsControl, body: impl FnOnce(&mut Ui)) {
     ui.horizontal_top(|ui| {
         // Open at login is a labelled checkbox; its name lives on the control.
@@ -275,7 +550,8 @@ fn key(
             }
         });
         if let KeyState::Error(msg) = &snap.key {
-            inline_error(ui, p, msg);
+            ui.colored_label(p.amber, "System key store unavailable")
+                .on_hover_text(msg);
         }
     }
     if let Some(e) = &snap.key_error {
@@ -313,24 +589,19 @@ fn vocabulary(
                         note(ui, p, "No terms yet.");
                     }
                     ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = Vec2::new(0.0, 2.0);
-                        let n = snap.vocabulary.len();
-                        for (i, term) in snap.vocabulary.iter().enumerate() {
-                            let selected = st.selected_term.as_deref() == Some(term.as_str());
-                            let text = if i + 1 < n {
-                                format!("{term},")
+                        ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                        for term in &snap.vocabulary {
+                            let selected = st.selected_term.as_ref() == Some(term);
+                            let (fill, color) = if selected {
+                                (p.accent, p.on_accent)
                             } else {
-                                term.clone()
+                                (p.bg, p.text)
                             };
-                            let galley_w = ui
-                                .painter()
-                                .layout_no_wrap(text.clone(), theme::sans(theme::BODY), p.text)
-                                .size()
-                                .x;
-                            let (rect, r) = ui.allocate_exact_size(
-                                Vec2::new(galley_w + 6.0, 22.0),
-                                egui::Sense::click(),
-                            );
+                            let chip = egui::Button::new(RichText::new(term).color(color))
+                                .fill(fill)
+                                .stroke(egui::Stroke::new(1.0, p.hairline))
+                                .corner_radius(10);
+                            let r = ui.add(chip);
                             r.widget_info(|| {
                                 egui::WidgetInfo::selected(
                                     egui::Role::ListItem,
@@ -339,24 +610,6 @@ fn vocabulary(
                                     term,
                                 )
                             });
-                            let (fill, color) = if selected {
-                                (Some(p.accent), p.on_accent)
-                            } else if r.hovered() {
-                                (Some(p.control_hover), p.text)
-                            } else {
-                                (None, p.text)
-                            };
-                            if let Some(f) = fill {
-                                ui.painter().rect_filled(rect, 4, f);
-                            }
-                            ui.painter().text(
-                                egui::pos2(rect.left() + 3.0, rect.center().y),
-                                egui::Align2::LEFT_CENTER,
-                                &text,
-                                theme::sans(theme::BODY),
-                                color,
-                            );
-                            widgets::focus_ring(ui, &r, rect, p, 4);
                             if r.clicked() {
                                 st.selected_term = if selected { None } else { Some(term.clone()) };
                             }
@@ -511,7 +764,7 @@ mod tests {
     }
 
     #[test]
-    fn exactly_six_settings_rows() {
+    fn retains_legacy_setting_labels() {
         assert_eq!(SETTINGS_CONTROLS.len(), 6);
     }
 }
@@ -543,7 +796,7 @@ mod ui_tests {
     }
 
     #[test]
-    fn one_pane_with_the_six_named_controls_and_no_tabs() {
+    fn engine_audio_and_archive_share_one_pane() {
         let nodes = nodes(&fixture());
         let labels: Vec<&str> = nodes
             .iter()
@@ -551,6 +804,9 @@ mod ui_tests {
             .map(|(_, l)| l.as_str())
             .collect();
         for name in [
+            "Engine & Models",
+            "Audio & Placement",
+            "Takes Archive",
             "Shortcut",
             "Microphone",
             "OpenRouter key",

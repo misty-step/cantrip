@@ -13,6 +13,7 @@
 
 mod cli;
 mod ipc;
+mod models;
 mod net;
 mod platform;
 mod ui;
@@ -40,11 +41,21 @@ fn main() {
     let code = match args.first().map(String::as_str) {
         None => run_app(None),
         Some("popover") => run_app(Some(UiRequest::ShowPopover)),
+        Some("hud-preview") => run_app(Some(UiRequest::HudPreview)),
         Some("settings") => run_app(Some(UiRequest::ShowSettings)),
         Some("toggle") => match ipc::send("toggle") {
             Ok(true) => Ok(()),
             _ => Err(anyhow::anyhow!("Cantrip is not running")),
         },
+        Some("models") => match args.get(1).map(String::as_str) {
+            Some("pull") => models::pull(),
+            Some("status") => {
+                println!("{}", models::status());
+                Ok(())
+            }
+            _ => Err(anyhow::anyhow!("usage: cantrip models status|pull")),
+        },
+        Some("doctor") => cli::doctor(),
         Some("gallery") => ui::gallery::run_gallery(&args[1..]),
         Some("takes") => cli::takes(&args[1..]),
         Some("e2e") => cli::run(&args[1..]),
@@ -72,6 +83,7 @@ fn home() -> PathBuf {
 fn run_app(request: Option<UiRequest>) -> anyhow::Result<()> {
     let cmd = match request {
         Some(UiRequest::ShowSettings) => "settings",
+        Some(UiRequest::HudPreview) => "hud-preview",
         _ => "popover",
     };
     if ipc::send(cmd).unwrap_or(false) {
@@ -88,8 +100,7 @@ fn run_app(request: Option<UiRequest>) -> anyhow::Result<()> {
     eprintln!("[cantrip] session {}", platform.session);
 
     let staging = Staging::open_default()?;
-    let retention = staging.clone();
-    let mut last_sweep = std::time::Instant::now();
+    models::launch();
     let openrouter = OpenRouter::new(platform.transport.clone());
     let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(ui::wake);
     let core = Arc::new(AppCore::new(AppDeps {
@@ -171,15 +182,6 @@ fn run_app(request: Option<UiRequest>) -> anyhow::Result<()> {
     let mut recording = false;
     let mut meeting = false;
     let tick = Box::new(move || {
-        if last_sweep.elapsed() >= std::time::Duration::from_secs(86400) {
-            last_sweep = std::time::Instant::now();
-            let staging = retention.clone();
-            std::thread::spawn(move || {
-                if let Err(e) = staging.sweep_now() {
-                    eprintln!("[cantrip] retention sweep failed ({})", e.kind())
-                }
-            });
-        }
         if let Some(next) = tick_core.take_shortcut_change() {
             match hotkeys.register(&next, key_tx.clone()) {
                 Ok(mode) => {

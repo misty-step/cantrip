@@ -10,7 +10,7 @@ use crate::ports::{
     Clipboard, Desktop, LocalRecognizer, MicError, Recorder, Recording, SecretStore,
 };
 use crate::speech::Provider;
-use crate::speech::{Mode, OpenRouter, SpeechError, REWRITE_TIMEOUT};
+use crate::speech::{Mode, OpenRouter, REWRITE_TIMEOUT};
 use crate::staging::DictationItem;
 use crate::staging::{DictationState, Staging};
 use crate::surface::{Hud, HudNote};
@@ -48,6 +48,7 @@ pub struct DictationDeps {
 /// Per-take choices, read from Settings when the take starts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TakeConfig {
+    pub engine: crate::settings::Settings,
     pub mode: Mode,
     pub post_processing: bool,
     pub vocabulary: Vec<String>,
@@ -74,6 +75,7 @@ enum Phase {
 struct Take {
     id: String,
     cfg: TakeConfig,
+    primary: Option<Provider>,
     target: Option<mpsc::Receiver<CaptureContext>>,
     lease: Option<File>,
     started: Instant,
@@ -174,6 +176,28 @@ impl Dictation {
         std::thread::spawn(move || {
             let _ = tx.send(delivery::capture_with_deadline(desktop, CAPTURE_DEADLINE));
         });
+        let selection = cfg.engine.transcription_provider;
+        let cloud = if selection == crate::settings::TranscriptionProvider::Local {
+            None
+        } else {
+            Provider::ALL
+                .into_iter()
+                .filter(|p| selection.cloud().is_none_or(|selected| selected == *p))
+                .find(|p| {
+                    self.deps
+                        .secrets
+                        .provider_key(*p)
+                        .is_ok_and(|key| key.is_some_and(|k| !k.trim().is_empty()))
+                })
+        };
+        if cloud.is_none()
+            && self.deps.local.availability() != crate::ports::LocalAvailability::Ready
+        {
+            g.set_hud(Hud::NeedsSetup);
+            drop(g);
+            self.notify();
+            return;
+        }
         g.generation += 1;
         let generation = g.generation;
         g.phase = Phase::Starting {
@@ -184,6 +208,7 @@ impl Dictation {
         g.take = Some(Take {
             id: id.clone(),
             cfg: cfg.clone(),
+            primary: cloud,
             target: Some(rx),
             lease: None,
             started: Instant::now(),
@@ -380,6 +405,12 @@ impl Dictation {
                 }
                 return Hud::LiveInput {
                     waveform: signal.waveform,
+                    engine: g
+                        .take
+                        .as_ref()
+                        .and_then(|t| t.primary)
+                        .map_or("Parakeet v3", Provider::model)
+                        .to_owned(),
                     microphone: mic,
                     partial_text: g.partial.clone(),
                 };
@@ -405,6 +436,13 @@ impl Dictation {
     pub fn last_text(&self) -> Option<String> {
         self.lock().last_text.clone()
     }
+    pub fn copy_take(&self, id: &str) -> bool {
+        self.deps
+            .staging
+            .dictation(id)
+            .filter(|item| !item.output.is_empty())
+            .is_some_and(|item| self.deps.clipboard.write_text(&item.output, true).is_ok())
+    }
     pub fn copy_last(&self) -> bool {
         self.last_text()
             .is_some_and(|s| self.deps.clipboard.write_text(&s, true).is_ok())
@@ -425,19 +463,6 @@ impl Dictation {
     pub fn list_takes(&self) -> Vec<DictationItem> {
         self.deps.staging.list_takes()
     }
-    pub fn delete_take(&self, id: &str) -> io::Result<()> {
-        self.deps.staging.delete_take(id)?;
-        let mut g = self.lock();
-        if matches!(&g.hud,Hud::LoudError{take_id,..} if take_id==id) {
-            g.set_hud(Hud::Hidden)
-        }
-        drop(g);
-        self.notify();
-        Ok(())
-    }
-    pub fn discard(&self, id: &str) {
-        let _ = self.delete_take(id);
-    }
     pub fn retry(&self, id: &str, cfg: TakeConfig) {
         let _ = self.retry_with(id, cfg, None, Destination::Clipboard);
     }
@@ -456,6 +481,25 @@ impl Dictation {
     ) -> io::Result<()> {
         self.retry_raw(id, provider, Destination::Output(output))
     }
+    pub fn retranscribe_configured(
+        &self,
+        id: &str,
+        engine: crate::settings::Settings,
+    ) -> io::Result<()> {
+        self.retry_with(
+            id,
+            TakeConfig {
+                mode: engine.mode,
+                post_processing: engine.post_processing,
+                vocabulary: engine.vocabulary.clone(),
+                microphone: None,
+                engine,
+            },
+            None,
+            Destination::Output(Box::new(io::sink())),
+        )
+    }
+
     fn retry_raw(
         &self,
         id: &str,
@@ -465,6 +509,7 @@ impl Dictation {
         self.retry_with(
             id,
             TakeConfig {
+                engine: Default::default(),
                 mode: Mode::Raw,
                 post_processing: false,
                 vocabulary: vec![],
@@ -498,6 +543,7 @@ impl Dictation {
         g.take = Some(Take {
             id: id.clone(),
             cfg: cfg.clone(),
+            primary: provider,
             target: None,
             lease: Some(lease),
             started: Instant::now(),

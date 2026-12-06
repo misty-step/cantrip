@@ -39,7 +39,9 @@ impl Worker {
         if tape.samples == 0 {
             return Err("No recorded audio".into());
         }
-        let keys = ProviderKeys::load(deps.secrets.as_ref(), provider);
+        let selection = cfg.engine.transcription_provider;
+        let keys = ProviderKeys::load(deps.secrets.as_ref(), provider.or(selection.cloud()));
+        let local_ready = deps.local.availability() == crate::ports::LocalAvailability::Ready;
         let total =
             std::iter::successors(tape.next_bounds(0), |&(_, end)| tape.next_bounds(end)).count();
         let mut cursor = 0;
@@ -62,51 +64,81 @@ impl Worker {
                 .map_err(|_| "Cannot read tape window")?;
             let active = chunker::active_speech_secs(&bytes);
             let mut accepted = None;
-            let mut offline_only = !keys.unreadable;
-            let mut reason = FIX_KEY_UNREADABLE.to_owned();
-            for (index, (provider, key)) in keys.available.iter().enumerate() {
+            let mut reason = if keys.unreadable {
+                FIX_KEY_UNREADABLE.to_owned()
+            } else {
+                "No armed transcription engine".into()
+            };
+            let mut clouds = keys
+                .available
+                .iter()
+                .filter(|(p, _)| {
+                    selection != crate::settings::TranscriptionProvider::Local
+                        && provider
+                            .or(selection.cloud())
+                            .is_none_or(|selected| selected == *p)
+                })
+                .peekable();
+            while let Some((provider, key)) = clouds.next() {
                 drop(self.current()?);
-                match deps
-                    .openrouter
-                    .recognize(*provider, key, &bytes, &cfg.vocabulary)
+                let model = if *provider == Provider::OpenRouter
+                    && cfg.engine.transcription_model == "google/gemini-4-neon"
                 {
-                    Ok(text) => match check_transcript(&text, active) {
-                        Ok(()) => {
-                            accepted = Some(text);
-                            break;
-                        }
-                        Err(error) => {
-                            offline_only = false;
-                            reason = format!("{} · {error}", provider.name())
-                        }
-                    },
-                    Err(error) => {
-                        offline_only &= matches!(error, SpeechError::Offline(_));
-                        reason = match error {
-                            SpeechError::Empty => format!("{} · no words", provider.name()),
-                            SpeechError::Http { status, .. } => {
-                                format!("{} · HTTP {status}", provider.name())
-                            }
-                            _ => format!("{} transcription failed", provider.name()),
-                        };
+                    cfg.engine.transcription_model.as_str()
+                } else {
+                    provider.model()
+                };
+                let attempt = Instant::now();
+                let reply =
+                    deps.openrouter
+                        .recognize_model(*provider, model, key, &bytes, &cfg.vocabulary);
+                let error = match &reply {
+                    Ok(text) => check_transcript(text, active).err().map(|e| e.to_string()),
+                    Err(error) => Some(error.summary()),
+                };
+                self.staging()
+                    .append_attempt(
+                        id,
+                        provider.name(),
+                        model,
+                        reply.as_deref().unwrap_or(""),
+                        attempt,
+                        error.as_deref(),
+                        "final",
+                    )
+                    .map_err(|_| "Cannot save transcription artifact")?;
+                if let Some(error) = error {
+                    reason = format!("{} · {error}", provider.name());
+                    item.incident = true;
+                    self.update(|| self.staging().write_item(&item))?;
+                    let next = if local_ready {
+                        Some("Local Parakeet")
+                    } else {
+                        clouds.peek().map(|(p, _)| p.name())
+                    };
+                    if let Some(next) = next {
+                        self.show(Hud::ProviderRetry {
+                            reason: reason.clone(),
+                            next: next.into(),
+                        })?
                     }
-                }
-                item.incident = true;
-                self.update(|| self.staging().write_item(&item))?;
-                if let Some((next, _)) = keys.available.get(index + 1) {
-                    self.show(Hud::ProviderRetry {
-                        reason: reason.clone(),
-                        next: next.name().into(),
-                    })?
+                    if local_ready {
+                        break;
+                    }
+                } else {
+                    item.model = format!("{provider:?} · {model}");
+                    accepted = reply.ok();
+                    break;
                 }
             }
             let on_device = accepted.is_none();
             let text = match accepted {
                 Some(text) => text,
-                None if offline_only => {
+                None if local_ready => {
                     drop(self.current()?);
-                    let text = if total == 1 {
-                        offline::recognize_locally(deps.local.as_ref(), &path)?
+                    let attempt = Instant::now();
+                    let result = if total == 1 {
+                        offline::recognize_locally(deps.local.as_ref(), &path)
                     } else {
                         use std::io::Write;
                         let mut file = tempfile::Builder::new()
@@ -115,15 +147,33 @@ impl Worker {
                             .map_err(|_| "Cannot stage local chunk")?;
                         file.write_all(&bytes)
                             .map_err(|_| "Cannot stage local chunk")?;
-                        offline::recognize_locally(deps.local.as_ref(), file.path())?
+                        offline::recognize_locally(deps.local.as_ref(), file.path())
                     };
-                    check_transcript(&text, active).map_err(|e| format!("On-device · {e}"))?;
-
-                    text
+                    let error = match &result {
+                        Ok(text) => check_transcript(text, active).err().map(|e| e.to_string()),
+                        Err(e) => Some(e.clone()),
+                    };
+                    self.staging()
+                        .append_attempt(
+                            id,
+                            "local",
+                            crate::settings::LOCAL_MODEL,
+                            result.as_deref().unwrap_or(""),
+                            attempt,
+                            error.as_deref(),
+                            "final",
+                        )
+                        .map_err(|_| "Cannot save transcription artifact")?;
+                    if let Some(reason) = error {
+                        return Err(reason);
+                    }
+                    item.model = format!("Local · {}", crate::settings::LOCAL_MODEL);
+                    result?
                 }
                 None => return Err(reason),
             };
             item.chunks.push(AcceptedChunk {
+                engine: item.model.clone(),
                 start,
                 end,
                 text,
@@ -133,16 +183,22 @@ impl Worker {
             self.update(|| self.staging().write_item(&item))?;
             cursor = end;
         }
-        let local = item.chunks.iter().any(|chunk| chunk.on_device);
         let all_local = item.chunks.iter().all(|c| c.on_device);
         let raw = chunker::stitch_chunks(&item.chunks);
         let mut produced = Produced {
-            text: raw,
+            text: raw.clone(),
             note: all_local.then_some(HudNote::OnDevice),
             transcribe_ms: ms(start.elapsed()),
             rewrite_ms: None,
         };
-        if cfg.post_processing && cfg.mode != Mode::Raw && !local {
+        item.output_model = "Off (Raw)".into();
+        if cfg.post_processing
+            && cfg.mode != Mode::Raw
+            && keys
+                .available
+                .iter()
+                .any(|(p, _)| *p == Provider::OpenRouter)
+        {
             let start = Instant::now();
             let key = keys
                 .available
@@ -150,33 +206,91 @@ impl Worker {
                 .find(|(p, _)| *p == Provider::OpenRouter);
             // Rewrite only the new words in each accepted window. The
             // entire cleanup shares one deadline and succeeds as a unit.
-            let cleaned = key.and_then(|(_, key)| {
+            let cleaned = (|| -> Result<Option<String>, String> {
+                let Some((_, key)) = key else { return Ok(None) };
                 let mut parts = Vec::new();
                 for (chunk, unique) in chunker::unique_parts(&item.chunks) {
                     if unique.is_empty() {
                         continue;
                     }
-                    drop(self.current().ok()?);
-                    let remaining = REWRITE_TIMEOUT.checked_sub(start.elapsed())?;
-                    let text = deps
-                        .openrouter
-                        .rewrite(key, cfg.mode, unique, &cfg.vocabulary, remaining)
-                        .ok()?;
-                    check_transcript(&text, chunk.active_ms as f64 / 1000.0).ok()?;
-                    parts.push(text);
+                    drop(self.current()?);
+                    let Some(remaining) = REWRITE_TIMEOUT.checked_sub(start.elapsed()) else {
+                        return Ok(None);
+                    };
+                    let pass = Instant::now();
+                    let result = deps.openrouter.rewrite_candidate(
+                        &cfg.engine.post_processing_model,
+                        key,
+                        cfg.mode,
+                        unique,
+                        &cfg.vocabulary,
+                        remaining,
+                    );
+                    let output = result.as_ref().map_or("", |(text, _)| text.as_str());
+                    let valid = result.as_ref().is_ok_and(|(_, status)| status.is_ok())
+                        && check_transcript(output, chunk.active_ms as f64 / 1000.0).is_ok();
+                    self.postpass(
+                        id,
+                        cfg.mode,
+                        &cfg.engine.post_processing_model,
+                        unique,
+                        output,
+                        pass,
+                        valid,
+                    )?;
+                    if !valid {
+                        return Ok(None);
+                    }
+                    parts.push(output.to_owned());
                 }
-                Some(parts.join(" "))
-            });
+                Ok(Some(parts.join(" ")))
+            })()?;
             if let Some(text) = cleaned {
+                item.output_model = format!(
+                    "{} · {}",
+                    cfg.mode.label(),
+                    cfg.engine.post_processing_model
+                );
                 produced.text = text
             } else {
                 produced.note = Some(HudNote::RawCleanupSkipped)
             }
             produced.rewrite_ms = Some(ms(start.elapsed()));
         }
-        if local && !all_local && cfg.post_processing && cfg.mode != Mode::Raw {
-            produced.note = Some(HudNote::RawCleanupSkipped)
+        if produced.rewrite_ms.is_none() || produced.note == Some(HudNote::RawCleanupSkipped) {
+            self.postpass(id, Mode::Raw, "none", &raw, &raw, Instant::now(), true)?;
         }
+        item.output = produced.text.clone();
+        self.update(|| self.staging().write_item(&item))?;
         Ok(produced)
+    }
+}
+
+impl Worker {
+    #[allow(clippy::too_many_arguments)]
+    fn postpass(
+        &self,
+        id: &str,
+        mode: Mode,
+        model: &str,
+        input: &str,
+        output: &str,
+        start: Instant,
+        ok: bool,
+    ) -> Result<(), String> {
+        let record = serde_json::json!({
+            "pass_id": crate::staging::unique_suffix(),
+            "timestamp": unix_now(),
+            "mode": mode,
+            "provider": if mode == Mode::Raw {"local"} else {"openrouter"},
+            "model": model,
+            "input_text": input,
+            "output_text": output,
+            "latency_ms": ms(start.elapsed()),
+            "status": if ok {"ok"} else {"failed"}
+        });
+        self.staging()
+            .append_artifact(id, "postproc", &record)
+            .map_err(|_| "Cannot save post-processing artifact".into())
     }
 }

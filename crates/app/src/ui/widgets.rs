@@ -8,7 +8,18 @@ use eframe::egui::{
     StrokeKind, Ui, Vec2, WidgetInfo,
 };
 
-pub const ROW_H: f32 = 28.0;
+pub const ROW_H: f32 = 32.0;
+
+pub fn status_pill(ui: &mut Ui, text: &str, color: Color32) {
+    egui::Frame::new()
+        .fill(color.gamma_multiply(0.10))
+        .stroke(Stroke::new(1.0, color.gamma_multiply(0.45)))
+        .corner_radius(12)
+        .inner_margin(egui::Margin::symmetric(10, 4))
+        .show(ui, |ui| {
+            ui.label(egui::RichText::new(text).color(color).strong());
+        });
+}
 
 /// Paint the focus ring around `rect` when `resp` has keyboard focus.
 pub fn focus_ring(ui: &Ui, resp: &Response, rect: Rect, p: &Palette, radius: u8) {
@@ -282,14 +293,10 @@ pub fn spinner(ui: &Ui, c: Pos2, r: f32, color: Color32) {
     } else {
         ui.input(|i| i.time) as f32 * 4.0
     };
-    let n = 24;
-    let pts: Vec<Pos2> = (0..=n)
-        .map(|i| {
-            let a = t + (i as f32 / n as f32) * std::f32::consts::PI * 1.5;
-            Pos2::new(c.x + r * a.cos(), c.y + r * a.sin())
-        })
-        .collect();
-    ui.painter().add(Shape::line(pts, Stroke::new(1.8, color)));
+    let pulse = (0.5 + 0.5 * t.sin()) * 0.25 + 0.70;
+    ui.painter().circle_stroke(c, r, Stroke::new(1.0, color));
+    ui.painter()
+        .circle_filled(c, r * 0.55 * pulse, color.gamma_multiply(pulse));
 }
 
 /// Hairline horizontal separator spanning the available width.

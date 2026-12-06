@@ -12,6 +12,9 @@ case should not be possible.” Losing captured speech is architecturally
 impossible. The microphone writes to a local tape first. Every transcript,
 including a second attempt days later, derives from that tape.
 
+A fresh installation prepares an on-device English engine before the first unkeyed
+take. Settings shows the active model, its readiness and the permanent takes archive.
+
 - [Write-ahead audio tape](write-ahead-audio-tape.md) keeps the original available.
 - [Chunked long takes](chunked-long-takes.md) makes hours of speech recoverable in parts.
 - [Fail-loud guards](fail-loud-guards.md) shows what the mic hears and when recognition fails.

@@ -1,4 +1,4 @@
-//! The recording HUD pill: compact, ~32 px tall, auto width, one calm surface
+//! The recording HUD pill: compact, 46 px tall, auto width, one calm surface
 //! with a hairline border. Indicators are painted (not font glyphs) so they look
 //! the same with every system font.
 
@@ -7,7 +7,7 @@ use super::widgets;
 use cantrip_core::surface::{mm_ss, Hud, Tone};
 use eframe::egui::{self, Align2, CornerRadius, FontId, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2};
 
-pub const PILL_H: f32 = 32.0;
+pub const PILL_H: f32 = 46.0;
 const PAD_L: f32 = 12.0;
 const PAD_R: f32 = 15.0;
 const ICON: f32 = 14.0;
@@ -95,7 +95,7 @@ pub fn pill_size(ctx: &egui::Context, hud: &Hud) -> Vec2 {
         }
         w + PAD_R
     });
-    Vec2::new(w.ceil(), PILL_H)
+    Vec2::new(w.ceil().max(300.0), PILL_H)
 }
 
 /// Paint the pill for `hud` with its top-left at `origin`; returns its rect.
@@ -103,7 +103,7 @@ pub fn paint_pill(ui: &Ui, p: &Palette, origin: Pos2, hud: &Hud, level: f32) -> 
     let size = pill_size(ui.ctx(), hud);
     let rect = Rect::from_min_size(origin, size);
     let painter = ui.painter();
-    let alarm = hud.tone() == Tone::Alarm;
+    let alarm = matches!(hud, Hud::DeadMicAlarm { .. });
     let fill = if alarm { theme::ALARM } else { p.hud_fill };
     let text = if alarm {
         egui::Color32::WHITE
@@ -121,8 +121,14 @@ pub fn paint_pill(ui: &Ui, p: &Palette, origin: Pos2, hud: &Hud, level: f32) -> 
     let cy = rect.center().y;
     let icon_c = Pos2::new(rect.left() + PAD_L + ICON / 2.0, cy);
     match hud.tone() {
-        Tone::Alarm => widgets::warning(ui, icon_c, ICON, egui::Color32::WHITE, fill),
-        Tone::Recording => widgets::dot(ui, icon_c, 5.0, p.red),
+        Tone::Alarm => widgets::warning(
+            ui,
+            icon_c,
+            ICON,
+            if alarm { egui::Color32::WHITE } else { p.amber },
+            fill,
+        ),
+        Tone::Recording => widgets::dot(ui, icon_c, 5.0, p.green),
         Tone::Working => widgets::spinner(ui, icon_c, 5.5, p.hud_muted),
         Tone::Confirmed => widgets::check(ui, icon_c, ICON, p.green),
         Tone::Attention => widgets::warning(ui, icon_c, ICON, p.amber, p.hud_fill),

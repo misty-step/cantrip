@@ -19,7 +19,7 @@ mod clipboard;
 mod desktop;
 mod hotkeys;
 pub mod sleep;
-mod speech;
+
 mod system;
 mod tray;
 mod ui;
@@ -40,7 +40,7 @@ pub fn recovery_deps(
         desktop: Arc::new(desktop::MacDesktop::new()),
         clipboard: Arc::new(clipboard::MacClipboard::new()),
         secrets: Arc::new(system::KeychainSecrets),
-        local: Arc::new(speech::MacLocalRecognizer::new()),
+        local: Arc::new(crate::models::Parakeet),
         openrouter: cantrip_core::speech::OpenRouter::new(Arc::new(
             crate::net::UreqTransport::new(),
         )),
@@ -66,7 +66,7 @@ pub fn platform(requests: Sender<UiRequest>) -> anyhow::Result<(Platform, Option
         clipboard: Arc::new(clipboard::MacClipboard::new()),
         recorder,
         meeting,
-        local: Arc::new(speech::MacLocalRecognizer::new()),
+        local: Arc::new(crate::models::Parakeet),
         secrets: Arc::new(system::KeychainSecrets),
         login: Arc::new(system::MacLoginItem),
         transport: Arc::new(crate::net::UreqTransport::new()),

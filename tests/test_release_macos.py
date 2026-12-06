@@ -321,7 +321,7 @@ class NativeMacBundleContracts(unittest.TestCase):
         info, entitlements, libraries, _ = self.bundle()
         self.assertEqual(info["CFBundleShortVersionString"], VERSION)
         self.assertEqual(info["CFBundleVersion"], VERSION)
-        self.assertEqual(info["CFBundleIdentifier"], "com.misty-step.cantrip")
+        self.assertEqual(info["CFBundleIdentifier"], "io.mistystep.cantrip")
         self.assertTrue(info["NSMicrophoneUsageDescription"])
         self.assertTrue(info["LSUIElement"])
         self.assertEqual(entitlements, {"com.apple.security.device.audio-input": True})

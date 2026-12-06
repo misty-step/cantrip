@@ -48,8 +48,8 @@ const IDLE_POLL: Duration = Duration::from_millis(200);
 /// Repaint cadence while the HUD is animating (meter, timer, spinner).
 const LIVE_POLL: Duration = Duration::from_millis(50);
 const THEME_POLL: Duration = Duration::from_secs(2);
-/// Distance of the HUD's bottom edge above the anchor (display bottom-centre).
-const HUD_BOTTOM_MARGIN: f32 = 72.0;
+/// Inset in logical points from the selected work-area edge.
+const HUD_MARGIN: f32 = 14.0;
 /// Where the hidden HUD waits: off every display, still mapped, so eframe can
 /// keep creating the popover and Settings windows (it cannot while its root
 /// window is invisible). Click-through and never focusable either way.
@@ -155,6 +155,8 @@ struct Shell {
     hud_size: Vec2,
     popover: Child<popover::PopoverState>,
     settings: Child<settings::SettingsState>,
+    top: bool,
+    preview: Option<Instant>,
     quitting: bool,
     tick: Tick,
     /// The compositor-native HUD, when the session has one.
@@ -218,9 +220,11 @@ impl Shell {
                 ..Default::default()
             },
             settings: Child {
-                height: 520.0,
+                height: 640.0,
                 ..Default::default()
             },
+            top: true,
+            preview: None,
             quitting: false,
             tick,
             native: None,
@@ -260,7 +264,7 @@ impl Shell {
                     height: px.height,
                     scale: px.scale,
                     argb: px.argb.clone(),
-                    bottom_margin: HUD_BOTTOM_MARGIN as u32,
+                    top: self.top,
                 };
                 n.last = Some(px);
                 n.hud.present(Some(frame))
@@ -297,7 +301,8 @@ impl Shell {
         }
         let size = hud::pill_size(ctx, hud);
         let was_hidden = self.hud_shown == Hud::Hidden;
-        if was_hidden || size != self.hud_size {
+        let resized = size != self.hud_size;
+        if was_hidden || resized {
             self.hud_size = size;
             ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::InnerSize(size));
             let ppp = ctx.native_pixels_per_point().unwrap_or(1.0);
@@ -306,20 +311,31 @@ impl Shell {
                 (size.x * ppp).round() as u32,
                 (size.y * ppp).round() as u32,
             );
+        }
+        let native_position = self
+            .platform
+            .position_hud(self.raw, (size.x, size.y), self.top)
+            .is_some();
+        if !native_position && (was_hidden || resized) {
             let scale = ctx.native_pixels_per_point().unwrap_or(1.0).max(0.1);
             let anchor = self
                 .platform
-                .hud_anchor()
+                .hud_anchor(self.top)
                 .map(|(x, y)| (x / scale, y / scale));
             let (ax, ay) = anchor.unwrap_or_else(|| {
                 let m = ctx
                     .input(|i| i.viewport().monitor_size)
                     .unwrap_or(Vec2::new(1280.0, 800.0));
-                (m.x / 2.0, m.y)
+                (m.x / 2.0, if self.top { 0.0 } else { m.y })
             });
             let pos = Pos2::new(
                 (ax - size.x / 2.0).round(),
-                (ay - HUD_BOTTOM_MARGIN - size.y).round(),
+                (if self.top {
+                    ay + HUD_MARGIN
+                } else {
+                    ay - HUD_MARGIN - size.y
+                })
+                .round(),
             );
             ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::OuterPosition(pos));
         }
@@ -414,7 +430,7 @@ impl Shell {
         let just_opened = std::mem::take(&mut self.settings.just_opened);
         let platform = self.platform.clone();
         let mut cmds = Vec::new();
-        let mut measured = self.settings.height;
+
         let mut close_req = false;
         let st = &mut self.settings.state;
         ctx.show_viewport_immediate(id, builder, |ui, _class| {
@@ -424,18 +440,11 @@ impl Shell {
             close_req = ui.input(|i| i.viewport().close_requested());
             egui::Frame::new().fill(p.bg).show(ui, |ui| {
                 ui.set_width(settings::WIDTH);
-                cmds = settings::show(ui, &p, snap, st, platform.as_ref());
-                measured = ui.min_rect().height();
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    cmds = settings::show(ui, &p, snap, st, platform.as_ref());
+                });
             });
-            if (measured - size.y).abs() > 0.5 {
-                ui.ctx()
-                    .send_viewport_cmd(ViewportCommand::InnerSize(Vec2::new(
-                        settings::WIDTH,
-                        measured,
-                    )));
-            }
         });
-        self.settings.height = measured;
         for c in cmds {
             self.handle(ctx, c);
         }
@@ -455,6 +464,7 @@ impl eframe::App for Shell {
         while let Ok(req) = self.requests.try_recv() {
             match req {
                 UiRequest::ShowPopover => self.popover.open(),
+                UiRequest::HudPreview => self.preview = Some(Instant::now()),
                 UiRequest::ShowSettings => self.settings.open(),
                 UiRequest::ToggleDictation => self.control.send(Command::ToggleDictation),
                 UiRequest::Quit => self.handle(ctx, Command::Quit),
@@ -469,10 +479,37 @@ impl eframe::App for Shell {
             }
         }
         let snap = self.control.snapshot();
+        let top = snap.settings.hud_position == cantrip_core::settings::HudPosition::TopCenter;
+        if top != self.top {
+            self.sync_hud(ctx, &Hud::Hidden, 0.0);
+            self.top = top;
+        }
         let hud = if self.quitting {
             Hud::Hidden
         } else {
-            snap.hud.clone()
+            match &snap.hud {
+                Hud::Hidden if self.preview.is_some_and(|t| t.elapsed().as_secs() < 30) => {
+                    Hud::LiveInput {
+                        engine: "Parakeet v3".into(),
+                        waveform: [45, 130, 220, 180, 90],
+                        microphone: "Built-in mic".into(),
+                        partial_text: None,
+                    }
+                }
+                Hud::NeedsSetup => {
+                    if !self.settings.open
+                        && self.snap.as_ref().is_none_or(|s| s.hud != Hud::NeedsSetup)
+                    {
+                        self.settings.open()
+                    }
+                    Hud::Notice(crate::models::status())
+                }
+                Hud::Hidden => {
+                    let status = crate::models::progress();
+                    status.map_or(Hud::Hidden, Hud::Notice)
+                }
+                _ => snap.hud.clone(),
+            }
         };
         if matches!(hud, Hud::DeadMicAlarm { .. })
             && !matches!(self.hud_shown, Hud::DeadMicAlarm { .. })
