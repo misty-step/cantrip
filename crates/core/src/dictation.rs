@@ -740,6 +740,11 @@ impl Dictation {
                 let _ = deps.tapes.update(&id, |t| {
                     t.state = before.state.clone();
                     t.delivered = before.delivered;
+                    // A fresh run of a delivered take had cleared its chunks:
+                    // its delivered transcript comes back whole.
+                    if fresh {
+                        t.chunks = before.chunks.clone();
+                    }
                 });
             };
             let progress = progress_reporter(&deps, &inner, None);
