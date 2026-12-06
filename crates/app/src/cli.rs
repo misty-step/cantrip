@@ -17,7 +17,23 @@
 //! keeps the process (and so its X11 clipboard ownership) alive after the
 //! outcome and reports the HUD's clipboard claim again at the end.
 //! `CANTRIP_STAGING` overrides the staging root (default: a fresh directory
-//! under the user's data dir).
+//! under the user's data dir); `CANTRIP_TAKES` overrides the take directory
+//! for `e2e dictate` (default: a fresh one) and for `cantrip takes`
+//! (default: the real tape directory).
+//!
+//! `cantrip takes …` is the take list from a terminal (intent/
+//! write-ahead-audio-tape.md: "The CLI offers the same operation by take ID"):
+//!
+//! ```text
+//! cantrip takes list
+//! cantrip takes retranscribe <id> [--mode raw|clean|elevated] [--post on|off] [--key-env] [--linger <ms>]
+//! cantrip takes ack <id>
+//! cantrip takes delete <id> --yes
+//! ```
+//! `retranscribe` reads the original WAV, resumes an unfinished transcript
+//! (or starts a new one for a delivered take), copies the text (never
+//! pastes) and prints a JSON report with the text; the WAV is unchanged.
+//! Mode and Post-Processing default to the saved Settings.
 
 use crate::platform;
 use cantrip_core::dictation::{Dictation, DictationDeps, TakeConfig};
@@ -26,8 +42,10 @@ use cantrip_core::ports::{
     MeetingCapture, MeetingRecording, MeetingTracks, MicError, Recorder, Recording, SecretError,
     SecretStore,
 };
+use cantrip_core::settings::Settings;
 use cantrip_core::speech::{Mode, OpenRouter};
 use cantrip_core::staging::{unique_suffix, Staging};
+use cantrip_core::tape::{TakeState, TapeStore};
 use cantrip_core::vocabulary;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -61,6 +79,32 @@ fn staging() -> anyhow::Result<Staging> {
     Ok(Staging::open(&root)?)
 }
 
+/// The e2e take directory: `CANTRIP_TAKES`, else a fresh one.
+fn e2e_tapes() -> anyhow::Result<TapeStore> {
+    let root = match std::env::var_os("CANTRIP_TAKES") {
+        Some(p) => PathBuf::from(p),
+        None => TapeStore::default_root().with_file_name(format!("takes-e2e-{}", unique_suffix())),
+    };
+    Ok(TapeStore::open(&root)?)
+}
+
+/// The real take directory, or `CANTRIP_TAKES`.
+fn user_tapes() -> anyhow::Result<TapeStore> {
+    let root = std::env::var_os("CANTRIP_TAKES")
+        .map(PathBuf::from)
+        .unwrap_or_else(TapeStore::default_root);
+    Ok(TapeStore::open(&root)?)
+}
+
+fn parse_mode(v: &str) -> anyhow::Result<Mode> {
+    Ok(match v {
+        "raw" => Mode::Raw,
+        "clean" => Mode::Clean,
+        "elevated" => Mode::Elevated,
+        m => anyhow::bail!("unknown mode {m}"),
+    })
+}
+
 fn secrets(args: &[String], platform: &platform::Platform) -> Arc<dyn SecretStore> {
     if args.iter().any(|a| a == "--key-env") {
         Arc::new(EnvKey)
@@ -74,16 +118,11 @@ fn dictate(args: &[String]) -> anyhow::Result<()> {
         args.first()
             .ok_or_else(|| anyhow::anyhow!("missing <wav>"))?,
     );
-    let mode = match flag(args, "--mode").unwrap_or("clean") {
-        "raw" => Mode::Raw,
-        "clean" => Mode::Clean,
-        "elevated" => Mode::Elevated,
-        m => anyhow::bail!("unknown mode {m}"),
-    };
+    let mode = parse_mode(flag(args, "--mode").unwrap_or("clean"))?;
     let post = flag(args, "--post").unwrap_or("on") != "off";
     let (tx, _rx) = mpsc::channel();
     let (platform, _tray) = platform::detect(tx)?;
-    let staging = staging()?;
+    let tapes = e2e_tapes()?;
     let dictation = Dictation::new(DictationDeps {
         recorder: Arc::new(FileRecorder(wav.clone())),
         desktop: platform.desktop.clone(),
@@ -91,7 +130,8 @@ fn dictate(args: &[String]) -> anyhow::Result<()> {
         secrets: secrets(args, &platform),
         local: platform.local.clone(),
         openrouter: OpenRouter::new(platform.transport.clone()),
-        staging: staging.clone(),
+        tapes: tapes.clone(),
+        alarm: Arc::new(cantrip_core::ports::SilentAlarm),
         notify: Arc::new(|| {}),
     });
     let started = Instant::now();
@@ -100,6 +140,7 @@ fn dictate(args: &[String]) -> anyhow::Result<()> {
         post_processing: post,
         vocabulary: vocabulary::seed(),
         microphone: None,
+        microphone_name: None,
     });
     dictation.stop();
     let finished = dictation.wait_idle(Duration::from_secs(120));
@@ -118,11 +159,7 @@ fn dictate(args: &[String]) -> anyhow::Result<()> {
             eprintln!("[e2e] claim now: {claim:?}");
         }
     }
-    let staged: Vec<_> = staging
-        .recoverable_dictations()
-        .into_iter()
-        .map(|d| json!({"id": d.id, "state": format!("{:?}", d.state)}))
-        .collect();
+    let takes: Vec<_> = tapes.list().iter().map(take_json).collect();
     let out = json!({
         "session": platform.session,
         "audio": wav.display().to_string(),
@@ -138,9 +175,10 @@ fn dictate(args: &[String]) -> anyhow::Result<()> {
         "transcribe_ms": report.as_ref().and_then(|r| r.transcribe_ms),
         "rewrite_ms": report.as_ref().and_then(|r| r.rewrite_ms),
         "total_ms": report.as_ref().map(|r| r.total_ms),
+        "chunks": report.as_ref().map(|r| r.chunks),
         "text": dictation.last_text(),
-        "staged_recovery_items": staged,
-        "staging_root": staging.root().display().to_string(),
+        "takes": takes,
+        "takes_root": tapes.root().display().to_string(),
     });
     println!("{}", serde_json::to_string_pretty(&out)?);
     Ok(())
@@ -227,6 +265,139 @@ fn meeting_retry(args: &[String]) -> anyhow::Result<()> {
         "staging_root": staging.root().display().to_string(),
     });
     println!("{}", serde_json::to_string_pretty(&out)?);
+    Ok(())
+}
+
+/// One take as JSON (no transcript text).
+fn take_json(t: &cantrip_core::tape::Take) -> serde_json::Value {
+    json!({
+        "id": t.id,
+        "started": cantrip_core::app::local_hhmm(t.started_unix),
+        "started_unix": t.started_unix,
+        "duration": cantrip_core::app::m_ss(t.duration_ms / 1000),
+        "duration_ms": t.duration_ms,
+        "status": t.state.label(),
+        "state": format!("{:?}", t.state),
+        "incident": t.incident,
+        "acknowledged": t.acknowledged,
+        "delivered": t.delivered,
+        "protected": t.protected(),
+        "microphone": t.microphone,
+        "chunks_accepted": t.chunks.len(),
+    })
+}
+
+/// `cantrip takes …`: the take list from a terminal.
+pub fn takes(args: &[String]) -> anyhow::Result<()> {
+    let usage = "usage: cantrip takes list | retranscribe <id> [--mode raw|clean|elevated] [--post on|off] [--key-env] [--linger <ms>] | ack <id> | delete <id> --yes";
+    let id = || -> anyhow::Result<&str> {
+        args.get(1)
+            .map(String::as_str)
+            .filter(|a| !a.starts_with("--"))
+            .ok_or_else(|| anyhow::anyhow!("missing <id>; {usage}"))
+    };
+    match args.first().map(String::as_str) {
+        Some("list") => {
+            let tapes = user_tapes()?;
+            let out = json!({
+                "takes_root": tapes.root().display().to_string(),
+                "takes": tapes.list().iter().map(take_json).collect::<Vec<_>>(),
+            });
+            println!("{}", serde_json::to_string_pretty(&out)?);
+            Ok(())
+        }
+        Some("ack") => {
+            let t = user_tapes()?.update(id()?, |t| t.acknowledged = true)?;
+            println!("{}", serde_json::to_string_pretty(&take_json(&t))?);
+            Ok(())
+        }
+        Some("delete") => {
+            let id = id()?;
+            if !args.iter().any(|a| a == "--yes") {
+                anyhow::bail!(
+                    "deleting take {id} removes its recording for good; add --yes to confirm"
+                );
+            }
+            let tapes = user_tapes()?;
+            if tapes.get(id).is_none() {
+                anyhow::bail!("no take {id}");
+            }
+            tapes.delete(id)?;
+            println!("{}", json!({"deleted": id}));
+            Ok(())
+        }
+        Some("retranscribe") => retranscribe(id()?, args),
+        _ => anyhow::bail!(usage),
+    }
+}
+
+fn retranscribe(id: &str, args: &[String]) -> anyhow::Result<()> {
+    let tapes = user_tapes()?;
+    let before = tapes
+        .get(id)
+        .ok_or_else(|| anyhow::anyhow!("no take {id}"))?;
+    let settings = Settings::load(&cantrip_core::app::default_settings_path(
+        &std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| "/".into()),
+    ))?;
+    let mode = match flag(args, "--mode") {
+        Some(m) => parse_mode(m)?,
+        None => settings.mode,
+    };
+    let post = match flag(args, "--post") {
+        Some(v) => v != "off",
+        None => settings.post_processing,
+    };
+    let (tx, _rx) = mpsc::channel();
+    let (platform, _tray) = platform::detect(tx)?;
+    let dictation = Dictation::new(DictationDeps {
+        recorder: platform.recorder.clone(),
+        desktop: platform.desktop.clone(),
+        clipboard: platform.clipboard.clone(),
+        secrets: secrets(args, &platform),
+        local: platform.local.clone(),
+        openrouter: OpenRouter::new(platform.transport.clone()),
+        tapes: tapes.clone(),
+        alarm: Arc::new(cantrip_core::ports::SilentAlarm),
+        notify: Arc::new(|| {}),
+    });
+    let audio_before = std::fs::read(tapes.audio_path(id))?;
+    let started = Instant::now();
+    let cfg = TakeConfig {
+        mode,
+        post_processing: post,
+        vocabulary: settings.vocabulary.clone(),
+        microphone: None,
+        microphone_name: None,
+    };
+    if !dictation.retranscribe(id, cfg) {
+        anyhow::bail!(
+            "take {id} cannot be re-transcribed now ({}; {} ms of audio)",
+            before.state.label(),
+            tapes.audio_ms(id)
+        );
+    }
+    let finished = dictation.wait_idle(Duration::from_secs(3600));
+    let hud = dictation.hud();
+    let after = tapes.get(id);
+    let linger: u64 = flag(args, "--linger")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let out = json!({
+        "take": id,
+        "status_before": before.state.label(),
+        "finished": finished,
+        "wall_ms": started.elapsed().as_millis() as u64,
+        "hud": hud.text(),
+        "copied": matches!(after.as_ref().map(|t| &t.state), Some(TakeState::Delivered { .. })),
+        "text": dictation.last_text(),
+        "take_after": after.as_ref().map(take_json),
+        "original_wav_unchanged": std::fs::read(tapes.audio_path(id)).ok().as_deref() == Some(audio_before.as_slice()),
+    });
+    println!("{}", serde_json::to_string_pretty(&out)?);
+    // Keep the process (and so an X11 clipboard selection) alive a while.
+    std::thread::sleep(Duration::from_millis(linger));
     Ok(())
 }
 

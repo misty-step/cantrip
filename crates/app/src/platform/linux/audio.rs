@@ -1,11 +1,12 @@
 //! Microphone capture through PipeWire's `pw-record`, writing 16 kHz mono
-//! PCM16 WAV directly into Cantrip's staging file.
+//! PCM16 WAV directly into the take's write-ahead tape file, and the
+//! Dead-Mic Alarm's sound through `pw-play`.
 //!
 //! Stop is SIGINT-and-wait (SIGKILL can corrupt the WAV header); a bounded
 //! wait escalates to SIGTERM, never straight to SIGKILL. The live level comes
 //! from the tail of the growing file, read on a small thread.
 
-use cantrip_core::ports::{MicError, Recorder, Recording};
+use cantrip_core::ports::{AlarmSound, MicError, Recorder, Recording};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -387,10 +388,86 @@ impl Recorder for PipewireRecorder {
             .unwrap_or_default()
     }
 
+    fn default_device_name(&self) -> Option<String> {
+        let (nodes, _sink, source) = pw_graph()?;
+        let source = source?;
+        input_devices(&nodes)
+            .into_iter()
+            .find(|(id, _)| *id == source)
+            .map(|(_, name)| name)
+    }
+
     fn start(&self, device: Option<&str>, wav_path: &Path) -> Result<Box<dyn Recording>, MicError> {
         let rec = PwRecord::spawn(device, None, wav_path)?;
         let meter = LevelMeter::start(wav_path);
         Ok(Box::new(PipewireRecording { rec, meter }))
+    }
+}
+
+// ───────────────────────────── alarm ─────────────────────────────
+
+/// The Dead-Mic Alarm sound: three falling two-tone beeps (~0.9 s), played
+/// with `pw-play` on the default output. Never blocks the caller.
+#[derive(Default)]
+pub struct PwAlarm {
+    file: std::sync::OnceLock<Option<PathBuf>>,
+}
+
+impl PwAlarm {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The alarm samples: 3 × (880 Hz 150 ms, 660 Hz 150 ms), 0 ms gap.
+    pub fn samples() -> Vec<i16> {
+        let rate = cantrip_core::wav::SAMPLE_RATE as f32;
+        let mut out = Vec::new();
+        for _ in 0..3 {
+            for hz in [880.0f32, 660.0] {
+                let n = (rate * 0.15) as usize;
+                out.extend((0..n).map(|i| {
+                    let t = i as f32 / rate;
+                    let env = (i.min(n - i) as f32 / 80.0).min(1.0);
+                    ((2.0 * std::f32::consts::PI * hz * t).sin() * 0.45 * env * 32767.0) as i16
+                }));
+            }
+        }
+        out
+    }
+
+    /// Write the alarm once to an owner-only file in the runtime dir.
+    fn path(&self) -> Option<PathBuf> {
+        self.file
+            .get_or_init(|| {
+                let dir = std::env::var_os("XDG_RUNTIME_DIR")
+                    .map(PathBuf::from)
+                    .filter(|p| p.is_dir())
+                    .unwrap_or_else(std::env::temp_dir);
+                let path = dir.join(format!("cantrip-dead-mic-{}.wav", std::process::id()));
+                let bytes = cantrip_core::wav::encode_pcm16(&Self::samples(), 16_000);
+                cantrip_core::staging::durable_replace(&path, &bytes).ok()?;
+                Some(path)
+            })
+            .clone()
+    }
+}
+
+impl AlarmSound for PwAlarm {
+    fn sound(&self) {
+        let Some(path) = self.path() else {
+            return;
+        };
+        let child = Command::new("pw-play")
+            .arg(&path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        if let Ok(mut child) = child {
+            thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
     }
 }
 

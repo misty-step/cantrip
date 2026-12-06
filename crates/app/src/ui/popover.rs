@@ -1,11 +1,16 @@
-//! The popover: exactly the 7 standing controls and, only while something is
-//! staged, the one contextual recovery row. Labels come from
-//! `cantrip_core::surface`, so names cannot drift from the contract.
+//! The popover: exactly the 7 standing controls and, whenever a take is
+//! retained or a meeting needs recovery, the one contextual recovery row.
+//! The row's `Takes…` opens the take list in place of the controls: each
+//! retained take with its time, duration and status, a one-click
+//! Re-Transcribe, and a separate Delete… that asks to confirm. Labels come
+//! from `cantrip_core::surface`, so names cannot drift from the contract.
 
 use super::theme::{self, Palette};
 use super::widgets::{self, ROW_H};
 use cantrip_core::app::{Command, UiSnapshot};
-use cantrip_core::surface::{RecoveryAction, StandingControl, MODES};
+use cantrip_core::surface::{
+    RecoveryAction, StandingControl, DELETE_TAKE, DELETE_TAKE_WARNING, MODES, RETRANSCRIBE,
+};
 use eframe::egui::{self, Align, Layout, Sense, Ui, Vec2};
 
 pub const WIDTH: f32 = 288.0;
@@ -14,6 +19,10 @@ pub const WIDTH: f32 = 288.0;
 pub struct PopoverState {
     /// Item id whose Discard… is awaiting confirmation.
     pub confirm_discard: Option<String>,
+    /// The take list is shown instead of the standing controls.
+    pub take_list: bool,
+    /// Take id whose Delete… is awaiting confirmation.
+    pub confirm_delete: Option<String>,
 }
 
 /// What the popover asks the shell to do besides sending commands.
@@ -25,6 +34,9 @@ pub enum Action {
 }
 
 pub fn show(ui: &mut Ui, p: &Palette, snap: &UiSnapshot, st: &mut PopoverState) -> Vec<Action> {
+    if st.take_list {
+        return take_list(ui, p, snap, st);
+    }
     let mut out = Vec::new();
     let label = |c: StandingControl| c.label(snap.dictating, snap.meeting_active);
 
@@ -167,7 +179,10 @@ pub fn show(ui: &mut Ui, p: &Palette, snap: &UiSnapshot, st: &mut PopoverState) 
                             p.accent
                         };
                         if widgets::text_button(ui, p, action.label(), color).clicked() {
-                            if *action == RecoveryAction::Discard {
+                            if *action == RecoveryAction::TakeList {
+                                st.take_list = true;
+                                out.push(Action::Send(Command::OpenTakeList));
+                            } else if *action == RecoveryAction::Discard {
                                 st.confirm_discard = Some(row.item_id.clone());
                             } else {
                                 out.push(Action::Send(Command::Recovery {
@@ -189,6 +204,115 @@ pub fn show(ui: &mut Ui, p: &Palette, snap: &UiSnapshot, st: &mut PopoverState) 
             st.confirm_discard = None;
         } else {
             out.push(Action::Close);
+        }
+    }
+    out
+}
+
+/// The take list: every retained take, newest first.
+fn take_list(ui: &mut Ui, p: &Palette, snap: &UiSnapshot, st: &mut PopoverState) -> Vec<Action> {
+    let mut out = Vec::new();
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.add_space(2.0);
+        if widgets::text_button(ui, p, "‹ Back", p.accent).clicked() {
+            st.take_list = false;
+            st.confirm_delete = None;
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.add_space(10.0);
+            ui.label(
+                egui::RichText::new(format!(
+                    "{} take{}",
+                    snap.takes.len(),
+                    if snap.takes.len() == 1 { "" } else { "s" }
+                ))
+                .font(theme::sans(theme::SMALL))
+                .color(p.text_muted),
+            );
+        });
+    });
+    widgets::hairline(ui, p);
+    if snap.takes.is_empty() {
+        ui.horizontal(|ui| {
+            ui.add_space(10.0);
+            ui.label(egui::RichText::new("No takes are kept").color(p.text_muted));
+        });
+    }
+    let busy = snap.dictating;
+    egui::ScrollArea::vertical()
+        .max_height(360.0)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            for (i, take) in snap.takes.iter().enumerate() {
+                if i > 0 {
+                    widgets::hairline(ui, p);
+                }
+                let summary = format!("{} · {} · {}", take.time, take.duration, take.status);
+                ui.horizontal(|ui| {
+                    ui.add_space(10.0);
+                    if take.alert {
+                        let (r, _) = ui.allocate_exact_size(Vec2::new(14.0, 18.0), Sense::hover());
+                        widgets::warning(ui, r.center(), 12.0, p.amber, p.bg);
+                    }
+                    ui.label(
+                        egui::RichText::new(format!("{}  {}", take.time, take.duration))
+                            .font(theme::mono(theme::SMALL)),
+                    );
+                    ui.label(
+                        egui::RichText::new(&take.status)
+                            .font(theme::sans(theme::SMALL))
+                            .color(p.text_muted),
+                    );
+                })
+                .response
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &summary));
+                if st.confirm_delete.as_deref() == Some(take.id.as_str()) {
+                    ui.horizontal(|ui| {
+                        ui.add_space(10.0);
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(DELETE_TAKE_WARNING)
+                                    .font(theme::sans(theme::SMALL)),
+                            )
+                            .wrap(),
+                        );
+                    });
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.add_space(2.0);
+                            if widgets::text_button(ui, p, "Delete", p.red).clicked() {
+                                out.push(Action::Send(Command::DeleteTake(take.id.clone())));
+                                st.confirm_delete = None;
+                            }
+                            if widgets::text_button(ui, p, "Cancel", p.text).clicked() {
+                                st.confirm_delete = None;
+                            }
+                        });
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.add_space(2.0);
+                            if widgets::text_button(ui, p, DELETE_TAKE, p.text).clicked() {
+                                st.confirm_delete = Some(take.id.clone());
+                            }
+                            let color = if busy { p.text_disabled } else { p.accent };
+                            if widgets::text_button(ui, p, RETRANSCRIBE, color).clicked() && !busy {
+                                out.push(Action::Send(Command::RetranscribeTake(take.id.clone())));
+                            }
+                        });
+                    });
+                }
+            }
+        });
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if st.confirm_delete.is_some() {
+            st.confirm_delete = None;
+        } else {
+            st.take_list = false;
         }
     }
     out
@@ -272,7 +396,38 @@ mod tests {
     #[test]
     fn recovery_row_adds_only_its_actions() {
         let names = controls(&fixture()).into_iter().map(|(_, n)| n).collect();
-        assert_eq!(sorted(names), expected(&["Retry", "Discard…"]));
+        assert_eq!(sorted(names), expected(&["Takes…", "Retry", "Discard…"]));
+    }
+
+    #[test]
+    fn take_list_offers_retranscribe_and_delete_per_take() {
+        let snap = fixture();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut st = PopoverState {
+            take_list: true,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            show(ui, &theme::LIGHT, &snap, &mut st);
+        });
+        out.textures_delta.clear();
+        let update = out.platform_output.accesskit_update.unwrap();
+        let labels: Vec<String> = update
+            .nodes
+            .iter()
+            .filter_map(|(_, n)| n.label().or(n.value()).map(str::to_string))
+            .collect();
+        let count = |l: &str| labels.iter().filter(|x| *x == l).count();
+        assert_eq!(count(RETRANSCRIBE), snap.takes.len());
+        assert_eq!(count(DELETE_TAKE), snap.takes.len());
+        assert_eq!(count("‹ Back"), 1);
+        assert!(
+            labels.contains(&"10:42 · 0:12 · Not delivered".to_string()),
+            "{labels:?}"
+        );
+        // No standing control is shown inside the take list.
+        assert_eq!(count("Quit"), 0);
     }
 
     #[test]

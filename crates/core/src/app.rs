@@ -3,7 +3,7 @@
 
 use crate::shortcut::Chord;
 use crate::speech::Mode;
-use crate::surface::{Hud, RecoveryAction, RecoveryRow};
+use crate::surface::{Hud, RecoveryAction, RecoveryRow, TakeRow};
 use std::path::PathBuf;
 
 /// State of the OpenRouter key as Settings may show it (never the key itself).
@@ -24,8 +24,11 @@ pub struct UiSnapshot {
     pub mode: Mode,
     pub post_processing: bool,
     pub has_last_dictation: bool,
-    /// The contextual recovery row, `None` when nothing is staged.
+    /// The contextual recovery row, `None` when no take is retained and no
+    /// meeting needs recovery.
     pub recovery: Option<RecoveryRow>,
+    /// Every retained dictation take, newest first (the take list).
+    pub takes: Vec<TakeRow>,
     /// One-word status shown in the popover header ("Idle", "Listening", …).
     pub status: String,
     // HUD
@@ -65,6 +68,12 @@ pub enum Command {
         item_id: String,
         action: RecoveryAction,
     },
+    /// The take list was opened: the Loud-Error banner is acknowledged.
+    OpenTakeList,
+    /// One-click Re-Transcribe of a retained take (copied, never pasted).
+    RetranscribeTake(String),
+    /// Delete one take's recording; arrives only after the UI's confirmation.
+    DeleteTake(String),
     // Settings pane
     SetShortcut(Chord),
     SetMicrophone(Option<String>),
@@ -91,6 +100,7 @@ use crate::settings::Settings;
 use crate::shortcut::{KeyEvent, PressTracker, ShortcutAction};
 use crate::staging::Staging;
 use crate::surface::RecoveryKind;
+use crate::tape::TakeState;
 use crate::vocabulary;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -153,7 +163,10 @@ impl AppCore {
         let mut settings = Settings::load(&deps.settings_path)?;
         settings.open_at_login = deps.login.enabled();
         let notify = deps.dictation.notify.clone();
-        let staging = deps.dictation.staging.clone();
+        let staging = deps.meeting.staging.clone();
+        // Rolling expiry: only delivered, unprotected-or-acknowledged takes
+        // at least 30 days old.
+        let _ = deps.dictation.tapes.expire(unix_now());
         Ok(AppCore {
             settings_path: deps.settings_path,
             home: deps.home,
@@ -185,7 +198,7 @@ impl AppCore {
     /// Feed one shortcut event (from the platform hotkey backend).
     pub fn on_key(&self, ev: KeyEvent) {
         // Escape cancels the active take in any phase (recording or
-        // transcribing) and discards it.
+        // transcribing): nothing is delivered, the tape is kept.
         if ev == KeyEvent::Escape {
             if self.dictation.busy() {
                 self.tracker.lock().unwrap().sync_active(false);
@@ -282,11 +295,20 @@ impl AppCore {
 
     fn take_config(&self) -> TakeConfig {
         let s = self.settings.lock().unwrap();
+        let microphone_name = s.microphone.as_ref().and_then(|id| {
+            self.extras()
+                .microphones
+                .iter()
+                .find(|(d, _)| d == id)
+                .map(|(_, name)| name.clone())
+                .or_else(|| Some(id.clone()))
+        });
         TakeConfig {
             mode: s.mode,
             post_processing: s.post_processing,
             vocabulary: s.vocabulary.clone(),
             microphone: s.microphone.clone(),
+            microphone_name,
         }
     }
 
@@ -323,22 +345,20 @@ impl AppCore {
         (self.notify)();
     }
 
-    /// Newest staged item across dictations and meetings.
+    /// Newest item needing recovery across dictation takes and meetings;
+    /// else, while takes are retained, the take count. Every row reaches the
+    /// take list while a take is retained.
     fn recovery_row(&self) -> Option<RecoveryRow> {
-        let dictation = self
-            .staging
-            .recoverable_dictations()
-            .into_iter()
-            .next()
-            .map(|d| {
-                let kind = match d.state {
-                    crate::staging::DictationState::NotDelivered => {
-                        RecoveryKind::DictationNotDelivered
-                    }
-                    _ => RecoveryKind::DictationFailed,
-                };
-                (d.started_unix, d.id, kind)
-            });
+        let takes = self.dictation.tapes().list();
+        let dictation = takes.iter().find(|t| t.state.needs_recovery()).map(|t| {
+            let kind = match t.state {
+                TakeState::NotDelivered => RecoveryKind::DictationNotDelivered,
+                TakeState::Interrupted => RecoveryKind::DictationInterrupted,
+                TakeState::Cancelled => RecoveryKind::DictationCancelled,
+                _ => RecoveryKind::DictationFailed,
+            };
+            (t.started_unix, t.id.clone(), kind)
+        });
         let meeting = self
             .meetings
             .recoverable()
@@ -349,7 +369,43 @@ impl AppCore {
             (Some(d), Some(m)) => Some(if m.0 > d.0 { m } else { d }),
             (d, m) => d.or(m),
         };
-        newest.map(|(t, id, kind)| RecoveryRow::for_item(&id, &kind, &local_hhmm(t)))
+        let mut row = newest.map(|(t, id, kind)| RecoveryRow::for_item(&id, &kind, &local_hhmm(t)));
+        if row.is_none() && !takes.is_empty() {
+            row = Some(RecoveryRow::for_item(
+                "",
+                &RecoveryKind::TakesRetained { count: takes.len() },
+                "",
+            ));
+        }
+        if let Some(r) = row.as_mut() {
+            if !takes.is_empty() && !r.actions.contains(&RecoveryAction::TakeList) {
+                r.actions.insert(0, RecoveryAction::TakeList);
+            }
+        }
+        row
+    }
+
+    /// The take list's rows, newest first.
+    fn take_rows(&self) -> Vec<TakeRow> {
+        let tapes = self.dictation.tapes();
+        tapes
+            .list()
+            .into_iter()
+            .map(|t| {
+                let ms = if matches!(t.state, TakeState::Recording) || t.duration_ms == 0 {
+                    tapes.audio_ms(&t.id)
+                } else {
+                    t.duration_ms
+                };
+                TakeRow {
+                    time: local_hhmm(t.started_unix),
+                    duration: m_ss(ms / 1000),
+                    status: t.state.label(),
+                    alert: t.incident,
+                    id: t.id,
+                }
+            })
+            .collect()
     }
 
     /// A meeting finished processing since the last snapshot: say how.
@@ -440,6 +496,7 @@ impl Control for AppCore {
             post_processing: s.post_processing,
             has_last_dictation: self.dictation.last_text().is_some(),
             recovery: None,
+            takes: self.take_rows(),
             status: status.into(),
             hud,
             level: self.dictation.level(),
@@ -507,6 +564,18 @@ impl Control for AppCore {
                 self.extras().quit = true;
             }
             Command::Recovery { item_id, action } => self.recover(&item_id, action),
+            Command::OpenTakeList => self.dictation.acknowledge_alarm(),
+            Command::RetranscribeTake(id) => {
+                self.dictation.acknowledge_alarm();
+                if !self.dictation.retranscribe(&id, self.take_config()) {
+                    self.notice(Hud::Notice("Cannot Re-Transcribe now".into()));
+                }
+            }
+            Command::DeleteTake(id) => {
+                if self.dictation.delete(&id).is_err() {
+                    self.notice(Hud::Notice("Take not deleted".into()));
+                }
+            }
             Command::SetShortcut(chord) => {
                 if chord.is_valid() {
                     self.update_settings(|s| s.shortcut = chord.clone());
@@ -569,8 +638,18 @@ impl AppCore {
     fn recover(&self, id: &str, action: RecoveryAction) {
         let is_meeting = self.meetings.recoverable().iter().any(|m| m.id == id);
         match (is_meeting, action) {
-            (false, RecoveryAction::Retry) => self.dictation.retry(id, self.take_config()),
-            (false, RecoveryAction::Discard) => self.dictation.discard(id),
+            (_, RecoveryAction::TakeList) => self.dictation.acknowledge_alarm(),
+            (false, RecoveryAction::Retry) => {
+                self.dictation.acknowledge_alarm();
+                if !self.dictation.retranscribe(id, self.take_config()) {
+                    self.notice(Hud::Notice("Cannot Re-Transcribe now".into()));
+                }
+            }
+            (false, RecoveryAction::Discard) => {
+                if self.dictation.delete(id).is_err() {
+                    self.notice(Hud::Notice("Take not deleted".into()));
+                }
+            }
             (false, RecoveryAction::SavePartialNotes) => {}
             (true, RecoveryAction::Retry) => self.meetings.retry(id, self.meeting_folder()),
             (true, RecoveryAction::SavePartialNotes) => {
@@ -597,6 +676,18 @@ fn read_key_state(secrets: &dyn SecretStore) -> KeyState {
             KeyState::Error(format!("The system keyring could not be read ({m})"))
         }
     }
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// `M:SS` duration for the take list.
+pub fn m_ss(secs: u64) -> String {
+    format!("{}:{:02}", secs / 60, secs % 60)
 }
 
 /// Local `HH:MM` for a Unix time (the recovery row's label).

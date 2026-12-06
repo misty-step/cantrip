@@ -81,6 +81,8 @@ impl SettingsControl {
 /// Actions the contextual recovery row may offer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecoveryAction {
+    /// Opens the take list (every retained dictation take).
+    TakeList,
     Retry,
     SavePartialNotes,
     Discard,
@@ -89,6 +91,7 @@ pub enum RecoveryAction {
 impl RecoveryAction {
     pub fn label(self) -> &'static str {
         match self {
+            RecoveryAction::TakeList => "Takes…",
             RecoveryAction::Retry => "Retry",
             RecoveryAction::SavePartialNotes => "Save partial notes",
             RecoveryAction::Discard => "Discard…",
@@ -101,13 +104,22 @@ impl RecoveryAction {
 pub enum RecoveryKind {
     DictationFailed,
     DictationNotDelivered,
+    DictationInterrupted,
+    DictationCancelled,
+    /// Nothing needs recovery, but retained takes exist.
+    TakesRetained {
+        count: usize,
+    },
     MeetingInterrupted,
-    MeetingPartsFailed { failed_parts: usize },
+    MeetingPartsFailed {
+        failed_parts: usize,
+    },
     MeetingPendingArchive,
 }
 
-/// The single contextual row: shown only while a staged item exists, for the
-/// newest one.
+/// The single contextual row: shown whenever a take is retained or a meeting
+/// needs recovery, for the newest item that needs recovery (else the take
+/// count). A dictation row opens the take list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecoveryRow {
     /// Stable id of the staged item the actions apply to.
@@ -126,13 +138,31 @@ impl RecoveryRow {
         let (text, actions, warn) = match kind {
             RecoveryKind::DictationFailed => (
                 format!("⚠ Dictation {hhmm} failed"),
-                vec![Retry, Discard],
-                "Discard this dictation's recording? It cannot be recovered.".to_string(),
+                vec![TakeList, Retry, Discard],
+                DELETE_TAKE_WARNING.to_string(),
             ),
             RecoveryKind::DictationNotDelivered => (
                 format!("⚠ Dictation {hhmm} not delivered"),
-                vec![Retry, Discard],
-                "Discard this dictation's recording? It cannot be recovered.".to_string(),
+                vec![TakeList, Retry, Discard],
+                DELETE_TAKE_WARNING.to_string(),
+            ),
+            RecoveryKind::DictationInterrupted => (
+                format!("⚠ Dictation {hhmm} interrupted"),
+                vec![TakeList, Retry, Discard],
+                DELETE_TAKE_WARNING.to_string(),
+            ),
+            RecoveryKind::DictationCancelled => (
+                format!("⚠ Dictation {hhmm} cancelled"),
+                vec![TakeList, Retry, Discard],
+                DELETE_TAKE_WARNING.to_string(),
+            ),
+            RecoveryKind::TakesRetained { count } => (
+                format!(
+                    "{count} dictation take{} kept",
+                    if *count == 1 { "" } else { "s" }
+                ),
+                vec![TakeList],
+                DELETE_TAKE_WARNING.to_string(),
             ),
             RecoveryKind::MeetingInterrupted => (
                 format!("⚠ Meeting {hhmm} interrupted"),
@@ -164,6 +194,28 @@ impl RecoveryRow {
     }
 }
 
+/// The confirmation asked before a take's Delete (the only unconditional
+/// removal of a recording).
+pub const DELETE_TAKE_WARNING: &str = "Delete this take's recording? It cannot be recovered.";
+/// Label of the take list's per-take recognition action.
+pub const RETRANSCRIBE: &str = "Re-Transcribe";
+/// Label of the take list's per-take removal action (asks to confirm).
+pub const DELETE_TAKE: &str = "Delete…";
+
+/// One retained take in the take list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TakeRow {
+    pub id: String,
+    /// Local `HH:MM` start time.
+    pub time: String,
+    /// `M:SS` duration.
+    pub duration: String,
+    /// e.g. `Delivered`, `Failed`, `Cancelled`.
+    pub status: String,
+    /// The take had an incident (failure, alarm, cancellation, interruption).
+    pub alert: bool,
+}
+
 // ───────────────────────────── HUD ─────────────────────────────
 
 /// Clipboard claim shown under `Posted — unconfirmed` and `Copied — …`.
@@ -191,9 +243,12 @@ impl CopyReason {
     }
 }
 
-/// Visual tone of a HUD state. Colour means state only.
+/// Visual tone of a HUD state. Colour means state only: crimson signals an
+/// alarm, amber calls for attention, a green check confirms delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
+    /// Crimson, high contrast: Dead-Mic Alarm and the Loud-Error banner.
+    Alarm,
     /// Red dot: recording.
     Recording,
     /// Neutral progress.
@@ -212,6 +267,15 @@ pub enum Hud {
     Hidden,
     Listening,
     Transcribing,
+    /// A multi-chunk take: `done` of `total` chunks accepted so far.
+    TranscribingChunks {
+        done: usize,
+        total: usize,
+    },
+    /// Dead-Mic Alarm: flat signal or no input for 1.5 s on `device`.
+    DeadMic {
+        device: String,
+    },
     Inserted,
     SentUnconfirmed,
     /// Tier-2 paste posted; carries the clipboard claim.
@@ -224,7 +288,8 @@ pub enum Hud {
     },
     RawCleanupSkipped,
     OnDevice,
-    /// `Not transcribed. …` with the fix.
+    /// `Not transcribed. …` with the reason, fallback and fix: the
+    /// persistent Loud-Error banner, shown until acknowledged.
     NotTranscribed(String),
     NotDelivered,
     MicrophoneBlocked,
@@ -293,6 +358,10 @@ impl Hud {
             Hud::Hidden => String::new(),
             Hud::Listening => "Listening".into(),
             Hud::Transcribing => "Transcribing".into(),
+            Hud::TranscribingChunks { done, total } => {
+                format!("Transcribing — {done} of {total} chunks done")
+            }
+            Hud::DeadMic { device } => format!("Dead mic — {device}"),
             Hud::Inserted => "✓ Inserted".into(),
             Hud::SentUnconfirmed => "Sent — unconfirmed".into(),
             Hud::PostedUnconfirmed { .. } => "Posted — unconfirmed".into(),
@@ -346,7 +415,8 @@ impl Hud {
     pub fn tone(&self) -> Tone {
         match self {
             Hud::Listening | Hud::Meeting { .. } => Tone::Recording,
-            Hud::Transcribing => Tone::Working,
+            Hud::Transcribing | Hud::TranscribingChunks { .. } => Tone::Working,
+            Hud::DeadMic { .. } | Hud::NotTranscribed(_) => Tone::Alarm,
             Hud::Inserted => Tone::Confirmed,
             Hud::SentUnconfirmed | Hud::PostedUnconfirmed { .. } | Hud::Hidden => Tone::Neutral,
             _ => Tone::Attention,
@@ -354,6 +424,12 @@ impl Hud {
     }
 
     /// How long a terminal state stays before fading; `None` = until changed.
+    /// Whether this state is an alarm the user must acknowledge (or, for
+    /// the Dead-Mic Alarm, that clears when signal returns).
+    pub fn is_alarm(&self) -> bool {
+        self.tone() == Tone::Alarm
+    }
+
     pub fn dwell_ms(&self) -> Option<u64> {
         match self {
             Hud::Inserted | Hud::SentUnconfirmed => Some(800),
@@ -361,8 +437,15 @@ impl Hud {
             Hud::Copied { .. } | Hud::RawCleanupSkipped | Hud::OnDevice | Hud::Notice(_) => {
                 Some(2000)
             }
-            Hud::NotTranscribed(_) | Hud::NotDelivered | Hud::MicrophoneBlocked => Some(6000),
-            Hud::Hidden | Hud::Listening | Hud::Transcribing | Hud::Meeting { .. } => None,
+            Hud::NotDelivered | Hud::MicrophoneBlocked => Some(6000),
+            // The alarm lasts while the input is dead; the Loud-Error banner
+            // stays until acknowledged.
+            Hud::DeadMic { .. } | Hud::NotTranscribed(_) => None,
+            Hud::Hidden
+            | Hud::Listening
+            | Hud::Transcribing
+            | Hud::TranscribingChunks { .. }
+            | Hud::Meeting { .. } => None,
             // At least the note's own 2 s, else the outcome's longer dwell.
             Hud::Noted { outcome, .. } => outcome.dwell_ms().map(|d| d.max(2000)),
         }
@@ -421,9 +504,26 @@ mod tests {
 
     #[test]
     fn save_partial_notes_appears_only_for_failed_parts() {
-        let kinds = [
+        for k in [
             RecoveryKind::DictationFailed,
             RecoveryKind::DictationNotDelivered,
+            RecoveryKind::DictationInterrupted,
+            RecoveryKind::DictationCancelled,
+        ] {
+            let row = RecoveryRow::for_item("x", &k, "10:42");
+            assert_eq!(
+                row.actions,
+                vec![
+                    RecoveryAction::TakeList,
+                    RecoveryAction::Retry,
+                    RecoveryAction::Discard
+                ]
+            );
+        }
+        let row = RecoveryRow::for_item("x", &RecoveryKind::TakesRetained { count: 3 }, "10:42");
+        assert_eq!(row.text, "3 dictation takes kept");
+        assert_eq!(row.actions, vec![RecoveryAction::TakeList]);
+        let kinds = [
             RecoveryKind::MeetingInterrupted,
             RecoveryKind::MeetingPendingArchive,
         ];
@@ -496,6 +596,24 @@ mod tests {
         );
         assert_eq!(HudNote::OnDevice.with(Hud::Inserted), Hud::OnDevice);
         assert_eq!(Hud::Inserted.note(), None);
+    }
+
+    #[test]
+    fn alarms_are_crimson_and_persistent() {
+        let dead = Hud::DeadMic {
+            device: "USB Mic".into(),
+        };
+        assert_eq!(dead.text(), "Dead mic — USB Mic");
+        assert_eq!(dead.tone(), Tone::Alarm);
+        assert_eq!(dead.dwell_ms(), None);
+        let loud = Hud::NotTranscribed("x".into());
+        assert!(loud.is_alarm());
+        assert_eq!(loud.dwell_ms(), None);
+        assert_eq!(
+            Hud::TranscribingChunks { done: 2, total: 8 }.text(),
+            "Transcribing — 2 of 8 chunks done"
+        );
+        assert!(!Hud::NotDelivered.is_alarm());
     }
 
     #[test]

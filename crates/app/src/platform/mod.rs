@@ -4,8 +4,8 @@
 //! Nothing outside `platform/` contains `cfg(target_os)` except `main.rs`.
 
 use cantrip_core::ports::{
-    Clipboard, Desktop, LocalRecognizer, LoginItem, MeetingCapture, Recorder, SecretStore,
-    Transport,
+    AlarmSound, Clipboard, Desktop, LocalRecognizer, LoginItem, MeetingCapture, Recorder,
+    SecretStore, Transport,
 };
 use cantrip_core::shortcut::{Chord, KeyEvent};
 use std::path::PathBuf;
@@ -162,6 +162,8 @@ pub struct Platform {
     pub desktop: Arc<dyn Desktop>,
     pub clipboard: Arc<dyn Clipboard>,
     pub recorder: Arc<dyn Recorder>,
+    /// The Dead-Mic Alarm's sound.
+    pub alarm: Arc<dyn AlarmSound>,
     pub meeting: Arc<dyn MeetingCapture>,
     pub local: Arc<dyn LocalRecognizer>,
     pub secrets: Arc<dyn SecretStore>,

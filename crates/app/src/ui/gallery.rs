@@ -2,7 +2,7 @@
 //! fixture snapshot in an ordinary window and saves a PNG of the painted
 //! frame. The theme override exists only here; the app follows the system.
 //!
-//! `cantrip gallery --surface popover|settings|hud --theme light|dark --out <png> [--scale 2]`
+//! `cantrip gallery --surface popover|takes|settings|hud --theme light|dark --out <png> [--scale 2]`
 
 use super::{hud, popover, settings, theme};
 use crate::platform::raw_window::Raw;
@@ -10,7 +10,7 @@ use crate::platform::UiPlatform;
 use cantrip_core::app::{Command, Control, KeyState, UiSnapshot};
 use cantrip_core::shortcut::Chord;
 use cantrip_core::speech::Mode;
-use cantrip_core::surface::{CopyReason, Hud, HudNote, RecoveryKind, RecoveryRow};
+use cantrip_core::surface::{CopyReason, Hud, HudNote, RecoveryKind, RecoveryRow, TakeRow};
 use cantrip_core::vocabulary;
 use eframe::egui::{self, Pos2, Vec2, ViewportBuilder, ViewportCommand};
 use std::path::{Path, PathBuf};
@@ -84,6 +84,12 @@ pub fn fixture() -> UiSnapshot {
             &RecoveryKind::DictationNotDelivered,
             "10:42",
         )),
+        takes: vec![
+            take_row("d3", "10:42", "0:12", "Not delivered", true),
+            take_row("d2", "10:31", "4:05", "Delivered", true),
+            take_row("d1", "09:58", "0:08", "Delivered", false),
+            take_row("d0", "09:12", "0:21", "Cancelled", true),
+        ],
         status: "Idle".into(),
         hud: Hud::Hidden,
         level: 0.0,
@@ -109,11 +115,28 @@ pub fn fixture() -> UiSnapshot {
     }
 }
 
+fn take_row(id: &str, time: &str, duration: &str, status: &str, alert: bool) -> TakeRow {
+    TakeRow {
+        id: id.into(),
+        time: time.into(),
+        duration: duration.into(),
+        status: status.into(),
+        alert,
+    }
+}
+
 /// Every HUD state the gallery shows, in order, with the level used.
 pub fn hud_states() -> Vec<(Hud, f32)> {
     vec![
         (Hud::Listening, 0.22),
+        (
+            Hud::DeadMic {
+                device: "USB Headset Microphone".into(),
+            },
+            0.0,
+        ),
         (Hud::Transcribing, 0.0),
+        (Hud::TranscribingChunks { done: 3, total: 8 }, 0.0),
         (Hud::Inserted, 0.0),
         (Hud::SentUnconfirmed, 0.0),
         (Hud::PostedUnconfirmed { on_clipboard: true }, 0.0),
@@ -153,6 +176,10 @@ pub fn hud_states() -> Vec<(Hud, f32)> {
         (Hud::OnDevice, 0.0),
         (
             Hud::NotTranscribed(cantrip_core::offline::FIX_NO_ON_DEVICE.to_string()),
+            0.0,
+        ),
+        (
+            Hud::NotTranscribed(cantrip_core::dictation::FIX_SERVICE_FAILED.to_string()),
             0.0,
         ),
         (Hud::NotDelivered, 0.0),
@@ -197,6 +224,7 @@ impl UiPlatform for GalleryPlatform {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Surface {
     Popover,
+    Takes,
     Settings,
     Hud,
 }
@@ -226,6 +254,7 @@ fn parse(args: &[String]) -> anyhow::Result<Args> {
             "--surface" => {
                 a.surface = match v()?.as_str() {
                     "popover" => Surface::Popover,
+                    "takes" => Surface::Takes,
                     "settings" => Surface::Settings,
                     "hud" => Surface::Hud,
                     s => anyhow::bail!("unknown surface {s}"),
@@ -256,7 +285,7 @@ pub fn run_gallery(args: &[String]) -> anyhow::Result<()> {
     let platform = GalleryPlatform { dark: args.dark };
     let control = Arc::new(FakeControl::new(fixture()));
     let initial = match args.surface {
-        Surface::Popover => Vec2::new(popover::WIDTH + 48.0, 420.0),
+        Surface::Popover | Surface::Takes => Vec2::new(popover::WIDTH + 48.0, 420.0),
         Surface::Settings => Vec2::new(settings::WIDTH, 600.0),
         Surface::Hud => Vec2::new(560.0, 640.0),
     };
@@ -291,7 +320,10 @@ pub fn run_gallery(args: &[String]) -> anyhow::Result<()> {
                 size: Vec2::ZERO,
                 requested: false,
                 saved: saved2,
-                popover_state: Default::default(),
+                popover_state: popover::PopoverState {
+                    take_list: args.surface == Surface::Takes,
+                    ..Default::default()
+                },
                 settings_state: Default::default(),
             }))
         }),
@@ -368,7 +400,7 @@ impl eframe::App for Gallery {
         };
         let full = ui.max_rect();
         let content = match self.surface {
-            Surface::Popover => {
+            Surface::Popover | Surface::Takes => {
                 ui.painter().rect_filled(full, 0, backdrop);
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(full.shrink(24.0)));
                 let r = egui::Frame::new()

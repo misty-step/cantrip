@@ -165,7 +165,8 @@ pub trait Recording: Send {
     fn level(&self) -> f32;
     /// Stop and finalize the WAV file; returns its path.
     fn stop(self: Box<Self>) -> Result<PathBuf, String>;
-    /// Stop without keeping anything (Escape). The file may be deleted.
+    /// Stop and delete the file. Dictation never calls this (Escape keeps
+    /// the tape); meeting capture may.
     fn cancel(self: Box<Self>);
 }
 
@@ -173,7 +174,13 @@ pub trait Recorder: Send + Sync {
     /// Input devices as (stable id, human name).
     fn devices(&self) -> Vec<(String, String)>;
     /// Start recording `device` (`None` = system default) into `wav_path`.
+    /// The file already exists, owner-only and empty (the write-ahead tape);
+    /// the recorder writes into it continuously.
     fn start(&self, device: Option<&str>, wav_path: &Path) -> Result<Box<dyn Recording>, MicError>;
+    /// Human name of the system default input, for the Dead-Mic Alarm.
+    fn default_device_name(&self) -> Option<String> {
+        None
+    }
 }
 
 /// A running two-track meeting capture. Both tracks are written as 16 kHz mono
@@ -205,6 +212,20 @@ pub trait MeetingCapture: Send + Sync {
         you_path: &Path,
         others_path: &Path,
     ) -> Result<Box<dyn MeetingRecording>, String>;
+}
+
+/// The Dead-Mic Alarm's sound: a distinct audible alert, played without
+/// taking focus. Best effort: the HUD's icon, label and accessible text carry
+/// the same information when sound is muted or unavailable.
+pub trait AlarmSound: Send + Sync {
+    fn sound(&self);
+}
+
+/// No sound (tests, headless verification).
+pub struct SilentAlarm;
+
+impl AlarmSound for SilentAlarm {
+    fn sound(&self) {}
 }
 
 // ───────────────────────────── local recognition ─────────────────────────────
