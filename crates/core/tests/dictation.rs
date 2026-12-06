@@ -694,8 +694,9 @@ fn long_takes_are_chunked_persisted_and_resumed() {
         cantrip_core::wav::encode_pcm16(&samples, 16_000),
     )
     .unwrap();
-    let r_tapes = TapeStore::open(r.tapes.root()).unwrap();
-    assert_eq!(r_tapes.get(id).unwrap().state, TakeState::Interrupted);
+    let owner = r.tapes.claim().unwrap().expect("sole owner");
+    assert_eq!(r.tapes.recover_interrupted(&owner).unwrap(), [id]);
+    assert_eq!(r.tapes.get(id).unwrap().state, TakeState::Interrupted);
     assert!(r.d.retranscribe(id, cfg(Mode::Raw, true)));
     assert!(r.d.wait_idle(Duration::from_secs(10)));
     // Windows: [0,300) [295,595) [590,660): the third failed.
@@ -720,5 +721,89 @@ fn long_takes_are_chunked_persisted_and_resumed() {
     assert_eq!(
         r.clip.text().as_deref(),
         Some("part 0 words here and more part 1 words here and more part 3 words here and more")
+    );
+}
+
+/// A Re-Transcribe runs beside live takes: the shortcut still records, Escape
+/// cancels it without copying, and its take cannot be deleted meanwhile.
+#[test]
+fn retranscribe_never_blocks_capture_and_escape_cancels_it() {
+    let slow = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let s2 = slow.clone();
+    let r = rig(FakeTransport::new(move |url, _| {
+        if url.ends_with("/audio/transcriptions") && s2.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(600));
+        }
+        ok(&transcript_json("words"))
+    }));
+    take(&r, cfg(Mode::Raw, true));
+    let id = only_take(&r).id;
+    let writes = r.clip.writes.load(Ordering::SeqCst);
+    slow.store(true, Ordering::SeqCst);
+    assert!(r.d.retranscribe(&id, cfg(Mode::Raw, true)));
+    assert!(r.d.retranscribing());
+    assert!(
+        !r.d.retranscribe(&id, cfg(Mode::Raw, true)),
+        "one at a time"
+    );
+    assert!(r.d.delete(&id).is_err(), "in use");
+    // The shortcut still records a new take.
+    r.d.start(cfg(Mode::Raw, true));
+    assert!(r.d.recording());
+    assert_eq!(r.d.hud(), Hud::Listening);
+    r.d.cancel(); // Escape cancels the live take first.
+    assert!(r.d.retranscribing());
+    r.d.cancel_retranscribe(); // then the Re-Transcribe.
+    assert!(r.d.wait_idle(Duration::from_secs(5)));
+    assert_eq!(r.clip.writes.load(Ordering::SeqCst), writes, "never copied");
+    assert_eq!(r.tapes.get(&id).unwrap().state, TakeState::Cancelled);
+    assert!(r.tapes.audio_path(&id).exists());
+    r.d.delete(&id).unwrap();
+}
+
+/// In a long take, a window with almost no speech energy that comes back
+/// empty is accepted (the take is marked), instead of failing it forever.
+#[test]
+fn a_quiet_window_of_a_long_take_may_come_back_empty() {
+    let n = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let n2 = n.clone();
+    let r = rig(FakeTransport::new(move |_, _| {
+        let i = n2.fetch_add(1, Ordering::SeqCst);
+        ok(&transcript_json(if i == 1 {
+            ""
+        } else {
+            "plenty of words in this window"
+        }))
+    }));
+    let id = "d1-quiet";
+    r.tapes.create(id, 1, None).unwrap();
+    // 0–300 s speech, 300–600 s faint noise (not digital silence), 600–700 s speech.
+    let mut samples: Vec<i16> = (0..16_000 * 300)
+        .map(|i| ((i as f32 * 0.07).sin() * 8000.0) as i16)
+        .collect();
+    samples.extend((0..16_000 * 300).map(|i| (i % 7) as i16 * 3 - 9));
+    samples.extend((0..16_000 * 100).map(|i| ((i as f32 * 0.07).sin() * 8000.0) as i16));
+    std::fs::write(
+        r.tapes.audio_path(id),
+        cantrip_core::wav::encode_pcm16(&samples, 16_000),
+    )
+    .unwrap();
+    r.tapes
+        .update(id, |t| t.state = TakeState::Interrupted)
+        .unwrap();
+    assert!(r.d.retranscribe(id, cfg(Mode::Raw, true)));
+    assert!(r.d.wait_idle(Duration::from_secs(10)));
+    let t = r.tapes.get(id).unwrap();
+    assert!(
+        matches!(t.state, TakeState::Delivered { .. }),
+        "{:?}",
+        t.state
+    );
+    assert_eq!(t.chunks.len(), 3);
+    assert!(t.incident, "an empty window marks the take");
+    assert_eq!(
+        n.load(Ordering::SeqCst),
+        3,
+        "the quiet window was still sent"
     );
 }

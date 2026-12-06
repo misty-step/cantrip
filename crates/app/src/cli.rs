@@ -26,11 +26,13 @@
 //!
 //! ```text
 //! cantrip takes list
+//! cantrip takes text <id>
 //! cantrip takes retranscribe <id> [--mode raw|clean|elevated] [--post on|off] [--key-env] [--linger <ms>]
 //! cantrip takes ack <id>
 //! cantrip takes delete <id> --yes
 //! ```
-//! `retranscribe` reads the original WAV, resumes an unfinished transcript
+//! `text` prints the chunks accepted so far, stitched (partial recovery of
+//! a take that failed part-way). `retranscribe` reads the original WAV, resumes an unfinished transcript
 //! (or starts a new one for a delivered take), copies the text (never
 //! pastes) and prints a JSON report with the text; the WAV is unchanged.
 //! Mode and Post-Processing default to the saved Settings.
@@ -88,12 +90,31 @@ fn e2e_tapes() -> anyhow::Result<TapeStore> {
     Ok(TapeStore::open(&root)?)
 }
 
-/// The real take directory, or `CANTRIP_TAKES`.
-fn user_tapes() -> anyhow::Result<TapeStore> {
+/// The real take directory (or `CANTRIP_TAKES`) and, when no Cantrip is
+/// running, ownership of it (takes a dead process left mid-take are then
+/// marked Interrupted). With Cantrip running, its in-progress takes are left
+/// alone.
+fn user_tapes() -> anyhow::Result<(TapeStore, Option<cantrip_core::tape::OwnerLock>)> {
     let root = std::env::var_os("CANTRIP_TAKES")
         .map(PathBuf::from)
         .unwrap_or_else(TapeStore::default_root);
-    Ok(TapeStore::open(&root)?)
+    let tapes = TapeStore::open(&root)?;
+    let owner = tapes.claim()?;
+    if let Some(o) = &owner {
+        tapes.recover_interrupted(o)?;
+    }
+    Ok((tapes, owner))
+}
+
+/// Refuse to act on a take the running app is still recording or processing.
+fn not_in_progress(tapes: &TapeStore, id: &str) -> anyhow::Result<cantrip_core::tape::Take> {
+    let t = tapes
+        .get(id)
+        .ok_or_else(|| anyhow::anyhow!("no take {id}"))?;
+    if matches!(t.state, TakeState::Recording | TakeState::Processing) {
+        anyhow::bail!("take {id} is still in progress in the running Cantrip");
+    }
+    Ok(t)
 }
 
 fn parse_mode(v: &str) -> anyhow::Result<Mode> {
@@ -289,7 +310,7 @@ fn take_json(t: &cantrip_core::tape::Take) -> serde_json::Value {
 
 /// `cantrip takes …`: the take list from a terminal.
 pub fn takes(args: &[String]) -> anyhow::Result<()> {
-    let usage = "usage: cantrip takes list | retranscribe <id> [--mode raw|clean|elevated] [--post on|off] [--key-env] [--linger <ms>] | ack <id> | delete <id> --yes";
+    let usage = "usage: cantrip takes list | text <id> | retranscribe <id> [--mode raw|clean|elevated] [--post on|off] [--key-env] [--linger <ms>] | ack <id> | delete <id> --yes";
     let id = || -> anyhow::Result<&str> {
         args.get(1)
             .map(String::as_str)
@@ -298,7 +319,7 @@ pub fn takes(args: &[String]) -> anyhow::Result<()> {
     };
     match args.first().map(String::as_str) {
         Some("list") => {
-            let tapes = user_tapes()?;
+            let (tapes, _owner) = user_tapes()?;
             let out = json!({
                 "takes_root": tapes.root().display().to_string(),
                 "takes": tapes.list().iter().map(take_json).collect::<Vec<_>>(),
@@ -306,8 +327,26 @@ pub fn takes(args: &[String]) -> anyhow::Result<()> {
             println!("{}", serde_json::to_string_pretty(&out)?);
             Ok(())
         }
+        Some("text") => {
+            let (tapes, _owner) = user_tapes()?;
+            let t = tapes
+                .get(id()?)
+                .ok_or_else(|| anyhow::anyhow!("no take {}", id().unwrap_or("")))?;
+            let texts: Vec<&str> = t.chunks.iter().map(|c| c.text.as_str()).collect();
+            let out = json!({
+                "take": t.id,
+                "status": t.state.label(),
+                "chunks_accepted": t.chunks.len(),
+                "accepted_until_ms": t.stitched_ms(),
+                "duration_ms": t.duration_ms,
+                "text": cantrip_core::guards::stitch(&texts, cantrip_core::guards::OVERLAP_WORDS),
+            });
+            println!("{}", serde_json::to_string_pretty(&out)?);
+            Ok(())
+        }
         Some("ack") => {
-            let t = user_tapes()?.update(id()?, |t| t.acknowledged = true)?;
+            let (tapes, _owner) = user_tapes()?;
+            let t = tapes.update(id()?, |t| t.acknowledged = true)?;
             println!("{}", serde_json::to_string_pretty(&take_json(&t))?);
             Ok(())
         }
@@ -318,10 +357,8 @@ pub fn takes(args: &[String]) -> anyhow::Result<()> {
                     "deleting take {id} removes its recording for good; add --yes to confirm"
                 );
             }
-            let tapes = user_tapes()?;
-            if tapes.get(id).is_none() {
-                anyhow::bail!("no take {id}");
-            }
+            let (tapes, _owner) = user_tapes()?;
+            not_in_progress(&tapes, id)?;
             tapes.delete(id)?;
             println!("{}", json!({"deleted": id}));
             Ok(())
@@ -332,10 +369,8 @@ pub fn takes(args: &[String]) -> anyhow::Result<()> {
 }
 
 fn retranscribe(id: &str, args: &[String]) -> anyhow::Result<()> {
-    let tapes = user_tapes()?;
-    let before = tapes
-        .get(id)
-        .ok_or_else(|| anyhow::anyhow!("no take {id}"))?;
+    let (tapes, _owner) = user_tapes()?;
+    let before = not_in_progress(&tapes, id)?;
     let settings = Settings::load(&cantrip_core::app::default_settings_path(
         &std::env::var_os("HOME")
             .map(PathBuf::from)

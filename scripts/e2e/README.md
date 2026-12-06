@@ -1,5 +1,11 @@
 # Real-path verification helpers (Linux X11 session)
 
+Note: `escape_check.py`, `hud_latency.py`, `llm500_check.py` and the
+`sway_*check.py` scripts predate the write-ahead tape: they look for staged
+audio under `cantrip/v2/dictations`, which dictation no longer uses (takes
+live in `cantrip/takes`, and Escape keeps them). Their "audio deleted"
+readings are not meaningful for this build; `tape_check.py` covers the tape.
+
 Used to verify v2 on a real desktop session with the compiled binary; see
 ARCHITECTURE.md › Verification boundaries.
 

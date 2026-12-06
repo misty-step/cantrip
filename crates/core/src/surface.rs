@@ -423,13 +423,13 @@ impl Hud {
         }
     }
 
-    /// How long a terminal state stays before fading; `None` = until changed.
     /// Whether this state is an alarm the user must acknowledge (or, for
     /// the Dead-Mic Alarm, that clears when signal returns).
     pub fn is_alarm(&self) -> bool {
         self.tone() == Tone::Alarm
     }
 
+    /// How long a terminal state stays before fading; `None` = until changed.
     pub fn dwell_ms(&self) -> Option<u64> {
         match self {
             Hud::Inserted | Hud::SentUnconfirmed => Some(800),

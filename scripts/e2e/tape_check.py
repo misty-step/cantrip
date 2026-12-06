@@ -330,7 +330,12 @@ try:
     s = {}
     tap()
     p = play()
-    time.sleep(4.0)
+    time.sleep(3.0)
+    # The CLI next to the running app leaves its live take alone.
+    live = [t for t in json.loads(sh(binary, "takes", "list"))["takes"] if t["status"] == "Recording"]
+    s["cli_list_during_live_take"] = [t["status"] for t in live]
+    s["live_take_state_after_cli"] = newest()["state"]
+    time.sleep(1.0)
     app.send_signal(signal.SIGKILL)
     app.wait(5)
     p.terminate()

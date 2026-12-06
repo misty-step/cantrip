@@ -194,7 +194,15 @@ safety](intent/zero-config-safety.md), as modelled in
   `Recording` sidecar before the recorder opens it; `pw-record` writes into it
   continuously. Stop, Escape (`Cancelled`), a failure or rejection (`Failed`),
   `Not delivered`, a crash (`Interrupted` at the next launch, duration read
-  from the file) and a delivery (`Delivered`) all keep it. The only removals
+  from the file) and a delivery (`Delivered`) all keep it. The running app
+  holds an exclusive `flock` on `takes/.owner.lock`; only the owner turns
+  leftover `Recording`/`Processing` takes into `Interrupted` (so `cantrip
+  takes …` next to a running app never touches its live take, and refuses
+  Re-Transcribe / Delete of a take still in progress). At launch the owner
+  also adopts dictations staged by pre-tape v2 builds
+  (`v2/dictations/<id>/audio.wav`) by renaming them onto the tape. Sidecar
+  read-modify-writes are serialized in-process; the WAV is `fsync`ed and
+  re-sealed `0600` when recording stops. The only removals
   are `TapeStore::delete` (the take list's confirmed Delete…, `cantrip takes
   delete <id> --yes`) and `TapeStore::expire` at launch. A take whose
   microphone never started holds no audio and is removed.
@@ -207,13 +215,26 @@ safety](intent/zero-config-safety.md), as modelled in
   dies, the recorder finalizes the WAV and exits instead of keeping the
   microphone open.
 - **Chunks.** Recognition reads the tape in windows of ≤ 5 min; each later
-  window starts 5 s before the previous one ended. A silent window of a
-  multi-window take is accepted without a request. Each accepted chunk is
+  window starts 5 s before the previous one ended. A window of digital
+  silence in a multi-window take is accepted without a request; every other
+  window is sent. One that comes back empty is accepted (and the take marked)
+  only when its new audio, past the overlap, holds under 2 s of speech-like
+  energy; otherwise the take fails loudly with its accepted chunks kept
+  (`cantrip takes text <id>` prints them stitched). Each accepted chunk is
   written to the sidecar at once; a failure keeps them, and Re-Transcribe of
   an unfinished take resumes at the first unfinished window (a delivered take
   starts a new transcript). Chunk texts are stitched by dropping, from each
   next chunk, the longest run of ≤ 25 normalized words that ends the text so
-  far and starts that chunk. The HUD shows `Transcribing — n of m chunks done`.
+  far and starts that chunk; the run must be at least two words (one shared
+  word may be a real repetition), and a word cut by a window edge still
+  matches (the next chunk's first word may be a suffix of the earlier one,
+  the earlier text's last word a prefix of the next one), keeping the fuller
+  spelling. The HUD shows `Transcribing — n of m chunks done`.
+- **Re-Transcribe** runs beside live takes: the shortcut still records,
+  and the HUD shows a live take first. Escape cancels a live take first,
+  then a running Re-Transcribe (nothing is copied, the take becomes
+  `Cancelled` with its accepted chunks). One Re-Transcribe at a time; its
+  take cannot be deleted meanwhile.
 - **Mangle detection.** A candidate is rejected when it has no words, a
   repetition loop (one word 8× or a 2–8 word phrase 4× in a row), or fewer
   than 5 words for more than 30 s of active speech (30 ms frames above
@@ -230,10 +251,15 @@ safety](intent/zero-config-safety.md), as modelled in
   `AlarmSound` port plays a tone (`pw-play` on Linux, `afplay` Basso on
   macOS), the HUD turns crimson with `Dead mic — <device>` and its accessible
   node becomes an assertive live region, and the take is marked. Signal
-  returning clears it. Not verified on macOS, where the AVCapture file may be
+  returning clears it; a flapping input sounds the alarm at most every 10 s.
+  Trade-off: an input that a noise gate or suppressor zeroes during pauses
+  looks dead after a 1.5 s pause (the intent fixes "flat signal" at 1.5 s). Not verified on macOS, where the AVCapture file may be
   written less often than every 1.5 s.
 - **Colours.** Alarm fill `#C81E1E` with white text (light), `#FF3B30` with
   near-black text (dark), contrast-tested.
+- **Acknowledgement** of a protected take exists only as `cantrip takes ack
+  <id>`; the take list has no acknowledge control (DESIGN.md lists none), so
+  protected takes stay until acknowledged there or deleted.
 - **Not implemented:** the streaming word ribbon (provisional words while
   speaking) needs a streaming recognizer; none is configured.
 

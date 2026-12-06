@@ -154,6 +154,10 @@ pub struct AppCore {
     tracker: Mutex<PressTracker>,
     extras: Arc<Mutex<Extras>>,
     notify: Arc<dyn Fn() + Send + Sync>,
+    /// The take list, re-read only when the tape directory changes (every
+    /// sidecar write renames into it).
+    #[allow(clippy::type_complexity)]
+    takes_cache: Mutex<Option<((u64, std::time::SystemTime), Vec<crate::tape::Take>)>>,
 }
 
 impl AppCore {
@@ -180,6 +184,7 @@ impl AppCore {
             tracker: Mutex::new(PressTracker::new()),
             extras: Arc::new(Mutex::new(Extras::default())),
             notify,
+            takes_cache: Mutex::new(None),
         })
     }
 
@@ -203,6 +208,8 @@ impl AppCore {
             if self.dictation.busy() {
                 self.tracker.lock().unwrap().sync_active(false);
                 self.dictation.cancel();
+            } else if self.dictation.retranscribing() {
+                self.dictation.cancel_retranscribe();
             }
             return;
         }
@@ -239,9 +246,10 @@ impl AppCore {
         self.notice(Hud::Notice(MEETING_STOPPED_SLEEP.into()));
     }
 
-    /// Whether Escape should be grabbed now (a take is active).
+    /// Whether Escape should be grabbed now (a take or a Re-Transcribe is
+    /// active).
     pub fn wants_escape(&self) -> bool {
-        self.dictation.busy()
+        self.dictation.busy() || self.dictation.retranscribing()
     }
 
     /// A new shortcut the platform must register (taken once).
@@ -348,8 +356,7 @@ impl AppCore {
     /// Newest item needing recovery across dictation takes and meetings;
     /// else, while takes are retained, the take count. Every row reaches the
     /// take list while a take is retained.
-    fn recovery_row(&self) -> Option<RecoveryRow> {
-        let takes = self.dictation.tapes().list();
+    fn recovery_row(&self, takes: &[crate::tape::Take]) -> Option<RecoveryRow> {
         let dictation = takes.iter().find(|t| t.state.needs_recovery()).map(|t| {
             let kind = match t.state {
                 TakeState::NotDelivered => RecoveryKind::DictationNotDelivered,
@@ -385,12 +392,33 @@ impl AppCore {
         row
     }
 
-    /// The take list's rows, newest first.
-    fn take_rows(&self) -> Vec<TakeRow> {
+    /// Every retained take, newest first, from the cache when the tape
+    /// directory has not changed.
+    fn takes(&self) -> Vec<crate::tape::Take> {
         let tapes = self.dictation.tapes();
-        tapes
-            .list()
-            .into_iter()
+        // In-process changes are counted exactly; another process's (the
+        // CLI) show in the directory's mtime.
+        let stamp = std::fs::metadata(tapes.root())
+            .and_then(|m| m.modified())
+            .ok()
+            .map(|m| (tapes.changes(), m));
+        let mut cache = self.takes_cache.lock().unwrap();
+        if let (Some(stamp), Some((cached, takes))) = (stamp, cache.as_ref()) {
+            if *cached == stamp {
+                return takes.clone();
+            }
+        }
+        let takes = tapes.list();
+        *cache = stamp.map(|s| (s, takes.clone()));
+        takes
+    }
+
+    /// The take list's rows, newest first.
+    fn take_rows(&self, takes: &[crate::tape::Take]) -> Vec<TakeRow> {
+        let tapes = self.dictation.tapes();
+        takes
+            .iter()
+            .cloned()
             .map(|t| {
                 let ms = if matches!(t.state, TakeState::Recording) || t.duration_ms == 0 {
                     tapes.audio_ms(&t.id)
@@ -473,6 +501,7 @@ impl AppCore {
 impl Control for AppCore {
     fn snapshot(&self) -> UiSnapshot {
         self.meeting_outcome_notice();
+        let takes = self.takes();
         let hud = self.hud();
         let s = self.settings();
         let dictating = self.dictation.busy();
@@ -481,6 +510,8 @@ impl Control for AppCore {
             "Listening"
         } else if dictating {
             "Transcribing"
+        } else if self.dictation.retranscribing() {
+            "Re-transcribing"
         } else if meeting_active {
             "Meeting"
         } else if self.meetings.processing() {
@@ -496,7 +527,7 @@ impl Control for AppCore {
             post_processing: s.post_processing,
             has_last_dictation: self.dictation.last_text().is_some(),
             recovery: None,
-            takes: self.take_rows(),
+            takes: self.take_rows(&takes),
             status: status.into(),
             hud,
             level: self.dictation.level(),
@@ -511,7 +542,7 @@ impl Control for AppCore {
             login_error: x.login_error.clone(),
             key_error: x.key_error.clone(),
         }
-        .with_recovery(self.recovery_row_after(x))
+        .with_recovery(self.recovery_row_after(x, &takes))
     }
 
     fn send(&self, cmd: Command) {
@@ -630,9 +661,13 @@ impl Control for AppCore {
 }
 
 impl AppCore {
-    fn recovery_row_after(&self, extras: MutexGuard<'_, Extras>) -> Option<RecoveryRow> {
+    fn recovery_row_after(
+        &self,
+        extras: MutexGuard<'_, Extras>,
+        takes: &[crate::tape::Take],
+    ) -> Option<RecoveryRow> {
         drop(extras);
-        self.recovery_row()
+        self.recovery_row(takes)
     }
 
     fn recover(&self, id: &str, action: RecoveryAction) {

@@ -91,6 +91,19 @@ fn run_app(request: Option<UiRequest>) -> anyhow::Result<()> {
 
     let staging = Staging::open(&Staging::default_root())?;
     let tapes = TapeStore::open(&TapeStore::default_root())?;
+    // Single instance (the IPC check above): own the tape directory for the
+    // app's lifetime, mark takes a dead process left mid-take Interrupted,
+    // and adopt dictations staged by pre-tape v2 builds.
+    let _tape_owner = tapes.claim()?;
+    if let Some(owner) = &_tape_owner {
+        let interrupted = tapes.recover_interrupted(owner)?;
+        let adopted = tapes.adopt_legacy(owner, staging.root());
+        eprintln!(
+            "[cantrip] takes: {} interrupted, {} adopted from v2 staging",
+            interrupted.len(),
+            adopted.len()
+        );
+    }
     let openrouter = OpenRouter::new(platform.transport.clone());
     let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(ui::wake);
     let core = Arc::new(AppCore::new(AppDeps {

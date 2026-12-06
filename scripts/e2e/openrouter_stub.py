@@ -2,7 +2,7 @@
 """Loopback OpenRouter stub. Scenario from argv[2]; logs each request's path and
 non-secret payload fields to argv[3] (JSON lines).
 
-`chunks`: transcription request n returns "boundary{n-1} chunk n is a long stretch of speech …
+`chunks`: transcription request n returns "it boundary{n-1} chunk n …
 boundary{n}" (the previous window's last word repeated, as an overlapping
 window would hear it); `chunkfail3` does the same but fails the third
 transcription request once with HTTP 502."""
@@ -34,7 +34,7 @@ class H(BaseHTTPRequestHandler):
                 if scenario == "chunkfail3" and n == 2:
                     return self.reply(502, {"error": {"message": "upstream"}})
                 k = n if scenario == "chunks" or n < 2 else n - 1
-                prev = f"boundary{k - 1} " if k > 0 else ""
+                prev = f"it boundary{k - 1} " if k > 0 else ""
                 return self.reply(200, {"text": f"{prev}chunk {k} is a long stretch of speech with plenty of words in it boundary{k}"})
             return self.reply(200, {"text": "send it to ana on monday wait no actually tuesday"})
         if scenario == "llm500": return self.reply(500, {"error": {"message": "x"}})

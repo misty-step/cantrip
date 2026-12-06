@@ -248,7 +248,13 @@ fn take_list(ui: &mut Ui, p: &Palette, snap: &UiSnapshot, st: &mut PopoverState)
                 if i > 0 {
                     widgets::hairline(ui, p);
                 }
-                let summary = format!("{} · {} · {}", take.time, take.duration, take.status);
+                let summary = format!(
+                    "{}{} · {} · {}",
+                    if take.alert { "Attention: " } else { "" },
+                    take.time,
+                    take.duration,
+                    take.status
+                );
                 ui.horizontal(|ui| {
                     ui.add_space(10.0);
                     if take.alert {
@@ -426,7 +432,7 @@ mod tests {
         assert_eq!(count(DELETE_TAKE), snap.takes.len());
         assert_eq!(count("‹ Back"), 1);
         assert!(
-            labels.contains(&"10:42 · 0:12 · Not delivered".to_string()),
+            labels.contains(&"Attention: 10:42 · 0:12 · Not delivered".to_string()),
             "{labels:?}"
         );
         // No standing control is shown inside the take list.

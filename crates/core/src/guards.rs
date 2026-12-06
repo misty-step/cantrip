@@ -17,6 +17,9 @@ pub const OVERLAP_MS: u64 = 5_000;
 /// More than this much active speech must yield at least [`MIN_WORDS`].
 pub const LONG_SPEECH_MS: u64 = 30_000;
 pub const MIN_WORDS: usize = 5;
+/// A window of a multi-window take with less active speech than this may come
+/// back empty (noise, a cough, a long pause) without failing the take.
+pub const QUIET_WINDOW_MS: u64 = 2_000;
 
 /// Why a candidate transcript was rejected.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -140,28 +143,49 @@ pub fn window_count(total_ms: u64) -> usize {
 }
 
 /// Join chunk texts in tape order, emitting each shared overlap boundary
-/// once: the longest run of (normalized) words that ends the text so far and
-/// starts the next chunk, up to `max_overlap_words`, is dropped from the next
-/// chunk. Repetitions outside the overlap are kept.
+/// once. The overlap is the longest run of at least two (normalized) words,
+/// up to `max_overlap_words`, that ends the text so far and starts the next
+/// chunk; a window edge may cut a word, so the run's first word in the next
+/// chunk may be a suffix of the earlier one and its last word in the earlier
+/// text may be a prefix of the next one. The fuller spelling of each shared
+/// word is kept. A single shared word is not an overlap (it may be a real
+/// repetition), and repetitions outside the overlap are kept.
 pub fn stitch(chunks: &[&str], max_overlap_words: usize) -> String {
-    let mut out: Vec<String> = Vec::new();
-    for (i, chunk) in chunks.iter().enumerate() {
-        let raw: Vec<&str> = chunk.split_whitespace().collect();
-        let mut skip = 0;
-        if i > 0 {
-            let prev = words(&out.join(" "));
-            let next: Vec<String> = raw.iter().map(|w| words(w).join("")).collect();
-            let limit = max_overlap_words.min(prev.len()).min(next.len());
-            for k in (1..=limit).rev() {
-                if prev[prev.len() - k..] == next[..k] {
-                    skip = k;
-                    break;
-                }
+    let norm = |w: &str| words(w).join("");
+    let mut out: Vec<(String, String)> = Vec::new();
+    for chunk in chunks {
+        let next: Vec<(String, String)> = chunk
+            .split_whitespace()
+            .map(|w| (w.to_string(), norm(w)))
+            .collect();
+        let limit = max_overlap_words.min(out.len()).min(next.len());
+        let mut overlap = 0;
+        for k in (2..=limit).rev() {
+            let tail = &out[out.len() - k..];
+            let head = &next[..k];
+            let matches = (0..k).all(|i| {
+                let (a, b) = (&tail[i].1, &head[i].1);
+                a == b
+                    || (i == 0 && !b.is_empty() && a.ends_with(b.as_str()))
+                    || (i == k - 1 && !a.is_empty() && b.starts_with(a.as_str()))
+            });
+            if matches {
+                overlap = k;
+                break;
             }
         }
-        out.extend(raw[skip..].iter().map(|s| s.to_string()));
+        let start = out.len() - overlap;
+        for i in 0..overlap {
+            if next[i].1.len() > out[start + i].1.len() {
+                out[start + i] = next[i].clone();
+            }
+        }
+        out.extend(next.into_iter().skip(overlap));
     }
-    out.join(" ")
+    out.into_iter()
+        .map(|(w, _)| w)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Words that fit comfortably in [`OVERLAP_MS`] of fast speech.
@@ -252,6 +276,26 @@ mod tests {
         // A repetition with nothing shared at the boundary stays.
         assert_eq!(stitch(&["go go", "team"], OVERLAP_WORDS), "go go team");
         assert_eq!(stitch(&["one"], OVERLAP_WORDS), "one");
+        // One shared word is not an overlap: a real "no no" survives.
+        assert_eq!(
+            stitch(&["I said no", "no I will not"], OVERLAP_WORDS),
+            "I said no no I will not"
+        );
+        // A window edge cutting a word on either side.
+        assert_eq!(
+            stitch(
+                &[
+                    "the plan is to test on Thurs",
+                    "plan is to test on Thursday at noon"
+                ],
+                OVERLAP_WORDS
+            ),
+            "the plan is to test on Thursday at noon"
+        );
+        assert_eq!(
+            stitch(&["ship the plan is", "lan is to test"], OVERLAP_WORDS),
+            "ship the plan is to test"
+        );
     }
 
     #[test]

@@ -125,6 +125,9 @@ struct Inner {
     claim: ClaimWatch,
     last_text: Option<String>,
     last_report: Option<TakeReport>,
+    /// The one Re-Transcribe running beside (never blocking) live takes:
+    /// its take id and cancel flag.
+    retranscribing: Option<(String, Arc<AtomicBool>)>,
 }
 
 impl Inner {
@@ -241,8 +244,17 @@ fn produce(
         progress(chunks.len(), total);
         let slice = &samples[ms_samples(start)..ms_samples(end).min(samples.len())];
         let active = guards::active_speech_ms(slice, rate);
-        let text = if total > 1 && active == 0 {
-            // A silent window of a long take: nothing to recognize.
+        // A window of a long take that comes back empty is accepted only
+        // when its new audio (after the overlap already recognized) holds
+        // under QUIET_WINDOW_MS of speech-like energy (noise, a cough, a
+        // pause); the take is marked so it stays protected.
+        let new_audio = &samples[ms_samples(stitched.max(start)).min(samples.len())
+            ..ms_samples(end).min(samples.len())];
+        let quiet =
+            total > 1 && guards::active_speech_ms(new_audio, rate) < guards::QUIET_WINDOW_MS;
+        let mut accepted_empty = false;
+        let text = if total > 1 && guards::is_flat(slice) {
+            // Digital silence in a long take: no signal to recognize.
             String::new()
         } else {
             let bytes = wav::encode_pcm16(slice, rate);
@@ -258,10 +270,18 @@ fn produce(
                         "No connection to {PROVIDER}; accepted chunks are kept. {RECOVER_HINT}"
                     )))
                 }
+                Err(SpeechError::Empty) if quiet => {
+                    accepted_empty = true;
+                    String::new()
+                }
                 Err(SpeechError::Empty) => return Err(Failure::Loud(FIX_NO_WORDS.to_string())),
                 Err(_) => return Err(Failure::Loud(FIX_SERVICE_FAILED.to_string())),
                 Ok(t) => match guards::check_transcript(&t.text, active) {
                     Ok(()) => t.text.trim().to_string(),
+                    Err(guards::Rejection::Empty) if quiet => {
+                        accepted_empty = true;
+                        String::new()
+                    }
                     Err(guards::Rejection::Empty) => {
                         return Err(Failure::Loud(FIX_NO_WORDS.to_string()))
                     }
@@ -279,7 +299,10 @@ fn produce(
             end_ms: end,
             text,
         };
-        let _ = tapes.update(id, |t| t.chunks.push(chunk.clone()));
+        let _ = tapes.update(id, |t| {
+            t.chunks.push(chunk.clone());
+            t.incident |= accepted_empty;
+        });
         chunks.push(chunk);
         progress(chunks.len(), total);
     }
@@ -351,6 +374,7 @@ impl Dictation {
                 claim: ClaimWatch::new(None),
                 last_text: None,
                 last_report: None,
+                retranscribing: None,
             })),
         }
     }
@@ -456,7 +480,18 @@ impl Dictation {
                 return;
             }
             Err(e) => {
-                let _ = self.deps.tapes.discard_empty(&item_id);
+                // Nothing captured: nothing to keep. If the recorder wrote
+                // audio before it failed, the take is kept as failed.
+                if let Ok(false) = self.deps.tapes.discard_empty(&item_id) {
+                    let _ = self.deps.tapes.seal(&item_id);
+                    let ms = self.deps.tapes.audio_ms(&item_id);
+                    mark_failed(
+                        &self.deps.tapes,
+                        &item_id,
+                        &format!("The microphone stopped. {RECOVER_HINT}"),
+                    );
+                    let _ = self.deps.tapes.update(&item_id, |t| t.duration_ms = ms);
+                }
                 if still_ours {
                     g.phase = Phase::Idle;
                     g.take = None;
@@ -493,6 +528,7 @@ impl Dictation {
         std::thread::spawn(move || {
             let mut watch = DeadMicWatch::new(Instant::now());
             let mut alarmed = false;
+            let mut last_sound: Option<Instant> = None;
             loop {
                 std::thread::sleep(Duration::from_millis(100));
                 {
@@ -533,7 +569,9 @@ impl Dictation {
                     g.set_hud(hud, ClaimWatch::new(None));
                 }
                 (deps.notify)();
-                if dead {
+                // A flapping input sounds the alarm at most every 10 s.
+                if dead && last_sound.is_none_or(|t| t.elapsed() >= Duration::from_secs(10)) {
+                    last_sound = Some(Instant::now());
                     deps.alarm.sound();
                 }
             }
@@ -652,10 +690,17 @@ impl Dictation {
         self.deps.clipboard.write_text(&text, true).is_ok()
     }
 
+    /// True while a Re-Transcribe runs (beside any live take).
+    pub fn retranscribing(&self) -> bool {
+        self.lock().retranscribing.is_some()
+    }
+
     /// Re-Transcribe any retained take with audio: resume an unfinished
     /// transcript at its first unfinished chunk, or start a new one for a
     /// delivered take; then copy only (never paste). The original WAV stays.
-    /// Returns false when busy or the take has no audio.
+    /// Runs beside live takes (the shortcut still records) and is cancelled
+    /// by [`Dictation::cancel_retranscribe`]. Returns false when another
+    /// Re-Transcribe runs, the take is in progress, or it has no audio.
     pub fn retranscribe(&self, id: &str, cfg: TakeConfig) -> bool {
         let Some(take) = self.deps.tapes.get(id) else {
             return false;
@@ -666,13 +711,16 @@ impl Dictation {
             return false;
         }
         let fresh = matches!(take.state, TakeState::Delivered { .. });
+        let cancelled = Arc::new(AtomicBool::new(false));
         {
             let mut g = self.lock();
-            if !matches!(g.phase, Phase::Idle) {
+            if g.retranscribing.is_some() || g.take.as_ref().is_some_and(|t| t.item_id == id) {
                 return false;
             }
-            g.phase = Phase::Processing;
-            g.set_hud(Hud::Transcribing, ClaimWatch::new(None));
+            g.retranscribing = Some((id.to_string(), cancelled.clone()));
+            if matches!(g.phase, Phase::Idle) {
+                g.set_hud(Hud::Transcribing, ClaimWatch::new(None));
+            }
         }
         let _ = self.deps.tapes.update(id, |t| {
             t.state = TakeState::Processing;
@@ -683,8 +731,15 @@ impl Dictation {
         let inner = self.inner.clone();
         let id = id.to_string();
         std::thread::spawn(move || {
+            let is_cancelled = || cancelled.load(Ordering::SeqCst);
             let progress = progress_reporter(&deps, &inner, None);
-            let hud = match produce(&deps, &id, &cfg, fresh, &|| false, &progress) {
+            let produced = produce(&deps, &id, &cfg, fresh, &is_cancelled, &progress);
+            let hud = match produced {
+                // Escape after the reply: never copied.
+                _ if is_cancelled() => {
+                    mark_cancelled(&deps.tapes, &id);
+                    Hud::Hidden
+                }
                 Ok(p) => {
                     let outcome = match deps.clipboard.write_text(&p.text, true) {
                         Ok(_) => {
@@ -714,22 +769,52 @@ impl Dictation {
                     mark_failed(&deps.tapes, &id, &fix);
                     Hud::NotTranscribed(fix)
                 }
-                Err(Failure::Cancelled) => Hud::Hidden,
+                Err(Failure::Cancelled) => {
+                    mark_cancelled(&deps.tapes, &id);
+                    Hud::Hidden
+                }
             };
             {
                 let mut g = lock(&inner);
-                g.phase = Phase::Idle;
-                g.set_hud(hud, ClaimWatch::new(None));
+                g.retranscribing = None;
+                // Never cover a live take's HUD.
+                if matches!(g.phase, Phase::Idle) {
+                    g.set_hud(hud, ClaimWatch::new(None));
+                }
             }
             (deps.notify)();
         });
         true
     }
 
+    /// Escape during a Re-Transcribe: nothing is copied; the take is kept
+    /// (`Cancelled`) with any chunks accepted so far.
+    pub fn cancel_retranscribe(&self) {
+        let mut g = self.lock();
+        if let Some((_, flag)) = &g.retranscribing {
+            flag.store(true, Ordering::SeqCst);
+            if matches!(g.phase, Phase::Idle) {
+                g.set_hud(Hud::Hidden, ClaimWatch::new(None));
+            }
+        }
+        drop(g);
+        self.notify();
+    }
+
     /// The user's confirmed Delete of one take (recording and record).
+    /// Refused while the take records, is processed, or is re-transcribed.
     pub fn delete(&self, id: &str) -> std::io::Result<()> {
-        let active = self.lock().take.as_ref().is_some_and(|t| t.item_id == id);
-        if active {
+        let in_use = {
+            let g = self.lock();
+            g.take.as_ref().is_some_and(|t| t.item_id == id)
+                || g.retranscribing.as_ref().is_some_and(|(r, _)| r == id)
+        };
+        let in_progress = self
+            .deps
+            .tapes
+            .get(id)
+            .is_some_and(|t| matches!(t.state, TakeState::Recording | TakeState::Processing));
+        if in_use || in_progress {
             return Err(std::io::Error::other("the take is still in progress"));
         }
         let r = self.deps.tapes.delete(id);
@@ -742,10 +827,11 @@ impl Dictation {
         self.lock().last_report.clone()
     }
 
-    /// Block until the current take finished processing (CLI and tests).
+    /// Block until the current take and any Re-Transcribe finished (CLI and
+    /// tests).
     pub fn wait_idle(&self, timeout: Duration) -> bool {
         let until = Instant::now() + timeout;
-        while self.busy() {
+        while self.busy() || self.retranscribing() {
             if Instant::now() >= until {
                 return false;
             }
@@ -792,9 +878,12 @@ fn progress_reporter<'a>(
         }
         {
             let mut g = lock(inner);
-            if generation.is_some_and(|gen| g.generation != gen)
-                || !matches!(g.phase, Phase::Processing)
-            {
+            let ours = match generation {
+                Some(gen) => g.generation == gen && matches!(g.phase, Phase::Processing),
+                // A Re-Transcribe never covers a live take's HUD.
+                None => matches!(g.phase, Phase::Idle) && g.retranscribing.is_some(),
+            };
+            if !ours {
                 return;
             }
             g.set_hud(

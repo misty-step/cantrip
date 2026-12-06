@@ -17,10 +17,13 @@
 
 use crate::staging::{durable_replace, ensure_private_dir, fsync_dir, unique_suffix};
 use serde::{Deserialize, Serialize};
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io;
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 /// Minimum rolling retention window.
 pub const RETENTION_DAYS: u64 = 30;
@@ -166,27 +169,133 @@ fn bad_id(id: &str) -> io::Error {
 #[derive(Clone, Debug)]
 pub struct TapeStore {
     root: PathBuf,
+    /// Serializes read-modify-write of sidecars within this process.
+    guard: Arc<Mutex<()>>,
+    /// Bumped on every change made through this store (cache key).
+    changes: Arc<AtomicU64>,
+}
+
+/// Proof that this process is the only one recording into the tape
+/// directory (an exclusive `flock` on `<root>/.owner.lock`, released when
+/// dropped or when the process dies).
+#[derive(Debug)]
+pub struct OwnerLock {
+    _file: File,
 }
 
 impl TapeStore {
-    /// Open (creating owner-only) the tape directory. Takes found
-    /// `Recording`/`Processing` become `Interrupted` (an incident) and their
-    /// duration is read from the WAV left on disk.
+    /// Open (creating owner-only) the tape directory. Changes nothing.
     pub fn open(root: &Path) -> io::Result<TapeStore> {
         ensure_private_dir(root)?;
-        let store = TapeStore {
+        Ok(TapeStore {
             root: root.to_path_buf(),
-        };
-        for mut take in store.list() {
+            guard: Arc::new(Mutex::new(())),
+            changes: Arc::new(AtomicU64::new(0)),
+        })
+    }
+
+    /// Become the directory's owner if no other process (a running Cantrip)
+    /// is; `None` when one is.
+    pub fn claim(&self) -> io::Result<Option<OwnerLock>> {
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .mode(0o600)
+            .open(self.root.join(".owner.lock"))?;
+        // SAFETY: flock on a descriptor we own.
+        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+        if rc == 0 {
+            return Ok(Some(OwnerLock { _file: file }));
+        }
+        let e = io::Error::last_os_error();
+        if e.kind() == io::ErrorKind::WouldBlock {
+            Ok(None)
+        } else {
+            Err(e)
+        }
+    }
+
+    /// As the owner: takes left `Recording`/`Processing` by a process that
+    /// died become `Interrupted` (an incident), with their duration read from
+    /// the WAV left on disk. Returns their ids.
+    pub fn recover_interrupted(&self, _owner: &OwnerLock) -> io::Result<Vec<String>> {
+        let mut ids = Vec::new();
+        for take in self.list() {
             if matches!(take.state, TakeState::Recording | TakeState::Processing) {
-                take.state = TakeState::Interrupted;
-                take.incident = true;
-                take.delivered = false;
-                take.duration_ms = store.audio_ms(&take.id);
-                store.write(&take)?;
+                let ms = self.audio_ms(&take.id);
+                let _ = self.seal(&take.id);
+                self.update(&take.id, |t| {
+                    t.state = TakeState::Interrupted;
+                    t.incident = true;
+                    t.delivered = false;
+                    t.duration_ms = ms;
+                })?;
+                ids.push(take.id);
             }
         }
-        Ok(store)
+        Ok(ids)
+    }
+
+    /// As the owner: adopt dictations left in the pre-tape staging layout
+    /// (`<staging>/dictations/<id>/{audio.wav,item.json}`) by moving each WAV
+    /// onto the tape (a rename, never a copy-and-delete) as a take that needs
+    /// recovery. Returns the adopted ids.
+    pub fn adopt_legacy(&self, _owner: &OwnerLock, staging_root: &Path) -> Vec<String> {
+        let dir = staging_root.join("dictations");
+        let Ok(rd) = fs::read_dir(&dir) else {
+            return Vec::new();
+        };
+        let mut adopted = Vec::new();
+        for entry in rd.flatten() {
+            let item_dir = entry.path();
+            let Ok(bytes) = fs::read(item_dir.join("item.json")) else {
+                continue;
+            };
+            let Ok(item) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+                continue;
+            };
+            let (Some(id), Some(started)) = (item["id"].as_str(), item["started_unix"].as_u64())
+            else {
+                continue;
+            };
+            let audio = item_dir.join("audio.wav");
+            if !valid_id(id) || !audio.is_file() || self.audio_path(id).exists() {
+                continue;
+            }
+            let state = match &item["state"] {
+                serde_json::Value::String(s) if s == "NotDelivered" => TakeState::NotDelivered,
+                serde_json::Value::Object(o) if o.contains_key("Failed") => TakeState::Failed {
+                    reason: o["Failed"]["reason"]
+                        .as_str()
+                        .unwrap_or("failed")
+                        .to_string(),
+                },
+                _ => TakeState::Interrupted,
+            };
+            if fs::rename(&audio, self.audio_path(id)).is_err() {
+                continue;
+            }
+            let _ = self.seal(id);
+            let take = Take {
+                id: id.to_string(),
+                started_unix: started,
+                state,
+                duration_ms: self.audio_ms(id),
+                incident: true,
+                acknowledged: false,
+                delivered: false,
+                microphone: None,
+                chunks: Vec::new(),
+            };
+            if self.write(&take).is_ok() {
+                let _ = fs::remove_file(item_dir.join("item.json"));
+                let _ = fs::remove_dir(&item_dir);
+                adopted.push(id.to_string());
+            }
+        }
+        let _ = fsync_dir(&self.root);
+        adopted
     }
 
     /// `${XDG_DATA_HOME:-~/.local/share}/cantrip/takes` (Linux),
@@ -269,8 +378,10 @@ impl TapeStore {
         serde_json::from_slice(&bytes).ok()
     }
 
-    /// Durably apply `f` to the take's record.
+    /// Durably apply `f` to the take's record (atomic with respect to other
+    /// updates in this process).
     pub fn update(&self, id: &str, f: impl FnOnce(&mut Take)) -> io::Result<Take> {
+        let _g = self.guard.lock().unwrap_or_else(|e| e.into_inner());
         let mut take = self
             .get(id)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no such take"))?;
@@ -279,15 +390,28 @@ impl TapeStore {
         Ok(take)
     }
 
+    /// Changes made through this store so far (with the directory's mtime,
+    /// a cache key: other processes' changes show in the mtime).
+    pub fn changes(&self) -> u64 {
+        self.changes.load(Ordering::SeqCst)
+    }
+
     fn write(&self, take: &Take) -> io::Result<()> {
+        if !valid_id(&take.id) {
+            return Err(bad_id(&take.id));
+        }
+        self.changes.fetch_add(1, Ordering::SeqCst);
         let bytes = serde_json::to_vec_pretty(take).expect("take serialize");
         durable_replace(&self.sidecar(&take.id), &bytes)
     }
 
-    /// Re-assert owner-only (0600) on the take's WAV, whatever a recorder did.
+    /// After recording stops: re-assert owner-only (0600) on the take's WAV,
+    /// whatever a recorder did, and flush its audio to disk.
     pub fn seal(&self, id: &str) -> io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(self.audio_path(id), fs::Permissions::from_mode(0o600))
+        let path = self.audio_path(id);
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+        File::open(&path)?.sync_all()
     }
 
     /// Audio milliseconds currently on the take's tape (from the file size,
@@ -323,6 +447,7 @@ impl TapeStore {
         if !valid_id(id) {
             return Err(bad_id(id));
         }
+        self.changes.fetch_add(1, Ordering::SeqCst);
         for p in [self.audio_path(id), self.sidecar(id)] {
             match fs::remove_file(&p) {
                 Ok(()) => {}
@@ -408,7 +533,12 @@ mod tests {
         let s = TapeStore::open(&root).unwrap();
         s.create("d1-a", 1, None).unwrap();
         write_audio(&s, "d1-a", 2000);
+        // Opening (the CLI next to a running app) changes nothing.
         let s = TapeStore::open(&root).unwrap();
+        assert_eq!(s.get("d1-a").unwrap().state, TakeState::Recording);
+        let owner = s.claim().unwrap().expect("no other owner");
+        assert!(s.claim().unwrap().is_none(), "one owner at a time");
+        assert_eq!(s.recover_interrupted(&owner).unwrap(), ["d1-a"]);
         let t = s.get("d1-a").unwrap();
         assert_eq!(t.state, TakeState::Interrupted);
         assert!(t.incident);
@@ -468,6 +598,29 @@ mod tests {
         let left: Vec<_> = s.list().into_iter().map(|t| t.id).collect();
         assert_eq!(left, ["d0-cancel"]);
         assert!(s.audio_path("d0-cancel").exists());
+    }
+
+    #[test]
+    fn legacy_staged_dictations_are_moved_onto_the_tape() {
+        let (d, s) = store();
+        let legacy = d.path().join("v2/dictations/d5-x");
+        fs::create_dir_all(&legacy).unwrap();
+        fs::write(
+            legacy.join("audio.wav"),
+            crate::wav::encode_pcm16(&[7; 16_000], 16_000),
+        )
+        .unwrap();
+        fs::write(
+            legacy.join("item.json"),
+            br#"{"id":"d5-x","started_unix":5,"state":{"Failed":{"reason":"r"}}}"#,
+        )
+        .unwrap();
+        let owner = s.claim().unwrap().unwrap();
+        assert_eq!(s.adopt_legacy(&owner, &d.path().join("v2")), ["d5-x"]);
+        let t = s.get("d5-x").unwrap();
+        assert_eq!(t.state, TakeState::Failed { reason: "r".into() });
+        assert_eq!(t.duration_ms, 1000);
+        assert!(!legacy.exists());
     }
 
     #[test]
