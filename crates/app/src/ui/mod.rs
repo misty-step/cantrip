@@ -502,8 +502,16 @@ impl eframe::App for Shell {
                 hud::paint_pill(ui, &p, ui.max_rect().min, &hud, snap.level)
             };
             let desc = hud::describe(&hud);
-            ui.allocate_rect(rect, egui::Sense::hover())
-                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &desc));
+            let resp = ui.allocate_rect(rect, egui::Sense::hover());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &desc));
+            // Screen readers announce changes: alarms interrupt, the rest is polite.
+            let live = if hud.is_alarm() {
+                egui::accesskit::Live::Assertive
+            } else {
+                egui::accesskit::Live::Polite
+            };
+            ui.ctx()
+                .accesskit_node_builder(resp.id, |node| node.set_live(live));
         }
         if self.popover.open {
             self.show_popover(&ctx, &snap);

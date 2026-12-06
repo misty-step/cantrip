@@ -1,4 +1,4 @@
-import { globalHandlersIntegration, init } from '@sentry/browser';
+import { captureEvent, globalHandlersIntegration, init } from '@sentry/browser';
 import { dsn } from './sentry-dsn.json';
 
 const origin = 'https://cantrip.mistystep.io';
@@ -7,6 +7,8 @@ let sent = 0;
 
 // The public site has no account, dictation input, or analytics. Keep only code
 // locations and classes: even an exception message can contain private content.
+// `error` and `unhandledrejection` come from the global handlers integration;
+// `securitypolicyviolation` is captured below.
 init({
   dsn,
   release,
@@ -24,6 +26,10 @@ init({
   tracesSampleRate: 0,
   beforeSend(event) {
     if (sent >= 3) return null;
+    if (event.tags?.surface === 'website-csp') {
+      sent += 1;
+      return event;
+    }
     const values = event.exception?.values?.map((exception) => ({
       type: /^(Error|TypeError|ReferenceError|SyntaxError|RangeError|URIError|EvalError|AggregateError)$/.test(exception.type ?? '')
         ? exception.type : 'Error',
@@ -60,4 +66,23 @@ init({
       tags: { surface: 'website' },
     };
   },
+});
+
+// Content-Security-Policy violations: report only the directive and the
+// blocked resource's origin (never a path, query or sample).
+addEventListener('securitypolicyviolation', (e) => {
+  let blocked = 'inline';
+  try {
+    blocked = new URL(e.blockedURI).origin;
+  } catch {
+    blocked = /^[a-z-]+$/.test(e.blockedURI) ? e.blockedURI : 'other';
+  }
+  captureEvent({
+    level: 'error',
+    platform: 'javascript',
+    release,
+    environment: location.origin === origin ? 'production' : 'development',
+    message: `CSP violation: ${e.effectiveDirective}`,
+    tags: { surface: 'website-csp', directive: e.effectiveDirective, blocked },
+  });
 });

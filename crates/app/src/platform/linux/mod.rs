@@ -49,6 +49,7 @@ pub fn platform(requests: Sender<UiRequest>) -> anyhow::Result<(Platform, Option
         desktop: Arc::new(desktop::LinuxDesktop::new()),
         clipboard: Arc::new(clipboard),
         recorder: Arc::new(audio::PipewireRecorder::new()),
+        alarm: Arc::new(audio::PwAlarm::new()),
         meeting: Arc::new(meeting_capture::PipewireMeetingCapture::new()),
         local: Arc::new(local::NoLocalRecognizer),
         secrets: Arc::new(secrets::SecretService::new()),

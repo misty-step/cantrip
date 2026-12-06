@@ -44,7 +44,9 @@ fn parts(hud: &Hud) -> Parts {
                 timer: None,
                 note: hud.note(),
                 claim,
-                meter: matches!(hud, Hud::Listening),
+                // The live waveform follows the bound input level while
+                // listening and during the Dead-Mic Alarm (flat).
+                meter: matches!(hud, Hud::Listening | Hud::DeadMic { .. }),
             }
         }
     }
@@ -103,6 +105,16 @@ pub fn paint_pill(ui: &Ui, p: &Palette, origin: Pos2, hud: &Hud, level: f32) -> 
     let size = pill_size(ui.ctx(), hud);
     let rect = Rect::from_min_size(origin, size);
     let painter = ui.painter();
+    // An alarm is the same pill in the high-contrast crimson palette.
+    let alarm = hud.tone() == Tone::Alarm;
+    let mut p = *p;
+    if alarm {
+        p.hud_fill = p.crimson;
+        p.hud_border = p.crimson;
+        p.hud_text = p.on_crimson;
+        p.hud_muted = p.on_crimson;
+    }
+    let p = &p;
     painter.rect(
         rect,
         CornerRadius::same((PILL_H / 2.0) as u8),
@@ -118,6 +130,7 @@ pub fn paint_pill(ui: &Ui, p: &Palette, origin: Pos2, hud: &Hud, level: f32) -> 
         Tone::Working => widgets::spinner(ui, icon_c, 5.5, p.hud_muted),
         Tone::Confirmed => widgets::check(ui, icon_c, ICON, p.green),
         Tone::Attention => widgets::warning(ui, icon_c, ICON, p.amber, p.hud_fill),
+        Tone::Alarm => widgets::warning(ui, icon_c, ICON, p.on_crimson, p.crimson),
         Tone::Neutral => {
             painter.circle_stroke(icon_c, 4.5, Stroke::new(1.5, p.hud_muted));
         }
@@ -172,9 +185,14 @@ pub fn paint_pill(ui: &Ui, p: &Palette, origin: Pos2, hud: &Hud, level: f32) -> 
     rect
 }
 
-/// Accessible description of the HUD (full text + note + claim).
+/// Accessible description of the HUD (full text + note + claim); an alarm
+/// says so first, so it reads the same with colour unavailable.
 pub fn describe(hud: &Hud) -> String {
-    let mut s = hud.text();
+    let mut s = if hud.is_alarm() {
+        format!("Alarm: {}", hud.text())
+    } else {
+        hud.text()
+    };
     for extra in [hud.note(), hud.claim()].into_iter().flatten() {
         s.push_str(". ");
         s.push_str(extra);

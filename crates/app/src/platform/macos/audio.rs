@@ -19,7 +19,7 @@ use super::ns;
 use crate::platform::macos_logic::{self as logic, Resampler, WavWriter};
 use block2::RcBlock;
 use cantrip_core::ports::{
-    MeetingCapture, MeetingRecording, MeetingTracks, MicError, Recorder, Recording,
+    AlarmSound, MeetingCapture, MeetingRecording, MeetingTracks, MicError, Recorder, Recording,
 };
 use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::rc::Retained;
@@ -758,5 +758,25 @@ impl MeetingCapture for MacMeetingCapture {
             others_path: others_path.to_path_buf(),
             awake: NoIdleSleep::begin(),
         }))
+    }
+}
+
+/// The Dead-Mic Alarm sound: the system "Basso" alert through `afplay`,
+/// spawned so it never blocks (not run on a Mac yet).
+pub struct MacAlarm;
+
+impl AlarmSound for MacAlarm {
+    fn sound(&self) {
+        let child = std::process::Command::new("/usr/bin/afplay")
+            .arg("/System/Library/Sounds/Basso.aiff")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        if let Ok(mut child) = child {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
     }
 }

@@ -9,6 +9,7 @@
 //!                      writes (Cantrip's own Sway bindings are `nop` markers
 //!                      read from Sway's event stream; see `platform::linux::sway`)
 //! `cantrip gallery …`  render UI evidence screenshots from fixture state
+//! `cantrip takes …`    list / Re-Transcribe / acknowledge / delete retained takes
 //! `cantrip e2e …`      headless end-to-end runs over recorded audio (verification)
 
 mod cli;
@@ -22,6 +23,7 @@ use cantrip_core::dictation::DictationDeps;
 use cantrip_core::meeting::MeetingDeps;
 use cantrip_core::speech::OpenRouter;
 use cantrip_core::staging::Staging;
+use cantrip_core::tape::TapeStore;
 use platform::{Hotkeys, UiRequest};
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -47,12 +49,13 @@ fn main() {
         },
         Some("gallery") => ui::gallery::run_gallery(&args[1..]),
         Some("e2e") => cli::run(&args[1..]),
+        Some("takes") => cli::takes(&args[1..]),
         Some("--version" | "-V") => {
             println!("cantrip {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         Some(other) => Err(anyhow::anyhow!(
-            "unknown command `{other}` (try: popover, settings, toggle)"
+            "unknown command `{other}` (try: popover, settings, toggle, takes)"
         )),
     };
     if let Err(e) = code {
@@ -87,6 +90,7 @@ fn run_app(request: Option<UiRequest>) -> anyhow::Result<()> {
     eprintln!("[cantrip] session {}", platform.session);
 
     let staging = Staging::open(&Staging::default_root())?;
+    let tapes = TapeStore::open(&TapeStore::default_root())?;
     let openrouter = OpenRouter::new(platform.transport.clone());
     let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(ui::wake);
     let core = Arc::new(AppCore::new(AppDeps {
@@ -97,7 +101,8 @@ fn run_app(request: Option<UiRequest>) -> anyhow::Result<()> {
             secrets: platform.secrets.clone(),
             local: platform.local.clone(),
             openrouter: openrouter.clone(),
-            staging: staging.clone(),
+            tapes,
+            alarm: platform.alarm.clone(),
             notify: notify.clone(),
         },
         meeting: MeetingDeps {

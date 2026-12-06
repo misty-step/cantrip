@@ -48,6 +48,7 @@ pub fn platform(requests: Sender<UiRequest>) -> anyhow::Result<(Platform, Option
         desktop,
         clipboard: Arc::new(clipboard::MacClipboard::new()),
         recorder,
+        alarm: Arc::new(audio::MacAlarm),
         meeting,
         local: Arc::new(speech::MacLocalRecognizer::new()),
         secrets: Arc::new(system::KeychainSecrets),

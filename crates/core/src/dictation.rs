@@ -1,21 +1,28 @@
-//! One dictation from press to outcome, and the retention rules around it.
+//! One dictation from press to outcome, on the write-ahead audio tape.
 //!
-//! start → capture target (≤ 250 ms, worker thread) + start recorder → HUD
-//! `Listening`; stop → stage audio → transcribe (OpenRouter, or the fail-closed
-//! local gate with no key / no connection) → optional rewrite with Raw
-//! fallback → guarded delivery → keep text in memory → delete audio once the
-//! outcome is recorded, except `Not delivered`, which keeps it staged.
-//! cancel (Escape) → delete the take immediately; a late response is never
-//! delivered. Retry copies a recovered dictation (never pastes).
+//! start → capture target (≤ 250 ms, worker thread) + create the owner-only
+//! take WAV + start recorder → HUD `Listening`, with a dead-mic watchdog on
+//! the tape; stop → recognize the tape in overlapping ≤ 5 min windows (each
+//! accepted chunk persisted, each candidate checked for mangling) → optional
+//! rewrite with Raw fallback → guarded delivery → keep text in memory.
+//!
+//! The tape is never deleted here: delivered, failed, rejected, cancelled
+//! (Escape) and interrupted takes all keep their WAV for Re-Transcribe. Only
+//! the user's confirmed Delete and rolling expiry ([`crate::tape`]) remove
+//! one. Escape cancels delivery, including of a late reply.
 
 use crate::delivery::{self, CaptureContext, Captured, ClaimWatch, Outcome, CAPTURE_DEADLINE};
+use crate::guards::{self, DEAD_MIC_MS};
 use crate::offline;
 use crate::ports::{
-    Clipboard, Desktop, LocalRecognizer, MicError, Recorder, Recording, SecretStore,
+    AlarmSound, Clipboard, Desktop, LocalRecognizer, MicError, Recorder, Recording, SecretStore,
 };
 use crate::speech::{Mode, OpenRouter, SpeechError, REWRITE_TIMEOUT};
-use crate::staging::{DictationState, Staging};
 use crate::surface::{Hud, HudNote};
+use crate::tape::{AcceptedChunk, TakeState, TapeStore};
+use crate::wav;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -24,12 +31,21 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// HUD fix when the secret store cannot be read (never treated as "no key").
 pub const FIX_KEY_UNREADABLE: &str =
     "Cantrip could not read the OpenRouter key. Check the system keyring";
+/// Where every failed take can be recovered.
+pub const RECOVER_HINT: &str = "Re-Transcribe from the take list";
+/// The only cloud provider configured today; Deepgram Nova-3 and ElevenLabs
+/// STT join the chain when their credentials exist (none do yet).
+pub const PROVIDER: &str = "OpenRouter";
 /// HUD fix when OpenRouter returned an error.
-pub const FIX_SERVICE_FAILED: &str = "Speech service failed. Retry from the menu";
+pub const FIX_SERVICE_FAILED: &str =
+    "OpenRouter failed; no fallback provider is available. Re-Transcribe from the take list";
 /// HUD fix when OpenRouter returned no words.
-pub const FIX_NO_WORDS: &str = "No words recognized. Retry from the menu";
-/// HUD after a successful Retry (copied, never pasted).
-pub const RETRY_COPIED: &str = "Copied recovered dictation";
+pub const FIX_NO_WORDS: &str =
+    "OpenRouter returned no words; no fallback provider is available. Re-Transcribe from the take list";
+/// HUD after a successful Re-Transcribe (copied, never pasted).
+pub const RETRY_COPIED: &str = "Copied re-transcribed dictation";
+/// Name shown in the Dead-Mic Alarm when the bound device has no name.
+pub const DEFAULT_MIC_NAME: &str = "default microphone";
 
 /// Mechanisms one dictation controller needs.
 #[derive(Clone)]
@@ -40,7 +56,8 @@ pub struct DictationDeps {
     pub secrets: Arc<dyn SecretStore>,
     pub local: Arc<dyn LocalRecognizer>,
     pub openrouter: OpenRouter,
-    pub staging: Staging,
+    pub tapes: TapeStore,
+    pub alarm: Arc<dyn AlarmSound>,
     /// Called (from any thread) whenever the observable state changes, so the
     /// UI can repaint.
     pub notify: Arc<dyn Fn() + Send + Sync>,
@@ -53,16 +70,20 @@ pub struct TakeConfig {
     pub post_processing: bool,
     pub vocabulary: Vec<String>,
     pub microphone: Option<String>,
+    /// Human name of the bound microphone, for the Dead-Mic Alarm.
+    pub microphone_name: Option<String>,
 }
 
 /// A finished take's record for evidence and logs (no text).
 #[derive(Clone, Debug, PartialEq)]
 pub struct TakeReport {
+    pub take_id: String,
     pub outcome: String,
     pub transcribe_ms: Option<u64>,
     pub rewrite_ms: Option<u64>,
     pub total_ms: u64,
     pub chars: usize,
+    pub chunks: usize,
 }
 
 enum Phase {
@@ -80,6 +101,19 @@ struct Take {
     capture: Option<mpsc::Receiver<CaptureContext>>,
     cancelled: Arc<AtomicBool>,
     started: Instant,
+}
+
+impl Take {
+    fn shadow(&self) -> Take {
+        Take {
+            generation: self.generation,
+            item_id: self.item_id.clone(),
+            cfg: self.cfg.clone(),
+            capture: None,
+            cancelled: self.cancelled.clone(),
+            started: self.started,
+        }
+    }
 }
 
 struct Inner {
@@ -113,6 +147,15 @@ struct Produced {
     note: Option<HudNote>,
     transcribe_ms: Option<u64>,
     rewrite_ms: Option<u64>,
+    chunks: usize,
+}
+
+/// Why recognition produced no text.
+enum Failure {
+    /// Escape arrived while recognizing.
+    Cancelled,
+    /// The Loud-Error banner's text.
+    Loud(String),
 }
 
 fn unix_now() -> u64 {
@@ -126,50 +169,140 @@ fn ms(d: Duration) -> u64 {
     d.as_millis() as u64
 }
 
-/// Transcribe (cloud, or the fail-closed local gate) and optionally rewrite.
-/// `Err` carries the HUD fix; the caller keeps the audio staged.
-fn produce(deps: &DictationDeps, wav: &Path, cfg: &TakeConfig) -> Result<Produced, String> {
-    let local = |deps: &DictationDeps| {
-        offline::recognize_locally(deps.local.as_ref(), wav).map(|text| Produced {
-            text,
-            note: Some(HudNote::OnDevice),
-            transcribe_ms: None,
-            rewrite_ms: None,
-        })
+fn samples_ms(n: usize) -> u64 {
+    n as u64 * 1000 / u64::from(wav::SAMPLE_RATE)
+}
+
+fn ms_samples(ms: u64) -> usize {
+    (ms * u64::from(wav::SAMPLE_RATE) / 1000) as usize
+}
+
+/// The Loud-Error text for a provider failure or rejection with no fallback.
+fn loud(reason: &str) -> String {
+    format!("{PROVIDER} {reason}; no fallback provider is available. {RECOVER_HINT}")
+}
+
+/// Recognize take `id` from its tape: resume after its accepted chunks (or
+/// start over when `fresh`), window by window, persisting each accepted
+/// chunk; then optionally rewrite. `progress(done, total)` reports chunks.
+fn produce(
+    deps: &DictationDeps,
+    id: &str,
+    cfg: &TakeConfig,
+    fresh: bool,
+    cancelled: &dyn Fn() -> bool,
+    progress: &dyn Fn(usize, usize),
+) -> Result<Produced, Failure> {
+    let tapes = &deps.tapes;
+    let wav_path = tapes.audio_path(id);
+    let (samples, rate) = match wav::read_pcm16(&wav_path) {
+        Ok(s) => s,
+        Err(_) => {
+            return Err(Failure::Loud(format!(
+                "The recording could not be read. {RECOVER_HINT}"
+            )))
+        }
     };
+    if rate != wav::SAMPLE_RATE {
+        return Err(Failure::Loud(format!(
+            "The recording is not 16 kHz audio. {RECOVER_HINT}"
+        )));
+    }
+    let total_ms = samples_ms(samples.len());
+    if total_ms == 0 {
+        return Err(Failure::Loud(format!(
+            "No audio reached the tape. Check the microphone, then {}",
+            RECOVER_HINT.to_lowercase()
+        )));
+    }
     let key = match deps.secrets.get_key() {
-        Err(_) => return Err(FIX_KEY_UNREADABLE.to_string()),
-        Ok(None) => return local(deps),
+        Err(_) => return Err(Failure::Loud(FIX_KEY_UNREADABLE.to_string())),
+        Ok(None) => return local_gate(deps, &wav_path),
         Ok(Some(k)) => k,
     };
-    let t0 = Instant::now();
-    let transcript = match deps
-        .openrouter
-        .transcribe(&key, wav, &cfg.vocabulary, false)
-    {
-        Ok(t) => t,
-        // No connection could be made: nothing was sent; the local gate decides.
-        Err(SpeechError::Offline(_)) => return local(deps),
-        Err(SpeechError::Empty) => return Err(FIX_NO_WORDS.to_string()),
-        Err(_) => return Err(FIX_SERVICE_FAILED.to_string()),
+    let mut chunks: Vec<AcceptedChunk> = if fresh {
+        Vec::new()
+    } else {
+        tapes.get(id).map(|t| t.chunks).unwrap_or_default()
     };
+    if fresh {
+        let _ = tapes.update(id, |t| t.chunks.clear());
+    }
+    let total = guards::window_count(total_ms);
+    let t0 = Instant::now();
+    loop {
+        let stitched = chunks.last().map(|c| c.end_ms).unwrap_or(0);
+        let Some((start, end)) = guards::next_window(stitched, chunks.len(), total_ms) else {
+            break;
+        };
+        if cancelled() {
+            return Err(Failure::Cancelled);
+        }
+        progress(chunks.len(), total);
+        let slice = &samples[ms_samples(start)..ms_samples(end).min(samples.len())];
+        let active = guards::active_speech_ms(slice, rate);
+        let text = if total > 1 && active == 0 {
+            // A silent window of a long take: nothing to recognize.
+            String::new()
+        } else {
+            let bytes = wav::encode_pcm16(slice, rate);
+            match deps
+                .openrouter
+                .transcribe_bytes(&key, &bytes, &cfg.vocabulary, false)
+            {
+                // No connection could be made: nothing was sent. A one-window
+                // take goes to the fail-closed local gate, as before.
+                Err(SpeechError::Offline(_)) if total == 1 => return local_gate(deps, &wav_path),
+                Err(SpeechError::Offline(_)) => {
+                    return Err(Failure::Loud(format!(
+                        "No connection to {PROVIDER}; accepted chunks are kept. {RECOVER_HINT}"
+                    )))
+                }
+                Err(SpeechError::Empty) => return Err(Failure::Loud(FIX_NO_WORDS.to_string())),
+                Err(_) => return Err(Failure::Loud(FIX_SERVICE_FAILED.to_string())),
+                Ok(t) => match guards::check_transcript(&t.text, active) {
+                    Ok(()) => t.text.trim().to_string(),
+                    Err(guards::Rejection::Empty) => {
+                        return Err(Failure::Loud(FIX_NO_WORDS.to_string()))
+                    }
+                    Err(r) => {
+                        return Err(Failure::Loud(loud(&format!("was rejected: {}", r.text()))))
+                    }
+                },
+            }
+        };
+        if cancelled() {
+            return Err(Failure::Cancelled);
+        }
+        let chunk = AcceptedChunk {
+            start_ms: start,
+            end_ms: end,
+            text,
+        };
+        let _ = tapes.update(id, |t| t.chunks.push(chunk.clone()));
+        chunks.push(chunk);
+        progress(chunks.len(), total);
+    }
+    let texts: Vec<&str> = chunks.iter().map(|c| c.text.as_str()).collect();
+    let transcript = guards::stitch(&texts, guards::OVERLAP_WORDS);
     let transcribe_ms = Some(ms(t0.elapsed()));
-    if transcript.text.trim().is_empty() {
-        return Err(FIX_NO_WORDS.to_string());
+    if transcript.trim().is_empty() {
+        return Err(Failure::Loud(FIX_NO_WORDS.to_string()));
     }
     if !cfg.post_processing || cfg.mode == Mode::Raw {
         return Ok(Produced {
-            text: transcript.text,
+            text: transcript,
             note: None,
             transcribe_ms,
             rewrite_ms: None,
+            chunks: chunks.len(),
         });
     }
     let t1 = Instant::now();
     let rewritten = deps.openrouter.rewrite(
         &key,
         cfg.mode,
-        &transcript.text,
+        &transcript,
         &cfg.vocabulary,
         REWRITE_TIMEOUT,
     );
@@ -180,14 +313,29 @@ fn produce(deps: &DictationDeps, wav: &Path, cfg: &TakeConfig) -> Result<Produce
             note: None,
             transcribe_ms,
             rewrite_ms,
+            chunks: chunks.len(),
         },
         Err(_) => Produced {
-            text: transcript.text,
+            text: transcript,
             note: Some(HudNote::RawCleanupSkipped),
             transcribe_ms,
             rewrite_ms,
+            chunks: chunks.len(),
         },
     })
+}
+
+/// No key or no connection: the fail-closed on-device gate.
+fn local_gate(deps: &DictationDeps, wav: &Path) -> Result<Produced, Failure> {
+    offline::recognize_locally(deps.local.as_ref(), wav)
+        .map(|text| Produced {
+            text,
+            note: Some(HudNote::OnDevice),
+            transcribe_ms: None,
+            rewrite_ms: None,
+            chunks: 1,
+        })
+        .map_err(Failure::Loud)
 }
 
 impl Dictation {
@@ -215,6 +363,10 @@ impl Dictation {
         (self.deps.notify)();
     }
 
+    pub fn tapes(&self) -> &TapeStore {
+        &self.deps.tapes
+    }
+
     /// True from start until the take's processing finishes or it is cancelled.
     pub fn busy(&self) -> bool {
         !matches!(self.lock().phase, Phase::Idle)
@@ -225,18 +377,18 @@ impl Dictation {
         matches!(self.lock().phase, Phase::Recording(_) | Phase::Starting)
     }
 
-    /// Start a take. Shows `Listening` immediately (before the durable
-    /// staging write, so the HUD never waits on a disk flush); a storage or
-    /// mic failure then shows its notice (`Microphone blocked`, the device
-    /// error) and leaves nothing staged.
+    /// Start a take. Shows `Listening` immediately (before the durable tape
+    /// write, so the HUD never waits on a disk flush); a storage or mic
+    /// failure then shows its notice (`Microphone blocked`, the device error).
+    /// A take whose microphone never started holds no audio and is removed.
     pub fn start(&self, cfg: TakeConfig) {
         let started_unix = unix_now();
-        let (generation, item_id) = {
+        let (generation, item_id, cancelled) = {
             let mut g = self.lock();
             if !matches!(g.phase, Phase::Idle) {
                 return;
             }
-            let item_id = Staging::dictation_id(started_unix);
+            let item_id = TapeStore::new_id(started_unix);
             g.generation += 1;
             let generation = g.generation;
             g.phase = Phase::Starting;
@@ -247,15 +399,16 @@ impl Dictation {
             std::thread::spawn(move || {
                 let _ = tx.send(delivery::capture_with_deadline(desktop, CAPTURE_DEADLINE));
             });
+            let cancelled = Arc::new(AtomicBool::new(false));
             g.take = Some(Take {
                 generation,
                 item_id: item_id.clone(),
                 cfg: cfg.clone(),
                 capture: Some(rx),
-                cancelled: Arc::new(AtomicBool::new(false)),
+                cancelled: cancelled.clone(),
                 started: Instant::now(),
             });
-            (generation, item_id)
+            (generation, item_id, cancelled)
         };
         self.notify();
         let still_ours = |g: &Inner| {
@@ -264,10 +417,13 @@ impl Dictation {
                     .as_ref()
                     .is_some_and(|t| !t.cancelled.load(Ordering::SeqCst))
         };
-        let wav = match self.deps.staging.create_dictation(&item_id, started_unix) {
-            Ok((_, wav)) => wav,
+        let wav = match self
+            .deps
+            .tapes
+            .create(&item_id, started_unix, cfg.microphone_name.clone())
+        {
+            Ok(wav) => wav,
             Err(_) => {
-                let _ = self.deps.staging.delete_dictation(&item_id);
                 let mut g = self.lock();
                 if still_ours(&g) {
                     g.phase = Phase::Idle;
@@ -283,8 +439,8 @@ impl Dictation {
             }
         };
         if !still_ours(&self.lock()) {
-            // Cancelled while the item was being written.
-            let _ = self.deps.staging.delete_dictation(&item_id);
+            // Cancelled while the take was being created: nothing recorded.
+            let _ = self.deps.tapes.discard_empty(&item_id);
             return;
         }
         let started = self.deps.recorder.start(cfg.microphone.as_deref(), &wav);
@@ -293,14 +449,14 @@ impl Dictation {
         match started {
             Ok(rec) if still_ours => g.phase = Phase::Recording(rec),
             Ok(rec) => {
-                // Cancelled while the recorder was starting.
+                // Cancelled while the recorder was starting: keep any audio.
                 drop(g);
-                rec.cancel();
-                let _ = self.deps.staging.delete_dictation(&item_id);
+                let _ = rec.stop();
+                self.finish_cancelled(&item_id);
                 return;
             }
             Err(e) => {
-                let _ = self.deps.staging.delete_dictation(&item_id);
+                let _ = self.deps.tapes.discard_empty(&item_id);
                 if still_ours {
                     g.phase = Phase::Idle;
                     g.take = None;
@@ -310,10 +466,78 @@ impl Dictation {
                     };
                     g.set_hud(hud, ClaimWatch::new(None));
                 }
+                drop(g);
+                self.notify();
+                return;
             }
         }
         drop(g);
+        self.spawn_watchdog(generation, item_id, cfg, cancelled, wav);
         self.notify();
+    }
+
+    /// Dead-Mic watchdog: while the take records, read the tape. Flat audio
+    /// (digital silence) or no new audio at all for 1.5 s raises the alarm
+    /// (sound, crimson HUD naming the device) and marks the take; signal
+    /// coming back returns the HUD to `Listening`.
+    fn spawn_watchdog(
+        &self,
+        generation: u64,
+        id: String,
+        cfg: TakeConfig,
+        cancelled: Arc<AtomicBool>,
+        wav: std::path::PathBuf,
+    ) {
+        let inner = self.inner.clone();
+        let deps = self.deps.clone();
+        std::thread::spawn(move || {
+            let mut watch = DeadMicWatch::new(Instant::now());
+            let mut alarmed = false;
+            loop {
+                std::thread::sleep(Duration::from_millis(100));
+                {
+                    let g = lock(&inner);
+                    let live = g.generation == generation
+                        && matches!(g.phase, Phase::Recording(_))
+                        && !cancelled.load(Ordering::SeqCst);
+                    if !live {
+                        return;
+                    }
+                }
+                let dead = watch.observe(&wav, Instant::now());
+                if dead == alarmed {
+                    continue;
+                }
+                alarmed = dead;
+                let hud = if dead {
+                    let device = cfg
+                        .microphone_name
+                        .clone()
+                        .or_else(|| deps.recorder.default_device_name())
+                        .unwrap_or_else(|| DEFAULT_MIC_NAME.to_string());
+                    let _ = deps.tapes.update(&id, |t| {
+                        t.incident = true;
+                        if t.microphone.is_none() {
+                            t.microphone = Some(device.clone());
+                        }
+                    });
+                    Hud::DeadMic { device }
+                } else {
+                    Hud::Listening
+                };
+                {
+                    let mut g = lock(&inner);
+                    if g.generation != generation || !matches!(g.phase, Phase::Recording(_)) {
+                        return;
+                    }
+                    g.set_hud(hud, ClaimWatch::new(None));
+                }
+                (deps.notify)();
+                if dead {
+                    deps.alarm.sound();
+                }
+            }
+        });
     }
 
     /// Stop recording and process on a worker thread.
@@ -326,20 +550,11 @@ impl Dictation {
             let Phase::Recording(rec) = std::mem::replace(&mut g.phase, Phase::Processing) else {
                 unreachable!()
             };
-            let Some(mut take) = g.take.take() else {
+            let Some(take) = g.take.take() else {
                 g.phase = Phase::Idle;
                 return;
             };
-            let capture = take.capture.take();
-            g.take = Some(Take {
-                generation: take.generation,
-                item_id: take.item_id.clone(),
-                cfg: take.cfg.clone(),
-                capture: None,
-                cancelled: take.cancelled.clone(),
-                started: take.started,
-            });
-            take.capture = capture;
+            g.take = Some(take.shadow());
             g.set_hud(Hud::Transcribing, ClaimWatch::new(None));
             (rec, take)
         };
@@ -349,9 +564,11 @@ impl Dictation {
         std::thread::spawn(move || process(deps, inner, rec, take));
     }
 
-    /// Escape: discard the active take at once; hide the HUD; delete audio.
+    /// Escape: cancel delivery of the active take at once and hide the HUD.
+    /// The recording is finalized and kept on the tape (`Cancelled`), ready
+    /// for Re-Transcribe; a late reply is never delivered.
     pub fn cancel(&self) {
-        let (rec, item_id) = {
+        let (rec, item_id, processing) = {
             let mut g = self.lock();
             let Some(take) = g.take.take() else {
                 return;
@@ -360,20 +577,29 @@ impl Dictation {
                 return;
             }
             take.cancelled.store(true, Ordering::SeqCst);
-            let rec = match std::mem::replace(&mut g.phase, Phase::Idle) {
+            let phase = std::mem::replace(&mut g.phase, Phase::Idle);
+            let processing = matches!(phase, Phase::Processing);
+            let rec = match phase {
                 Phase::Recording(r) => Some(r),
                 _ => None,
             };
             g.set_hud(Hud::Hidden, ClaimWatch::new(None));
-            (rec, take.item_id)
+            (rec, take.item_id, processing)
         };
-        // Hide the HUD at once; stopping the mic and the durable delete follow.
+        // Hide the HUD at once; finalizing the tape follows.
         self.notify();
         if let Some(r) = rec {
-            r.cancel();
+            let _ = r.stop();
         }
-        let _ = self.deps.staging.delete_dictation(&item_id);
+        if !processing {
+            self.finish_cancelled(&item_id);
+        }
+        // A processing worker records `Cancelled` itself when it notices.
         self.notify();
+    }
+
+    fn finish_cancelled(&self, id: &str) {
+        mark_cancelled(&self.deps.tapes, id);
     }
 
     /// Current HUD state, with the clipboard claim re-checked (sticky drop)
@@ -392,6 +618,16 @@ impl Dictation {
             }
         }
         g.hud.clone()
+    }
+
+    /// The user saw the Loud-Error banner (opened the take list): hide it.
+    pub fn acknowledge_alarm(&self) {
+        let mut g = self.lock();
+        if matches!(g.phase, Phase::Idle) && g.hud.is_alarm() {
+            g.set_hud(Hud::Hidden, ClaimWatch::new(None));
+        }
+        drop(g);
+        self.notify();
     }
 
     /// Live input level while recording.
@@ -415,34 +651,55 @@ impl Dictation {
         self.deps.clipboard.write_text(&text, true).is_ok()
     }
 
-    /// Retry a staged dictation: transcribe (+ rewrite per `cfg`), then copy
-    /// only; on success delete its audio.
-    pub fn retry(&self, id: &str, cfg: TakeConfig) {
+    /// Re-Transcribe any retained take with audio: resume an unfinished
+    /// transcript at its first unfinished chunk, or start a new one for a
+    /// delivered take; then copy only (never paste). The original WAV stays.
+    /// Returns false when busy or the take has no audio.
+    pub fn retranscribe(&self, id: &str, cfg: TakeConfig) -> bool {
+        let Some(take) = self.deps.tapes.get(id) else {
+            return false;
+        };
+        if self.deps.tapes.audio_ms(id) == 0
+            || matches!(take.state, TakeState::Recording | TakeState::Processing)
+        {
+            return false;
+        }
+        let fresh = matches!(take.state, TakeState::Delivered { .. });
         {
             let mut g = self.lock();
-            if !matches!(g.phase, Phase::Idle) || self.deps.staging.dictation(id).is_none() {
-                return;
+            if !matches!(g.phase, Phase::Idle) {
+                return false;
             }
             g.phase = Phase::Processing;
             g.set_hud(Hud::Transcribing, ClaimWatch::new(None));
         }
+        let _ = self.deps.tapes.update(id, |t| {
+            t.state = TakeState::Processing;
+            t.delivered = false;
+        });
         self.notify();
         let deps = self.deps.clone();
         let inner = self.inner.clone();
         let id = id.to_string();
         std::thread::spawn(move || {
-            let wav = deps.staging.dictation_audio(&id);
-            let hud = match produce(&deps, &wav, &cfg) {
+            let progress = progress_reporter(&deps, &inner, None);
+            let hud = match produce(&deps, &id, &cfg, fresh, &|| false, &progress) {
                 Ok(p) => {
                     let outcome = match deps.clipboard.write_text(&p.text, true) {
                         Ok(_) => {
-                            let _ = deps.staging.delete_dictation(&id);
+                            let _ = deps.tapes.update(&id, |t| {
+                                t.state = TakeState::Delivered {
+                                    outcome: "Copied".into(),
+                                };
+                                t.delivered = true;
+                            });
                             Hud::Notice(RETRY_COPIED.into())
                         }
                         Err(_) => {
-                            let _ = deps
-                                .staging
-                                .set_dictation_state(&id, DictationState::NotDelivered);
+                            let _ = deps.tapes.update(&id, |t| {
+                                t.state = TakeState::NotDelivered;
+                                t.incident = true;
+                            });
                             Hud::NotDelivered
                         }
                     };
@@ -452,15 +709,11 @@ impl Dictation {
                         None => outcome,
                     }
                 }
-                Err(fix) => {
-                    let _ = deps.staging.set_dictation_state(
-                        &id,
-                        DictationState::Failed {
-                            reason: fix.clone(),
-                        },
-                    );
+                Err(Failure::Loud(fix)) => {
+                    mark_failed(&deps.tapes, &id, &fix);
                     Hud::NotTranscribed(fix)
                 }
+                Err(Failure::Cancelled) => Hud::Hidden,
             };
             {
                 let mut g = lock(&inner);
@@ -469,12 +722,18 @@ impl Dictation {
             }
             (deps.notify)();
         });
+        true
     }
 
-    /// Confirmed Discard of a staged dictation.
-    pub fn discard(&self, id: &str) {
-        let _ = self.deps.staging.delete_dictation(id);
+    /// The user's confirmed Delete of one take (recording and record).
+    pub fn delete(&self, id: &str) -> std::io::Result<()> {
+        let active = self.lock().take.as_ref().is_some_and(|t| t.item_id == id);
+        if active {
+            return Err(std::io::Error::other("the take is still in progress"));
+        }
+        let r = self.deps.tapes.delete(id);
         self.notify();
+        r
     }
 
     /// Report of the most recent finished take (evidence / CLI).
@@ -499,7 +758,54 @@ fn lock(inner: &Mutex<Inner>) -> std::sync::MutexGuard<'_, Inner> {
     inner.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The worker: finalize audio, produce text, deliver, apply retention.
+fn mark_cancelled(tapes: &TapeStore, id: &str) {
+    let ms = tapes.audio_ms(id);
+    let _ = tapes.update(id, |t| {
+        t.state = TakeState::Cancelled;
+        t.incident = true;
+        t.delivered = false;
+        t.duration_ms = ms;
+    });
+}
+
+fn mark_failed(tapes: &TapeStore, id: &str, reason: &str) {
+    let _ = tapes.update(id, |t| {
+        t.state = TakeState::Failed {
+            reason: reason.to_string(),
+        };
+        t.incident = true;
+        t.delivered = false;
+    });
+}
+
+/// Publish chunk progress as `Transcribing — n of m chunks done` for takes
+/// longer than one window (only while the take is still ours).
+fn progress_reporter<'a>(
+    deps: &'a DictationDeps,
+    inner: &'a Arc<Mutex<Inner>>,
+    generation: Option<u64>,
+) -> impl Fn(usize, usize) + 'a {
+    move |done, total| {
+        if total <= 1 {
+            return;
+        }
+        {
+            let mut g = lock(inner);
+            if generation.is_some_and(|gen| g.generation != gen)
+                || !matches!(g.phase, Phase::Processing)
+            {
+                return;
+            }
+            g.set_hud(
+                Hud::TranscribingChunks { done, total },
+                ClaimWatch::new(None),
+            );
+        }
+        (deps.notify)();
+    }
+}
+
+/// The worker: finalize audio, produce text, deliver, record the outcome.
 fn process(deps: DictationDeps, inner: Arc<Mutex<Inner>>, rec: Box<dyn Recording>, take: Take) {
     let cancelled = || take.cancelled.load(Ordering::SeqCst);
     let ours = |g: &Inner| g.generation == take.generation && !cancelled();
@@ -519,31 +825,20 @@ fn process(deps: DictationDeps, inner: Arc<Mutex<Inner>>, rec: Box<dyn Recording
         drop(g);
         (deps.notify)();
     };
-    let staging = &deps.staging;
-    let wav = match rec.stop() {
-        Ok(p) => p,
-        Err(_) => {
-            if !cancelled() {
-                let _ = staging.set_dictation_state(
-                    &take.item_id,
-                    DictationState::Failed {
-                        reason: "recording failed".into(),
-                    },
-                );
-            }
-            return finish(
-                Hud::NotTranscribed("Recording failed. Retry from the menu".into()),
-                ClaimWatch::new(None),
-                None,
-                None,
-            );
-        }
-    };
+    let tapes = &deps.tapes;
+    let id = take.item_id.as_str();
+    let stopped = rec.stop();
+    let audio_ms = tapes.audio_ms(id);
+    let _ = tapes.update(id, |t| t.duration_ms = audio_ms);
     if cancelled() {
-        let _ = staging.delete_dictation(&take.item_id);
-        return;
+        return mark_cancelled(tapes, id);
     }
-    let _ = staging.set_dictation_state(&take.item_id, DictationState::Processing);
+    if stopped.is_err() && audio_ms == 0 {
+        let fix = format!("Recording failed: no audio reached the tape. {RECOVER_HINT}");
+        mark_failed(tapes, id, &fix);
+        return finish(Hud::NotTranscribed(fix), ClaimWatch::new(None), None, None);
+    }
+    let _ = tapes.update(id, |t| t.state = TakeState::Processing);
     let ctx = take
         .capture
         .as_ref()
@@ -553,21 +848,17 @@ fn process(deps: DictationDeps, inner: Arc<Mutex<Inner>>, rec: Box<dyn Recording
             // Unused: an uncertain take never reaches the gate.
             epoch: 0,
         });
-    let produced = produce(&deps, &wav, &take.cfg);
+    let progress = progress_reporter(&deps, &inner, Some(take.generation));
+    let produced = produce(&deps, id, &take.cfg, true, &cancelled, &progress);
     // A cancelled take is never delivered, even if a response arrived.
     if cancelled() {
-        let _ = staging.delete_dictation(&take.item_id);
-        return;
+        return mark_cancelled(tapes, id);
     }
     let p = match produced {
         Ok(p) => p,
-        Err(fix) => {
-            let _ = staging.set_dictation_state(
-                &take.item_id,
-                DictationState::Failed {
-                    reason: fix.clone(),
-                },
-            );
+        Err(Failure::Cancelled) => return mark_cancelled(tapes, id),
+        Err(Failure::Loud(fix)) => {
+            mark_failed(tapes, id, &fix);
             return finish(Hud::NotTranscribed(fix), ClaimWatch::new(None), None, None);
         }
     };
@@ -577,15 +868,21 @@ fn process(deps: DictationDeps, inner: Arc<Mutex<Inner>>, rec: Box<dyn Recording
         deps.desktop.as_ref(),
         deps.clipboard.as_ref(),
     );
-    match delivered.outcome {
-        // Even the copy failed: keep the audio staged for Retry / Discard.
-        Outcome::Failed => {
-            let _ = staging.set_dictation_state(&take.item_id, DictationState::NotDelivered);
+    let outcome = format!("{:?}", delivered.outcome);
+    let warned = delivered.outcome != Outcome::Confirmed || p.note.is_some();
+    let _ = tapes.update(id, |t| {
+        if delivered.outcome == Outcome::Failed {
+            // Even the copy failed: the take waits for Re-Transcribe.
+            t.state = TakeState::NotDelivered;
+            t.delivered = false;
+        } else {
+            t.state = TakeState::Delivered {
+                outcome: outcome.clone(),
+            };
+            t.delivered = true;
         }
-        _ => {
-            let _ = staging.delete_dictation(&take.item_id);
-        }
-    }
+        t.incident |= warned;
+    });
     // The note (Raw fallback, on-device) is never hidden by a copy-only or
     // unconfirmed outcome, and never hides it: both are shown.
     let hud = match p.note {
@@ -598,11 +895,111 @@ fn process(deps: DictationDeps, inner: Arc<Mutex<Inner>>, rec: Box<dyn Recording
         ClaimWatch::new(None)
     };
     let report = TakeReport {
-        outcome: format!("{:?}", delivered.outcome),
+        take_id: id.to_string(),
+        outcome,
         transcribe_ms: p.transcribe_ms,
         rewrite_ms: p.rewrite_ms,
         total_ms: ms(take.started.elapsed()),
         chars: p.text.chars().count(),
+        chunks: p.chunks,
     };
     finish(hud, claim, Some(report), Some(p.text));
+}
+
+/// Watches a growing tape for flat signal or missing input.
+pub struct DeadMicWatch {
+    last_len: u64,
+    last_growth: Instant,
+}
+
+impl DeadMicWatch {
+    pub fn new(now: Instant) -> Self {
+        DeadMicWatch {
+            last_len: 0,
+            last_growth: now,
+        }
+    }
+
+    /// True when, at `now`, the tape has not grown for [`DEAD_MIC_MS`]
+    /// (callbacks ceased or never came) or its newest 1.5 s are flat.
+    pub fn observe(&mut self, wav: &Path, now: Instant) -> bool {
+        let len = std::fs::metadata(wav).map(|m| m.len()).unwrap_or(0);
+        if len > self.last_len {
+            self.last_len = len;
+            self.last_growth = now;
+        }
+        if now.duration_since(self.last_growth) >= Duration::from_millis(DEAD_MIC_MS) {
+            return true;
+        }
+        tail(wav, DEAD_MIC_MS).is_some_and(|s| guards::is_flat(&s))
+    }
+}
+
+/// The newest `ms` of PCM16 audio in a growing 44-byte-header WAV, or `None`
+/// when less than that has been written.
+fn tail(wav: &Path, ms: u64) -> Option<Vec<i16>> {
+    const HEADER: u64 = 44;
+    let want = ms * u64::from(wav::SAMPLE_RATE) / 1000 * 2;
+    let mut f = File::open(wav).ok()?;
+    let len = f.metadata().ok()?.len();
+    let audio = len.checked_sub(HEADER)? & !1;
+    if audio < want {
+        return None;
+    }
+    f.seek(SeekFrom::Start(HEADER + audio - want)).ok()?;
+    let mut buf = vec![0u8; want as usize];
+    f.read_exact(&mut buf).ok()?;
+    Some(
+        buf.as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| i16::from_le_bytes(*c))
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wav_with(dir: &Path, samples: &[i16]) -> std::path::PathBuf {
+        let p = dir.join("t.wav");
+        std::fs::write(&p, wav::encode_pcm16(samples, 16_000)).unwrap();
+        p
+    }
+
+    #[test]
+    fn dead_mic_fires_on_flat_signal_at_1500_ms() {
+        let dir = tempfile::tempdir().unwrap();
+        let t0 = Instant::now();
+        let mut w = DeadMicWatch::new(t0);
+        // 1.499 s of digital silence: not yet.
+        let p = wav_with(dir.path(), &vec![0; 23_984]);
+        assert!(!w.observe(&p, t0));
+        // 1.5 s of digital silence: alarm.
+        let p = wav_with(dir.path(), &vec![0; 24_000]);
+        assert!(w.observe(&p, t0 + Duration::from_millis(10)));
+        // Signal returns: cleared.
+        let mut s = vec![0; 24_000];
+        s.extend((0..1600).map(|i| ((i as f32 * 0.07).sin() * 8000.0) as i16));
+        let p = wav_with(dir.path(), &s);
+        assert!(!w.observe(&p, t0 + Duration::from_millis(20)));
+    }
+
+    #[test]
+    fn dead_mic_fires_when_callbacks_cease() {
+        let dir = tempfile::tempdir().unwrap();
+        let t0 = Instant::now();
+        let mut w = DeadMicWatch::new(t0);
+        let noise: Vec<i16> = (0..800).map(|i| (i % 50) as i16 * 4 - 100).collect();
+        let p = wav_with(dir.path(), &noise);
+        assert!(!w.observe(&p, t0 + Duration::from_millis(100)));
+        assert!(!w.observe(&p, t0 + Duration::from_millis(1599)));
+        assert!(w.observe(&p, t0 + Duration::from_millis(1600)));
+        // A file that never appears at all also alarms after 1.5 s.
+        let mut w = DeadMicWatch::new(t0);
+        let missing = dir.path().join("none.wav");
+        assert!(!w.observe(&missing, t0 + Duration::from_millis(1499)));
+        assert!(w.observe(&missing, t0 + Duration::from_millis(1500)));
+    }
 }

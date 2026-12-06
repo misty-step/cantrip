@@ -11,6 +11,7 @@ use cantrip_core::shortcut::KeyEvent;
 use cantrip_core::speech::{Mode, OpenRouter};
 use cantrip_core::staging::Staging;
 use cantrip_core::surface::{Hud, RecoveryAction};
+use cantrip_core::tape::{TakeState, TapeStore};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -46,6 +47,7 @@ struct Rig {
     desktop: Arc<FakeDesktop>,
     transport: Arc<FakeTransport>,
     staging: Staging,
+    tapes: TapeStore,
     settings_path: std::path::PathBuf,
     dir: tempfile::TempDir,
 }
@@ -95,6 +97,7 @@ fn rig_with_capture(
 ) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let staging = Staging::open(&dir.path().join("stage")).unwrap();
+    let tapes = TapeStore::open(&dir.path().join("takes")).unwrap();
     let desktop = FakeDesktop::new(target_a());
     let clip = FakeClipboard::new();
     *desktop.clipboard.lock().unwrap() = Some(clip.clone());
@@ -109,7 +112,8 @@ fn rig_with_capture(
             secrets: secrets.clone(),
             local: FakeLocal::new(LocalAvailability::NoOnDeviceEnglish),
             openrouter: openrouter.clone(),
-            staging: staging.clone(),
+            tapes: tapes.clone(),
+            alarm: Arc::new(cantrip_core::ports::SilentAlarm),
             notify: Arc::new(|| {}),
         },
         meeting: MeetingDeps {
@@ -131,6 +135,7 @@ fn rig_with_capture(
         desktop,
         transport,
         staging,
+        tapes,
         settings_path,
         dir,
     }
@@ -158,8 +163,15 @@ fn hold_to_talk_through_the_shortcut_inserts_the_rewrite() {
     idle(&r);
     assert_eq!(r.app.snapshot().hud, Hud::Inserted);
     assert!(r.desktop.field_text().contains("Open Scry and search."));
-    assert!(r.app.snapshot().has_last_dictation);
-    assert!(r.app.snapshot().recovery.is_none());
+    let snap = r.app.snapshot();
+    assert!(snap.has_last_dictation);
+    // The delivered take stays on the tape; the row reaches the take list.
+    let row = snap.recovery.expect("a retained take shows the row");
+    assert_eq!(row.text, "1 dictation take kept");
+    assert_eq!(row.actions, vec![RecoveryAction::TakeList]);
+    assert_eq!(snap.takes.len(), 1);
+    assert_eq!(snap.takes[0].status, "Delivered");
+    assert_eq!(snap.takes[0].duration, "0:01");
 }
 
 #[test]
@@ -198,7 +210,9 @@ fn escape_while_transcribing_discards_the_take() {
     idle(&r);
     std::thread::sleep(Duration::from_millis(600));
     assert_eq!(r.desktop.inserts() + r.desktop.pastes(), 0);
-    assert!(r.app.snapshot().recovery.is_none());
+    let row = r.app.snapshot().recovery.expect("cancelled take kept");
+    assert!(row.text.ends_with(" cancelled"), "{}", row.text);
+    assert_eq!(r.tapes.list()[0].state, TakeState::Cancelled);
     assert_eq!(r.app.snapshot().hud, Hud::Hidden);
     assert!(!r.app.wants_escape());
 }
@@ -221,14 +235,22 @@ fn failed_take_shows_one_recovery_row_and_confirmed_discard_clears_it() {
     assert!(row.text.starts_with("⚠ Dictation ") && row.text.ends_with(" failed"));
     assert_eq!(
         row.actions,
-        vec![RecoveryAction::Retry, RecoveryAction::Discard]
+        vec![
+            RecoveryAction::TakeList,
+            RecoveryAction::Retry,
+            RecoveryAction::Discard
+        ]
     );
+    // The Loud-Error banner persists until the take list is opened.
+    assert!(r.app.snapshot().hud.is_alarm());
+    r.app.send(Command::OpenTakeList);
+    assert_eq!(r.app.snapshot().hud, Hud::Hidden);
     r.app.send(Command::Recovery {
         item_id: row.item_id,
         action: RecoveryAction::Discard,
     });
     assert!(r.app.snapshot().recovery.is_none());
-    assert!(r.staging.recoverable_dictations().is_empty());
+    assert!(r.tapes.list().is_empty());
 }
 
 #[test]
@@ -255,12 +277,21 @@ fn retry_from_the_row_copies_and_clears_the_item() {
         action: RecoveryAction::Retry,
     });
     idle(&r);
-    assert!(r.app.snapshot().recovery.is_none());
+    let row = r.app.snapshot().recovery.unwrap();
+    assert_eq!(row.actions, vec![RecoveryAction::TakeList], "recovered");
     assert_eq!(
         r.desktop.inserts() + r.desktop.pastes(),
         0,
         "Retry never pastes"
     );
+    // Re-Transcribe from the take list works on the delivered take too.
+    let id = r.app.snapshot().takes[0].id.clone();
+    r.app.send(Command::RetranscribeTake(id.clone()));
+    idle(&r);
+    assert_eq!(r.app.snapshot().takes[0].status, "Re-transcribed (copied)");
+    r.app.send(Command::DeleteTake(id));
+    assert!(r.app.snapshot().takes.is_empty());
+    assert!(r.app.snapshot().recovery.is_none());
 }
 
 #[test]
