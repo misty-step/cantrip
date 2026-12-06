@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "repository": "misty-step/cantrip",
+  "intentRange": {
+    "from": "ef318668b1ac4b187b1c3cbb1e45172fe8b09c9b",
+    "to": "26a2b7e4f396040e356883ea4615107d68ffbb5b"
+  },
+  "intentFiles": [
+    "intent/overview.md",
+    "intent/write-ahead-audio-tape.md",
+    "intent/chunked-long-takes.md",
+    "intent/fail-loud-guards.md",
+    "intent/zero-config-safety.md",
+    "DESIGN.md"
+  ],
+  "branch": "reconcile/26a2b7e4",
+  "pullRequest": "https://github.com/misty-step/cantrip/pull/280",
+  "criticNote": "Cold Critic was a fresh same-family (Claude) reviewer over three passes (FAIL, FAIL, PASS_WITH_MINOR_FINDINGS); the cross-family Verifier runs next.",
+  "requirements": [
+    {
+      "id": "intent/write-ahead-audio-tape",
+      "status": "verified",
+      "summary": "Owner-only takes/<id>.wav written before recognition; delivered, failed, cancelled (Escape), interrupted (SIGKILL) takes kept; take list + CLI Re-Transcribe from the original WAV; explicit confirmed Delete; >=30-day rolling expiry rules.",
+      "verifiedSha": "bcd157e00f69e98c84646fff5f00ab7541cd1c31",
+      "verifiedAt": "2026-12-06T17:51:45Z",
+      "criticVerdict": "PASS_WITH_MINOR_FINDINGS",
+      "localPath": "chief-evidence/media/cantrip-tape-walkthrough-desktop.mp4",
+      "mediaType": "video/mp4"
+    },
+    {
+      "id": "intent/chunked-long-takes",
+      "status": "verified",
+      "summary": "11-minute tape: windows [0,300) [295,595) [590,660) s, each request <=5 min; accepted chunks persisted; failure keeps them; Re-Transcribe resumes at the first unfinished window; overlap stitched once.",
+      "verifiedSha": "bcd157e00f69e98c84646fff5f00ab7541cd1c31",
+      "verifiedAt": "2026-12-06T17:51:45Z",
+      "criticVerdict": "PASS_WITH_MINOR_FINDINGS",
+      "localPath": "chief-evidence/media/evidence-card/long-take-walkthrough.txt",
+      "mediaType": "text/plain"
+    },
+    {
+      "id": "intent/fail-loud-guards",
+      "status": "partial",
+      "summary": "Dead-Mic Alarm at 1.5 s of flat/missing input (sound, crimson HUD naming the device, assertive a11y live region); mangle detection (empty, repetition loop, >30 s speech <5 words); persistent crimson Loud-Error banner until the take list opens.",
+      "verifiedSha": "bcd157e00f69e98c84646fff5f00ab7541cd1c31",
+      "verifiedAt": "2026-12-06T17:51:45Z",
+      "criticVerdict": "PASS_WITH_MINOR_FINDINGS",
+      "localPath": "chief-evidence/media/desktop-tape-2-dead-mic.png",
+      "mediaType": "image/png",
+      "notCovered": [
+        "Deepgram Nova-3 and ElevenLabs STT fallback providers (no credentials; Settings has no place for their keys)",
+        "streaming provisional-word ribbon (no streaming recognizer configured)"
+      ]
+    },
+    {
+      "id": "intent/zero-config-safety",
+      "status": "verified",
+      "summary": "Tape, retention, alarm, chunking, mangle detection apply to every take; no setting, env var or opt-in switches them; no provider still keeps the recording ready for Re-Transcribe.",
+      "verifiedSha": "bcd157e00f69e98c84646fff5f00ab7541cd1c31",
+      "verifiedAt": "2026-12-06T17:51:45Z",
+      "criticVerdict": "PASS_WITH_MINOR_FINDINGS",
+      "localPath": "chief-evidence/media/desktop-tape-3-loud-error-8s.png",
+      "mediaType": "image/png"
+    },
+    {
+      "id": "DESIGN.md#visual-design",
+      "status": "verified",
+      "summary": "Crimson #C81E1E/white (light) and #FF3B30/near-black (dark) alarm palette, contrast-tested; take list rows with time, duration, status, Re-Transcribe and separate confirmed Delete.",
+      "verifiedSha": "bcd157e00f69e98c84646fff5f00ab7541cd1c31",
+      "verifiedAt": "2026-12-06T17:51:45Z",
+      "criticVerdict": "PASS_WITH_MINOR_FINDINGS",
+      "localPath": "chief-evidence/media/gallery-hud-dark.png",
+      "mediaType": "image/png"
+    },
+    {
+      "id": "DESIGN.md#upstream-providers",
+      "status": "partial",
+      "summary": "Cloud STT receives only the current take's chunk (<=5 min window); rewrite uses OpenRouter with provider.data_collection deny.",
+      "verifiedSha": "bcd157e00f69e98c84646fff5f00ab7541cd1c31",
+      "verifiedAt": "2026-12-06T17:51:45Z",
+      "criticVerdict": "PASS_WITH_MINOR_FINDINGS",
+      "localPath": "chief-evidence/media/evidence-card/long-take-walkthrough.txt",
+      "mediaType": "text/plain",
+      "notCovered": [
+        "only OpenRouter is configured as a cloud STT provider"
+      ]
+    },
+    {
+      "id": "specs/cantrip_tape.qnt",
+      "status": "verified",
+      "summary": "Quint typecheck, 9/9 tests and 10,000-trace inv_safety simulation pass.",
+      "verifiedSha": "bcd157e00f69e98c84646fff5f00ab7541cd1c31",
+      "verifiedAt": "2026-12-06T17:51:45Z",
+      "criticVerdict": "PASS_WITH_MINOR_FINDINGS",
+      "localPath": "chief-evidence/media/evidence-card/quint.txt",
+      "mediaType": "text/plain"
+    },
+    {
+      "id": "observability/site",
+      "status": "verified",
+      "summary": "site/wrangler.jsonc observability.enabled=true; /api/health returns 200 JSON {status ok, environment, release SHA}; browser Sentry captures error, unhandledrejection and securitypolicyviolation; Sentry project mapped in supercortex DEFAULT_PROJECT_MAP (cantrip).",
+      "verifiedSha": "bcd157e00f69e98c84646fff5f00ab7541cd1c31",
+      "verifiedAt": "2026-12-06T17:51:45Z",
+      "criticVerdict": "PASS_WITH_MINOR_FINDINGS",
+      "localPath": "chief-evidence/media/site-walkthrough-desktop.webm",
+      "mediaType": "video/webm",
+      "notCovered": [
+        "production deploy and verify-live-url gate run post-merge from a credentialed environment"
+      ]
+    }
+  ]
+}
