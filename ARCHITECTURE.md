@@ -234,8 +234,11 @@ safety](intent/zero-config-safety.md), as modelled in
   live, and the shortcut starting a take cancels a running one (nothing is
   copied; the take returns to its earlier state, keeping chunks accepted so
   far). The decision to copy is made under the controller lock, so a copy
-  can never land inside a live take's delivery. It does not grab Escape. One
-  at a time; its take cannot be deleted meanwhile.
+  can never land inside a live take's delivery. It does not grab Escape, so
+  starting a take is its only cancel. One at a time; its take cannot be
+  deleted meanwhile. The clipboard write happens under that lock (on
+  Wayland `wl-copy` takes ~30 ms), which can delay a shortcut press landing
+  at that instant.
 - **Mangle detection.** A candidate is rejected when it has no words, a
   repetition loop (one word 8× or a 2–8 word phrase 4× in a row), or fewer
   than 5 words for more than 30 s of active speech (30 ms frames above

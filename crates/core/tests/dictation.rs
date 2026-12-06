@@ -762,6 +762,11 @@ fn starting_a_take_cancels_a_retranscribe_without_copying() {
         before,
         "earlier state back"
     );
+    assert_eq!(
+        r.tapes.get(&id).unwrap().chunks.len(),
+        1,
+        "delivered transcript intact"
+    );
     // No Re-Transcribe starts while a take is live.
     assert!(!r.d.retranscribe(&id, cfg(Mode::Raw, true)));
     r.d.cancel();
