@@ -92,3 +92,18 @@ pub fn event_loop_tweaks(options: &mut eframe::NativeOptions) {
         options.glow_options.vsync = false;
     }
 }
+
+/// Normalize imported recordings in private scratch space for the tape reader.
+pub fn convert_wav(
+    source: &std::path::Path,
+    destination: &std::path::Path,
+) -> std::io::Result<std::process::ExitStatus> {
+    std::process::Command::new("ffmpeg")
+        .args(["-nostdin", "-loglevel", "error", "-y", "-i"])
+        .arg(source)
+        .args(["-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"])
+        .arg(destination)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+}

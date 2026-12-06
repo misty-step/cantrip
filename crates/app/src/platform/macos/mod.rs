@@ -85,3 +85,17 @@ pub fn platform(requests: Sender<UiRequest>) -> anyhow::Result<(Platform, Option
 pub(crate) fn ns(s: &str) -> objc2::rc::Retained<objc2_foundation::NSString> {
     objc2_foundation::NSString::from_str(s)
 }
+
+/// Normalize imported recordings in private scratch space for the tape reader.
+pub fn convert_wav(
+    source: &std::path::Path,
+    destination: &std::path::Path,
+) -> std::io::Result<std::process::ExitStatus> {
+    std::process::Command::new("/usr/bin/afconvert")
+        .args(["-f", "WAVE", "-d", "LEI16@16000", "-c", "1"])
+        .arg(source)
+        .arg(destination)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+}

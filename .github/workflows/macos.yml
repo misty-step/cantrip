@@ -36,6 +36,6 @@ jobs:
         run: rustup install
       - name: Build, lint and test natively
         run: |
-          cargo build --locked --workspace
+          cargo build --release --locked --workspace
           cargo clippy --locked --workspace --all-targets -- -D warnings
           cargo test --locked --workspace

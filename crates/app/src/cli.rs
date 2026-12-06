@@ -42,7 +42,8 @@ fn settings() -> anyhow::Result<cantrip_core::settings::Settings> {
 }
 pub fn doctor() -> anyhow::Result<()> {
     let s = settings()?;
-    let d = Dictation::new(platform::recovery_deps(Staging::open_default()?));
+    let scratch = tempfile::tempdir()?;
+    let d = Dictation::new(platform::recovery_deps(Staging::open(scratch.path())?));
     let report = d.probe(&s);
     let router = report
         .backends
@@ -62,10 +63,10 @@ pub fn doctor() -> anyhow::Result<()> {
 pub fn takes(args: &[String]) -> anyhow::Result<()> {
     use cantrip_core::{speech::Provider, staging::DictationState};
     let args: Vec<_> = args.iter().map(String::as_str).collect();
-    let staging = Staging::open_default()?;
     const USAGE: &str = "usage: cantrip takes list | retranscribe <id-or-path> [--provider auto|deepgram|elevenlabs|openrouter] [--no-post-process] | delete <id>";
     match args.as_slice() {
         ["list"] => {
+            let staging = Staging::open_default()?;
             for item in staging.list_takes() {
                 let seconds = staging.duration_secs(&item.id);
                 println!(
@@ -77,7 +78,7 @@ pub fn takes(args: &[String]) -> anyhow::Result<()> {
                 );
             }
         }
-        ["delete", id] => staging.delete_take(id)?,
+        ["delete", id] => Staging::open_default()?.delete_take(id)?,
         ["retranscribe", source, flags @ ..] => {
             let mut s = settings()?;
             let mut provider = None;
@@ -112,28 +113,12 @@ pub fn takes(args: &[String]) -> anyhow::Result<()> {
                 if cantrip_core::chunker::Tape::open(Path::new(source)).is_ok() {
                     std::fs::copy(source, &path)?;
                 } else {
-                    let result = std::process::Command::new("ffmpeg")
-                        .args([
-                            "-nostdin",
-                            "-loglevel",
-                            "error",
-                            "-y",
-                            "-i",
-                            source,
-                            "-ac",
-                            "1",
-                            "-ar",
-                            "16000",
-                            "-c:a",
-                            "pcm_s16le",
-                        ])
-                        .arg(&path)
-                        .output()?;
-                    anyhow::ensure!(result.status.success(), "Could not decode WAV");
+                    let result = platform::convert_wav(Path::new(source), &path)?;
+                    anyhow::ensure!(result.success(), "Could not decode WAV");
                 }
                 (tmp, id)
             } else {
-                (staging, source.to_string())
+                (Staging::open_default()?, source.to_string())
             };
             let dictation = Dictation::new(platform::recovery_deps(staging.clone()));
             dictation.retranscribe_configured(&id, s, provider, Box::new(std::io::stdout()))?;

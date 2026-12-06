@@ -224,8 +224,8 @@ pub fn sound_alarm() {
 }
 
 #[cfg(target_os = "linux")]
-pub use linux::recovery_deps;
+pub use linux::{convert_wav, recovery_deps};
 #[cfg(target_os = "macos")]
-pub use macos::recovery_deps;
+pub use macos::{convert_wav, recovery_deps};
 
 pub mod parakeet;
