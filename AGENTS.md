@@ -39,6 +39,11 @@ Design principles (UX/DX/AX) live in [mistystack design](https://github.com/mist
   deletes of existing files, no write-opens of existing files. Disjointness
   from staging is judged by filesystem identity. Staging is deleted only after
   a complete note is verified and flushed.
+- **Write-ahead tape.** Dictation audio goes to an owner-only
+  `takes/<id>.wav` before recognition and is never deleted by Cantrip except
+  by the user's confirmed Delete or rolling expiry (delivered, ≥ 30 days, and
+  unprotected or acknowledged). Escape, failures, rejections and crashes keep
+  it. Safety behaviour has no setting, environment variable or opt-in.
 - **Privacy.** Logs hold outcomes, durations, counts, model names and error
   classes, never transcript text, audio, clipboard or field contents, or note
   file names. Keys live only in the OS secret store.

@@ -51,10 +51,15 @@ crates/core/src            (no cfg(target_os) except default data paths)
   offline.rs      the fail-closed no-key / no-network gate
   delivery.rs     capture with deadline, the gate, tier 1 / tier 2, edit-delta
                   confirmation, clipboard snapshot/restore, sticky claim
-  dictation.rs    one take press → outcome, retention, Retry / Discard
+  dictation.rs    one take press → outcome on the tape: dead-mic watchdog,
+                  chunked recognition, Re-Transcribe, Delete
+  tape.rs         the write-ahead tape: owner-only takes/<id>.wav + sidecar,
+                  states, accepted chunks, retention / rolling expiry
+  guards.rs       dead-mic flatness, mangle detection, 5 min windows with 5 s
+                  overlap, overlap stitching (thresholds = specs/cantrip_tape.qnt)
   meeting/        parts (split at silences, ≤5 min), transcript merge, note
                   rendering, crash-safe store, archive invariants 1–4, process
-  staging.rs      owner-only durable private storage, dictation items
+  staging.rs      owner-only durable private storage (meetings)
   surface.rs      the closed control surface and every HUD text
   settings.rs     the six Settings values + Mode + Post-Processing
   app.rs          AppCore: commands in, UiSnapshot out (implements Control)
@@ -160,16 +165,84 @@ renders a `UiSnapshot` and emits `Command`s. `cfg(target_os)` appears only in
 - Settings: `~/.config/cantrip/v2/settings.json` (Linux),
   `~/Library/Application Support/Cantrip/v2/settings.json` (macOS).
 - Staging (owner-only `0700`, durable, never a temp dir):
-  `~/.local/share/cantrip/v2/` / `~/Library/Application Support/Cantrip/v2/`.
-  v1 data is never read, moved or deleted.
+  `~/.local/share/cantrip/v2/` / `~/Library/Application Support/Cantrip/v2/`
+  (meetings). v1 data is never read, moved or deleted.
+- Takes (the write-ahead tape, owner-only `0700` dir, `0600` files):
+  `${XDG_DATA_HOME:-~/.local/share}/cantrip/takes/<id>.wav` /
+  `~/Library/Application Support/Cantrip/takes/<id>.wav`, each with a
+  `<id>.json` sidecar (state, duration, incident / acknowledged / delivered,
+  microphone name, accepted chunks with their tape intervals and text).
 - The OpenRouter key lives only in the OS secret store.
 - Test hooks (not settings): `CANTRIP_OPENROUTER_BASE` (loopback stub),
-  `CANTRIP_STAGING` and `--key-env` (`cantrip e2e` only, including
-  `cantrip e2e meeting-retry`). The archive's directory flushes, `O_TMPFILE`
+  `CANTRIP_STAGING`, `CANTRIP_TAKES` and `--key-env` (`cantrip e2e` and
+  `cantrip takes` only, including `cantrip e2e meeting-retry`). None of them
+  switches a safety behaviour. The archive's directory flushes, `O_TMPFILE`
   open and note write go through `meeting::archive::ArchiveFs`, so tests
   inject `EIO`, an `EOPNOTSUPP` filesystem and a slow write; the compiled
   binary is fault-injected with `scripts/e2e/fsync_fault.c` and
   `scripts/e2e/slow_write.c` (`LD_PRELOAD`).
+
+## Write-ahead tape
+
+Implements [write-ahead audio tape](intent/write-ahead-audio-tape.md),
+[chunked long takes](intent/chunked-long-takes.md), [fail-loud
+guards](intent/fail-loud-guards.md) and [zero-config
+safety](intent/zero-config-safety.md), as modelled in
+`specs/cantrip_tape.qnt`.
+
+- **Tape first.** `TapeStore::create` makes the owner-only WAV and a
+  `Recording` sidecar before the recorder opens it; `pw-record` writes into it
+  continuously. Stop, Escape (`Cancelled`), a failure or rejection (`Failed`),
+  `Not delivered`, a crash (`Interrupted` at the next launch, duration read
+  from the file) and a delivery (`Delivered`) all keep it. The only removals
+  are `TapeStore::delete` (the take list's confirmed Delete…, `cantrip takes
+  delete <id> --yes`) and `TapeStore::expire` at launch. A take whose
+  microphone never started holds no audio and is removed.
+- **Retention.** Expiry needs `Delivered`, ≥ 30 days since start, and either
+  no incident and ≤ 30 s of audio, or the user's acknowledgement (`cantrip
+  takes ack <id>`). Incidents: any failure, rejection, Dead-Mic Alarm,
+  cancellation, interruption, or a delivery that was not a confirmed insert
+  (copy-only, unconfirmed, Raw fallback, on-device).
+- **Crash.** `pw-record` runs with `PR_SET_PDEATHSIG(SIGINT)`: if Cantrip
+  dies, the recorder finalizes the WAV and exits instead of keeping the
+  microphone open.
+- **Chunks.** Recognition reads the tape in windows of ≤ 5 min; each later
+  window starts 5 s before the previous one ended. A silent window of a
+  multi-window take is accepted without a request. Each accepted chunk is
+  written to the sidecar at once; a failure keeps them, and Re-Transcribe of
+  an unfinished take resumes at the first unfinished window (a delivered take
+  starts a new transcript). Chunk texts are stitched by dropping, from each
+  next chunk, the longest run of ≤ 25 normalized words that ends the text so
+  far and starts that chunk. The HUD shows `Transcribing — n of m chunks done`.
+- **Mangle detection.** A candidate is rejected when it has no words, a
+  repetition loop (one word 8× or a 2–8 word phrase 4× in a row), or fewer
+  than 5 words for more than 30 s of active speech (30 ms frames above
+  -36 dBFS in runs ≥ 90 ms).
+- **Providers.** OpenRouter is the only provider with a credential, so a
+  failure or rejection exhausts the chain at once: the persistent Loud-Error
+  banner (`Not transcribed. OpenRouter … no fallback provider is available.
+  Re-Transcribe from the take list`) stays until the take list is opened.
+  **Not implemented:** Deepgram Nova-3 and ElevenLabs STT (no credentials in
+  this repository's environment, and Settings has no place for their keys).
+- **Dead-Mic Alarm.** A watchdog thread reads the growing tape every 100 ms:
+  no growth for 1.5 s (callbacks ceased or never came), or the newest 1.5 s
+  all within ±8 LSB (≈ -72 dBFS, digital silence), raises the alarm: the
+  `AlarmSound` port plays a tone (`pw-play` on Linux, `afplay` Basso on
+  macOS), the HUD turns crimson with `Dead mic — <device>` and its accessible
+  node becomes an assertive live region, and the take is marked. Signal
+  returning clears it. Not verified on macOS, where the AVCapture file may be
+  written less often than every 1.5 s.
+- **Colours.** Alarm fill `#C81E1E` with white text (light), `#FF3B30` with
+  near-black text (dark), contrast-tested.
+- **Not implemented:** the streaming word ribbon (provisional words while
+  speaking) needs a streaming recognizer; none is configured.
+
+The take list is the recovery row's `Takes…`, rendered in place of the
+popover's standing controls (‹ Back returns), so the 7 + 1 + 6 surface is
+unchanged.
+
+Passes 1–8 below predate the tape: where they report Escape deleting the
+staged WAV, Escape now cancels delivery and keeps the take (`Cancelled`).
 
 ## Verification boundaries
 
@@ -316,6 +389,22 @@ keyboard exists) and clicks with a virtual pointer. Only an integer output
 scale of 1 was exercised; Sway ≥ 1.10 (scene graph), Hyprland's and KDE's
 layer shells, and the Sway-specific window rules on a real multi-output
 layout are not run.
+
+**Write-ahead tape, live on X11 + Openbox** (`scripts/e2e/tape_check.py`,
+release binary, PipeWire virtual mic, loopback stub; numbers in the builder
+evidence for the reconcile PR): a healthy take inserted (`✓ Inserted`) and kept
+as a `0600` WAV; the Dead-Mic Alarm on a silent input, marked 1.5–1.6 s after
+the press, crimson pill naming "Cantrip Test Mic", the alarm sound running,
+cleared by speech; Escape keeping a `Cancelled` take; transcription HTTP 500
+giving the crimson banner, still shown 8 s later; the recovery row's `Takes…`
+hiding the banner and listing the takes; Re-Transcribe copying the text;
+`Delete…` asking, then removing only that WAV; SIGKILL mid-take leaving no
+recorder running and an unchanged WAV, `Interrupted` after relaunch and
+recovered by `cantrip takes retranscribe`. An 11-minute tape through
+`cantrip e2e dictate`: windows `[0,300) [295,595) [590,660)` s, the third
+failing once, two chunks kept, Re-Transcribe requesting only the third. The
+popover was clicked by position: this session's AT-SPI registry did not list
+Cantrip's AccessKit tree, so the HUD's accessible text was not read.
 
 **Not verified, Linux.** KDE Plasma and GNOME Wayland sessions were not
 available, so the portal shortcuts on them, and the release matrix per desktop,

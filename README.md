@@ -16,7 +16,8 @@ One shortcut, three modes, one vocabulary list, one API key.
 ## Use
 
 - **Dictate.** Hold `Ctrl+Alt+Space` (`⌃⌥Space` on macOS) to talk and let go,
-  or tap it to start and tap again to stop. Escape discards the take.
+  or tap it to start and tap again to stop. Escape cancels delivery; the
+  recording is kept.
 - **Modes.** `Raw` (exactly what was heard), `Clean` (fixes punctuation,
   fillers, stutters, misheard vocabulary and self-corrections) and `Elevated`
   (crisp prose). Turn **Post-Processing** off and no text reaches a language
@@ -28,8 +29,21 @@ One shortcut, three modes, one vocabulary list, one API key.
   system's audio (`Others`). The note is written under
   `cantrip-meeting/YYYY/MM/` in your Meeting folder, which Cantrip only ever
   adds files to.
-- **Recovery.** A failed or undelivered take keeps its audio until you choose
-  Retry or Discard in the menu.
+- **Write-ahead tape.** Every take records first to an owner-only WAV
+  (`~/.local/share/cantrip/takes/<id>.wav`, macOS
+  `~/Library/Application Support/Cantrip/takes/<id>.wav`) and stays there:
+  delivered, failed, cancelled or interrupted. The menu's take list shows each
+  take's time, duration and status with a one-click **Re-Transcribe**; a
+  separate **Delete…** removes one for good. Delivered takes expire after at
+  least 30 days, unless something went wrong or they are longer than 30 s, in
+  which case they wait for you (`cantrip takes ack <id>`).
+- **Long takes.** Recognition reads the tape in overlapping 5-minute windows;
+  each accepted chunk is saved, and Re-Transcribe resumes at the first
+  unfinished one.
+- **Fail loud.** A silent, muted or disconnected microphone sounds an alarm
+  and turns the HUD crimson within 1.5 s, naming the device. A failed or
+  nonsense transcript (no words, a repetition loop, under five words for 30 s
+  of speech) shows a crimson banner that stays until you open the take list.
 
 Speech goes to OpenRouter (`microsoft/mai-transcribe-2`, `openai/gpt-6-luna`)
 with `provider.data_collection: "deny"`. Without a key or network, Cantrip uses
@@ -59,10 +73,15 @@ notarization for v2 are not done yet.
 ./scripts/check            # fmt, clippy (Linux + macOS type-check), all tests
 DISPLAY=:0 cargo test -p cantrip -- --ignored --test-threads=1   # live desktop tests
 cantrip e2e dictate <wav> --mode clean    # one real take over a recorded clip
+cantrip takes list                        # retained takes (JSON)
+cantrip takes retranscribe <id>           # same as the take list's Re-Transcribe
+cantrip takes delete <id> --yes           # the explicit, confirmed Delete
 ```
 
 The [audio-tape safety model](specs/cantrip_tape.qnt) specifies the capture and
-recovery guarantees in Intent. The Rust app does not yet implement those guarantees.
+recovery guarantees in Intent; `crates/core/src/{tape,guards,dictation}.rs`
+implement them (what is and is not covered:
+[ARCHITECTURE.md › Write-ahead tape](ARCHITECTURE.md#write-ahead-tape)).
 
 ```sh
 npx --yes @informalsystems/quint typecheck specs/cantrip_tape.qnt

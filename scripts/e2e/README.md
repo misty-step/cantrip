@@ -6,9 +6,16 @@ ARCHITECTURE.md › Verification boundaries.
 - `receiver.py NAME LOG`: a GTK3 window with one entry that logs every value
   change (the "receiver A/B" of DESIGN.md's delivery checklist).
 - `openrouter_stub.py PORT SCENARIO LOG`: a loopback OpenRouter stub
-  (`ok`, `llm500`, `llmempty`, `llmlength`, `llmslow`, `stt500`, `sttempty`).
+  (`ok`, `llm500`, `llmempty`, `llmlength`, `llmslow`, `stt500`, `sttempty`,
+  `chunks`, `chunkfail3`: numbered long-take windows, the third failing once).
   It logs each request's non-secret payload fields. Point Cantrip at it with
   `CANTRIP_OPENROUTER_BASE=http://127.0.0.1:PORT/api/v1`.
+- `tape_check.py BINARY OUTDIR`: the write-ahead tape and fail-loud guards on
+  X11 with a virtual "Cantrip Test Mic": a healthy take inserted and kept,
+  the Dead-Mic Alarm (and its clearing), Escape keeping the tape, the
+  persistent Loud-Error banner on STT HTTP 500, the take list's Re-Transcribe
+  and confirmed Delete, and SIGKILL mid-take recovered with `cantrip takes
+  retranscribe`. Screenshots and a JSON report go to OUTDIR.
 - `hud_latency.py N`: presses the real shortcut N times with XTEST. It
   measures press → HUD on-screen and Escape → HUD hidden / audio deleted, and
   checks that a tap keeps listening. Run it against a running `cantrip`.
