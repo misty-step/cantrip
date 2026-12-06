@@ -9,6 +9,7 @@
 use cantrip_core::ports::{AlarmSound, MicError, Recorder, Recording};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -151,6 +152,23 @@ impl PwRecord {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
+        // If Cantrip dies (crash, SIGKILL), the recorder must not keep the
+        // microphone open and keep writing the take's tape: it gets SIGINT,
+        // which finalizes the WAV header and exits.
+        let parent = std::process::id() as libc::pid_t;
+        // SAFETY: only async-signal-safe calls (prctl, getppid, kill, getpid)
+        // run between fork and exec.
+        unsafe {
+            cmd.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGINT as libc::c_ulong) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if libc::getppid() != parent {
+                    libc::kill(libc::getpid(), libc::SIGINT);
+                }
+                Ok(())
+            });
+        }
         let child = cmd.spawn().map_err(|e| {
             MicError::Unavailable(format!(
                 "PipeWire recorder (pw-record) could not start: {}",

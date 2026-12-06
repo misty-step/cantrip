@@ -133,6 +133,12 @@ fn clean_take_rewrites_inserts_and_deletes_audio() {
     assert!(t.delivered && !t.incident, "a clean take may expire later");
     assert_eq!(t.duration_ms, 1000);
     assert_eq!(t.chunks.len(), 1);
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(r.tapes.audio_path(&t.id))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600, "the tape is owner-only");
     let tb = &r.transport.bodies("/audio/transcriptions")[0];
     assert_eq!(tb["keyterms"], serde_json::json!(["Scry"]));
     assert_eq!(tb["provider"]["data_collection"], "deny");

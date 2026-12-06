@@ -259,10 +259,13 @@ fn take_list(ui: &mut Ui, p: &Palette, snap: &UiSnapshot, st: &mut PopoverState)
                         egui::RichText::new(format!("{}  {}", take.time, take.duration))
                             .font(theme::mono(theme::SMALL)),
                     );
-                    ui.label(
-                        egui::RichText::new(&take.status)
-                            .font(theme::sans(theme::SMALL))
-                            .color(p.text_muted),
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(&take.status)
+                                .font(theme::sans(theme::SMALL))
+                                .color(p.text_muted),
+                        )
+                        .truncate(),
                     );
                 })
                 .response

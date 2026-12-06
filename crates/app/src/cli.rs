@@ -446,7 +446,15 @@ impl Recording for FileRecording {
         0.0
     }
     fn stop(self: Box<Self>) -> Result<PathBuf, String> {
-        std::fs::copy(&self.source, &self.dest).map_err(|e| e.to_string())?;
+        // Write into the existing owner-only tape file (`fs::copy` would
+        // copy the source's permissions).
+        let mut src = std::fs::File::open(&self.source).map_err(|e| e.to_string())?;
+        let mut dst = std::fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(&self.dest)
+            .map_err(|e| e.to_string())?;
+        std::io::copy(&mut src, &mut dst).map_err(|e| e.to_string())?;
         Ok(self.dest)
     }
     fn cancel(self: Box<Self>) {

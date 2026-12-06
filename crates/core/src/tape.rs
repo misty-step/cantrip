@@ -61,11 +61,19 @@ impl TakeState {
         match self {
             TakeState::Recording => "Recording".into(),
             TakeState::Processing => "Transcribing".into(),
-            TakeState::Delivered { outcome } => match outcome.as_str() {
-                "Confirmed" => "Delivered".into(),
-                "Copied" => "Re-transcribed (copied)".into(),
-                o => format!("Delivered ({o})"),
-            },
+            TakeState::Delivered { outcome } => {
+                // `outcome` is the delivery outcome's debug name, e.g.
+                // `Confirmed`, `Copied(FocusChanged)`, `Unconfirmed { tier: 1 }`,
+                // or `Copied` after a Re-Transcribe.
+                match outcome.as_str() {
+                    "Confirmed" => "Delivered".into(),
+                    "Copied" => "Re-transcribed (copied)".into(),
+                    o if o.starts_with("Copied") => "Copied".into(),
+                    o if o.contains("tier: 2") => "Posted — unconfirmed".into(),
+                    o if o.starts_with("Unconfirmed") => "Sent — unconfirmed".into(),
+                    _ => "Delivered".into(),
+                }
+            }
             TakeState::Failed { .. } => "Failed".into(),
             TakeState::NotDelivered => "Not delivered".into(),
             TakeState::Interrupted => "Interrupted".into(),
@@ -276,6 +284,12 @@ impl TapeStore {
         durable_replace(&self.sidecar(&take.id), &bytes)
     }
 
+    /// Re-assert owner-only (0600) on the take's WAV, whatever a recorder did.
+    pub fn seal(&self, id: &str) -> io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(self.audio_path(id), fs::Permissions::from_mode(0o600))
+    }
+
     /// Audio milliseconds currently on the take's tape (from the file size,
     /// so an unfinalized header after a crash still counts).
     pub fn audio_ms(&self, id: &str) -> u64 {
@@ -365,6 +379,16 @@ mod tests {
         assert_eq!(mode(s.root()), 0o700);
         assert_eq!(mode(&wav), 0o600);
         assert_eq!(s.get("d1-a").unwrap().state, TakeState::Recording);
+    }
+
+    #[test]
+    fn status_labels_stay_short() {
+        let d = |o: &str| TakeState::Delivered { outcome: o.into() }.label();
+        assert_eq!(d("Confirmed"), "Delivered");
+        assert_eq!(d("Copied(FocusChanged)"), "Copied");
+        assert_eq!(d("Copied"), "Re-transcribed (copied)");
+        assert_eq!(d("Unconfirmed { tier: 1 }"), "Sent — unconfirmed");
+        assert_eq!(d("Unconfirmed { tier: 2 }"), "Posted — unconfirmed");
     }
 
     #[test]

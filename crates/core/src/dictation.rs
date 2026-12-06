@@ -590,6 +590,7 @@ impl Dictation {
         self.notify();
         if let Some(r) = rec {
             let _ = r.stop();
+            let _ = self.deps.tapes.seal(&item_id);
         }
         if !processing {
             self.finish_cancelled(&item_id);
@@ -828,6 +829,7 @@ fn process(deps: DictationDeps, inner: Arc<Mutex<Inner>>, rec: Box<dyn Recording
     let tapes = &deps.tapes;
     let id = take.item_id.as_str();
     let stopped = rec.stop();
+    let _ = tapes.seal(id);
     let audio_ms = tapes.audio_ms(id);
     let _ = tapes.update(id, |t| t.duration_ms = audio_ms);
     if cancelled() {
