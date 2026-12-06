@@ -4,8 +4,9 @@ Cantrip v2 is a desktop tray app for **macOS and Linux** with two jobs: dictate 
 app has focus, and record meetings into Markdown notes. One shortcut, three modes, one vocabulary
 list, one API key. Settings that do not serve those two jobs do not exist.
 
-Status: product intent, updated 2026-11-23 from Slice #42; nothing is built yet. Contracts, UI and
-measurements: [DESIGN.md](DESIGN.md). Architecture is left open ([DESIGN.md › Architecture freedom](DESIGN.md#architecture-freedom)).
+Status: v2 is live in this repository; v2.1 hardens dictation reliability. Runtime coverage and
+remaining platform gaps are recorded in [ARCHITECTURE.md](ARCHITECTURE.md#verification-boundaries).
+Contracts, UI and measurements: [DESIGN.md](DESIGN.md). Architecture is left open ([DESIGN.md › Architecture freedom](DESIGN.md#architecture-freedom)).
 
 ## Release bar
 
@@ -27,6 +28,8 @@ Missing any of the three on any platform or session blocks the release; no known
 fallback or new setting ships. Where an OS cannot support another promise, Cantrip takes the safer
 outcome (copy instead of paste, refuse instead of guess) and says so.
 
+For v2.1, the [dictation reliability checks](DESIGN.md#verification-checklist) also block release.
+
 This bar is identical in [DESIGN.md › Release bar](DESIGN.md#release-bar), tested by its [checklist](DESIGN.md#verification-checklist).
 
 ## Supersession
@@ -42,9 +45,9 @@ disagree this document wins. v2 never deletes or rewrites v1's data.
 | A cloud failure completes on local recognition (ADR 0020) | A cloud error keeps the recording for Retry; it never falls back to local recognition |
 | macOS manual paste only (ADR 0031) | Automatic two-tier delivery on both OSes, always addressed to the captured target; copy-only when focus moved, the target is uncertain or the session cannot address a paste |
 | Automatic keys need uninterrupted verified destination history (ADR 0019) | Target captured at start and verified again immediately before delivery; not uninterrupted history |
-| Every stopped take is retained until confirmed Forget (ADR 0020) | Dictation audio is deleted once its text is delivered or copied; failed, refused, interrupted or `Not delivered` audio is kept until Retry succeeds or the user confirms Discard |
+| Every stopped take is retained until confirmed Forget (ADR 0020) | Every completed dictation is archived locally, regardless of outcome, under rolling retention; unresolved takes are also recoverable |
 | Clipboard contents are never read or restored (AGENTS.md) | Direct insertion never touches the clipboard. An addressed paste snapshots it and restores it only when the edit is confirmed and the clipboard is unchanged since Cantrip wrote its text; otherwise the dictation stays on it unless something else replaces it |
-| Successful transcripts are kept as local history (AGENTS.md) | No history. The last dictation's text is kept in memory until quit |
+| Successful transcripts are kept as local history (AGENTS.md) | Private rolling archive, not a history UI. Copy last dictation uses the latest valid text in memory until quit |
 | Vocabulary aliases, Clean only, never sent to providers (AGENTS.md, ADR 0012) | One flat term list, no aliases; it biases the recognizer and guides the rewrite |
 | Clean uses DeepSeek, chosen on measured fidelity (ADR 0012) | Clean and Elevated use `openai/gpt-6-luna` |
 | v1 architecture: one shared engine (ADR 0031), per-OS presentation stack (ADR 0034), std-thread process model (AGENTS.md) | Not binding. Architecture is the implementer's choice |
@@ -61,7 +64,38 @@ Cantrip's own edit.
 Press the one global shortcut. **Hold** it (≥ ~300 ms) to talk and release to stop, or **tap** it
 to start and tap again to stop; press length tells them apart, with no setting (activation-only
 Wayland sessions: every press is a tap, see [Release bar](#release-bar)). The HUD pill appears
-within 100 ms. Escape cancels and discards the take. After transcription, the text is delivered:
+within 100 ms. Escape cancels immediately below 30 s of recorded audio. At 30 s or more, the HUD
+shows `Press Esc again to discard MM:SS` for 2 s while recording continues; only a second press
+within that window discards the take. If the prompt expires, recording continues and another
+Escape opens a fresh prompt.
+
+**Hear the failure now.** If the chosen mic is unavailable at start or disconnects mid-take, show
+`⚠ Using <active mic> — <chosen mic> unavailable` immediately on fallback; if no mic can open, show
+an error and keep any audio already recorded. Monitor PCM sample flow and RMS level throughout the
+take. After 5 continuous seconds with no samples or below the noise floor, including a mid-take
+stall, show `⚠ No audio from <mic> — check mic` in amber and keep recording so input can recover.
+
+**Always recoverable.** Automatically archive every completed take, even after successful insert
+or copy, in reboot-durable, owner-only local storage (directory mode `0700`). Keep original audio,
+the transcript when available, and timestamp, duration, actual mic name, mode and outcome. Keep
+each take at least 30 days and always keep at least the latest 50; prune oldest eligible takes
+only while the archive exceeds 2 GB. Age, count and unresolved recovery take priority over the
+size cap. Keep interrupted takes and their available audio too. Escape-confirmed cancellations
+are intentional discards, not completed takes.
+
+**Long takes, no special mode.** Automatically split dictations beyond safe upload limits (4 min
+or 15 MB WAV, or sooner if the encoded request would be too large) at nearby silences when possible,
+without dropping speech. Stage every part; transcribe with bounded retries on network errors, 408,
+429 and 5xx, then stitch in recording order. A failure keeps all audio and completed parts; Retry
+transcribes only unresolved parts. Never send a partial result to the target.
+
+**Validate before delivery.** With at least 15 s of detected speech, empty output, fewer than one
+word per 8 s of detected speech, or punctuation spam or extreme repetition makes the take suspect.
+Show `⚠ Transcript looks corrupt — audio kept` in amber; offer Retry and preserve the original
+audio. Suspect text is never inserted, copied or used for Copy last dictation. Empty output is
+never delivered, even below the speech threshold.
+
+Only after validation is text eligible for delivery:
 
 1. **Capture, then verify.** The focused app, window and, where the OS exposes it, field are
    recorded when recording begins. Immediately before delivering, Cantrip verifies that the
@@ -80,9 +114,8 @@ within 100 ms. Escape cancels and discards the take. After transcription, the te
    `Posted — unconfirmed` (addressed paste sent), a `Copied — …` reason, or `Not delivered` (even
    the copy failed). "Text is on the clipboard" is shown only while the clipboard is unchanged
    since Cantrip wrote its text; if it changes before or while the HUD is visible, the claim drops
-   at once for "Use Copy last dictation". **`Copy last dictation`** holds the last dictation in
-   memory until quit; a `Not delivered` take also keeps its audio staged until
-   Retry succeeds or the user confirms Discard.
+   at once for "Use Copy last dictation". **`Copy last dictation`** uses the latest valid text in
+   memory until quit; a `Not delivered` take also remains in recovery.
 
 Not promised: no supported OS checks focus and delivers in one step, so a switch right after the
 final verification can still deliver to the captured app (its captured field, or for a paste
@@ -110,9 +143,11 @@ Overmind. No aliases, rules or regexes in v2.0.
 | Elevated | Crisp prose for messages, specs or email, in the speaker's person, without generic AI phrasing. |
 
 A **Post-Processing** switch sits next to the modes. Off: every dictation is Raw and no text goes
-to a language model. On: the selected mode applies (Raw never calls one). A rewrite that fails, is
-empty, is cut off or takes over 4 s gives Raw, HUD `Raw (cleanup skipped)`. If transcription fails
-or returns nothing, the recording is kept for Retry or Discard.
+to a language model. On: the selected mode applies (Raw never calls one). Short takes (up to ~150
+words) keep the fast 4 s rewrite deadline. Longer takes use bounded sentence/paragraph chunks with
+larger output budgets and deadlines scaled to each chunk, so a 30-minute take can be cleaned
+through the end. Any failed, empty, truncated or timed-out rewrite chunk uses its Raw span instead;
+the HUD says `Raw (cleanup skipped)` and the original audio stays archived.
 
 ### 4. Record a meeting
 
@@ -151,13 +186,15 @@ the app launcher on trayless sessions ([Release bar](#release-bar)).
 **Popover — 7 standing controls:** (1) Start/stop dictation, (2) Start/stop meeting, (3) Mode: Raw /
 Clean / Elevated, (4) Post-Processing on/off, (5) Copy last dictation, (6) Settings…, (7) Quit.
 
-**Contextual recovery row** — shown only while a staged recovery item exists (a failed, interrupted
-or `Not delivered` dictation, a meeting with unresolved parts, an interrupted meeting, or a
-`pending-archive` meeting): (8) `Retry` / `Save partial notes` / `Discard…` for the newest item; the
-next takes its place when it is resolved. Retry copies a recovered dictation and does not paste it;
-for unresolved parts it transcribes them and finishes the notes; for `pending-archive` it only
-publishes. `Save partial notes` appears only for unresolved parts. Discard asks first and never
-touches the Meeting folder.
+**Contextual recovery row** — shown only while recovery is pending (a failed, interrupted,
+suspect/corrupt or `Not delivered` dictation, a meeting with unresolved parts, an interrupted
+meeting, or a `pending-archive` meeting): (8) `Retry` / `Save partial notes` / `Discard…` for the
+newest item; the next takes its place when it is resolved. For dictation, Retry resumes unfinished
+work and copies valid text, never pastes; if only delivery failed it retries the copy without
+speech or rewrite calls. `Discard…` confirms dismissal and says audio and any transcript stay in
+the private archive under rolling retention. For meetings, Retry resumes unresolved parts or
+only publishes a `pending-archive` note. `Save partial notes` appears only for meetings with
+unresolved parts. Discard asks first and never touches the Meeting folder.
 
 **Settings — one pane, 6 controls:** (1) Shortcut recorder, (2) Microphone (system default, or one
 device), (3) OpenRouter API key (kept in the OS secret store; never shown after saving), (4) Custom
