@@ -436,9 +436,6 @@ impl Recording for FakeRecording {
         .map_err(|e| e.to_string())?;
         Ok(self.path)
     }
-    fn cancel(self: Box<Self>) {
-        let _ = std::fs::remove_file(&self.path);
-    }
 }
 
 pub struct FakeRecorder {

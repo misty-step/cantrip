@@ -32,6 +32,23 @@ use std::sync::Arc;
 
 pub use ui::event_loop_tweaks;
 
+pub fn recovery_deps(
+    staging: cantrip_core::staging::Staging,
+) -> cantrip_core::dictation::DictationDeps {
+    cantrip_core::dictation::DictationDeps {
+        recorder: Arc::new(audio::MacRecorder::new()),
+        desktop: Arc::new(desktop::MacDesktop::new()),
+        clipboard: Arc::new(clipboard::MacClipboard::new()),
+        secrets: Arc::new(system::KeychainSecrets),
+        local: Arc::new(speech::MacLocalRecognizer::new()),
+        openrouter: cantrip_core::speech::OpenRouter::new(Arc::new(
+            crate::net::UreqTransport::new(),
+        )),
+        staging,
+        notify: Arc::new(|| {}),
+    }
+}
+
 /// Build the macOS platform. Call on the main thread.
 pub fn platform(requests: Sender<UiRequest>) -> anyhow::Result<(Platform, Option<Box<dyn Tray>>)> {
     let mtm = MainThreadMarker::new()

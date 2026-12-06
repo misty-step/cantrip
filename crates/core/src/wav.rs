@@ -2,7 +2,7 @@
 //! whose sizes were never finalized after a crash), encode, and measure speech
 //! energy.
 
-use std::io;
+use std::io::{self, Write};
 use std::path::Path;
 
 pub const SAMPLE_RATE: u32 = 16_000;
@@ -120,6 +120,125 @@ pub fn has_speech(samples: &[i16], rate: u32) -> bool {
         }
     }
     false
+}
+
+/// Canonical PCM tape header. Only size fields change after creation.
+pub fn tape_header(samples: u64) -> io::Result<Vec<u8>> {
+    let bytes = u32::try_from(samples.saturating_mul(2))
+        .ok()
+        .filter(|n| *n <= u32::MAX - 36)
+        .ok_or_else(|| io::Error::other("WAV size limit"))?;
+    let mut header = encode_pcm16(&[], SAMPLE_RATE);
+    header[4..8].copy_from_slice(&(bytes + 36).to_le_bytes());
+    header[40..44].copy_from_slice(&bytes.to_le_bytes());
+    Ok(header)
+}
+
+/// Locate PCM in both canonical tapes and WAVs made by earlier OS adapters.
+/// Header size fields may lag behind the last physical append.
+pub fn tape_layout(file: &mut std::fs::File) -> io::Result<(u64, u64)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let bad = || io::Error::new(io::ErrorKind::InvalidData, "invalid Cantrip PCM tape");
+    let len = file.metadata()?.len();
+    file.rewind()?;
+    let mut riff = [0; 12];
+    file.read_exact(&mut riff)?;
+    if &riff[..4] != b"RIFF" || &riff[8..] != b"WAVE" {
+        return Err(bad());
+    }
+    let mut format_ok = false;
+    loop {
+        let mut chunk = [0; 8];
+        file.read_exact(&mut chunk)?;
+        let size = u32::from_le_bytes(chunk[4..].try_into().unwrap()) as u64;
+        let start = file.stream_position()?;
+        match &chunk[..4] {
+            b"fmt " if size >= 16 => {
+                let mut fmt = [0; 16];
+                file.read_exact(&mut fmt)?;
+                format_ok = matches!(u16::from_le_bytes([fmt[0], fmt[1]]), 1 | 0xfffe)
+                    && fmt[2..8] == [1, 0, 0x80, 0x3e, 0, 0]
+                    && fmt[12..] == [2, 0, 16, 0];
+            }
+            b"data" if format_ok => return Ok((start, (len - start) / 2)),
+            _ => {}
+        }
+        if start + size + (size & 1) > len {
+            return Err(bad());
+        }
+        file.seek(SeekFrom::Start(start + size + (size & 1)))?;
+    }
+}
+
+pub fn repair_tape(path: &Path) -> io::Result<()> {
+    use std::io::{Seek, SeekFrom, Write};
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)?;
+    if file.metadata()?.len() < 44 {
+        file.write_all(&tape_header(0)?)?;
+    }
+    let (offset, samples) = tape_layout(&mut file)?;
+    let len = offset + samples * 2;
+    let size = u32::try_from(len - 8).map_err(io::Error::other)?;
+    file.set_len(len)?;
+    file.seek(SeekFrom::Start(4))?;
+    file.write_all(&size.to_le_bytes())?;
+    file.seek(SeekFrom::Start(offset - 4))?;
+    file.write_all(&((samples * 2) as u32).to_le_bytes())?;
+    file.sync_all()
+}
+
+/// The recorder appends interleaved little-endian mono PCM here. A sample is
+/// exposed to live recognition only after its write reaches durable storage.
+pub struct TapeWriter {
+    file: std::fs::File,
+    data_len: u32,
+    pub signal: std::sync::Arc<std::sync::Mutex<crate::guards::InputSignal>>,
+}
+
+impl TapeWriter {
+    pub fn open(path: &Path) -> io::Result<Self> {
+        use std::io::{Seek, SeekFrom};
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .truncate(false)
+            .create(true)
+            .mode(0o600)
+            .open(path)?;
+        if file.metadata()?.len() == 0 {
+            file.write_all(&tape_header(0)?)?;
+            file.sync_all()?;
+        }
+        if file.metadata()?.len() != 44 {
+            return Err(io::Error::other("tape already contains audio"));
+        }
+        file.seek(SeekFrom::End(0))?;
+        Ok(Self {
+            data_len: 0,
+            file,
+            signal: Default::default(),
+        })
+    }
+    pub fn append(&mut self, pcm: &[u8]) -> io::Result<()> {
+        if !pcm.len().is_multiple_of(2) {
+            return Err(io::Error::other("incomplete PCM16 sample"));
+        }
+        use std::os::unix::fs::FileExt;
+        let size = u32::try_from(self.data_len as usize + pcm.len())
+            .ok()
+            .filter(|n| *n <= u32::MAX - 36)
+            .ok_or_else(|| io::Error::other("WAV size limit"))?;
+        self.file.write_all(pcm)?;
+        self.file.write_all_at(&(size + 36).to_le_bytes(), 4)?;
+        self.file.write_all_at(&size.to_le_bytes(), 40)?;
+        self.data_len = size;
+        self.file.sync_data()?;
+        self.signal.lock().unwrap().observe(pcm);
+        Ok(())
+    }
 }
 
 #[cfg(test)]

@@ -393,7 +393,7 @@ impl Inner {
     }
 
     fn ctx_run<T>(&self, f: impl FnOnce(&Ctx) -> T) -> T {
-        let staging_root = self.deps.staging.root().to_path_buf();
+        let staging_root = self.deps.staging.private_root().to_path_buf();
         let fault = || self.fault.lock().unwrap().take();
         let ctx = Ctx {
             store: &self.store,
@@ -417,7 +417,7 @@ impl Inner {
 /// outside Cantrip's private data folder" when `folder` overlaps staging by
 /// filesystem identity after symlink resolution. Never creates `folder`.
 pub fn check_folder_choice(folder: &Path, staging: &Staging) -> Result<(), String> {
-    match archive::folder_choice_overlaps(folder, staging.root()) {
+    match archive::folder_choice_overlaps(folder, staging.private_root()) {
         Ok(false) => Ok(()),
         Ok(true) => Err(FOLDER_OVERLAP.into()),
         Err(_) => Err("Cantrip could not check this folder. Choose another folder".into()),

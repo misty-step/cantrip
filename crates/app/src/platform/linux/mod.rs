@@ -36,6 +36,23 @@ use super::{Platform, Tray, UiRequest};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
+pub fn recovery_deps(
+    staging: cantrip_core::staging::Staging,
+) -> cantrip_core::dictation::DictationDeps {
+    cantrip_core::dictation::DictationDeps {
+        recorder: Arc::new(audio::PipewireRecorder::new()),
+        desktop: Arc::new(desktop::LinuxDesktop::new()),
+        clipboard: Arc::new(clipboard::LinuxClipboard::new()),
+        secrets: Arc::new(secrets::SecretService::new()),
+        local: Arc::new(local::NoLocalRecognizer),
+        openrouter: cantrip_core::speech::OpenRouter::new(Arc::new(
+            crate::net::UreqTransport::new(),
+        )),
+        staging,
+        notify: Arc::new(|| {}),
+    }
+}
+
 pub fn platform(requests: Sender<UiRequest>) -> anyhow::Result<(Platform, Option<Box<dyn Tray>>)> {
     let session = session::Session::detect();
     let tray = tray::start(requests).map(|t| Box::new(t) as Box<dyn Tray>);

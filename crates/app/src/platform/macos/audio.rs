@@ -26,9 +26,9 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{define_class, msg_send, AllocAnyThread, DefinedClass};
 use objc2_av_foundation::{
-    AVAuthorizationStatus, AVCaptureAudioFileOutput, AVCaptureConnection, AVCaptureDevice,
-    AVCaptureDeviceInput, AVCaptureFileOutput, AVCaptureFileOutputRecordingDelegate,
-    AVCaptureSession, AVFileTypeWAVE, AVMediaTypeAudio,
+    AVAuthorizationStatus, AVCaptureAudioDataOutputSampleBufferDelegate, AVCaptureAudioFileOutput,
+    AVCaptureConnection, AVCaptureDevice, AVCaptureDeviceInput, AVCaptureFileOutput,
+    AVCaptureFileOutputRecordingDelegate, AVCaptureSession, AVFileTypeWAVE, AVMediaTypeAudio,
 };
 use objc2_core_audio::{
     kAudioAggregateDeviceIsPrivateKey, kAudioAggregateDeviceMainSubDeviceKey,
@@ -264,25 +264,6 @@ impl MicSession {
         })
     }
 
-    fn level(&self) -> f32 {
-        unsafe {
-            let conns = self.output.connections();
-            let Some(conn) = conns.iter().next() else {
-                return 0.0;
-            };
-            let channels = conn.audioChannels();
-            let n = channels.len();
-            if n == 0 {
-                return 0.0;
-            }
-            let sum: f32 = channels
-                .iter()
-                .map(|c| logic::db_to_level(c.averagePowerLevel()))
-                .sum();
-            sum / n as f32
-        }
-    }
-
     /// Wait for the first-sample callback (bounded) and return its instant.
     fn wait_started(&self, timeout: Duration) -> Option<Instant> {
         match self.events.recv_timeout(timeout) {
@@ -321,21 +302,76 @@ impl Default for MacRecorder {
     }
 }
 
-struct MacRecording(MicSession);
+struct PcmIvars {
+    writer: Mutex<cantrip_core::wav::TapeWriter>,
+    failed: std::sync::atomic::AtomicBool,
+}
 
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[name = "CantripTapeDelegate"]
+    #[ivars = PcmIvars]
+    struct PcmDelegate;
+
+    unsafe impl NSObjectProtocol for PcmDelegate {}
+    unsafe impl AVCaptureAudioDataOutputSampleBufferDelegate for PcmDelegate {
+        #[unsafe(method(captureOutput:didOutputSampleBuffer:fromConnection:))]
+        fn samples(
+            &self,
+            _output: &objc2_av_foundation::AVCaptureOutput,
+            sample: &objc2_core_media::CMSampleBuffer,
+            _connection: &AVCaptureConnection,
+        ) {
+            let ivars = self.ivars();
+            // The serial queue owns callback order. Copy the complete
+            // CMBlockBuffer (which need not be contiguous) before it expires.
+            let written = unsafe { sample.data_buffer() }.is_some_and(|block| {
+                let mut bytes = vec![0u8; unsafe { block.data_length() }];
+                let copied = unsafe {
+                    block.copy_data_bytes(
+                        0,
+                        bytes.len(),
+                        NonNull::new(bytes.as_mut_ptr().cast()).unwrap(),
+                    )
+                } == 0;
+                copied && ivars.writer.lock().unwrap().append(&bytes).is_ok()
+            });
+            if !written {
+                ivars.failed.store(true, Ordering::Release)
+            }
+        }
+    }
+);
+
+struct MacRecording {
+    session: Retained<AVCaptureSession>,
+    queue: DispatchRetained<DispatchQueue>,
+    delegate: Retained<PcmDelegate>,
+    signal: Arc<Mutex<cantrip_core::guards::InputSignal>>,
+    path: PathBuf,
+    name: String,
+}
+// The session is stopped on the controller worker. The delegate serializes
+// access to its writer and is retained until its callback queue has drained.
+unsafe impl Send for MacRecording {}
 impl Recording for MacRecording {
     fn level(&self) -> f32 {
-        self.0.level()
+        logic::db_to_level(20.0 * self.signal.lock().unwrap().level.log10())
     }
-
+    fn signal(&self) -> Option<Arc<Mutex<cantrip_core::guards::InputSignal>>> {
+        Some(self.signal.clone())
+    }
+    fn microphone(&self) -> &str {
+        &self.name
+    }
     fn stop(self: Box<Self>) -> Result<PathBuf, String> {
-        self.0.finish()
-    }
-
-    fn cancel(self: Box<Self>) {
-        let path = self.0.path.clone();
-        let _ = self.0.finish();
-        let _ = std::fs::remove_file(path);
+        unsafe { self.session.stopRunning() };
+        self.queue.exec_sync(|| {});
+        cantrip_core::wav::repair_tape(&self.path).map_err(|_| "Cannot finalize tape")?;
+        if self.delegate.ivars().failed.load(Ordering::Acquire) {
+            return Err("Cannot write microphone audio".into());
+        }
+        Ok(self.path)
     }
 }
 
@@ -348,7 +384,46 @@ impl Recorder for MacRecorder {
     }
 
     fn start(&self, device: Option<&str>, wav_path: &Path) -> Result<Box<dyn Recording>, MicError> {
-        Ok(Box::new(MacRecording(MicSession::start(device, wav_path)?)))
+        authorize_microphone()?;
+        let dev = find_device(device)?;
+        let name = unsafe { dev.localizedName() }.to_string();
+        let writer = cantrip_core::wav::TapeWriter::open(wav_path)
+            .map_err(|_| MicError::Unavailable("Cannot open tape".into()))?;
+        let signal = writer.signal.clone();
+        let alloc = PcmDelegate::alloc().set_ivars(PcmIvars {
+            writer: Mutex::new(writer),
+            failed: false.into(),
+        });
+        let delegate: Retained<PcmDelegate> = unsafe { msg_send![super(alloc), init] };
+        let queue = DispatchQueue::new("io.mistystep.cantrip.tape", None);
+        let session = unsafe { AVCaptureSession::new() };
+        unsafe {
+            let input = AVCaptureDeviceInput::deviceInputWithDevice_error(&dev)
+                .map_err(|_| MicError::Unavailable("Cannot open microphone".into()))?;
+            if !session.canAddInput(&input) {
+                return Err(MicError::Unavailable("Microphone busy".into()));
+            }
+            session.addInput(&input);
+            let output = objc2_av_foundation::AVCaptureAudioDataOutput::new();
+            output.setAudioSettings(Some(&wav_settings()));
+            if !session.canAddOutput(&output) {
+                return Err(MicError::Unavailable("Cannot capture PCM".into()));
+            }
+            session.addOutput(&output);
+            output.setSampleBufferDelegate_queue(
+                Some(ProtocolObject::from_ref(&*delegate)),
+                Some(&queue),
+            );
+            session.startRunning();
+        }
+        Ok(Box::new(MacRecording {
+            session,
+            queue,
+            delegate,
+            signal,
+            path: wav_path.into(),
+            name,
+        }))
     }
 }
 

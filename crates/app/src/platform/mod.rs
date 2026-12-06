@@ -198,3 +198,34 @@ pub fn detect(requests: Sender<UiRequest>) -> anyhow::Result<(Platform, Option<B
         macos::platform(requests)
     }
 }
+
+pub fn sound_alarm() {
+    #[cfg(target_os = "macos")]
+    objc2_app_kit::NSBeep();
+    #[cfg(target_os = "linux")]
+    std::thread::spawn(|| {
+        use std::{
+            io::Write,
+            process::{Command, Stdio},
+        };
+        if let Ok(mut child) = Command::new("pw-play")
+            .args(["--rate", "16000", "--channels", "1", "--format", "s16", "-"])
+            .stdin(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            if let Some(mut pipe) = child.stdin.take() {
+                let tone: Vec<u8> = (0..4800)
+                    .flat_map(|i| (((i as f32 * 0.35).sin() * 6000.0) as i16).to_le_bytes())
+                    .collect();
+                let _ = pipe.write_all(&tone);
+            }
+            let _ = child.wait();
+        }
+    });
+}
+
+#[cfg(target_os = "linux")]
+pub use linux::recovery_deps;
+#[cfg(target_os = "macos")]
+pub use macos::recovery_deps;

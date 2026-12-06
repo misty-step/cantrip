@@ -249,6 +249,28 @@ mod tests {
         [p.argb[i], p.argb[i + 1], p.argb[i + 2], p.argb[i + 3]]
     }
 
+    #[test]
+    fn alarms_paint_crimson_with_white_text_in_both_appearances() {
+        let mut r = PillRaster::new(None, None);
+        for dark in [false, true] {
+            for alarm in [
+                Hud::DeadMicAlarm {
+                    reason: "Test mic".into(),
+                },
+                Hud::LoudError {
+                    reason: "No words".into(),
+                    take_id: "d1".into(),
+                },
+            ] {
+                let frame = r.render(&alarm, 0.0, &theme::palette(dark), 1);
+                assert_eq!(px(&frame, 6, 16), [0x1e, 0x1e, 0xc8, 0xff]);
+                assert!((35..frame.width - 5).any(|x| (4..28).any(|y| {
+                    let [b, g, r, _] = px(&frame, x, y);
+                    b > 245 && g > 245 && r > 245
+                })));
+            }
+        }
+    }
     /// The pill renders at the egui HUD's size, scale for scale, with
     /// transparent rounded corners, an opaque body in the palette's HUD fill
     /// and anti-aliased text (partial coverage somewhere in the label).

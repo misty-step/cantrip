@@ -57,7 +57,16 @@ fn tls_config() -> ureq::tls::TlsConfig {
     ureq::tls::TlsConfig::builder().provider(provider).build()
 }
 
+mod live;
+
 impl Transport for UreqTransport {
+    fn live_words(
+        &self,
+        p: cantrip_core::speech::Provider,
+        key: &str,
+    ) -> Option<Box<dyn cantrip_core::ports::LiveWords>> {
+        live::connect(p, key)
+    }
     fn post_json(
         &self,
         url: &str,
@@ -68,15 +77,49 @@ impl Transport for UreqTransport {
         // Serialize up front so the request carries a Content-Length.
         let bytes =
             serde_json::to_vec(body).map_err(|_| TransportError::Failed("encode".into()))?;
+        self.post(
+            url,
+            ("Authorization", &format!("Bearer {key}")),
+            "application/json",
+            &bytes,
+            timeout,
+        )
+    }
+
+    fn post_bytes(
+        &self,
+        url: &str,
+        auth: (&str, &str),
+        content_type: &str,
+        body: &[u8],
+    ) -> Result<HttpReply, TransportError> {
+        self.post(
+            url,
+            auth,
+            content_type,
+            body,
+            Some(Duration::from_secs(180)),
+        )
+    }
+}
+impl UreqTransport {
+    fn post(
+        &self,
+        url: &str,
+        auth: (&str, &str),
+        content_type: &str,
+        bytes: &[u8],
+        timeout: Option<Duration>,
+    ) -> Result<HttpReply, TransportError> {
         let result = self
             .agent
             .post(url)
             .config()
             .timeout_global(timeout)
             .build()
-            .header("Authorization", &format!("Bearer {key}"))
-            .header("Content-Type", "application/json")
-            .send(&bytes[..]);
+            .header(auth.0, auth.1)
+            .header("Content-Type", content_type)
+            .send(bytes);
         let mut response = result.map_err(map_error)?;
         let status = response.status().as_u16();
         let retry_after = response

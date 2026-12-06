@@ -7,6 +7,7 @@
 
 use super::dbus_util;
 use cantrip_core::ports::{SecretError, SecretStore};
+use cantrip_core::speech::Provider;
 use dbus::arg::{PropMap, RefArg, Variant};
 use dbus::blocking::Connection;
 use dbus::Path;
@@ -106,10 +107,12 @@ impl<'c> Session<'c> {
         }
     }
 
-    fn find(&self) -> Result<Vec<Path<'static>>, SecretError> {
+    fn find(&self, account: &str) -> Result<Vec<Path<'static>>, SecretError> {
+        let mut attrs = attributes();
+        attrs.insert("key".into(), account.into());
         let (mut unlocked, locked): (Vec<Path<'static>>, Vec<Path<'static>>) = self
             .service()
-            .method_call(IFACE_SERVICE, "SearchItems", (attributes(),))
+            .method_call(IFACE_SERVICE, "SearchItems", (attrs,))
             .map_err(|e| unavailable("search", e))?;
         if !locked.is_empty() {
             self.unlock(locked.clone())?;
@@ -196,11 +199,11 @@ fn connect() -> Result<Connection, SecretError> {
     Connection::new_session().map_err(|e| unavailable("connection", e))
 }
 
-impl SecretStore for SecretService {
-    fn get_key(&self) -> Result<Option<String>, SecretError> {
+impl SecretService {
+    fn read_account(&self, account: &str) -> Result<Option<String>, SecretError> {
         let conn = connect()?;
         let s = Session::open(&conn)?;
-        let Some(item) = s.find()?.into_iter().next() else {
+        let Some(item) = s.find(account)?.into_iter().next() else {
             return Ok(None);
         };
         let bytes = s.get_secret(&item)?;
@@ -209,7 +212,18 @@ impl SecretStore for SecretService {
         let key = key.trim().to_string();
         Ok((!key.is_empty()).then_some(key))
     }
+}
 
+impl SecretStore for SecretService {
+    fn provider_key(&self, provider: Provider) -> Result<Option<String>, SecretError> {
+        if let Some(key) = provider.environment_key() {
+            return Ok(Some(key));
+        }
+        self.read_account(provider.name())
+    }
+    fn get_key(&self) -> Result<Option<String>, SecretError> {
+        self.read_account("openrouter")
+    }
     fn set_key(&self, key: &str) -> Result<(), SecretError> {
         let conn = connect()?;
         let s = Session::open(&conn)?;
@@ -240,7 +254,7 @@ impl SecretStore for SecretService {
     fn delete_key(&self) -> Result<(), SecretError> {
         let conn = connect()?;
         let s = Session::open(&conn)?;
-        for item in s.find()? {
+        for item in s.find("openrouter")? {
             let (prompt,): (Path<'static>,) = conn
                 .with_proxy(SERVICE, item, CALL_TIMEOUT)
                 .method_call(IFACE_ITEM, "Delete", ())

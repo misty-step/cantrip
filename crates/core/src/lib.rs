@@ -14,8 +14,10 @@
 //! - [`app`]       the facade the UI drives: snapshot in, commands out
 
 pub mod app;
+pub mod chunker;
 pub mod delivery;
 pub mod dictation;
+pub mod guards;
 pub mod meeting;
 pub mod offline;
 pub mod ports;

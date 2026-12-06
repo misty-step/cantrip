@@ -44,7 +44,7 @@ fn parts(hud: &Hud) -> Parts {
                 timer: None,
                 note: hud.note(),
                 claim,
-                meter: matches!(hud, Hud::Listening),
+                meter: matches!(hud, Hud::Listening | Hud::LiveInput { .. }),
             }
         }
     }
@@ -103,10 +103,17 @@ pub fn paint_pill(ui: &Ui, p: &Palette, origin: Pos2, hud: &Hud, level: f32) -> 
     let size = pill_size(ui.ctx(), hud);
     let rect = Rect::from_min_size(origin, size);
     let painter = ui.painter();
+    let alarm = hud.tone() == Tone::Alarm;
+    let fill = if alarm { theme::ALARM } else { p.hud_fill };
+    let text = if alarm {
+        egui::Color32::WHITE
+    } else {
+        p.hud_text
+    };
     painter.rect(
         rect,
         CornerRadius::same((PILL_H / 2.0) as u8),
-        p.hud_fill,
+        fill,
         Stroke::new(1.0, p.hud_border),
         StrokeKind::Inside,
     );
@@ -114,6 +121,7 @@ pub fn paint_pill(ui: &Ui, p: &Palette, origin: Pos2, hud: &Hud, level: f32) -> 
     let cy = rect.center().y;
     let icon_c = Pos2::new(rect.left() + PAD_L + ICON / 2.0, cy);
     match hud.tone() {
+        Tone::Alarm => widgets::warning(ui, icon_c, ICON, egui::Color32::WHITE, fill),
         Tone::Recording => widgets::dot(ui, icon_c, 5.0, p.red),
         Tone::Working => widgets::spinner(ui, icon_c, 5.5, p.hud_muted),
         Tone::Confirmed => widgets::check(ui, icon_c, ICON, p.green),
@@ -124,21 +132,23 @@ pub fn paint_pill(ui: &Ui, p: &Palette, origin: Pos2, hud: &Hud, level: f32) -> 
     }
     let mut x = rect.left() + PAD_L + ICON + GAP;
     if let Some(t) = &parts.timer {
-        let g = painter.layout_no_wrap(t.clone(), theme::mono(theme::BODY), p.hud_text);
+        let g = painter.layout_no_wrap(t.clone(), theme::mono(theme::BODY), text);
         let w = g.size().x;
-        painter.galley(Pos2::new(x, cy - g.size().y / 2.0), g, p.hud_text);
+        painter.galley(Pos2::new(x, cy - g.size().y / 2.0), g, text);
         x += w + 6.0;
     }
-    let g = painter.layout_no_wrap(parts.main.clone(), main_font(), p.hud_text);
+    let g = painter.layout_no_wrap(parts.main.clone(), main_font(), text);
     let w = g.size().x;
-    painter.galley(Pos2::new(x, cy - g.size().y / 2.0), g, p.hud_text);
+    painter.galley(Pos2::new(x, cy - g.size().y / 2.0), g, text);
     x += w;
     if parts.meter {
         x += 10.0;
-        let shape = [0.45, 0.75, 1.0, 0.75, 0.45];
-        let lvl = (level.clamp(0.0, 1.0) * 3.0).min(1.0);
+        let shape = match hud {
+            Hud::LiveInput { waveform, .. } => waveform.map(|p| f32::from(p) / 255.0),
+            _ => [0.45, 0.75, 1.0, 0.75, 0.45].map(|v| v * (level * 3.0).clamp(0.08, 1.0)),
+        };
         for (i, k) in shape.iter().enumerate() {
-            let h = 3.0 + 11.0 * k * lvl.max(0.08);
+            let h = 3.0 + 11.0 * k;
             let bx = x + i as f32 * 5.0;
             let r = Rect::from_min_max(
                 Pos2::new(bx, cy - h / 2.0),
@@ -152,9 +162,9 @@ pub fn paint_pill(ui: &Ui, p: &Palette, origin: Pos2, hud: &Hud, level: f32) -> 
         x += 10.0;
         painter.vline(x, (cy - 8.0)..=(cy + 8.0), Stroke::new(1.0, p.hud_border));
         x += 11.0;
-        let g = painter.layout_no_wrap(n.to_string(), main_font(), p.hud_text);
+        let g = painter.layout_no_wrap(n.to_string(), main_font(), text);
         let w = g.size().x;
-        painter.galley(Pos2::new(x, cy - g.size().y / 2.0), g, p.hud_text);
+        painter.galley(Pos2::new(x, cy - g.size().y / 2.0), g, text);
         x += w;
     }
     if let Some(c) = parts.claim {

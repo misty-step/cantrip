@@ -165,8 +165,17 @@ pub trait Recording: Send {
     fn level(&self) -> f32;
     /// Stop and finalize the WAV file; returns its path.
     fn stop(self: Box<Self>) -> Result<PathBuf, String>;
-    /// Stop without keeping anything (Escape). The file may be deleted.
-    fn cancel(self: Box<Self>);
+    /// Durable signal telemetry and the bound input for real microphones.
+    fn signal(&self) -> Option<std::sync::Arc<std::sync::Mutex<crate::guards::InputSignal>>> {
+        None
+    }
+    fn microphone(&self) -> &str {
+        "Default microphone"
+    }
+    /// Escape finalizes the original tape.
+    fn cancel(self: Box<Self>) {
+        let _ = self.stop();
+    }
 }
 
 pub trait Recorder: Send + Sync {
@@ -239,6 +248,16 @@ pub enum SecretError {
 }
 
 pub trait SecretStore: Send + Sync {
+    fn provider_key(
+        &self,
+        provider: crate::speech::Provider,
+    ) -> Result<Option<String>, SecretError> {
+        if provider == crate::speech::Provider::OpenRouter {
+            self.get_key()
+        } else {
+            Ok(None)
+        }
+    }
     /// `Ok(None)` only when the store answered that no key exists.
     fn get_key(&self) -> Result<Option<String>, SecretError>;
     fn set_key(&self, key: &str) -> Result<(), SecretError>;
@@ -269,7 +288,28 @@ pub enum TransportError {
     Timeout,
 }
 
+/// A live, provisional recognition session. All PCM passed here has already
+/// been flushed to the take. An empty slice polls pending words.
+pub trait LiveWords: Send {
+    fn partial(&mut self, pcm: &[u8]) -> Result<Option<String>, TransportError>;
+}
 pub trait Transport: Send + Sync {
+    fn live_words(
+        &self,
+        _provider: crate::speech::Provider,
+        _key: &str,
+    ) -> Option<Box<dyn LiveWords>> {
+        None
+    }
+    fn post_bytes(
+        &self,
+        _url: &str,
+        _auth: (&str, &str),
+        _content_type: &str,
+        _body: &[u8],
+    ) -> Result<HttpReply, TransportError> {
+        Err(TransportError::Failed("binary POST unavailable".into()))
+    }
     /// POST `body` as JSON to `url` with a bearer key. `timeout` bounds the
     /// whole exchange when given; `None` waits for a response or real failure.
     fn post_json(

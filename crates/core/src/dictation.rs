@@ -1,23 +1,22 @@
-//! One dictation from press to outcome, and the retention rules around it.
-//!
-//! start → capture target (≤ 250 ms, worker thread) + start recorder → HUD
-//! `Listening`; stop → stage audio → transcribe (OpenRouter, or the fail-closed
-//! local gate with no key / no connection) → optional rewrite with Raw
-//! fallback → guarded delivery → keep text in memory → delete audio once the
-//! outcome is recorded, except `Not delivered`, which keeps it staged.
-//! cancel (Escape) → delete the take immediately; a late response is never
-//! delivered. Retry copies a recovered dictation (never pastes).
+//! Capture to a durable tape, recognize bounded windows and deliver once.
+use crate::chunker::{self, AcceptedChunk, Tape};
+mod preview;
+mod recognition;
 
 use crate::delivery::{self, CaptureContext, Captured, ClaimWatch, Outcome, CAPTURE_DEADLINE};
+use crate::guards::check_transcript;
 use crate::offline;
 use crate::ports::{
     Clipboard, Desktop, LocalRecognizer, MicError, Recorder, Recording, SecretStore,
 };
+use crate::speech::Provider;
 use crate::speech::{Mode, OpenRouter, SpeechError, REWRITE_TIMEOUT};
+use crate::staging::DictationItem;
 use crate::staging::{DictationState, Staging};
 use crate::surface::{Hud, HudNote};
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::fs::File;
+use std::io;
+
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -67,18 +66,16 @@ pub struct TakeReport {
 
 enum Phase {
     Idle,
-    /// Recorder starting (busy, nothing to stop yet).
-    Starting,
+    Starting { stop_requested: bool },
     Recording(Box<dyn Recording>),
     Processing,
 }
 
 struct Take {
-    generation: u64,
-    item_id: String,
+    id: String,
     cfg: TakeConfig,
-    capture: Option<mpsc::Receiver<CaptureContext>>,
-    cancelled: Arc<AtomicBool>,
+    target: Option<mpsc::Receiver<CaptureContext>>,
+    lease: Option<File>,
     started: Instant,
 }
 
@@ -86,6 +83,7 @@ struct Inner {
     phase: Phase,
     take: Option<Take>,
     generation: u64,
+    partial: Option<String>,
     hud: Hud,
     hud_since: Instant,
     claim: ClaimWatch,
@@ -94,111 +92,52 @@ struct Inner {
 }
 
 impl Inner {
-    fn set_hud(&mut self, hud: Hud, claim: ClaimWatch) {
+    fn set_hud(&mut self, hud: Hud) {
         self.hud = hud;
         self.hud_since = Instant::now();
-        self.claim = claim;
+        self.claim = ClaimWatch::new(None);
     }
 }
 
+#[derive(Clone)]
 pub struct Dictation {
     deps: DictationDeps,
     inner: Arc<Mutex<Inner>>,
 }
 
-/// Text produced for a take, before delivery.
-struct Produced {
-    text: String,
-    /// `Raw (cleanup skipped)` or `On-device`.
-    note: Option<HudNote>,
-    transcribe_ms: Option<u64>,
-    rewrite_ms: Option<u64>,
-}
-
 fn unix_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+        .unwrap_or_default()
+        .as_secs()
 }
-
 fn ms(d: Duration) -> u64 {
     d.as_millis() as u64
 }
 
-/// Transcribe (cloud, or the fail-closed local gate) and optionally rewrite.
-/// `Err` carries the HUD fix; the caller keeps the audio staged.
-fn produce(deps: &DictationDeps, wav: &Path, cfg: &TakeConfig) -> Result<Produced, String> {
-    let local = |deps: &DictationDeps| {
-        offline::recognize_locally(deps.local.as_ref(), wav).map(|text| Produced {
-            text,
-            note: Some(HudNote::OnDevice),
-            transcribe_ms: None,
-            rewrite_ms: None,
-        })
-    };
-    let key = match deps.secrets.get_key() {
-        Err(_) => return Err(FIX_KEY_UNREADABLE.to_string()),
-        Ok(None) => return local(deps),
-        Ok(Some(k)) => k,
-    };
-    let t0 = Instant::now();
-    let transcript = match deps
-        .openrouter
-        .transcribe(&key, wav, &cfg.vocabulary, false)
-    {
-        Ok(t) => t,
-        // No connection could be made: nothing was sent; the local gate decides.
-        Err(SpeechError::Offline(_)) => return local(deps),
-        Err(SpeechError::Empty) => return Err(FIX_NO_WORDS.to_string()),
-        Err(_) => return Err(FIX_SERVICE_FAILED.to_string()),
-    };
-    let transcribe_ms = Some(ms(t0.elapsed()));
-    if transcript.text.trim().is_empty() {
-        return Err(FIX_NO_WORDS.to_string());
-    }
-    if !cfg.post_processing || cfg.mode == Mode::Raw {
-        return Ok(Produced {
-            text: transcript.text,
-            note: None,
-            transcribe_ms,
-            rewrite_ms: None,
-        });
-    }
-    let t1 = Instant::now();
-    let rewritten = deps.openrouter.rewrite(
-        &key,
-        cfg.mode,
-        &transcript.text,
-        &cfg.vocabulary,
-        REWRITE_TIMEOUT,
-    );
-    let rewrite_ms = Some(ms(t1.elapsed()));
-    Ok(match rewritten {
-        Ok(text) => Produced {
-            text,
-            note: None,
-            transcribe_ms,
-            rewrite_ms,
-        },
-        Err(_) => Produced {
-            text: transcript.text,
-            note: Some(HudNote::RawCleanupSkipped),
-            transcribe_ms,
-            rewrite_ms,
-        },
-    })
-}
-
 impl Dictation {
     pub fn new(deps: DictationDeps) -> Self {
-        Dictation {
+        let hud = deps
+            .staging
+            .recoverable_dictations()
+            .first()
+            .map(|item| Hud::LoudError {
+                reason: match &item.state {
+                    DictationState::Interrupted => "Recording interrupted".into(),
+                    DictationState::Failed { reason } => reason.clone(),
+                    _ => "Dictation not delivered".into(),
+                },
+                take_id: item.id.clone(),
+            })
+            .unwrap_or(Hud::Hidden);
+        Self {
             deps,
             inner: Arc::new(Mutex::new(Inner {
                 phase: Phase::Idle,
                 take: None,
                 generation: 0,
-                hud: Hud::Hidden,
+                partial: None,
+                hud,
                 hud_since: Instant::now(),
                 claim: ClaimWatch::new(None),
                 last_text: None,
@@ -210,399 +149,500 @@ impl Dictation {
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
-
     fn notify(&self) {
-        (self.deps.notify)();
+        (self.deps.notify)()
     }
-
-    /// True from start until the take's processing finishes or it is cancelled.
     pub fn busy(&self) -> bool {
         !matches!(self.lock().phase, Phase::Idle)
     }
-
-    /// True while audio is being recorded (or the recorder is starting).
     pub fn recording(&self) -> bool {
-        matches!(self.lock().phase, Phase::Recording(_) | Phase::Starting)
+        matches!(
+            self.lock().phase,
+            Phase::Recording(_) | Phase::Starting { .. }
+        )
     }
 
-    /// Start a take. Shows `Listening` immediately (before the durable
-    /// staging write, so the HUD never waits on a disk flush); a storage or
-    /// mic failure then shows its notice (`Microphone blocked`, the device
-    /// error) and leaves nothing staged.
     pub fn start(&self, cfg: TakeConfig) {
-        let started_unix = unix_now();
-        let (generation, item_id) = {
-            let mut g = self.lock();
-            if !matches!(g.phase, Phase::Idle) {
-                return;
-            }
-            let item_id = Staging::dictation_id(started_unix);
-            g.generation += 1;
-            let generation = g.generation;
-            g.phase = Phase::Starting;
-            g.set_hud(Hud::Listening, ClaimWatch::new(None));
-            // Capture the target concurrently with starting the microphone.
-            let (tx, rx) = mpsc::channel();
-            let desktop = self.deps.desktop.clone();
-            std::thread::spawn(move || {
-                let _ = tx.send(delivery::capture_with_deadline(desktop, CAPTURE_DEADLINE));
-            });
-            g.take = Some(Take {
-                generation,
-                item_id: item_id.clone(),
-                cfg: cfg.clone(),
-                capture: Some(rx),
-                cancelled: Arc::new(AtomicBool::new(false)),
-                started: Instant::now(),
-            });
-            (generation, item_id)
-        };
-        self.notify();
-        let still_ours = |g: &Inner| {
-            g.generation == generation
-                && g.take
-                    .as_ref()
-                    .is_some_and(|t| !t.cancelled.load(Ordering::SeqCst))
-        };
-        let wav = match self.deps.staging.create_dictation(&item_id, started_unix) {
-            Ok((_, wav)) => wav,
-            Err(_) => {
-                let _ = self.deps.staging.delete_dictation(&item_id);
-                let mut g = self.lock();
-                if still_ours(&g) {
-                    g.phase = Phase::Idle;
-                    g.take = None;
-                    g.set_hud(
-                        Hud::Notice("Cannot record: private storage unavailable".into()),
-                        ClaimWatch::new(None),
-                    );
-                }
-                drop(g);
-                self.notify();
-                return;
-            }
-        };
-        if !still_ours(&self.lock()) {
-            // Cancelled while the item was being written.
-            let _ = self.deps.staging.delete_dictation(&item_id);
+        let now = unix_now();
+        let id = Staging::dictation_id(now);
+        let mut g = self.lock();
+        if !matches!(g.phase, Phase::Idle) {
             return;
         }
-        let started = self.deps.recorder.start(cfg.microphone.as_deref(), &wav);
-        let mut g = self.lock();
-        let still_ours = still_ours(&g);
-        match started {
-            Ok(rec) if still_ours => g.phase = Phase::Recording(rec),
-            Ok(rec) => {
-                // Cancelled while the recorder was starting.
-                drop(g);
-                rec.cancel();
-                let _ = self.deps.staging.delete_dictation(&item_id);
-                return;
-            }
-            Err(e) => {
-                let _ = self.deps.staging.delete_dictation(&item_id);
-                if still_ours {
-                    g.phase = Phase::Idle;
-                    g.take = None;
-                    let hud = match e {
-                        MicError::Blocked => Hud::MicrophoneBlocked,
-                        MicError::Unavailable(_) => Hud::Notice("Microphone unavailable".into()),
-                    };
-                    g.set_hud(hud, ClaimWatch::new(None));
-                }
-            }
-        }
+        let (tx, rx) = mpsc::channel();
+        let desktop = self.deps.desktop.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(delivery::capture_with_deadline(desktop, CAPTURE_DEADLINE));
+        });
+        g.generation += 1;
+        let generation = g.generation;
+        g.phase = Phase::Starting {
+            stop_requested: false,
+        };
+        g.set_hud(Hud::Listening);
+        g.partial = None;
+        g.take = Some(Take {
+            id: id.clone(),
+            cfg: cfg.clone(),
+            target: Some(rx),
+            lease: None,
+            started: Instant::now(),
+        });
         drop(g);
         self.notify();
-    }
-
-    /// Stop recording and process on a worker thread.
-    pub fn stop(&self) {
-        let (rec, take) = {
+        let Ok((_, path, lease)) = self.deps.staging.create_leased(&id, now) else {
             let mut g = self.lock();
-            if !matches!(g.phase, Phase::Recording(_)) {
-                return;
-            }
-            let Phase::Recording(rec) = std::mem::replace(&mut g.phase, Phase::Processing) else {
-                unreachable!()
-            };
-            let Some(mut take) = g.take.take() else {
+            if g.generation == generation {
+                g.take = None;
                 g.phase = Phase::Idle;
-                return;
-            };
-            let capture = take.capture.take();
-            g.take = Some(Take {
-                generation: take.generation,
-                item_id: take.item_id.clone(),
-                cfg: take.cfg.clone(),
-                capture: None,
-                cancelled: take.cancelled.clone(),
-                started: take.started,
-            });
-            take.capture = capture;
-            g.set_hud(Hud::Transcribing, ClaimWatch::new(None));
-            (rec, take)
-        };
-        self.notify();
-        let deps = self.deps.clone();
-        let inner = self.inner.clone();
-        std::thread::spawn(move || process(deps, inner, rec, take));
-    }
-
-    /// Escape: discard the active take at once; hide the HUD; delete audio.
-    pub fn cancel(&self) {
-        let (rec, item_id) = {
-            let mut g = self.lock();
-            let Some(take) = g.take.take() else {
-                return;
-            };
-            if matches!(g.phase, Phase::Idle) {
-                return;
+                g.set_hud(Hud::Notice(
+                    "Cannot record: private storage unavailable".into(),
+                ));
             }
-            take.cancelled.store(true, Ordering::SeqCst);
-            let rec = match std::mem::replace(&mut g.phase, Phase::Idle) {
-                Phase::Recording(r) => Some(r),
-                _ => None,
-            };
-            g.set_hud(Hud::Hidden, ClaimWatch::new(None));
-            (rec, take.item_id)
+            drop(g);
+            self.notify();
+            return;
         };
-        // Hide the HUD at once; stopping the mic and the durable delete follow.
-        self.notify();
-        if let Some(r) = rec {
-            r.cancel();
+        if self.lock().generation != generation {
+            let _ = self
+                .deps
+                .staging
+                .set_dictation_state(&id, DictationState::Cancelled);
+            return;
         }
-        let _ = self.deps.staging.delete_dictation(&item_id);
+        let started = self.deps.recorder.start(cfg.microphone.as_deref(), &path);
+        let mut g = self.lock();
+        if g.generation != generation {
+            drop(g);
+            if let Ok(rec) = started {
+                rec.cancel()
+            }
+            let _ = self
+                .deps
+                .staging
+                .set_dictation_state(&id, DictationState::Cancelled);
+            return;
+        }
+        let stop_requested = matches!(
+            g.phase,
+            Phase::Starting {
+                stop_requested: true
+            }
+        );
+        match started {
+            Ok(rec) => {
+                let signal = rec.signal();
+                g.take.as_mut().unwrap().lease = Some(lease);
+                g.phase = Phase::Recording(rec);
+                drop(g);
+                if signal.is_some() {
+                    self.monitor(generation, id)
+                }
+                if stop_requested {
+                    self.stop()
+                }
+            }
+            Err(err) => {
+                let hud = match err {
+                    MicError::Blocked => Hud::MicrophoneBlocked,
+                    MicError::Unavailable(_) => Hud::LoudError {
+                        reason: "Microphone unavailable".into(),
+                        take_id: id.clone(),
+                    },
+                };
+                let _ = self.deps.staging.set_dictation_state(
+                    &id,
+                    DictationState::Failed {
+                        reason: "Microphone unavailable".into(),
+                    },
+                );
+                g.phase = Phase::Idle;
+                g.take = None;
+                g.set_hud(hud);
+                drop(g)
+            }
+        }
         self.notify();
     }
 
-    /// Current HUD state, with the clipboard claim re-checked (sticky drop)
-    /// and terminal states faded after their dwell.
+    fn monitor(&self, generation: u64, id: String) {
+        let controller = self.clone();
+        std::thread::spawn(move || {
+            let mut marked = false;
+            loop {
+                let g = controller.lock();
+                if g.generation != generation {
+                    return;
+                }
+                let Phase::Recording(rec) = &g.phase else {
+                    return;
+                };
+                let signal = rec.signal().unwrap();
+                let mut input = signal.lock().unwrap();
+                input.warned |= input.dead();
+                let warned = input.warned;
+                drop(input);
+                if warned && !marked {
+                    marked = controller.deps.staging.mark_incident(&id).is_ok()
+                }
+                drop(g);
+                controller.notify();
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        self.start_previews(generation);
+    }
+
+    pub fn stop(&self) {
+        let mut g = self.lock();
+        if let Phase::Starting { stop_requested } = &mut g.phase {
+            *stop_requested = true;
+            return;
+        }
+        if !matches!(g.phase, Phase::Recording(_)) {
+            return;
+        }
+        let Phase::Recording(rec) = std::mem::replace(&mut g.phase, Phase::Processing) else {
+            unreachable!()
+        };
+        let worker = Worker {
+            controller: self.clone(),
+            generation: g.generation,
+        };
+        let take = g.take.as_mut().unwrap();
+        let id = take.id.clone();
+        let cfg = take.cfg.clone();
+        let target = take.target.take();
+        let lease = take.lease.take().unwrap();
+        g.set_hud(Hud::Transcribing);
+        drop(g);
+        self.notify();
+        std::thread::spawn(move || {
+            let signal = rec.signal();
+            if let Some(input) = &signal {
+                let mut input = input.lock().unwrap();
+                input.warned |= input.dead();
+            }
+            let stopped = rec.stop();
+            let result = (|| {
+                // Finalization is the last writer of PCM. Once finished, the
+                // controller owns the lease so Escape can release it even if
+                // an old HTTP reply never arrives.
+                let mut g = worker.current()?;
+                g.take.as_mut().unwrap().lease = Some(lease);
+                crate::wav::repair_tape(&worker.staging().dictation_audio(&id))
+                    .map_err(|_| "Cannot finalize tape")?;
+                drop(g);
+                stopped.map_err(|_| "Recording failed".to_string())?;
+                if signal.is_some_and(|s| {
+                    let s = s.lock().unwrap();
+                    s.warned
+                }) {
+                    worker.update(|| worker.staging().mark_incident(&id))?;
+                }
+                worker.produce(&id, &cfg, None)
+            })();
+            let ctx = target
+                .and_then(|rx| rx.recv_timeout(Duration::from_secs(1)).ok())
+                .unwrap_or(CaptureContext {
+                    captured: Captured::Uncertain,
+                    epoch: 0,
+                });
+            worker.finish(id, result, Destination::Target(ctx));
+        });
+    }
+
+    pub fn cancel(&self) {
+        let mut g = self.lock();
+        let Some(take) = g.take.take() else { return };
+        g.generation += 1;
+        let old = std::mem::replace(&mut g.phase, Phase::Idle);
+        g.set_hud(Hud::Hidden);
+        let _ = self
+            .deps
+            .staging
+            .set_dictation_state(&take.id, DictationState::Cancelled);
+        drop(g);
+        self.notify();
+        if let Phase::Recording(rec) = old {
+            rec.cancel()
+        }
+    }
+
     pub fn hud(&self) -> Hud {
         let mut g = self.lock();
-        if g.hud.claim().is_some() {
-            let clipboard = self.deps.clipboard.clone();
-            if !g.claim.check(clipboard.as_ref()) {
-                g.hud.drop_claim();
+        if let Phase::Recording(rec) = &g.phase {
+            if let Some(signal) = rec.signal() {
+                let mic = rec.microphone().to_owned();
+                let signal = signal.lock().unwrap();
+                if signal.dead() {
+                    return Hud::DeadMicAlarm { reason: mic };
+                }
+                return Hud::LiveInput {
+                    waveform: signal.waveform,
+                    microphone: mic,
+                    partial_text: g.partial.clone(),
+                };
             }
         }
-        if let Some(d) = g.hud.dwell_ms() {
-            if g.hud_since.elapsed() >= Duration::from_millis(d) {
-                g.hud = Hud::Hidden;
-            }
+        if g.hud.claim().is_some() && !g.claim.check(self.deps.clipboard.as_ref()) {
+            g.hud.drop_claim()
+        }
+        if g.hud
+            .dwell_ms()
+            .is_some_and(|d| g.hud_since.elapsed() >= Duration::from_millis(d))
+        {
+            g.hud = Hud::Hidden
         }
         g.hud.clone()
     }
-
-    /// Live input level while recording.
     pub fn level(&self) -> f32 {
         match &self.lock().phase {
             Phase::Recording(r) => r.level(),
             _ => 0.0,
         }
     }
-
-    /// The last dictation's text (memory only, until quit).
     pub fn last_text(&self) -> Option<String> {
         self.lock().last_text.clone()
     }
-
-    /// Copy last dictation; returns false when there is none or copy failed.
     pub fn copy_last(&self) -> bool {
-        let Some(text) = self.last_text() else {
-            return false;
-        };
-        self.deps.clipboard.write_text(&text, true).is_ok()
+        self.last_text()
+            .is_some_and(|s| self.deps.clipboard.write_text(&s, true).is_ok())
     }
-
-    /// Retry a staged dictation: transcribe (+ rewrite per `cfg`), then copy
-    /// only; on success delete its audio.
-    pub fn retry(&self, id: &str, cfg: TakeConfig) {
-        {
-            let mut g = self.lock();
-            if !matches!(g.phase, Phase::Idle) || self.deps.staging.dictation(id).is_none() {
-                return;
-            }
-            g.phase = Phase::Processing;
-            g.set_hud(Hud::Transcribing, ClaimWatch::new(None));
-        }
-        self.notify();
-        let deps = self.deps.clone();
-        let inner = self.inner.clone();
-        let id = id.to_string();
-        std::thread::spawn(move || {
-            let wav = deps.staging.dictation_audio(&id);
-            let hud = match produce(&deps, &wav, &cfg) {
-                Ok(p) => {
-                    let outcome = match deps.clipboard.write_text(&p.text, true) {
-                        Ok(_) => {
-                            let _ = deps.staging.delete_dictation(&id);
-                            Hud::Notice(RETRY_COPIED.into())
-                        }
-                        Err(_) => {
-                            let _ = deps
-                                .staging
-                                .set_dictation_state(&id, DictationState::NotDelivered);
-                            Hud::NotDelivered
-                        }
-                    };
-                    lock(&inner).last_text = Some(p.text);
-                    match p.note {
-                        Some(note) => note.with(outcome),
-                        None => outcome,
-                    }
-                }
-                Err(fix) => {
-                    let _ = deps.staging.set_dictation_state(
-                        &id,
-                        DictationState::Failed {
-                            reason: fix.clone(),
-                        },
-                    );
-                    Hud::NotTranscribed(fix)
-                }
-            };
-            {
-                let mut g = lock(&inner);
-                g.phase = Phase::Idle;
-                g.set_hud(hud, ClaimWatch::new(None));
-            }
-            (deps.notify)();
-        });
-    }
-
-    /// Confirmed Discard of a staged dictation.
-    pub fn discard(&self, id: &str) {
-        let _ = self.deps.staging.delete_dictation(id);
-        self.notify();
-    }
-
-    /// Report of the most recent finished take (evidence / CLI).
     pub fn last_report(&self) -> Option<TakeReport> {
         self.lock().last_report.clone()
     }
-
-    /// Block until the current take finished processing (CLI and tests).
     pub fn wait_idle(&self, timeout: Duration) -> bool {
-        let until = Instant::now() + timeout;
+        let start = Instant::now();
         while self.busy() {
-            if Instant::now() >= until {
+            if start.elapsed() >= timeout {
                 return false;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(5))
         }
         true
     }
-}
-
-fn lock(inner: &Mutex<Inner>) -> std::sync::MutexGuard<'_, Inner> {
-    inner.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// The worker: finalize audio, produce text, deliver, apply retention.
-fn process(deps: DictationDeps, inner: Arc<Mutex<Inner>>, rec: Box<dyn Recording>, take: Take) {
-    let cancelled = || take.cancelled.load(Ordering::SeqCst);
-    let ours = |g: &Inner| g.generation == take.generation && !cancelled();
-    let finish = |hud: Hud, claim: ClaimWatch, report: Option<TakeReport>, text: Option<String>| {
-        let mut g = lock(&inner);
-        if ours(&g) {
-            g.phase = Phase::Idle;
-            g.take = None;
-            g.set_hud(hud, claim);
-            if let Some(r) = report {
-                g.last_report = Some(r);
-            }
-            if let Some(t) = text {
-                g.last_text = Some(t);
-            }
+    pub fn list_takes(&self) -> Vec<DictationItem> {
+        self.deps.staging.list_takes()
+    }
+    pub fn delete_take(&self, id: &str) -> io::Result<()> {
+        self.deps.staging.delete_take(id)?;
+        let mut g = self.lock();
+        if matches!(&g.hud,Hud::LoudError{take_id,..} if take_id==id) {
+            g.set_hud(Hud::Hidden)
         }
         drop(g);
-        (deps.notify)();
-    };
-    let staging = &deps.staging;
-    let wav = match rec.stop() {
-        Ok(p) => p,
-        Err(_) => {
-            if !cancelled() {
-                let _ = staging.set_dictation_state(
-                    &take.item_id,
-                    DictationState::Failed {
-                        reason: "recording failed".into(),
-                    },
-                );
-            }
-            return finish(
-                Hud::NotTranscribed("Recording failed. Retry from the menu".into()),
-                ClaimWatch::new(None),
-                None,
-                None,
-            );
-        }
-    };
-    if cancelled() {
-        let _ = staging.delete_dictation(&take.item_id);
-        return;
+        self.notify();
+        Ok(())
     }
-    let _ = staging.set_dictation_state(&take.item_id, DictationState::Processing);
-    let ctx = take
-        .capture
-        .as_ref()
-        .and_then(|rx| rx.recv_timeout(Duration::from_secs(1)).ok())
-        .unwrap_or(CaptureContext {
-            captured: Captured::Uncertain,
-            // Unused: an uncertain take never reaches the gate.
-            epoch: 0,
+    pub fn discard(&self, id: &str) {
+        let _ = self.delete_take(id);
+    }
+    pub fn retry(&self, id: &str, cfg: TakeConfig) {
+        let _ = self.retry_with(id, cfg, None, Destination::Clipboard);
+    }
+    pub fn retranscribe_take(
+        &self,
+        id: &str,
+        provider_override: Option<Provider>,
+    ) -> io::Result<()> {
+        self.retry_raw(id, provider_override, Destination::Clipboard)
+    }
+    pub fn retranscribe_to(
+        &self,
+        id: &str,
+        provider: Option<Provider>,
+        output: Box<dyn io::Write + Send>,
+    ) -> io::Result<()> {
+        self.retry_raw(id, provider, Destination::Output(output))
+    }
+    fn retry_raw(
+        &self,
+        id: &str,
+        provider_override: Option<Provider>,
+        destination: Destination,
+    ) -> io::Result<()> {
+        self.retry_with(
+            id,
+            TakeConfig {
+                mode: Mode::Raw,
+                post_processing: false,
+                vocabulary: vec![],
+                microphone: None,
+            },
+            provider_override,
+            destination,
+        )
+    }
+    fn retry_with(
+        &self,
+        id: &str,
+        cfg: TakeConfig,
+        provider: Option<Provider>,
+        destination: Destination,
+    ) -> io::Result<()> {
+        let mut g = self.lock();
+        if !matches!(g.phase, Phase::Idle) {
+            return Err(io::Error::other("Dictation busy"));
+        }
+        let lease = self.deps.staging.lock_take(id)?;
+        if self.deps.staging.dictation(id).is_none() {
+            return Err(io::Error::other("Take unavailable"));
+        }
+        let id = id.to_owned();
+        g.generation += 1;
+        let worker = Worker {
+            controller: self.clone(),
+            generation: g.generation,
+        };
+        g.take = Some(Take {
+            id: id.clone(),
+            cfg: cfg.clone(),
+            target: None,
+            lease: Some(lease),
+            started: Instant::now(),
         });
-    let produced = produce(&deps, &wav, &take.cfg);
-    // A cancelled take is never delivered, even if a response arrived.
-    if cancelled() {
-        let _ = staging.delete_dictation(&take.item_id);
-        return;
+        g.phase = Phase::Processing;
+        g.set_hud(Hud::Transcribing);
+        drop(g);
+        self.notify();
+        std::thread::spawn(move || {
+            let result = worker.produce(&id, &cfg, provider);
+            worker.finish(id, result, destination);
+        });
+        Ok(())
     }
-    let p = match produced {
-        Ok(p) => p,
-        Err(fix) => {
-            let _ = staging.set_dictation_state(
-                &take.item_id,
-                DictationState::Failed {
-                    reason: fix.clone(),
+}
+
+enum Destination {
+    Target(CaptureContext),
+    Clipboard,
+    Output(Box<dyn io::Write + Send>),
+}
+
+struct Produced {
+    text: String,
+    note: Option<HudNote>,
+    transcribe_ms: u64,
+    rewrite_ms: Option<u64>,
+}
+
+struct Worker {
+    controller: Dictation,
+    generation: u64,
+}
+
+impl Worker {
+    fn staging(&self) -> &Staging {
+        &self.controller.deps.staging
+    }
+    fn current(&self) -> Result<std::sync::MutexGuard<'_, Inner>, String> {
+        let g = self.controller.lock();
+        if g.generation != self.generation {
+            return Err("Cancelled".into());
+        }
+        Ok(g)
+    }
+    fn update<T>(&self, change: impl FnOnce() -> io::Result<T>) -> Result<T, String> {
+        let _guard = self.current()?;
+        change().map_err(|_| "Cannot save take progress".into())
+    }
+    fn show(&self, hud: Hud) -> Result<(), String> {
+        self.current()?.set_hud(hud);
+        self.controller.notify();
+        Ok(())
+    }
+    fn finish(&self, id: String, result: Result<Produced, String>, destination: Destination) {
+        let Ok(mut g) = self.current() else { return };
+        let deps = &self.controller.deps;
+        // Hold the generation guard through dispatch. Escape and a completed
+        // handoff therefore have an unambiguous order, including for retries.
+        let (hud, state) = match result {
+            Err(reason) => (
+                Hud::LoudError {
+                    reason: reason.clone(),
+                    take_id: id.clone(),
                 },
-            );
-            return finish(Hud::NotTranscribed(fix), ClaimWatch::new(None), None, None);
-        }
-    };
-    let delivered = delivery::deliver(
-        &p.text,
-        &ctx,
-        deps.desktop.as_ref(),
-        deps.clipboard.as_ref(),
-    );
-    match delivered.outcome {
-        // Even the copy failed: keep the audio staged for Retry / Discard.
-        Outcome::Failed => {
-            let _ = staging.set_dictation_state(&take.item_id, DictationState::NotDelivered);
-        }
-        _ => {
-            let _ = staging.delete_dictation(&take.item_id);
-        }
+                DictationState::Failed { reason },
+            ),
+            Ok(p) => {
+                let (hud, outcome, claim, clean) = if let Destination::Target(ctx) = destination {
+                    let d = delivery::deliver(
+                        &p.text,
+                        &ctx,
+                        deps.desktop.as_ref(),
+                        deps.clipboard.as_ref(),
+                    );
+                    let clean = d.outcome == Outcome::Confirmed;
+                    (d.hud, d.outcome, d.clip, clean)
+                } else if let Destination::Output(mut writer) = destination {
+                    if writeln!(writer, "{}", p.text)
+                        .and_then(|_| writer.flush())
+                        .is_ok()
+                    {
+                        (
+                            Hud::Notice("Re-transcribed".into()),
+                            Outcome::Confirmed,
+                            None,
+                            true,
+                        )
+                    } else {
+                        (Hud::NotDelivered, Outcome::Failed, None, false)
+                    }
+                } else if deps.clipboard.write_text(&p.text, true).is_ok() {
+                    (
+                        Hud::Notice(RETRY_COPIED.into()),
+                        Outcome::Confirmed,
+                        None,
+                        true,
+                    )
+                } else {
+                    (Hud::NotDelivered, Outcome::Failed, None, false)
+                };
+                g.claim = ClaimWatch::new(claim);
+                g.last_report = Some(TakeReport {
+                    outcome: format!("{outcome:?}"),
+                    transcribe_ms: Some(p.transcribe_ms),
+                    rewrite_ms: p.rewrite_ms,
+                    total_ms: ms(g.take.as_ref().unwrap().started.elapsed()),
+                    chars: p.text.chars().count(),
+                });
+                g.last_text = Some(p.text);
+                let state = if outcome == Outcome::Failed {
+                    DictationState::NotDelivered
+                } else {
+                    DictationState::Delivered
+                };
+                let warn = !clean || p.note == Some(HudNote::RawCleanupSkipped);
+                let hud = match p.note {
+                    Some(note) => note.with(hud),
+                    None => hud,
+                };
+                if warn && self.staging().mark_incident(&id).is_err() {
+                    (
+                        Hud::LoudError {
+                            reason: "Cannot save take outcome".into(),
+                            take_id: id.clone(),
+                        },
+                        DictationState::Interrupted,
+                    )
+                } else {
+                    (hud, state)
+                }
+            }
+        };
+        g.hud = if self.staging().set_dictation_state(&id, state).is_ok() {
+            hud
+        } else {
+            Hud::LoudError {
+                reason: "Cannot save take outcome".into(),
+                take_id: id,
+            }
+        };
+        g.hud_since = Instant::now();
+        g.take = None;
+        g.phase = Phase::Idle;
+        drop(g);
+        self.controller.notify();
     }
-    // The note (Raw fallback, on-device) is never hidden by a copy-only or
-    // unconfirmed outcome, and never hides it: both are shown.
-    let hud = match p.note {
-        Some(note) => note.with(delivered.hud.clone()),
-        None => delivered.hud.clone(),
-    };
-    let claim = if hud.claim().is_some() {
-        ClaimWatch::new(delivered.clip.clone())
-    } else {
-        ClaimWatch::new(None)
-    };
-    let report = TakeReport {
-        outcome: format!("{:?}", delivered.outcome),
-        transcribe_ms: p.transcribe_ms,
-        rewrite_ms: p.rewrite_ms,
-        total_ms: ms(take.started.elapsed()),
-        chars: p.text.chars().count(),
-    };
-    finish(hud, claim, Some(report), Some(p.text));
 }

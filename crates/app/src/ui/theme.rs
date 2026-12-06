@@ -207,6 +207,8 @@ pub fn install_fonts(ctx: &egui::Context, sans: Option<Vec<u8>>, mono: Option<Ve
     ctx.set_fonts(defs);
 }
 
+pub const ALARM: eframe::egui::Color32 = eframe::egui::Color32::from_rgb(0xC8, 0x1E, 0x1E);
+
 #[cfg(test)]
 mod tests {
     use super::*;

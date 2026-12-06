@@ -1,5 +1,5 @@
 //! OpenRouter speech and rewrite contracts (DESIGN.md › Speech and rewrite
-//! pipeline). One HTTPS base, one key, at most two calls per dictation; every
+//! pipeline), plus provider-specific STT requests. Every OpenRouter
 //! request carries `provider.data_collection: "deny"`.
 
 use crate::ports::{HttpReply, Transport, TransportError};
@@ -17,6 +17,35 @@ pub const REWRITE_TIMEOUT: Duration = Duration::from_secs(4);
 pub const REWRITE_MAX_TOKENS: u32 = 400;
 /// Test hook only (loopback stub servers); not a user setting.
 pub const BASE_URL_ENV: &str = "CANTRIP_OPENROUTER_BASE";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Provider {
+    Deepgram,
+    OpenRouter,
+    ElevenLabs,
+}
+
+impl Provider {
+    pub const ALL: [Self; 3] = [Self::Deepgram, Self::OpenRouter, Self::ElevenLabs];
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Deepgram => "deepgram",
+            Self::OpenRouter => "openrouter",
+            Self::ElevenLabs => "elevenlabs",
+        }
+    }
+    pub fn environment_key(self) -> Option<String> {
+        let name = match self {
+            Self::Deepgram => "DEEPGRAM_API_KEY",
+            Self::OpenRouter => "OPENROUTER_API_KEY",
+            Self::ElevenLabs => "ELEVENLABS_API_KEY",
+        };
+        std::env::var(name)
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Mode {
@@ -301,6 +330,65 @@ impl OpenRouter {
             return Err(http_error(&reply));
         }
         parse_transcript(&reply.body)
+    }
+
+    pub(crate) fn live_words(
+        &self,
+        provider: Provider,
+        key: &str,
+    ) -> Option<Box<dyn crate::ports::LiveWords>> {
+        self.transport.live_words(provider, key)
+    }
+    pub fn recognize(
+        &self,
+        provider: Provider,
+        key: &str,
+        wav: &[u8],
+        terms: &[String],
+    ) -> Result<String, SpeechError> {
+        let reply = match provider {
+            Provider::OpenRouter => {
+                return self.transcribe_bytes(key, wav, terms, false).map(|t| t.text);
+            }
+            Provider::Deepgram => self.transport.post_bytes(
+                "https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&punctuate=true",
+                ("Authorization", &format!("Token {key}")),
+                "audio/wav",
+                wav,
+            ),
+            Provider::ElevenLabs => {
+                let boundary = format!("cantrip-{}", crate::staging::unique_suffix());
+                let fields=format!(
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"model_id\"\r\n\r\nscribe_v1\r\n\
+                     --{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"chunk.wav\"\r\n\
+                     Content-Type: audio/wav\r\n\r\n"
+                );
+                let mut body=fields.into_bytes();
+                body.extend_from_slice(wav);
+                body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+                self.transport.post_bytes(
+                    "https://api.elevenlabs.io/v1/speech-to-text",
+                    ("xi-api-key",key),
+                    &format!("multipart/form-data; boundary={boundary}"),
+                    &body,
+                )
+            }
+        }.map_err(map_transport)?;
+        if !(200..300).contains(&reply.status) {
+            return Err(http_error(&reply));
+        }
+        let json = parse_json(&reply.body)?;
+        let field = if provider == Provider::Deepgram {
+            "/results/channels/0/alternatives/0/transcript"
+        } else {
+            "/text"
+        };
+        json.pointer(field)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .ok_or(SpeechError::Empty)
     }
 
     /// Rewrite with the mode's prompt under a hard deadline (watchdog thread;
