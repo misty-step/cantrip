@@ -35,7 +35,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
 ureq = { version = "3", features = ["json"] }
 dbus = "0.9"
-ksni = "0.2.2"
+ksni = "0.3.8"
 x11rb = { version = "0.13", features = ["xkb", "shape", "randr", "xfixes"] }
 # Wayland layer-shell HUD (the versions winit already uses)
 smithay-client-toolkit = { version = "0.19.2", default-features = false }
