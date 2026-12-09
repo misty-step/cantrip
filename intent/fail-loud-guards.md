@@ -24,5 +24,8 @@ the failure and shows the next provider or the take's Re-Transcribe action.
   Whisper repetition loop, an empty reply or a provider failure rejects the
   candidate. The original WAV and accepted chunks stay on disk.
 - Rejection is visible. Cantrip retries the chunk across available Deepgram
-  Nova-3, OpenRouter and ElevenLabs STT providers. Exhaustion leaves a
-  persistent Loud-Error banner with one-click Re-Transcribe.
+  Nova-3, OpenRouter and ElevenLabs STT providers. Exhaustion raises a crimson
+  Loud-Error pill naming the failure. The pill is loud but never sticky: it
+  fades after 10 seconds, or at once on its `×`, a click or Escape. The take
+  keeps its one-click Re-Transcribe in the popover's recovery row, and a
+  relaunch never raises a pill for an earlier failure.

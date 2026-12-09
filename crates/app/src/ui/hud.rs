@@ -1,6 +1,8 @@
 //! The recording HUD pill: compact, ~32 px tall, auto width, one calm surface
 //! with a hairline border. Indicators are painted (not font glyphs) so they look
-//! the same with every system font.
+//! the same with every system font. A dismissible pill (a failure, a notice:
+//! [`Hud::is_dismissible`]) carries a painted `×` close button on its right
+//! edge where the surface can take clicks.
 
 use super::theme::{self, Palette};
 use super::widgets;
@@ -13,6 +15,36 @@ const PAD_R: f32 = 15.0;
 const ICON: f32 = 14.0;
 const GAP: f32 = 8.0;
 const METER_W: f32 = 23.0;
+/// The `×` button: gap, hairline, gap, a CLOSE_D circle, right pad.
+const CLOSE_D: f32 = 18.0;
+const CLOSE_PAD_R: f32 = 7.0;
+const CLOSE_EXTRA: f32 = 10.0 + 1.0 + 8.0 + CLOSE_D + CLOSE_PAD_R - PAD_R;
+
+/// How the `×` close button shows: absent, or present (hovered or not).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Close {
+    None,
+    Shown { hovered: bool },
+}
+
+impl Close {
+    /// The button for `hud` on a surface that can (`clickable`) take clicks.
+    pub fn for_hud(hud: &Hud, clickable: bool) -> Close {
+        if clickable && hud.is_dismissible() {
+            Close::Shown { hovered: false }
+        } else {
+            Close::None
+        }
+    }
+}
+
+/// Hit area of the `×` button of a pill drawn at `pill` (its right end).
+pub fn close_rect(pill: Rect) -> Rect {
+    Rect::from_min_max(
+        Pos2::new(pill.right() - CLOSE_PAD_R - CLOSE_D - 6.0, pill.top()),
+        pill.right_bottom(),
+    )
+}
 
 /// Text pieces of one HUD state.
 struct Parts {
@@ -58,8 +90,8 @@ fn claim_font() -> FontId {
     theme::sans(theme::SMALL)
 }
 
-/// Logical size of the pill for `hud`.
-pub fn pill_size(ctx: &egui::Context, hud: &Hud) -> Vec2 {
+/// Logical size of the pill for `hud`, with room for the `×` when `close`.
+pub fn pill_size(ctx: &egui::Context, hud: &Hud, close: Close) -> Vec2 {
     let p = parts(hud);
     let w = ctx.fonts_mut(|f| {
         let mut w = PAD_L + ICON + GAP;
@@ -94,13 +126,18 @@ pub fn pill_size(ctx: &egui::Context, hud: &Hud) -> Vec2 {
                     .x;
         }
         w + PAD_R
+            + if close == Close::None {
+                0.0
+            } else {
+                CLOSE_EXTRA
+            }
     });
     Vec2::new(w.ceil(), PILL_H)
 }
 
 /// Paint the pill for `hud` with its top-left at `origin`; returns its rect.
-pub fn paint_pill(ui: &Ui, p: &Palette, origin: Pos2, hud: &Hud, level: f32) -> Rect {
-    let size = pill_size(ui.ctx(), hud);
+pub fn paint_pill(ui: &Ui, p: &Palette, origin: Pos2, hud: &Hud, level: f32, close: Close) -> Rect {
+    let size = pill_size(ui.ctx(), hud, close);
     let rect = Rect::from_min_size(origin, size);
     let painter = ui.painter();
     let alarm = hud.tone() == Tone::Alarm;
@@ -179,8 +216,31 @@ pub fn paint_pill(ui: &Ui, p: &Palette, origin: Pos2, hud: &Hud, level: f32) -> 
             p.hud_muted,
         );
     }
+    if let Close::Shown { hovered } = close {
+        let c = Pos2::new(rect.right() - CLOSE_PAD_R - CLOSE_D / 2.0, cy);
+        let sep = c.x - CLOSE_D / 2.0 - 8.0;
+        let line = if alarm {
+            egui::Color32::from_white_alpha(110)
+        } else {
+            p.hud_border
+        };
+        painter.vline(sep, (cy - 8.0)..=(cy + 8.0), Stroke::new(1.0, line));
+        let ring = if hovered {
+            text.gamma_multiply(0.28)
+        } else {
+            text.gamma_multiply(0.12)
+        };
+        painter.circle_filled(c, CLOSE_D / 2.0, ring);
+        let r = 3.6;
+        let stroke = Stroke::new(1.6, text);
+        painter.line_segment([c + Vec2::new(-r, -r), c + Vec2::new(r, r)], stroke);
+        painter.line_segment([c + Vec2::new(-r, r), c + Vec2::new(r, -r)], stroke);
+    }
     rect
 }
+
+/// Accessible name of the `×` button.
+pub const CLOSE_LABEL: &str = "Dismiss";
 
 /// Accessible description of the HUD (full text + note + claim).
 pub fn describe(hud: &Hud) -> String {

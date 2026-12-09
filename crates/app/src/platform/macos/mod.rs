@@ -1,6 +1,8 @@
 //! macOS 15+ platform backend, built on objc2 bindings to AppKit,
 //! ApplicationServices (Accessibility), CoreGraphics, AVFoundation, Core Audio,
-//! Speech, Security and ServiceManagement.
+//! Speech, Security and ServiceManagement. Local speech is Parakeet
+//! ([`crate::models`]), with Apple Speech ([`speech`]) as the fallback while
+//! the model is not installed.
 //!
 //! **Verification boundary:** every item here is type-checked and linted for
 //! `aarch64-apple-darwin` and `x86_64-apple-darwin` from Linux, and its pure
@@ -40,7 +42,7 @@ pub fn recovery_deps(
         desktop: Arc::new(desktop::MacDesktop::new()),
         clipboard: Arc::new(clipboard::MacClipboard::new()),
         secrets: Arc::new(system::KeychainSecrets),
-        local: Arc::new(speech::MacLocalRecognizer::new()),
+        local: local_speech(),
         openrouter: cantrip_core::speech::OpenRouter::new(Arc::new(
             crate::net::UreqTransport::new(),
         )),
@@ -66,7 +68,7 @@ pub fn platform(requests: Sender<UiRequest>) -> anyhow::Result<(Platform, Option
         clipboard: Arc::new(clipboard::MacClipboard::new()),
         recorder,
         meeting,
-        local: Arc::new(speech::MacLocalRecognizer::new()),
+        local: local_speech(),
         secrets: Arc::new(system::KeychainSecrets),
         login: Arc::new(system::MacLoginItem),
         transport: Arc::new(crate::net::UreqTransport::new()),
@@ -75,6 +77,21 @@ pub fn platform(requests: Sender<UiRequest>) -> anyhow::Result<(Platform, Option
         session: "macos".to_string(),
     };
     Ok((platform, Some(tray)))
+}
+
+/// On-device speech: Parakeet first (no key, no network, no permission
+/// prompt); Apple Speech, strictly on-device, only while Parakeet is not
+/// installed yet.
+pub fn local_speech() -> Arc<crate::models::LocalSpeech> {
+    Arc::new(crate::models::LocalSpeech::new(Some((
+        "apple-speech",
+        Arc::new(speech::MacLocalRecognizer::new()),
+    ))))
+}
+
+/// The general pasteboard.
+pub fn clipboard() -> Arc<dyn cantrip_core::ports::Clipboard> {
+    Arc::new(clipboard::MacClipboard::new())
 }
 
 /// `NSString` from `&str`.

@@ -1,15 +1,18 @@
 //! Window behavior, fonts, appearance and the folder picker for the egui UI.
 //!
-//! The HUD window is raised to the status-window level, ignores the mouse
-//! (click pass-through), joins every Space (including full-screen ones) and is
-//! ordered front with `orderFrontRegardless` — Cantrip is an accessory app and
-//! never activates itself, so the HUD never takes focus from the app being
-//! dictated into. Not run on a Mac yet; type-checked only.
+//! The HUD window is raised to the status-window level, joins every Space
+//! (including full-screen ones) and is ordered front with
+//! `orderFrontRegardless` — Cantrip is an accessory app and never activates
+//! itself, so the HUD never takes focus from the app being dictated into.
+//! It ignores the mouse (click pass-through) while it shows a passive pill
+//! (Listening, Transcribing, Inserted) and takes clicks only while a
+//! dismissible pill is up ([`UiPlatform::set_hud_interactive`]), so its `×`
+//! and body can be clicked.
 
 use super::ns;
 use crate::platform::macos_logic as logic;
 use crate::platform::raw_window::Raw;
-use crate::platform::UiPlatform;
+use crate::platform::{UiPlatform, WindowInfo};
 use objc2::rc::Retained;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{
@@ -100,6 +103,50 @@ impl UiPlatform for MacUi {
             window.orderFrontRegardless();
         }
         // Hidden = parked off-screen by the UI; never ordered out (see trait).
+    }
+
+    fn set_hud_interactive(&self, raw: Raw, interactive: bool) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let Some(window) = window_of(raw, mtm) else {
+            return;
+        };
+        window.setIgnoresMouseEvents(!interactive);
+        if !interactive {
+            // A click on the `×` may have activated Cantrip. With no Cantrip
+            // window of its own in use (popover / Settings), hand activation
+            // back so the user's app is frontmost again.
+            let app = NSApplication::sharedApplication(mtm);
+            let ours_in_use = app
+                .keyWindow()
+                .is_some_and(|key| !std::ptr::eq(&*key, &*window));
+            if app.isActive() && !ours_in_use {
+                app.deactivate();
+            }
+        }
+    }
+
+    fn cantrip_windows(&self) -> Vec<WindowInfo> {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return Vec::new();
+        };
+        // Only this process's windows: no screen-recording permission and
+        // nothing about any other app.
+        NSApplication::sharedApplication(mtm)
+            .windows()
+            .iter()
+            .map(|w| {
+                let f = w.frame();
+                WindowInfo {
+                    title: w.title().to_string(),
+                    frame: [f.origin.x, f.origin.y, f.size.width, f.size.height],
+                    visible: w.isVisible(),
+                    ignores_mouse: w.ignoresMouseEvents(),
+                    level: w.level() as i64,
+                }
+            })
+            .collect()
     }
 
     fn hud_anchor(&self) -> Option<(f32, f32)> {

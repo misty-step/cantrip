@@ -409,7 +409,8 @@ impl eframe::App for Gallery {
                 let mut y = 24.0;
                 let mut w: f32 = 0.0;
                 for (state, level) in hud_states() {
-                    let r = hud::paint_pill(ui, &p, Pos2::new(24.0, y), &state, level);
+                    let close = hud::Close::for_hud(&state, true);
+                    let r = hud::paint_pill(ui, &p, Pos2::new(24.0, y), &state, level, close);
                     w = w.max(r.right());
                     y = r.bottom() + 12.0;
                 }

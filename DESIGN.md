@@ -20,10 +20,15 @@ compositors) and on X11; no Windows port in v2.0. On every one, in every session
    Linux) gives hold-to-talk and tap-to-toggle on macOS, on X11 and on Wayland compositors that
    report press and release; tap-to-toggle on Wayland compositors that report only activation. The
    release matrix records the verified behavior per desktop.
-2. **Floating HUD.** A non-activating pill that never takes focus or clicks, appears within 100 ms
-   of the press and is visible on every workspace.
+2. **Floating HUD.** A non-activating pill that never takes focus, appears within 100 ms
+   of the press and is visible on every workspace. It is click-through while it shows a take in
+   progress or a passive outcome. A failure or notice pill is never sticky: it fades on its own
+   (10 s for a failure), and its `×` button, a click on it, or Escape dismiss it at once. The take
+   stays in the recovery row. A launch never shows a pill for an earlier take.
 3. **Full control surface.** The 7 standing controls, 1 contextual recovery row and 6-control
-   Settings pane shown below, from the tray or menu-bar icon, or on trayless
+   Settings pane shown below, from the tray or menu-bar icon (macOS: a click opens the popover;
+   a right-click or Control-click opens a native menu with Start/Stop Dictation, Copy Last
+   Dictation, Re-Transcribe Last, Settings… and Quit Cantrip ⌘Q), or on trayless
    sessions (e.g. stock GNOME) in an equivalent floating popover opened from Cantrip's app-launcher
    entry. Never icon-only, never a missing control.
 
@@ -56,8 +61,12 @@ Every OpenRouter request carries `provider.data_collection: "deny"`.
    A **cancelled** take is never delivered, even if a response arrives later.
 
 **Local recognition fails closed.** Only for a finished dictation with no key or no connection,
-never meetings; its OS permission is requested only then. It runs only if authorized, installed and
-**guaranteed** on-device (re-checked at start, never relaxed); nothing downloads implicitly. Success:
+never meetings. It runs only if installed and **guaranteed** on-device (re-checked at start, never
+relaxed): Cantrip's own in-process model, NVIDIA Parakeet TDT 0.6B v3 (int8 ONNX), with no key,
+no network and no permission prompt. While that model is not installed, macOS uses Apple's
+on-device recognizer if authorized (its permission is requested only then). With no key, the model
+is downloaded once in the background and verified by SHA-256 before it is used (or with
+`cantrip models pull`); only the model is downloaded, never audio. Success:
 Raw, HUD `On-device`. Otherwise no audio leaves the machine, it stays staged, and the HUD names the
 fix (`Not transcribed. Allow speech recognition for Cantrip, or add an OpenRouter key`;
 `Not transcribed. No on-device English speech here. Add an OpenRouter key`).
@@ -252,14 +261,15 @@ The contextual row, available whenever a take is retained or a meeting needs rec
 notes); `⚠ Meeting 14:00 not saved: folder not writable` (Discard… warns notes and audio go).
 
 **Recording HUD pill.** Bottom-centre of the pointer's display, every workspace, ~32 px, system
-material, never focusable or clickable; ≤ 100 ms after the press; Escape hides it at once.
+material, never focusable; ≤ 100 ms after the press; Escape hides it at once. Clickable only while
+a dismissible pill (a failure or notice) shows its `×`; clicking `×` or the pill hides it.
 ```
 ( ● Listening  ▂▅▇▅▂ )  recording     ( ⟳ Transcribing )  waiting for recognizer or rewrite
 ( ✓ Inserted )  ( Sent — unconfirmed )  0.8 s, fade    ( Posted — unconfirmed )  1.5 s, + claim*
 ( ⚠ Copied — focus changed )  ( ⚠ Copied — target uncertain )  ( ⚠ Raw (cleanup skipped) )  2 s
 ( ⚠ Copied — paste unsupported on this session )  2 s      ( ⚠ Microphone blocked. Open Settings )
-( ⚠ Not delivered. Use Copy last dictation )   6 s; audio kept, Retry in popover    ( ⚠ On-device )
-( ⚠ Not transcribed. … )   persistent Loud-Error banner and Re-Transcribe in take list    ( ● 12:04 Meeting )  tabular timer
+( ⚠ Not delivered. Use Copy last dictation )   10 s; audio kept, Retry in popover    ( ⚠ On-device )
+( ⚠ Not transcribed. … │ × )   crimson Loud-Error pill, 10 s or × / click / Escape; Re-Transcribe in take list; never at launch    ( ● 12:04 Meeting )  tabular timer
 * on Posted and Copied — …: "Text is on the clipboard" only while unchanged, else "Use Copy last dictation"
 ```
 
@@ -268,7 +278,7 @@ material, never focusable or clickable; ≤ 100 ms after the press; Escape hides
 Just in time, never at launch: microphone at the first recording; accessibility / input control at
 the first delivery (copy-only until granted); Wayland shortcut or input consent at first use;
 clipboard access at the first tier-2 paste; system audio at the first meeting; speech recognition at
-the first no-key dictation. No screen recording, keystroke monitoring beyond the shortcut and
+the first no-key dictation on macOS while the local model is not installed. No screen recording, keystroke monitoring beyond the shortcut and
 Escape during a take, or automation of other apps.
 
 - **No telemetry.** Logs hold only outcomes, tier, app identifier, durations, counts, model names
@@ -294,7 +304,8 @@ recorded per platform; anything injected through a debug hook is recorded as inj
    hold-to-talk and tap-to-toggle on macOS 15+ and X11; on Wayland (KDE Plasma, GNOME, wlroots) both
    where the compositor reports press and release, or tap-to-toggle only where it reports activation
    only (Wayland alone), recorded per desktop in the release matrix; (2) the non-activating floating
-   HUD pill takes neither focus nor pointer clicks (click pass-through), appears ≤ 100 ms after the
+   HUD pill takes no focus and no pointer clicks while recording, transcribing or confirming (click
+   pass-through), takes clicks only on a dismissible pill's `×` and body, appears ≤ 100 ms after the
    press (measured), stays visible on every workspace; (3) by name, from the tray / menu-bar icon
    or, on trayless sessions such as stock GNOME, the launcher-opened equivalent popover: Start/stop
    dictation, Start/stop meeting, Mode (Raw / Clean / Elevated), Post-Processing, Copy last

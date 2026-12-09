@@ -373,3 +373,245 @@ impl MeetingRecording for FileMeetingRecording {
         })
     }
 }
+
+// ───────────────────── control of the running app (IPC) ─────────────────────
+
+/// Send one IPC line to the running app.
+pub fn remote(line: &str) -> anyhow::Result<()> {
+    match crate::ipc::send(line)? {
+        true => Ok(()),
+        false => anyhow::bail!("Cantrip is not running"),
+    }
+}
+
+/// `cantrip quit`: ask the running app to quit and wait until it has.
+pub fn quit() -> anyhow::Result<()> {
+    if !crate::ipc::send("quit")? {
+        anyhow::bail!("Cantrip is not running");
+    }
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(8) {
+        std::thread::sleep(Duration::from_millis(100));
+        if !matches!(crate::ipc::query("status"), Ok(Some(_))) {
+            println!("Cantrip quit");
+            return Ok(());
+        }
+    }
+    anyhow::bail!("Cantrip did not quit within 8 s")
+}
+
+/// The HUD's state name (`LoudError`, `Listening`, …), never its payload.
+fn hud_kind(hud: &cantrip_core::surface::Hud) -> String {
+    let debug = format!("{hud:?}");
+    debug
+        .split(|c: char| !c.is_alphanumeric())
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// The running app's `status` reply. Never transcript text (a live partial
+/// is reported as `Listening`), clipboard contents or keys.
+pub fn status_json(control: &dyn cantrip_core::app::Control, session: &str) -> serde_json::Value {
+    use cantrip_core::app::KeyState;
+    use cantrip_core::surface::Hud;
+    let snap = control.snapshot();
+    let text = match &snap.hud {
+        Hud::LiveInput { microphone, .. } => format!("Listening · {microphone}"),
+        hud => crate::ui::hud::describe(hud),
+    };
+    json!({
+        "running": true,
+        "version": env!("CARGO_PKG_VERSION"),
+        "pid": std::process::id(),
+        "session": session,
+        "status": snap.status,
+        "dictating": snap.dictating,
+        "meeting_active": snap.meeting_active,
+        "hud": {
+            "state": hud_kind(&snap.hud),
+            "visible": snap.hud != Hud::Hidden,
+            "text": text,
+            "dismissible": snap.hud.is_dismissible(),
+            "dwell_ms": snap.hud.dwell_ms(),
+        },
+        "recovery_count": snap.recovery.iter().count() + snap.other_takes.len(),
+        "recovery_newest": snap.recovery.as_ref().map(|r| &r.text),
+        "has_last_dictation": snap.has_last_dictation,
+        "openrouter_key": match snap.key {
+            KeyState::Saved => "saved",
+            KeyState::NotSet => "not-set",
+            KeyState::Error(_) => "error",
+        },
+        "local_stt": crate::models::status_json(),
+        "ui": crate::ui::state_json(),
+        "socket": crate::ipc::socket_path(),
+    })
+}
+
+/// `cantrip status [--json]`.
+pub fn status(as_json: bool) -> anyhow::Result<()> {
+    let value = match crate::ipc::query("status")? {
+        Some(reply) => serde_json::from_str(&reply)?,
+        None => json!({
+            "running": false,
+            "version": env!("CARGO_PKG_VERSION"),
+            "local_stt": crate::models::status_json(),
+            "socket": crate::ipc::socket_path(),
+        }),
+    };
+    if as_json {
+        println!("{value}");
+        return Ok(());
+    }
+    let get = |p: &str| value.pointer(p).cloned().unwrap_or(serde_json::Value::Null);
+    if value["running"] != true {
+        println!("Cantrip is not running");
+    } else {
+        println!(
+            "Cantrip {} (pid {}, {}) · {}",
+            get("/version").as_str().unwrap_or("?"),
+            get("/pid"),
+            get("/session").as_str().unwrap_or("?"),
+            get("/status").as_str().unwrap_or("?")
+        );
+        println!(
+            "HUD: {} {}{}",
+            get("/hud/state").as_str().unwrap_or("?"),
+            get("/hud/text").as_str().unwrap_or(""),
+            if get("/hud/dismissible") == true {
+                " (dismissible)"
+            } else {
+                ""
+            }
+        );
+        println!(
+            "Popover: {} · Settings: {} · recovery rows: {}",
+            if get("/ui/popover_open") == true {
+                "open"
+            } else {
+                "closed"
+            },
+            if get("/ui/settings_open") == true {
+                "open"
+            } else {
+                "closed"
+            },
+            get("/recovery_count")
+        );
+    }
+    println!(
+        "Local speech: {} · ready: {} · {}",
+        get("/local_stt/backend").as_str().unwrap_or("none"),
+        get("/local_stt/ready"),
+        get("/local_stt/model_dir").as_str().unwrap_or("")
+    );
+    Ok(())
+}
+
+/// `cantrip snapshot-ui <dir>`: the running app saves PNGs of its own
+/// windows and `snapshot.json` into `dir`; prints the manifest.
+pub fn snapshot_ui(args: &[String]) -> anyhow::Result<()> {
+    let dir = args
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("usage: cantrip snapshot-ui <dir>"))?;
+    std::fs::create_dir_all(dir)?;
+    let dir = std::fs::canonicalize(dir)?;
+    let manifest = dir.join("snapshot.json");
+    // Only our own manifest is ever replaced.
+    match std::fs::remove_file(&manifest) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+        _ => {}
+    }
+    remote(&format!("snapshot-ui {}", dir.display()))?;
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(8) {
+        if let Ok(text) = std::fs::read_to_string(&manifest) {
+            if serde_json::from_str::<serde_json::Value>(&text).is_ok() {
+                print!("{text}");
+                return Ok(());
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    anyhow::bail!("no snapshot within 8 s")
+}
+
+/// `cantrip transcribe <wav> [--clipboard] [--json] [--linger <ms>]`:
+/// on-device transcription of a WAV file with the app's own local engine
+/// (Parakeet; no key, no network). The text goes to stdout (and, with
+/// `--clipboard`, onto the clipboard, read back to verify). `--linger`
+/// keeps the process (an X11 clipboard owner) alive afterwards.
+pub fn transcribe(args: &[String]) -> anyhow::Result<()> {
+    const USAGE: &str = "usage: cantrip transcribe <wav> [--clipboard] [--json] [--linger <ms>]";
+    let mut wav = None;
+    let (mut clipboard, mut as_json, mut linger) = (false, false, 0u64);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--clipboard" => clipboard = true,
+            "--json" => as_json = true,
+            "--linger" => {
+                linger = it
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .ok_or_else(|| anyhow::anyhow!(USAGE))?
+            }
+            path if wav.is_none() && !path.starts_with("--") => wav = Some(PathBuf::from(path)),
+            _ => anyhow::bail!(USAGE),
+        }
+    }
+    let wav = wav.ok_or_else(|| anyhow::anyhow!(USAGE))?;
+    let audio_secs = crate::models::read_wav_16k_mono(&wav)
+        .map(|s| s.len() as f64 / 16_000.0)
+        .map_err(|e| anyhow::anyhow!(e))?;
+    let local = platform::local_speech();
+    let started = Instant::now();
+    let (text, backend) = local
+        .transcribe_file(&wav)
+        .map_err(|e| anyhow::anyhow!(e))?;
+    let ms = started.elapsed().as_millis() as u64;
+    let mut on_clipboard = None;
+    if clipboard {
+        let clip = platform::clipboard();
+        let ok = clip.write_text(&text, false).is_ok()
+            && clip.snapshot().is_some_and(|snap| {
+                snap.items
+                    .iter()
+                    .flatten()
+                    .any(|(_, bytes)| bytes.as_slice() == text.as_bytes())
+            });
+        on_clipboard = Some(ok);
+    }
+    if as_json {
+        println!(
+            "{}",
+            json!({
+                "text": text,
+                "backend": backend.name(),
+                "audio_secs": audio_secs,
+                "transcribe_ms": ms,
+                "realtime_factor": if audio_secs > 0.0 { ms as f64 / 1000.0 / audio_secs } else { 0.0 },
+                "clipboard_verified": on_clipboard,
+            })
+        );
+    } else {
+        println!("{text}");
+        eprintln!(
+            "[cantrip] {} · {audio_secs:.1}s audio in {ms} ms{}",
+            backend.name(),
+            match on_clipboard {
+                Some(true) => " · on the clipboard (verified)",
+                Some(false) => " · clipboard write NOT verified",
+                None => "",
+            }
+        );
+    }
+    if linger > 0 {
+        std::thread::sleep(Duration::from_millis(linger));
+    }
+    if on_clipboard == Some(false) {
+        anyhow::bail!("clipboard write not verified");
+    }
+    Ok(())
+}

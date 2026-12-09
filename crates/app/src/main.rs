@@ -1,9 +1,20 @@
 //! Cantrip v2 entry point.
 //!
 //! `cantrip`            run the tray app (a second launch shows the popover)
-//! `cantrip popover`    show the popover (the launcher entry on trayless sessions)
+//! `cantrip popover`    show the popover (the launcher entry on trayless sessions;
+//!                      also `show-popover`)
 //! `cantrip settings`   show Settings
 //! `cantrip toggle`     start/stop dictation (bindable as a compositor shortcut)
+//! `cantrip toggle-popover | copy-last | retranscribe-last | dismiss-hud`
+//!                      the tray menu's actions, sent to the running app
+//! `cantrip quit`       quit the running app (waits until it has exited)
+//! `cantrip status [--json]`  HUD, popover, recovery count, local speech
+//!                      backend and readiness, Cantrip's own windows
+//! `cantrip hud-demo [alarm|notice]`  show a dismissible pill (verification)
+//! `cantrip snapshot-ui <dir>`  PNGs of Cantrip's own windows + snapshot.json
+//! `cantrip transcribe <wav> [--clipboard] [--json] [--linger <ms>]`
+//!                      on-device transcription of a WAV file (Parakeet)
+//! `cantrip models status|pull`  the local Parakeet model
 //! `cantrip ipc …`      `hotkey-down` / `hotkey-up` / `cancel`: one socket write,
 //!                      before any UI setup, for compositor bindings a user
 //!                      writes (Cantrip's own Sway bindings are `nop` markers
@@ -13,6 +24,7 @@
 
 mod cli;
 mod ipc;
+mod models;
 mod net;
 mod platform;
 mod ui;
@@ -39,11 +51,26 @@ fn main() {
     }
     let code = match args.first().map(String::as_str) {
         None => run_app(None),
-        Some("popover") => run_app(Some(UiRequest::ShowPopover)),
+        Some("popover" | "show-popover") => run_app(Some(UiRequest::ShowPopover)),
         Some("settings") => run_app(Some(UiRequest::ShowSettings)),
-        Some("toggle") => match ipc::send("toggle") {
-            Ok(true) => Ok(()),
-            _ => Err(anyhow::anyhow!("Cantrip is not running")),
+        Some(
+            cmd @ ("toggle" | "toggle-popover" | "copy-last" | "retranscribe-last" | "dismiss-hud"),
+        ) => cli::remote(cmd),
+        Some("hud-demo") => cli::remote(match args.get(1).map(String::as_str) {
+            Some("notice") => "hud-demo notice",
+            _ => "hud-demo alarm",
+        }),
+        Some("quit") => cli::quit(),
+        Some("status") => cli::status(args.get(1).map(String::as_str) == Some("--json")),
+        Some("snapshot-ui") => cli::snapshot_ui(&args[1..]),
+        Some("transcribe") => cli::transcribe(&args[1..]),
+        Some("models") => match args.get(1).map(String::as_str) {
+            Some("pull") => models::pull().map(|_| println!("{}", models::status_line())),
+            Some("status") | None => {
+                println!("{}", models::status_line());
+                Ok(())
+            }
+            _ => Err(anyhow::anyhow!("usage: cantrip models status|pull")),
         },
         Some("gallery") => ui::gallery::run_gallery(&args[1..]),
         Some("takes") => cli::takes(&args[1..]),
@@ -53,7 +80,7 @@ fn main() {
             Ok(())
         }
         Some(other) => Err(anyhow::anyhow!(
-            "unknown command `{other}` (try: popover, settings, toggle)"
+            "unknown command `{other}` (try: popover, settings, toggle, status, quit, transcribe)"
         )),
     };
     if let Err(e) = code {
@@ -86,6 +113,7 @@ fn run_app(request: Option<UiRequest>) -> anyhow::Result<()> {
     let (req_tx, req_rx) = mpsc::channel();
     let (platform, tray) = platform::detect(req_tx.clone())?;
     eprintln!("[cantrip] session {}", platform.session);
+    let session = platform.session.clone();
 
     let staging = Staging::open_default()?;
     let retention = staging.clone();
@@ -122,13 +150,26 @@ fn run_app(request: Option<UiRequest>) -> anyhow::Result<()> {
     // Shortcut events → the core's press-length state machine. Sway binding
     // events and `cantrip ipc` lines arrive in the same channel.
     let (key_tx, key_rx) = mpsc::channel();
+    let status: ipc::StatusFn = {
+        let core = core.clone();
+        Arc::new(move || cli::status_json(core.as_ref(), &session))
+    };
     let _server = ipc::serve(
         &ipc::socket_path(),
         ipc::Sinks {
             ui: req_tx.clone(),
             keys: key_tx.clone(),
+            status: Some(status),
         },
     )?;
+    {
+        // Quit ends the process even if the UI loop cannot; a stopped
+        // meeting still gets to finalize its staged audio first.
+        let core = core.clone();
+        ui::set_quit_fallback(Box::new(move || {
+            core.meetings().wait_idle(std::time::Duration::from_secs(2));
+        }));
+    }
     if let Some(set) = quit_signals {
         let tx = req_tx.clone();
         std::thread::spawn(move || wait_for_quit_signal(set, tx));
@@ -164,7 +205,19 @@ fn run_app(request: Option<UiRequest>) -> anyhow::Result<()> {
     }
     {
         let core = core.clone();
-        std::thread::spawn(move || core.refresh());
+        std::thread::spawn(move || {
+            core.refresh();
+            // No OpenRouter key: dictation is on-device. Have Parakeet ready
+            // (loaded, or downloaded and verified) before the first take.
+            use cantrip_core::app::{Control, KeyState};
+            if core.snapshot().key == KeyState::NotSet {
+                if models::installed(&models::directory()) {
+                    models::warm_in_background();
+                } else {
+                    models::pull_in_background();
+                }
+            }
+        });
     }
 
     // Without a tray (stock GNOME, bare X11) the popover is the way in.

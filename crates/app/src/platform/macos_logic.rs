@@ -574,6 +574,57 @@ pub fn fourcc(code: i32) -> String {
     }
 }
 
+// ───────────────────────────── status item clicks ─────────────────────────────
+
+/// What a click on the menu-bar status item does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrayClick {
+    /// Activate Cantrip and toggle the popover.
+    Popover,
+    /// Open the native menu (Start/Stop Dictation … Quit Cantrip).
+    Menu,
+}
+
+/// `NSEventType` raw values the status button reports (`sendActionOn`
+/// left- and right-mouse-up) and the `NSEventModifierFlags` Control bit.
+pub const EVENT_LEFT_MOUSE_UP: usize = 2;
+pub const EVENT_RIGHT_MOUSE_DOWN: usize = 3;
+pub const EVENT_RIGHT_MOUSE_UP: usize = 4;
+pub const MODIFIER_CONTROL: usize = 1 << 18;
+
+/// Classify the event that fired the status button's action: a right click
+/// (or a Control-click, the one-button equivalent) opens the menu; anything
+/// else (a left click, or no current event at all, e.g. VoiceOver press)
+/// opens the popover.
+pub fn tray_click(event_type: Option<usize>, modifiers: usize) -> TrayClick {
+    match event_type {
+        Some(EVENT_RIGHT_MOUSE_UP | EVENT_RIGHT_MOUSE_DOWN) => TrayClick::Menu,
+        Some(EVENT_LEFT_MOUSE_UP) if modifiers & MODIFIER_CONTROL != 0 => TrayClick::Menu,
+        _ => TrayClick::Popover,
+    }
+}
+
+/// The native status-item menu, top to bottom: `(title, key equivalent)`,
+/// `None` for a separator. ⌘Q quits; the first label follows recording.
+pub fn tray_menu(recording: bool) -> [Option<(&'static str, &'static str)>; 7] {
+    [
+        Some((
+            if recording {
+                "Stop Dictation"
+            } else {
+                "Start Dictation"
+            },
+            "",
+        )),
+        Some(("Copy Last Dictation", "")),
+        Some(("Re-Transcribe Last", "")),
+        None,
+        Some(("Settings…", ",")),
+        None,
+        Some(("Quit Cantrip", "q")),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1085,5 +1136,41 @@ mod tests {
             tracker.on_event(KeyEvent::IpcReleased(at(t0, 40))),
             ShortcutAction::Stop
         );
+    }
+
+    #[test]
+    fn right_and_control_clicks_open_the_menu_left_clicks_the_popover() {
+        assert_eq!(tray_click(Some(EVENT_RIGHT_MOUSE_UP), 0), TrayClick::Menu);
+        assert_eq!(tray_click(Some(EVENT_RIGHT_MOUSE_DOWN), 0), TrayClick::Menu);
+        assert_eq!(
+            tray_click(Some(EVENT_LEFT_MOUSE_UP), MODIFIER_CONTROL),
+            TrayClick::Menu
+        );
+        assert_eq!(tray_click(Some(EVENT_LEFT_MOUSE_UP), 0), TrayClick::Popover);
+        assert_eq!(
+            tray_click(Some(EVENT_LEFT_MOUSE_UP), 1 << 20),
+            TrayClick::Popover,
+            "Command-click is a plain click"
+        );
+        assert_eq!(tray_click(None, 0), TrayClick::Popover);
+    }
+
+    #[test]
+    fn tray_menu_has_dictation_copy_retranscribe_settings_and_cmd_q_quit() {
+        let idle: Vec<_> = tray_menu(false).iter().map(|i| i.map(|(t, _)| t)).collect();
+        assert_eq!(
+            idle,
+            [
+                Some("Start Dictation"),
+                Some("Copy Last Dictation"),
+                Some("Re-Transcribe Last"),
+                None,
+                Some("Settings…"),
+                None,
+                Some("Quit Cantrip"),
+            ]
+        );
+        assert_eq!(tray_menu(true)[0], Some(("Stop Dictation", "")));
+        assert_eq!(tray_menu(false)[6], Some(("Quit Cantrip", "q")));
     }
 }

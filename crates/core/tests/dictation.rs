@@ -626,3 +626,59 @@ fn escape_releases_a_processing_tape_for_immediate_retry_before_the_old_reply() 
     assert_eq!(r.d.list_takes()[0].state, DictationState::Delivered);
     assert!(r.staging.dictation_audio(&id).is_file());
 }
+
+#[test]
+fn loud_error_fades_after_ten_seconds_and_dismiss_hides_it_keeping_the_take() {
+    let r = rig(FakeTransport::new(|_, _| status(500)));
+    take(&r, cfg(Mode::Clean, true));
+    let first = r.d.list_takes()[0].id.clone();
+    assert!(matches!(r.d.hud(), Hud::LoudError { ref take_id, .. } if *take_id == first));
+    assert!(r.d.hud().is_dismissible());
+    r.d.age_hud(Duration::from_millis(9_900));
+    assert!(
+        matches!(r.d.hud(), Hud::LoudError { .. }),
+        "readable for 10 s"
+    );
+    r.d.age_hud(Duration::from_millis(150));
+    assert_eq!(r.d.hud(), Hud::Hidden, "auto-faded after its 10 s dwell");
+    assert_eq!(staged(&r), 1, "fading never touches the take");
+    assert!(r.staging.dictation_audio(&first).exists());
+
+    // A second failure, dismissed at once: hidden now, take intact.
+    take(&r, cfg(Mode::Clean, true));
+    assert!(matches!(r.d.hud(), Hud::LoudError { .. }));
+    assert!(r.d.dismiss_hud());
+    assert_eq!(r.d.hud(), Hud::Hidden);
+    assert!(!r.d.dismiss_hud(), "nothing left to dismiss");
+    assert_eq!(staged(&r), 2);
+    for item in r.staging.recoverable_dictations() {
+        assert!(matches!(item.state, DictationState::Failed { .. }));
+        assert!(r.staging.dictation_audio(&item.id).exists());
+    }
+
+    // An active take's pill is never dismissible.
+    r.d.start(cfg(Mode::Clean, true));
+    assert!(!r.d.dismiss_hud());
+    assert_eq!(r.d.hud(), Hud::Listening);
+    r.d.cancel();
+}
+
+#[test]
+fn cold_boot_with_a_failed_take_starts_hidden() {
+    let r = rig(FakeTransport::new(|_, _| status(500)));
+    take(&r, cfg(Mode::Clean, true));
+    assert!(matches!(r.d.hud(), Hud::LoudError { .. }));
+    // A new controller over the same staging is a cold launch.
+    let relaunched = Dictation::new(DictationDeps {
+        recorder: r.recorder.clone(),
+        desktop: r.desktop.clone(),
+        clipboard: r.clip.clone(),
+        secrets: FakeSecrets::with_key(),
+        local: r.local.clone(),
+        openrouter: OpenRouter::with_base(r.transport.clone(), "http://stub"),
+        staging: r.staging.clone(),
+        notify: Arc::new(|| {}),
+    });
+    assert_eq!(relaunched.hud(), Hud::Hidden);
+    assert_eq!(staged(&r), 1, "the failed take is still recoverable");
+}

@@ -507,3 +507,79 @@ fn system_sleep_stops_an_active_meeting_with_a_message() {
         "{finish:?}"
     );
 }
+
+#[test]
+fn cold_boot_with_failed_and_interrupted_takes_is_quiet_but_offers_re_transcribe() {
+    // Run 1: a take fails loudly (speech service down).
+    let r = rig(
+        FakeTransport::new(|_, _| status(500)),
+        FakeSecrets::with_key(),
+    );
+    r.app.send(Command::ToggleDictation);
+    r.app.send(Command::ToggleDictation);
+    idle(&r);
+    assert!(matches!(r.app.snapshot().hud, Hud::LoudError { .. }));
+    let failed = r.app.snapshot().recovery.unwrap().item_id;
+    // A crash left an older take interrupted, too.
+    let (item, path) = r.staging.new_dictation(1).unwrap();
+    std::fs::write(
+        &path,
+        cantrip_core::wav::encode_pcm16(&[5000; 16_000], 16_000),
+    )
+    .unwrap();
+    r.staging
+        .set_dictation_state(&item.id, cantrip_core::staging::DictationState::Interrupted)
+        .unwrap();
+    let Rig { app, dir, .. } = r;
+    drop(app);
+
+    // Cold launch: no red pill, but the recovery row still offers the take.
+    let r = rig_in(
+        dir,
+        clean_speech(),
+        FakeSecrets::with_key(),
+        Arc::new(NoMeetingCapture),
+    );
+    let snap = r.app.snapshot();
+    assert_eq!(snap.hud, Hud::Hidden, "never an alarm on cold launch");
+    let row = snap.recovery.unwrap();
+    assert_eq!(row.item_id, failed);
+    assert!(row.actions.contains(&RecoveryAction::Retranscribe));
+    assert!(snap.other_takes.iter().any(|t| t.item_id == item.id));
+    assert_eq!(r.staging.recoverable_dictations().len(), 2);
+
+    // Escape with no take, and an explicit dismiss, are both harmless.
+    r.app.on_key(KeyEvent::Escape);
+    r.app.dismiss_hud();
+    assert_eq!(r.app.snapshot().hud, Hud::Hidden);
+    assert_eq!(r.staging.recoverable_dictations().len(), 2);
+
+    // The tray's Re-Transcribe Last acts on the newest recoverable take.
+    assert_eq!(r.app.last_retranscribable(), Some(failed.clone()));
+    r.app.send(Command::RetranscribeLast);
+    idle(&r);
+    assert!(r.clip.text().is_some(), "re-transcribed onto the clipboard");
+    assert_eq!(r.staging.recoverable_dictations().len(), 1);
+}
+
+#[test]
+fn dismissing_a_failure_pill_keeps_the_take_and_escape_dismisses_when_idle() {
+    let r = rig(
+        FakeTransport::new(|_, _| status(500)),
+        FakeSecrets::with_key(),
+    );
+    for dismiss in [true, false] {
+        r.app.send(Command::ToggleDictation);
+        r.app.send(Command::ToggleDictation);
+        idle(&r);
+        assert!(r.app.snapshot().hud.is_dismissible());
+        if dismiss {
+            r.app.send(Command::DismissHud);
+        } else {
+            r.app.on_key(KeyEvent::Escape);
+        }
+        assert_eq!(r.app.snapshot().hud, Hud::Hidden);
+    }
+    assert_eq!(r.staging.recoverable_dictations().len(), 2);
+    assert!(r.app.snapshot().recovery.is_some());
+}

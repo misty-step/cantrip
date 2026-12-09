@@ -13,6 +13,13 @@
 //! `wlr-layer-shell`), the pill is rendered to pixels by [`raster`] — the same
 //! painting code and theme tokens — and shown there instead; the root window
 //! then never shows the pill (it keeps only its accessible label).
+//!
+//! The HUD window is click-through except while a dismissible pill (a
+//! failure, a notice: `Hud::is_dismissible`) is up: then it takes clicks, and
+//! its `×` button, a click on the pill, or Escape dismiss it (the take stays
+//! staged). `cantrip snapshot-ui <dir>` saves Cantrip's own windows as PNGs
+//! (the HUD from its frame buffer; the popover and Settings by the same
+//! painting code offscreen), with no screen-recording permission.
 
 pub mod gallery;
 pub mod hud;
@@ -23,16 +30,50 @@ pub mod theme;
 pub mod widgets;
 
 use crate::platform::raw_window::Raw;
-use crate::platform::{HudFrame, NativeHud, UiPlatform, UiRequest};
+use crate::platform::{HudFrame, NativeHud, UiPlatform, UiRequest, WindowInfo};
 use cantrip_core::app::{Command, Control, UiSnapshot};
 use cantrip_core::surface::Hud;
 use eframe::egui::{self, Pos2, Vec2, ViewportBuilder, ViewportCommand, ViewportId};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 static UI_CTX: OnceLock<egui::Context> = OnceLock::new();
+
+/// What the UI shows right now, for `cantrip status` (read off the UI thread).
+static POPOVER_OPEN: AtomicBool = AtomicBool::new(false);
+static SETTINGS_OPEN: AtomicBool = AtomicBool::new(false);
+static HUD_INTERACTIVE: AtomicBool = AtomicBool::new(false);
+static WINDOWS: Mutex<Vec<WindowInfo>> = Mutex::new(Vec::new());
+/// Runs if Quit has not ended the event loop in [`QUIT_GRACE`].
+static QUIT_FALLBACK: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+const QUIT_GRACE: Duration = Duration::from_secs(3);
+/// A tray click right after the popover closed itself (it lost focus to the
+/// very click) means "close", not "open again".
+const TOGGLE_DEBOUNCE: Duration = Duration::from_millis(400);
+/// Longest wait for the HUD's frame-buffer screenshot.
+const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Install what Quit falls back to if the event loop does not end by itself
+/// (finish staged audio, then exit the process).
+pub fn set_quit_fallback(f: Box<dyn Fn() + Send + Sync>) {
+    let _ = QUIT_FALLBACK.set(f);
+}
+
+/// The UI's own state for `cantrip status`: open windows, whether the HUD
+/// takes clicks, and Cantrip's windows as the OS sees them.
+pub fn state_json() -> serde_json::Value {
+    let windows = WINDOWS.lock().map(|w| w.clone()).unwrap_or_default();
+    serde_json::json!({
+        "popover_open": POPOVER_OPEN.load(Ordering::SeqCst),
+        "settings_open": SETTINGS_OPEN.load(Ordering::SeqCst),
+        "hud_interactive": HUD_INTERACTIVE.load(Ordering::SeqCst),
+        "windows": windows,
+    })
+}
 
 /// Wake the UI from any thread (wire into the core's `notify`), so state
 /// changes such as the HUD appearing repaint at once instead of on the next
@@ -111,12 +152,13 @@ pub fn run(
             let raster = native
                 .is_some()
                 .then(|| raster::PillRaster::new(sans.clone(), mono.clone()));
-            theme::install_fonts(&cc.egui_ctx, sans, mono);
+            theme::install_fonts(&cc.egui_ctx, sans.clone(), mono.clone());
             let dark = platform.prefers_dark();
             theme::apply(&cc.egui_ctx, &theme::palette(dark));
             let raw = raw_of(cc.window_handle().ok().map(|h| h.as_raw()));
             platform.configure_hud(raw);
             let mut shell = Shell::new(control, platform, requests, raw, dark, tick);
+            shell.fonts = (sans.clone(), mono.clone());
             if let (Some(n), Some(r)) = (native, raster) {
                 eprintln!("[cantrip] HUD: wlr-layer-shell overlay");
                 shell.native = Some(NativeShell {
@@ -143,6 +185,8 @@ fn raw_of(h: Option<RawWindowHandle>) -> Raw {
 }
 
 struct Shell {
+    /// System font bytes, for offscreen snapshots.
+    fonts: (Option<Vec<u8>>, Option<Vec<u8>>),
     control: Arc<dyn Control>,
     platform: Arc<dyn UiPlatform>,
     requests: Receiver<UiRequest>,
@@ -159,6 +203,25 @@ struct Shell {
     tick: Tick,
     /// The compositor-native HUD, when the session has one.
     native: Option<NativeShell>,
+    /// The HUD window takes clicks (a dismissible pill is up).
+    hud_interactive: bool,
+    /// When the popover last closed itself (focus loss), for the tray toggle.
+    popover_closed_at: Option<Instant>,
+    /// A `snapshot-ui` request in flight.
+    snapshot: Option<Snapshot>,
+    windows_checked: Instant,
+}
+
+/// Where the HUD's screenshot callback leaves its result (file path or error).
+type CaptureSlot = Arc<Mutex<Option<Result<String, String>>>>;
+
+/// One `cantrip snapshot-ui` request: the HUD's frame buffer arrives by
+/// callback; the manifest is written when it has (or on timeout).
+struct Snapshot {
+    dir: PathBuf,
+    started: Instant,
+    hud: Option<CaptureSlot>,
+    files: Vec<serde_json::Value>,
 }
 
 /// The native HUD surface, its pill renderer and the last frame shown.
@@ -204,6 +267,7 @@ impl Shell {
         tick: Tick,
     ) -> Self {
         Shell {
+            fonts: (None, None),
             control,
             platform,
             requests,
@@ -224,6 +288,10 @@ impl Shell {
             quitting: false,
             tick,
             native: None,
+            hud_interactive: false,
+            popover_closed_at: None,
+            snapshot: None,
+            windows_checked: Instant::now(),
         }
     }
 
@@ -234,9 +302,201 @@ impl Shell {
     fn handle(&mut self, ctx: &egui::Context, cmd: Command) {
         let quit = cmd == Command::Quit;
         self.control.send(cmd);
-        if quit {
+        if quit && !self.quitting {
             self.quitting = true;
             ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
+            ctx.request_repaint();
+            // Quit always ends the process, even if the event loop never
+            // gets to close its root window (idle, hidden, wedged).
+            std::thread::spawn(|| {
+                std::thread::sleep(QUIT_GRACE);
+                eprintln!("[cantrip] quit: event loop still running; exiting");
+                if let Some(f) = QUIT_FALLBACK.get() {
+                    f();
+                }
+                std::process::exit(0);
+            });
+        }
+    }
+
+    /// One tray / launcher / IPC request.
+    fn request(&mut self, ctx: &egui::Context, req: UiRequest) {
+        match req {
+            UiRequest::ShowPopover => self.popover.open(),
+            UiRequest::TogglePopover => {
+                let just_closed = self
+                    .popover_closed_at
+                    .is_some_and(|t| t.elapsed() < TOGGLE_DEBOUNCE);
+                if self.popover.open {
+                    self.close_popover();
+                } else if !just_closed {
+                    self.popover.open();
+                }
+            }
+            UiRequest::ShowSettings => self.settings.open(),
+            UiRequest::StartStopDictation => self.control.send(Command::ToggleDictation),
+            UiRequest::CopyLastDictation => self.control.send(Command::CopyLastDictation),
+            UiRequest::RetranscribeLast => self.control.send(Command::RetranscribeLast),
+            UiRequest::DismissHud => self.control.dismiss_hud(),
+            UiRequest::HudDemo { alarm } => self.control.send(Command::PreviewHud(if alarm {
+                Hud::LoudError {
+                    reason: "HUD check".into(),
+                    take_id: String::new(),
+                }
+            } else {
+                Hud::Notice("HUD check · click × to dismiss".into())
+            })),
+            UiRequest::SnapshotUi(dir) => self.start_snapshot(ctx, dir),
+            UiRequest::Quit => self.handle(ctx, Command::Quit),
+        }
+    }
+
+    fn close_popover(&mut self) {
+        self.popover.close();
+        self.popover_closed_at = Some(Instant::now());
+    }
+
+    /// Click-through for passive pills, clickable for dismissible ones.
+    fn sync_interactive(&mut self, ctx: &egui::Context, hud: &Hud) {
+        let want = hud::Close::for_hud(hud, self.native.is_none()) != hud::Close::None;
+        if want == self.hud_interactive {
+            return;
+        }
+        self.hud_interactive = want;
+        HUD_INTERACTIVE.store(want, Ordering::SeqCst);
+        // egui-winit's own flag first (so it never re-asserts the old
+        // state), then the platform's direct window call.
+        ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::MousePassthrough(!want));
+        self.platform.set_hud_interactive(self.raw, want);
+    }
+
+    /// Begin `snapshot-ui`: write what can be drawn now, ask the HUD window
+    /// for its frame buffer, and finish in [`Shell::poll_snapshot`].
+    fn start_snapshot(&mut self, ctx: &egui::Context, dir: PathBuf) {
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            eprintln!("[cantrip] snapshot-ui: cannot create folder ({})", e.kind());
+            return;
+        }
+        let mut job = Snapshot {
+            dir: dir.clone(),
+            started: Instant::now(),
+            hud: None,
+            files: Vec::new(),
+        };
+        let snap = self.control.snapshot();
+        let p = self.palette();
+        let mut raster = raster::PillRaster::new(self.fonts.0.clone(), self.fonts.1.clone());
+        let scale = ctx
+            .native_pixels_per_point()
+            .unwrap_or(1.0)
+            .round()
+            .max(1.0) as u32;
+        if self.popover.open {
+            let mut st = popover::PopoverState::default();
+            let px = raster.render_surface(&p, scale, Vec2::new(popover::WIDTH, 2000.0), |ui| {
+                let r = popover_frame(ui, &p, &snap, &mut st);
+                Vec2::new(popover::WIDTH, r.1)
+            });
+            job.files.push(save_snapshot(
+                &dir,
+                "popover.png",
+                &px,
+                "offscreen-same-code",
+            ));
+        }
+        if self.settings.open {
+            let mut st = settings::SettingsState::default();
+            let platform = self.platform.clone();
+            let px = raster.render_surface(&p, scale, Vec2::new(settings::WIDTH, 2000.0), |ui| {
+                let r = egui::Frame::new()
+                    .fill(p.bg)
+                    .show(ui, |ui| {
+                        ui.set_width(settings::WIDTH);
+                        settings::show(ui, &p, &snap, &mut st, platform.as_ref());
+                    })
+                    .response
+                    .rect;
+                Vec2::new(settings::WIDTH, r.bottom())
+            });
+            job.files.push(save_snapshot(
+                &dir,
+                "settings.png",
+                &px,
+                "offscreen-same-code",
+            ));
+        }
+        if self.hud_shown != Hud::Hidden {
+            if let Some(n) = &self.native {
+                // Layer-shell HUD: its pixels are ours already.
+                if let Some(px) = &n.last {
+                    job.files
+                        .push(save_snapshot(&dir, "hud.png", px, "layer-shell-buffer"));
+                }
+            } else {
+                let slot = Arc::new(Mutex::new(None));
+                let out = slot.clone();
+                let path = dir.join("hud.png");
+                let size = self.hud_size;
+                ctx.send_viewport_cmd_to(
+                    ViewportId::ROOT,
+                    ViewportCommand::Screenshot(egui::ScreenshotCallback::new(move |img| {
+                        let result =
+                            save_color_image(&img, size, &path).map(|_| path.display().to_string());
+                        *out.lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
+                        wake();
+                    })),
+                );
+                ctx.request_repaint_of(ViewportId::ROOT);
+                job.hud = Some(slot);
+            }
+        }
+        self.snapshot = Some(job);
+        self.poll_snapshot();
+    }
+
+    /// Write the manifest once the HUD capture is in (or timed out).
+    fn poll_snapshot(&mut self) {
+        let Some(job) = &mut self.snapshot else {
+            return;
+        };
+        if let Some(slot) = &job.hud {
+            let done = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+            match done {
+                Some(Ok(path)) => {
+                    job.files.push(serde_json::json!({
+                        "file": path, "surface": "hud", "source": "window-frame-buffer"
+                    }));
+                    job.hud = None;
+                }
+                Some(Err(e)) => {
+                    job.files
+                        .push(serde_json::json!({ "surface": "hud", "error": e }));
+                    job.hud = None;
+                }
+                None if job.started.elapsed() < SNAPSHOT_TIMEOUT => return,
+                None => {
+                    job.files.push(serde_json::json!({
+                        "surface": "hud", "error": "no frame within 3 s"
+                    }));
+                    job.hud = None;
+                }
+            }
+        }
+        let job = self.snapshot.take().expect("checked above");
+        let snap = self.control.snapshot();
+        let manifest = serde_json::json!({
+            "hud": hud::describe(&snap.hud),
+            "hud_dismissible": snap.hud.is_dismissible(),
+            "recovery_rows": snap.recovery.iter().count() + snap.other_takes.len(),
+            "ui": state_json(),
+            "files": job.files,
+        });
+        let path = job.dir.join("snapshot.json");
+        if let Err(e) = std::fs::write(&path, format!("{manifest:#}\n")) {
+            eprintln!(
+                "[cantrip] snapshot-ui: cannot write manifest ({})",
+                e.kind()
+            );
         }
     }
 
@@ -273,7 +533,7 @@ impl Shell {
             return false;
         }
         if *hud != Hud::Hidden {
-            self.hud_size = hud::pill_size(ctx, hud);
+            self.hud_size = hud::pill_size(ctx, hud, hud::Close::None);
         }
         self.hud_shown = hud.clone();
         true
@@ -281,6 +541,7 @@ impl Shell {
 
     /// Show, resize, move or park the HUD window to match `hud`.
     fn sync_hud(&mut self, ctx: &egui::Context, hud: &Hud, level: f32) {
+        self.sync_interactive(ctx, hud);
         if self.sync_native_hud(ctx, hud, level) {
             return;
         }
@@ -295,7 +556,7 @@ impl Shell {
             }
             return;
         }
-        let size = hud::pill_size(ctx, hud);
+        let size = hud::pill_size(ctx, hud, hud::Close::for_hud(hud, true));
         let was_hidden = self.hud_shown == Hud::Hidden;
         if was_hidden || size != self.hud_size {
             self.hud_size = size;
@@ -360,15 +621,10 @@ impl Shell {
             close_req = ui.input(|i| i.viewport().close_requested());
             focused = ui.input(|i| i.viewport().focused);
             lost_focus = focused == Some(false);
-            egui::Frame::new()
-                .fill(p.bg)
-                .stroke(egui::Stroke::new(1.0, p.hairline))
-                .inner_margin(egui::Margin::symmetric(6, 8))
-                .show(ui, |ui| {
-                    ui.set_width(popover::WIDTH - 14.0);
-                    actions = popover::show(ui, &p, snap, st);
-                    measured = ui.min_rect().height() + 16.0 + 2.0;
-                });
+            (actions, measured) = popover_frame(ui, &p, snap, st);
+            if quit_shortcut(ui) {
+                actions.push(popover::Action::Send(Command::Quit));
+            }
             if (measured - size.y).abs() > 0.5 {
                 ui.ctx()
                     .send_viewport_cmd(ViewportCommand::InnerSize(Vec2::new(
@@ -389,7 +645,7 @@ impl Shell {
             }
         }
         if close_req || (lost_focus && self.popover.focused_once) {
-            self.popover.close();
+            self.close_popover();
         }
     }
 
@@ -422,9 +678,12 @@ impl Shell {
                 ui.ctx().send_viewport_cmd(ViewportCommand::Focus);
             }
             close_req = ui.input(|i| i.viewport().close_requested());
+            if quit_shortcut(ui) {
+                cmds.push(Command::Quit);
+            }
             egui::Frame::new().fill(p.bg).show(ui, |ui| {
                 ui.set_width(settings::WIDTH);
-                cmds = settings::show(ui, &p, snap, st, platform.as_ref());
+                cmds.extend(settings::show(ui, &p, snap, st, platform.as_ref()));
                 measured = ui.min_rect().height();
             });
             if (measured - size.y).abs() > 0.5 {
@@ -453,11 +712,13 @@ impl eframe::App for Shell {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         (self.tick)();
         while let Ok(req) = self.requests.try_recv() {
-            match req {
-                UiRequest::ShowPopover => self.popover.open(),
-                UiRequest::ShowSettings => self.settings.open(),
-                UiRequest::ToggleDictation => self.control.send(Command::ToggleDictation),
-                UiRequest::Quit => self.handle(ctx, Command::Quit),
+            self.request(ctx, req);
+        }
+        if self.windows_checked.elapsed() >= Duration::from_millis(250) {
+            self.windows_checked = Instant::now();
+            let windows = self.platform.cantrip_windows();
+            if let Ok(mut w) = WINDOWS.lock() {
+                *w = windows;
             }
         }
         if self.theme_checked.elapsed() >= THEME_POLL {
@@ -482,6 +743,12 @@ impl eframe::App for Shell {
         self.sync_hud(ctx, &hud, snap.level);
         let live = hud != Hud::Hidden;
         self.snap = Some(snap);
+        POPOVER_OPEN.store(self.popover.open, Ordering::SeqCst);
+        SETTINGS_OPEN.store(self.settings.open, Ordering::SeqCst);
+        if self.snapshot.is_some() {
+            self.poll_snapshot();
+            ctx.request_repaint_after(LIVE_POLL);
+        }
         if self.popover.open || self.settings.open {
             // Child windows are painted from the root's pass, which eframe
             // skips while the HUD (root) is hidden unless asked.
@@ -500,15 +767,54 @@ impl eframe::App for Shell {
         let p = self.palette();
         if self.hud_shown != Hud::Hidden {
             let hud = self.hud_shown.clone();
+            let origin = ui.max_rect().min;
+            let close = hud::Close::for_hud(&hud, self.native.is_none());
+            let close_hovered = close != hud::Close::None
+                && ui.input(|i| i.pointer.hover_pos()).is_some_and(|pos| {
+                    hud::close_rect(egui::Rect::from_min_size(origin, self.hud_size)).contains(pos)
+                });
+            let close = match close {
+                hud::Close::Shown { .. } => hud::Close::Shown {
+                    hovered: close_hovered,
+                },
+                none => none,
+            };
             let rect = if self.native.is_some() {
                 // Shown by the native surface; keep the accessible label.
-                egui::Rect::from_min_size(ui.max_rect().min, self.hud_size)
+                egui::Rect::from_min_size(origin, self.hud_size)
             } else {
-                hud::paint_pill(ui, &p, ui.max_rect().min, &hud, snap.level)
+                hud::paint_pill(ui, &p, origin, &hud, snap.level, close)
             };
             let desc = hud::describe(&hud);
-            let response = ui.allocate_rect(rect, egui::Sense::hover());
+            let dismissible = close != hud::Close::None;
+            let sense = if dismissible {
+                egui::Sense::click()
+            } else {
+                egui::Sense::hover()
+            };
+            let response = ui.allocate_rect(rect, sense);
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &desc));
+            if dismissible {
+                let close_rect = hud::close_rect(rect);
+                let close_resp = ui.interact(
+                    close_rect,
+                    response.id.with("dismiss"),
+                    egui::Sense::click(),
+                );
+                close_resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, hud::CLOSE_LABEL)
+                });
+                let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
+                if close_hovered || response.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                // `×`, a click anywhere on the pill, or Escape: hide it now;
+                // the take stays staged for Re-Transcribe.
+                if close_resp.clicked() || response.clicked() || escape {
+                    self.control.dismiss_hud();
+                    ctx.request_repaint();
+                }
+            }
             if hud.tone() == cantrip_core::surface::Tone::Alarm {
                 ctx.accesskit_node_builder(response.id, |node| {
                     node.set_role(egui::accesskit::Role::Alert);
@@ -523,4 +829,87 @@ impl eframe::App for Shell {
             self.show_settings(&ctx, &snap);
         }
     }
+}
+
+/// The popover's framed content (shared by the live window and snapshots):
+/// its actions and measured outer height.
+fn popover_frame(
+    ui: &mut egui::Ui,
+    p: &theme::Palette,
+    snap: &UiSnapshot,
+    st: &mut popover::PopoverState,
+) -> (Vec<popover::Action>, f32) {
+    let mut actions = Vec::new();
+    let mut measured = 0.0;
+    egui::Frame::new()
+        .fill(p.bg)
+        .stroke(egui::Stroke::new(1.0, p.hairline))
+        .inner_margin(egui::Margin::symmetric(6, 8))
+        .show(ui, |ui| {
+            ui.set_width(popover::WIDTH - 14.0);
+            actions = popover::show(ui, p, snap, st);
+            measured = ui.min_rect().height() + 16.0 + 2.0;
+        });
+    (actions, measured)
+}
+
+/// ⌘Q (Ctrl+Q off macOS) in a focused Cantrip window quits, like the menu's
+/// Quit Cantrip.
+fn quit_shortcut(ui: &egui::Ui) -> bool {
+    ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Q))
+}
+
+/// Save one offscreen-rendered surface; its manifest entry.
+fn save_snapshot(
+    dir: &std::path::Path,
+    name: &str,
+    px: &raster::Pixels,
+    source: &str,
+) -> serde_json::Value {
+    let path = dir.join(name);
+    let surface = name.trim_end_matches(".png");
+    match image::save_buffer(
+        &path,
+        &raster::to_rgba(px),
+        px.width,
+        px.height,
+        image::ColorType::Rgba8,
+    ) {
+        Ok(()) => serde_json::json!({
+            "file": path, "surface": surface, "source": source,
+            "width": px.width, "height": px.height,
+        }),
+        Err(e) => serde_json::json!({ "surface": surface, "error": e.to_string() }),
+    }
+}
+
+/// Save the HUD window's frame buffer, cropped to the pill (`size` logical).
+fn save_color_image(
+    img: &egui::ColorImage,
+    size: Vec2,
+    path: &std::path::Path,
+) -> Result<(), String> {
+    let [w, h] = img.size;
+    let scale = if img.source_size.x > 0.0 {
+        w as f32 / img.source_size.x
+    } else {
+        1.0
+    };
+    let cw = ((size.x * scale).round() as usize).clamp(1, w.max(1));
+    let ch = ((size.y * scale).round() as usize).clamp(1, h.max(1));
+    let mut rgba = Vec::with_capacity(cw * ch * 4);
+    for y in 0..ch.min(h) {
+        for x in 0..cw.min(w) {
+            let [r, g, b, a] = img.pixels[y * w + x].to_srgba_unmultiplied();
+            rgba.extend_from_slice(&[r, g, b, a]);
+        }
+    }
+    image::save_buffer(
+        path,
+        &rgba,
+        cw.min(w) as u32,
+        ch.min(h) as u32,
+        image::ColorType::Rgba8,
+    )
+    .map_err(|e| e.to_string())
 }

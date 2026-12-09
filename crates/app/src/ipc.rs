@@ -3,10 +3,16 @@
 //! The running app serves one owner-only socket. A second `cantrip` launch —
 //! the app-launcher entry on trayless sessions (`cantrip popover`), a
 //! compositor-bound command (`cantrip toggle`) — sends one line and exits.
-//! Lines: `popover`, `settings`, `toggle`, and the compositor-bound shortcut
+//! Lines: `popover` (`show-popover`), `toggle-popover`, `settings`, `toggle`
+//! (`start-stop`), `copy-last`, `retranscribe-last`, `dismiss-hud`,
+//! `hud-demo [alarm|notice]`, `quit`,
+//! `snapshot-ui <absolute dir>`, `status`, and the compositor-bound shortcut
 //! lines `hotkey-down`, `hotkey-up`, `cancel` (for bindings a user writes as
 //! `cantrip ipc …`; Cantrip's own Sway bindings are `nop` markers delivered by
 //! Sway's event stream, `platform::linux::sway`); reply `ok` or `unknown`.
+//! `status` replies `ok <one-line JSON>` (HUD, popover, recovery count, local
+//! speech backend and readiness, Cantrip's own windows); never transcript
+//! text, clipboard contents or keys.
 //! Shortcut lines go straight to the core's press-length state machine on the
 //! IPC thread, never through the UI loop. [`KeyRelay`] is shared by both.
 
@@ -21,6 +27,9 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
+/// Longest request line (a `snapshot-ui` path) and reply (`status` JSON).
+const MAX_LINE: u64 = 4096;
+const MAX_REPLY: u64 = 256 * 1024;
 
 /// The per-user socket path.
 pub fn socket_path() -> PathBuf {
@@ -53,18 +62,35 @@ pub enum KeyLine {
 }
 
 /// One parsed request line.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
     Ui(UiRequest),
     Key(KeyLine),
+    /// `status`: answered on the IPC thread with a JSON line.
+    Status,
 }
 
 /// Parse one request line.
 pub fn parse_command(line: &str) -> Option<Request> {
-    Some(match line.trim() {
-        "popover" => Request::Ui(UiRequest::ShowPopover),
+    let line = line.trim();
+    if let Some(dir) = line.strip_prefix("snapshot-ui ") {
+        let dir = PathBuf::from(dir.trim());
+        return dir
+            .is_absolute()
+            .then_some(Request::Ui(UiRequest::SnapshotUi(dir)));
+    }
+    Some(match line {
+        "popover" | "show-popover" => Request::Ui(UiRequest::ShowPopover),
+        "toggle-popover" => Request::Ui(UiRequest::TogglePopover),
         "settings" => Request::Ui(UiRequest::ShowSettings),
-        "toggle" => Request::Ui(UiRequest::ToggleDictation),
+        "toggle" | "start-stop" => Request::Ui(UiRequest::StartStopDictation),
+        "copy-last" => Request::Ui(UiRequest::CopyLastDictation),
+        "retranscribe-last" => Request::Ui(UiRequest::RetranscribeLast),
+        "dismiss-hud" => Request::Ui(UiRequest::DismissHud),
+        "hud-demo" | "hud-demo alarm" => Request::Ui(UiRequest::HudDemo { alarm: true }),
+        "hud-demo notice" => Request::Ui(UiRequest::HudDemo { alarm: false }),
+        "quit" => Request::Ui(UiRequest::Quit),
+        "status" => Request::Status,
         "hotkey-down" => Request::Key(KeyLine::Down),
         "hotkey-up" => Request::Key(KeyLine::Up),
         "cancel" => Request::Key(KeyLine::Cancel),
@@ -106,7 +132,12 @@ impl KeyRelay {
 pub struct Sinks {
     pub ui: Sender<UiRequest>,
     pub keys: Sender<KeyEvent>,
+    /// Builds the `status` reply (`None`: `status` answers `{}`).
+    pub status: Option<StatusFn>,
 }
+
+/// Produces the one-line `status` JSON.
+pub type StatusFn = std::sync::Arc<dyn Fn() -> serde_json::Value + Send + Sync>;
 
 /// The running server; dropping it removes the socket file.
 #[derive(Debug)]
@@ -179,11 +210,19 @@ fn handle(stream: UnixStream, sink: &Sinks, relay: &mut KeyRelay) -> io::Result<
     stream.set_write_timeout(Some(IO_TIMEOUT))?;
     let mut line = String::new();
     BufReader::new(stream.try_clone()?)
-        .take(256)
+        .take(MAX_LINE)
         .read_line(&mut line)?;
     let now = Instant::now();
     let mut w = stream;
     match parse_command(&line) {
+        Some(Request::Status) => {
+            let status = sink
+                .status
+                .as_ref()
+                .map(|f| f())
+                .unwrap_or_else(|| serde_json::json!({}));
+            w.write_all(format!("ok {status}\n").as_bytes())
+        }
         Some(Request::Ui(req)) => {
             let _ = sink.ui.send(req);
             crate::ui::wake();
@@ -263,6 +302,16 @@ pub fn run_cli(args: &[String]) -> anyhow::Result<()> {
 }
 
 pub fn send_to(path: &Path, cmd: &str) -> io::Result<bool> {
+    Ok(query_to(path, cmd)?.is_some())
+}
+
+/// Send `cmd` to the running instance at the default path; the reply's
+/// payload after `ok` (empty for plain commands). `None`: not running.
+pub fn query(cmd: &str) -> io::Result<Option<String>> {
+    query_to(&socket_path(), cmd)
+}
+
+pub fn query_to(path: &Path, cmd: &str) -> io::Result<Option<String>> {
     let mut s = match UnixStream::connect(path) {
         Ok(s) => s,
         Err(e)
@@ -271,7 +320,7 @@ pub fn send_to(path: &Path, cmd: &str) -> io::Result<bool> {
                 io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
             ) =>
         {
-            return Ok(false)
+            return Ok(None)
         }
         Err(e) => return Err(e),
     };
@@ -279,12 +328,13 @@ pub fn send_to(path: &Path, cmd: &str) -> io::Result<bool> {
     s.set_write_timeout(Some(IO_TIMEOUT))?;
     s.write_all(format!("{}\n", cmd.trim()).as_bytes())?;
     let mut reply = String::new();
-    BufReader::new(s).take(256).read_line(&mut reply)?;
-    match reply.trim() {
-        "ok" => Ok(true),
-        other => Err(io::Error::new(
+    BufReader::new(s).take(MAX_REPLY).read_line(&mut reply)?;
+    let reply = reply.trim();
+    match reply.strip_prefix("ok") {
+        Some(rest) if rest.is_empty() || rest.starts_with(' ') => Ok(Some(rest.trim().to_string())),
+        _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!("Cantrip did not accept {:?} ({other})", cmd.trim()),
+            format!("Cantrip did not accept {:?} ({reply})", cmd.trim()),
         )),
     }
 }
@@ -301,7 +351,11 @@ mod tests {
         assert!(!send_to(&path, "popover").unwrap());
         let (tx, rx) = mpsc::channel();
         let (ktx, krx) = mpsc::channel();
-        let sinks = Sinks { ui: tx, keys: ktx };
+        let sinks = Sinks {
+            ui: tx,
+            keys: ktx,
+            status: Some(std::sync::Arc::new(|| serde_json::json!({"hud": "hidden"}))),
+        };
         let server = serve(&path, sinks.clone()).unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
@@ -313,9 +367,30 @@ mod tests {
         assert!(send_to(&path, "toggle").unwrap());
         assert_eq!(
             rx.recv_timeout(Duration::from_secs(2)).unwrap(),
-            UiRequest::ToggleDictation
+            UiRequest::StartStopDictation
         );
+        for (line, want) in [
+            ("show-popover", UiRequest::ShowPopover),
+            ("toggle-popover", UiRequest::TogglePopover),
+            ("copy-last", UiRequest::CopyLastDictation),
+            ("retranscribe-last", UiRequest::RetranscribeLast),
+            ("dismiss-hud", UiRequest::DismissHud),
+            ("quit", UiRequest::Quit),
+            (
+                "snapshot-ui /tmp/shots",
+                UiRequest::SnapshotUi("/tmp/shots".into()),
+            ),
+        ] {
+            assert!(send_to(&path, line).unwrap(), "{line}");
+            assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), want);
+        }
+        assert_eq!(
+            query_to(&path, "status").unwrap().as_deref(),
+            Some(r#"{"hud":"hidden"}"#)
+        );
+        assert_eq!(query_to(&path, "popover").unwrap().as_deref(), Some(""));
         assert!(send_to(&path, "bogus").is_err());
+        assert!(send_to(&path, "snapshot-ui relative/dir").is_err());
         // Compositor-bound shortcut lines reach the key sink, one press and
         // one release per hold.
         for line in [
@@ -348,7 +423,11 @@ mod tests {
         assert!(path.exists());
         let (tx, rx) = mpsc::channel();
         let (ktx, _krx) = mpsc::channel();
-        let sinks = Sinks { ui: tx, keys: ktx };
+        let sinks = Sinks {
+            ui: tx,
+            keys: ktx,
+            status: None,
+        };
         let _server = serve(&path, sinks.clone()).unwrap();
         assert!(send_to(&path, "settings").unwrap());
         assert_eq!(
@@ -378,7 +457,10 @@ mod tests {
             Some(Request::Key(KeyLine::Up))
         );
         assert_eq!(parse_command("cancel"), Some(Request::Key(KeyLine::Cancel)));
-        assert_eq!(parse_command("quit"), None);
+        assert_eq!(parse_command("quit"), Some(Request::Ui(UiRequest::Quit)));
+        assert_eq!(parse_command("status"), Some(Request::Status));
+        assert_eq!(parse_command("snapshot-ui"), None);
+        assert_eq!(parse_command("frobnicate"), None);
     }
 
     #[test]

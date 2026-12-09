@@ -112,6 +112,10 @@ impl UiPlatform for LinuxUi {
         self.windows.show_hud(raw, visible)
     }
 
+    fn set_hud_interactive(&self, raw: Raw, interactive: bool) {
+        self.windows.set_hud_interactive(raw, interactive)
+    }
+
     fn hud_anchor(&self) -> Option<(f32, f32)> {
         self.windows.hud_anchor()
     }
