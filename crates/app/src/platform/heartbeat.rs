@@ -11,11 +11,13 @@
 //! whose key-up was lost before the first sample. Every hold is sampled
 //! afresh: the tracker's hold generation moves at each boundary, so trust
 //! never carries from one hold into the next even when both fall between two
-//! polls, and a heartbeat that lands after its hold ended is ignored.
+//! polls, and a heartbeat that lands after its hold ended is ignored. A hold
+//! begun over IPC ([`HoldOwner::Ipc`]) is never sampled: neither the physical
+//! key nor a backend latch left by an earlier physical hold speaks for it.
 //!
 //! OS-free: the probes live in `platform/{linux,macos}`.
 
-use cantrip_core::shortcut::KeyEvent;
+use cantrip_core::shortcut::{Hold, HoldOwner, KeyEvent};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -109,12 +111,33 @@ impl Reconciler {
     }
 }
 
+impl Reconciler {
+    /// One poll of the heartbeat thread: reads the probe for the tracker's
+    /// `hold` and clears the backend latch when a release is reconciled.
+    /// While an IPC-owned hold is held, nothing is read or trusted — not
+    /// even a backend latch a cancelled physical hold left set when its
+    /// key-up was lost — so no synthetic release can end it.
+    pub fn poll(&mut self, hold: Hold, probe: &dyn KeyProbe, now: Instant) -> Option<KeyEvent> {
+        if hold.held && hold.owner == HoldOwner::Ipc {
+            return self.sample(hold.generation, false, false, None, now);
+        }
+        let latched = probe.latched();
+        let down = hold.held || latched;
+        let held = if down { probe.chord_held() } else { None };
+        let ev = self.sample(hold.generation, down, latched, held, now);
+        if ev.is_some() {
+            probe.reconcile_release();
+        }
+        ev
+    }
+}
+
 /// Run the heartbeat for the app's lifetime. `hold` reads the core tracker's
-/// `(generation, held)` ([`cantrip_core::app::AppCore::shortcut_hold`]); events go to the
+/// [`Hold`] ([`cantrip_core::app::AppCore::shortcut_hold`]); events go to the
 /// same channel as the backend's presses and releases, so they stay ordered.
 pub fn spawn(
     probe: Arc<dyn KeyProbe>,
-    hold: impl Fn() -> (u64, bool) + Send + 'static,
+    hold: impl Fn() -> Hold + Send + 'static,
     sink: Sender<KeyEvent>,
 ) -> std::io::Result<()> {
     std::thread::Builder::new()
@@ -123,12 +146,7 @@ pub fn spawn(
             let mut r = Reconciler::default();
             loop {
                 std::thread::sleep(PERIOD);
-                let (generation, believed_down) = hold();
-                let latched = probe.latched();
-                let down = believed_down || latched;
-                let held = if down { probe.chord_held() } else { None };
-                if let Some(ev) = r.sample(generation, down, latched, held, Instant::now()) {
-                    probe.reconcile_release();
+                if let Some(ev) = r.poll(hold(), &*probe, Instant::now()) {
                     if sink.send(ev).is_err() {
                         return;
                     }
@@ -207,7 +225,11 @@ mod tests {
             tracker.on_event(KeyEvent::Pressed(t0)),
             ShortcutAction::Start
         );
-        let (generation, down) = tracker.hold();
+        let Hold {
+            generation,
+            held: down,
+            ..
+        } = tracker.hold();
         let mut r = Reconciler::default();
         assert_eq!(
             r.sample(generation, down, true, Some(false), ms(t0, 50)),
@@ -247,14 +269,18 @@ mod tests {
         let mut tracker = PressTracker::new();
         let mut r = Reconciler::default();
         let mut poll = |tracker: &PressTracker, latched: bool, held, at| {
-            let (generation, down) = tracker.hold();
+            let Hold {
+                generation,
+                held: down,
+                ..
+            } = tracker.hold();
             r.sample(generation, down || latched, latched, held, ms(t0, at))
         };
         assert_eq!(
             tracker.on_event(KeyEvent::Pressed(ms(t0, 10))),
             ShortcutAction::Start
         );
-        let hold1 = tracker.hold().0;
+        let hold1 = tracker.hold().generation;
         assert_eq!(
             poll(&tracker, true, Some(true), 50),
             None,
@@ -271,7 +297,7 @@ mod tests {
             ShortcutAction::Start,
             "IPC hold #2"
         );
-        assert_ne!(tracker.hold().0, hold1, "a new hold generation");
+        assert_ne!(tracker.hold().generation, hold1, "a new hold generation");
         assert_eq!(poll(&tracker, false, Some(false), 100), None);
         assert_eq!(
             poll(&tracker, false, Some(false), 150),
@@ -370,6 +396,106 @@ mod tests {
         assert!(!tracker.lock().unwrap().key_down(), "no longer latched");
         assert!(!probe.latched(), "backend latch released");
         assert_eq!(*probe.reconciled.lock().unwrap(), 1);
+    }
+
+    /// The cold verifier's trace: physical hold #1 latches the backend, is
+    /// sampled down at 50 ms and cancelled by Escape, and its key-up is lost,
+    /// so the backend latch stays set. An IPC hold #2 begins at 65 ms with
+    /// the chord physically up. The 100 and 150 ms polls (and every one
+    /// after) read "up" with the stale latch still set, yet the hold is
+    /// IPC-owned: no synthetic release, hold #2 stays a hold, and its IPC
+    /// key-up at 700 ms stops the take. Only then is the stale latch cleared.
+    #[test]
+    fn a_stale_physical_latch_never_ends_an_ipc_hold() {
+        let t0 = Instant::now();
+        let probe = Probe {
+            held: AtomicBool::new(true),
+            latch: AtomicBool::new(true),
+            reconciled: Mutex::new(0),
+        };
+        let mut tracker = PressTracker::new();
+        let mut r = Reconciler::default();
+        assert_eq!(
+            tracker.on_event(KeyEvent::Pressed(ms(t0, 10))),
+            ShortcutAction::Start
+        );
+        assert_eq!(r.poll(tracker.hold(), &probe, ms(t0, 50)), None);
+        assert_eq!(tracker.on_event(KeyEvent::Escape), ShortcutAction::Cancel);
+        probe.held.store(false, Ordering::SeqCst); // key-up lost: still latched
+        assert_eq!(
+            tracker.on_event(KeyEvent::IpcPressed(ms(t0, 65))),
+            ShortcutAction::Start,
+            "IPC hold #2"
+        );
+        assert!(probe.latched(), "the stale latch outlives hold #1");
+        assert_eq!(r.poll(tracker.hold(), &probe, ms(t0, 100)), None);
+        assert_eq!(
+            r.poll(tracker.hold(), &probe, ms(t0, 150)),
+            None,
+            "no synthetic release from a stale latch"
+        );
+        for at in (200..700).step_by(50) {
+            assert_eq!(r.poll(tracker.hold(), &probe, ms(t0, at)), None);
+        }
+        assert!(tracker.key_down(), "hold #2 is still a hold, not a toggle");
+        assert_eq!(*probe.reconciled.lock().unwrap(), 0);
+        assert_eq!(
+            tracker.on_event(KeyEvent::Released(ms(t0, 700))),
+            ShortcutAction::Stop,
+            "the IPC key-up stops recording"
+        );
+        assert!(!tracker.active());
+        // Hold #2 over: the stale latch is reconciled, changing nothing.
+        assert_eq!(r.poll(tracker.hold(), &probe, ms(t0, 750)), None);
+        let ev = r
+            .poll(tracker.hold(), &probe, ms(t0, 800))
+            .expect("unlatch");
+        assert_eq!(tracker.on_event(ev), ShortcutAction::None);
+        assert!(!probe.latched(), "backend latch released");
+    }
+
+    /// The production thread on the same trace: a cancelled physical hold
+    /// whose key-up was lost leaves the backend latched; an IPC hold started
+    /// before the next poll is never cut by the heartbeat.
+    #[test]
+    fn the_heartbeat_thread_never_ends_an_ipc_hold_on_a_stale_latch() {
+        let probe = Arc::new(Probe {
+            held: AtomicBool::new(true),
+            latch: AtomicBool::new(true),
+            reconciled: Mutex::new(0),
+        });
+        let tracker = Arc::new(Mutex::new(PressTracker::new()));
+        assert_eq!(
+            tracker
+                .lock()
+                .unwrap()
+                .on_event(KeyEvent::Pressed(Instant::now())),
+            ShortcutAction::Start
+        );
+        let (tx, rx) = mpsc::channel();
+        let t = tracker.clone();
+        spawn(probe.clone(), move || t.lock().unwrap().hold(), tx).unwrap();
+        std::thread::sleep(Duration::from_millis(150)); // hold #1 sampled held
+        {
+            let mut t = tracker.lock().unwrap(); // all between two polls
+            assert_eq!(t.on_event(KeyEvent::Escape), ShortcutAction::Cancel);
+            probe.held.store(false, Ordering::SeqCst); // key-up lost
+            assert_eq!(
+                t.on_event(KeyEvent::IpcPressed(Instant::now())),
+                ShortcutAction::Start
+            );
+        }
+        std::thread::sleep(Duration::from_millis(400));
+        assert!(rx.try_recv().is_err(), "no heartbeat cut the IPC hold");
+        assert!(probe.latched());
+        assert_eq!(
+            tracker
+                .lock()
+                .unwrap()
+                .on_event(KeyEvent::Released(Instant::now())),
+            ShortcutAction::Stop,
+            "the IPC key-up stops recording"
+        );
     }
 
     /// The production thread: hold #1 is sampled held, then cancelled and

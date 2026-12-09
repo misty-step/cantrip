@@ -95,6 +95,10 @@ impl Chord {
 pub enum KeyEvent {
     /// The chord went down (macOS, X11, Wayland portals that report release).
     Pressed(Instant),
+    /// A press relayed over IPC (`cantrip ipc hotkey-down`, a compositor
+    /// binding marker): possibly another key, so the hold it starts is
+    /// [`HoldOwner::Ipc`] and only its own key-up ends it.
+    IpcPressed(Instant),
     /// The chord came up.
     Released(Instant),
     /// Activation-only session (Wayland portal without release): every
@@ -107,7 +111,8 @@ pub enum KeyEvent {
     /// tracker believes the key is down means the key-up was lost (secure
     /// input, sleep, focus quirks): it is applied as a release at `at`. A
     /// heartbeat never starts a take, and one sampled during an earlier hold
-    /// (`generation` is no longer [`PressTracker::hold`]'s) is ignored.
+    /// (`generation` is no longer [`PressTracker::hold`]'s) is ignored. The
+    /// platform heartbeat never samples a [`HoldOwner::Ipc`] hold.
     Heartbeat {
         held: bool,
         at: Instant,
@@ -137,6 +142,27 @@ enum State {
     StoppingDown,
 }
 
+/// Who started the current hold: whose key-up may end it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HoldOwner {
+    /// The registered chord, which the platform heartbeat can sample.
+    Physical,
+    /// An IPC relay ([`KeyEvent::IpcPressed`]): the physical chord key and
+    /// any backend latch say nothing about it.
+    Ipc,
+}
+
+/// The tracker's hold as a heartbeat samples it, read under one lock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hold {
+    /// Bumped at every hold boundary.
+    pub generation: u64,
+    /// The chord is believed down ([`PressTracker::key_down`]).
+    pub held: bool,
+    /// Who pressed it; meaningful while `held`.
+    pub owner: HoldOwner,
+}
+
 /// Hold-vs-tap state machine. Press starts a take immediately (HUD within
 /// 100 ms); release ≥ 300 ms later stops it (hold-to-talk); an earlier release
 /// leaves it running until the next press (tap-to-toggle).
@@ -146,6 +172,8 @@ pub struct PressTracker {
     /// Bumped at every hold boundary (key believed down ↔ up), so a sampler
     /// can tell a new hold from the one it last saw.
     generation: u64,
+    /// Source of the press that began the current hold.
+    owner: HoldOwner,
 }
 
 impl Default for PressTracker {
@@ -159,6 +187,7 @@ impl PressTracker {
         PressTracker {
             state: State::Idle,
             generation: 0,
+            owner: HoldOwner::Physical,
         }
     }
 
@@ -174,9 +203,14 @@ impl PressTracker {
         matches!(self.state, State::Down { .. } | State::StoppingDown)
     }
 
-    /// `(generation, key_down)` read together: the hold a heartbeat samples.
-    pub fn hold(&self) -> (u64, bool) {
-        (self.generation, self.key_down())
+    /// Generation, key-down and owner read together: the hold a heartbeat
+    /// samples.
+    pub fn hold(&self) -> Hold {
+        Hold {
+            generation: self.generation,
+            held: self.key_down(),
+            owner: self.owner,
+        }
     }
 
     fn set_state(&mut self, state: State) {
@@ -199,6 +233,11 @@ impl PressTracker {
 
     pub fn on_event(&mut self, ev: KeyEvent) -> ShortcutAction {
         use ShortcutAction as A;
+        let (ev, owner) = match ev {
+            KeyEvent::IpcPressed(t) => (KeyEvent::Pressed(t), HoldOwner::Ipc),
+            KeyEvent::Pressed(_) => (ev, HoldOwner::Physical),
+            _ => (ev, self.owner),
+        };
         match (self.state, ev) {
             (_, KeyEvent::Escape) => {
                 if self.state == State::Idle {
@@ -209,6 +248,7 @@ impl PressTracker {
                 }
             }
             (State::Idle, KeyEvent::Pressed(t)) => {
+                self.owner = owner;
                 self.set_state(State::Down { since: t });
                 A::Start
             }
@@ -222,6 +262,7 @@ impl PressTracker {
                 }
             }
             (State::Toggled, KeyEvent::Pressed(_)) => {
+                self.owner = owner;
                 self.set_state(State::StoppingDown);
                 A::Stop
             }
@@ -357,6 +398,27 @@ mod tests {
             ShortcutAction::Stop
         );
         assert!(!m.active());
+    }
+
+    #[test]
+    fn a_hold_is_owned_by_the_press_that_began_it() {
+        let t = t0();
+        let mut m = PressTracker::new();
+        assert_eq!(m.on_event(KeyEvent::IpcPressed(t)), ShortcutAction::Start);
+        assert_eq!(m.hold().owner, HoldOwner::Ipc);
+        // A physical press during an IPC hold is a repeat, not a new owner.
+        m.on_event(KeyEvent::Pressed(t + Duration::from_millis(50)));
+        assert_eq!(m.hold().owner, HoldOwner::Ipc);
+        assert_eq!(
+            m.on_event(KeyEvent::Released(t + Duration::from_millis(100))),
+            ShortcutAction::None
+        );
+        assert_eq!(
+            m.on_event(KeyEvent::Pressed(t + Duration::from_secs(2))),
+            ShortcutAction::Stop
+        );
+        let h = m.hold();
+        assert!(h.held && h.owner == HoldOwner::Physical);
     }
 
     #[test]

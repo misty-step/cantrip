@@ -86,7 +86,7 @@ impl KeyRelay {
         match line {
             KeyLine::Down if !self.down => {
                 self.down = true;
-                Some(KeyEvent::Pressed(now))
+                Some(KeyEvent::IpcPressed(now))
             }
             KeyLine::Down | KeyLine::Up if self.down => {
                 self.down = false;
@@ -328,7 +328,7 @@ mod tests {
         let keys: Vec<_> = (0..3)
             .map(|_| krx.recv_timeout(Duration::from_secs(2)).unwrap())
             .collect();
-        assert!(matches!(keys[0], KeyEvent::Pressed(_)), "{keys:?}");
+        assert!(matches!(keys[0], KeyEvent::IpcPressed(_)), "{keys:?}");
         assert!(matches!(keys[1], KeyEvent::Released(_)), "{keys:?}");
         assert_eq!(keys[2], KeyEvent::Escape);
         assert!(krx.recv_timeout(Duration::from_millis(100)).is_err());
@@ -384,12 +384,12 @@ mod tests {
         let mut r = KeyRelay::default();
         let t = Instant::now();
         assert_eq!(r.event(KeyLine::Up, t), None, "stray release");
-        assert_eq!(r.event(KeyLine::Down, t), Some(KeyEvent::Pressed(t)));
+        assert_eq!(r.event(KeyLine::Down, t), Some(KeyEvent::IpcPressed(t)));
         assert_eq!(r.event(KeyLine::Up, t), Some(KeyEvent::Released(t)));
         assert_eq!(r.event(KeyLine::Up, t), None);
         // A lost release: the next press ends the stuck hold instead of
         // being swallowed as a repeat; its own release is then ignored.
-        assert_eq!(r.event(KeyLine::Down, t), Some(KeyEvent::Pressed(t)));
+        assert_eq!(r.event(KeyLine::Down, t), Some(KeyEvent::IpcPressed(t)));
         assert_eq!(r.event(KeyLine::Down, t), Some(KeyEvent::Released(t)));
         assert_eq!(r.event(KeyLine::Up, t), None);
         assert_eq!(r.event(KeyLine::Cancel, t), Some(KeyEvent::Escape));

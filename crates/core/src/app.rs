@@ -89,7 +89,7 @@ use crate::dictation::{Dictation, DictationDeps, TakeConfig};
 use crate::meeting::{self, MeetingDeps, Meetings};
 use crate::ports::{LoginItem, Recorder, SecretError, SecretStore};
 use crate::settings::Settings;
-use crate::shortcut::{KeyEvent, PressTracker, ShortcutAction};
+use crate::shortcut::{Hold, KeyEvent, PressTracker, ShortcutAction};
 use crate::staging::Staging;
 
 use crate::vocabulary;
@@ -223,11 +223,11 @@ impl AppCore {
         }
     }
 
-    /// `(hold generation, held)`: whether the shortcut tracker believes the
-    /// chord is held, read under one lock with the hold it belongs to. The
-    /// platform heartbeat samples physical key state only while held, and
+    /// Whether the shortcut tracker believes the chord is held, read under
+    /// one lock with the hold's generation and owner. The platform heartbeat
+    /// samples physical key state only while a physical hold is held, and
     /// starts afresh whenever the generation moves.
-    pub fn shortcut_hold(&self) -> (u64, bool) {
+    pub fn shortcut_hold(&self) -> Hold {
         self.tracker.lock().unwrap().hold()
     }
 

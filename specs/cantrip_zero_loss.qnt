@@ -11,15 +11,19 @@
 //   4. ZeroStaleHotkeyDrift       hold/toggle tracker never outlives a lost
 //                                 physical release by more than two heartbeat
 //                                 polls (first "up" poll + one-period grace), and
-//                                 a recording take is always stoppable by one press.
+//                                 a recording take is always stoppable by one press;
+//                                 a hold begun over IPC is never ended by the
+//                                 physical heartbeat (not even via a stale latch).
 //
 // Mirrors crates/core: wav::TapeWriter (append + fsync per callback),
 // chunker (180 s windows), staging::DictationItem.{raw_text,text},
-// Dictation::recopy, shortcut::PressTracker + KeyEvent::Heartbeat,
-// platform/heartbeat.rs Reconciler (latch, sampled-down trust, two-poll grace).
+// Dictation::recopy, shortcut::PressTracker + KeyEvent::Heartbeat + HoldOwner,
+// platform/heartbeat.rs Reconciler::poll (owner gate, latch, sampled-down
+// trust, two-poll grace).
 // Byte counts abstract text; milliseconds abstract PCM (32 bytes per ms).
 module cantrip_zero_loss {
   type KeyPhase = KIdle | KDown | KToggled | KStoppingDown
+  type Owner = OwnerNone | OwnerPhysical | OwnerIpc
   type Take = TNone | TRecording | TProcessing | TDelivered | TNotDelivered
             | TInterrupted | TCancelled
 
@@ -40,6 +44,7 @@ module cantrip_zero_loss {
   var latched: bool     // the backend saw the chord's physical press and not its release
   var sawDown: bool     // trusted: the probe sampled the key held during this hold generation
   var ipcDown: bool     // ipc::KeyRelay: `hotkey-down` delivered, `hotkey-up` not yet
+  var holdOwner: Owner  // shortcut::HoldOwner: who began the current hold
   // audio
   var take: Take
   var receivedMs: int
@@ -62,7 +67,7 @@ module cantrip_zero_loss {
   action init = all {
     key' = KIdle, physicalDown' = false, downSince' = 0, now' = 0, staleMs' = 0,
     firstUpAt' = -1, latched' = false, sawDown' = false, ipcDown' = false,
-    take' = TNone, receivedMs' = 0, durableMs' = 0, droppedMs' = 0,
+    holdOwner' = OwnerNone, take' = TNone, receivedMs' = 0, durableMs' = 0, droppedMs' = 0,
     chunkBytes' = List(), stitched' = false, rawBytes' = 0, cleanedBytes' = 0,
     historyTextBytes' = 0, clipboardBytes' = 0, deliveryAttempted' = false,
   }
@@ -78,7 +83,7 @@ module cantrip_zero_loss {
   action unchangedKey = all {
     key' = key, physicalDown' = physicalDown, downSince' = downSince,
     now' = now, staleMs' = staleMs, firstUpAt' = firstUpAt, latched' = latched,
-    sawDown' = sawDown, ipcDown' = ipcDown,
+    sawDown' = sawDown, ipcDown' = ipcDown, holdOwner' = holdOwner,
   }
 
   // A new take: create the durable tape (header fsync'd) before any audio.
@@ -93,12 +98,16 @@ module cantrip_zero_loss {
   // A hold boundary: the tracker's hold generation moves (PressTracker::hold).
   def boundary(k2: KeyPhase): bool = held(k2) != held(key)
 
-  // The tracker's answer to a press; it cannot tell a physical press from IPC.
+  // The tracker's answer to a press (KeyEvent::Pressed or ::IpcPressed).
   val pressedKey: KeyPhase =
     if (key == KIdle and finished) KDown
     else if (key == KToggled and take == TRecording) KStoppingDown
     else if (key == KToggled) KIdle
     else key
+  // An accepted press that begins a hold takes ownership of it; a repeat
+  // while held leaves the owner alone.
+  def ownerAfterPress(o: Owner): Owner =
+    if (held(pressedKey) and not(held(key))) o else holdOwner
   action pressEvent = all {
     if (key == KIdle and finished) all {
       key' = KDown, downSince' = now, startTake,
@@ -134,7 +143,8 @@ module cantrip_zero_loss {
   // latches it.
   action press = all {
     not(physicalDown), physicalDown' = true, latched' = true, now' = now,
-    ipcDown' = ipcDown, pressEvent, sampler(boundary(pressedKey), true),
+    ipcDown' = ipcDown, holdOwner' = ownerAfterPress(OwnerPhysical),
+    pressEvent, sampler(boundary(pressedKey), true),
   }
 
   // The OS may lose the key-up (secure input, sleep, Carbon focus quirks):
@@ -143,7 +153,7 @@ module cantrip_zero_loss {
     val k2 = if (lost) key else releasedKey(now)
     all {
       physicalDown, physicalDown' = false, latched' = (lost and latched),
-      now' = now, downSince' = downSince, ipcDown' = ipcDown,
+      now' = now, downSince' = downSince, ipcDown' = ipcDown, holdOwner' = holdOwner,
       key' = k2, take' = if (lost) take else releasedTake(now),
       unchangedAudio, unchangedText, sampler(boundary(k2), true),
     }
@@ -153,11 +163,12 @@ module cantrip_zero_loss {
   // key): the chord's physical state and the backend latch are untouched.
   action ipcPress = all {
     not(ipcDown), ipcDown' = true, physicalDown' = physicalDown,
-    latched' = latched, now' = now, pressEvent, sampler(boundary(pressedKey), false),
+    latched' = latched, now' = now, holdOwner' = ownerAfterPress(OwnerIpc),
+    pressEvent, sampler(boundary(pressedKey), false),
   }
   action ipcRelease = all {
     ipcDown, ipcDown' = false, physicalDown' = physicalDown, latched' = latched,
-    now' = now, downSince' = downSince,
+    now' = now, downSince' = downSince, holdOwner' = holdOwner,
     key' = releasedKey(now), take' = releasedTake(now),
     unchangedAudio, unchangedText, sampler(boundary(releasedKey(now)), false),
   }
@@ -166,14 +177,16 @@ module cantrip_zero_loss {
     take == TRecording or take == TProcessing,
     key' = KIdle, take' = TCancelled, physicalDown' = physicalDown,
     downSince' = downSince, now' = now, latched' = latched, ipcDown' = ipcDown,
-    unchangedAudio, unchangedText, sampler(boundary(KIdle), false),
+    holdOwner' = holdOwner, unchangedAudio, unchangedText, sampler(boundary(KIdle), false),
   }
 
   // ───────────── heartbeat (platform/heartbeat.rs) ─────────────
   // Sampled while the tracker or the backend believes the chord down. "Up" is
-  // trusted once this hold was sampled held or the backend latched the press;
-  // an IPC hold from another key is neither, so it is never ended here.
-  val believedDown = held(key) or latched
+  // trusted once this hold was sampled held or the backend latched the press.
+  // Never while an IPC-owned hold is held: a latch left set by a cancelled
+  // physical hold whose key-up was lost does not speak for it.
+  val ipcHeld = held(key) and holdOwner == OwnerIpc
+  val believedDown = not(ipcHeld) and (held(key) or latched)
   val pending = believedDown and (sawDown or latched) and not(physicalDown)
 
   // One 50 ms poll. Held: trust is earned and any grace dropped. First
@@ -197,7 +210,7 @@ module cantrip_zero_loss {
       sawDown' = if (boundary(releasedKey(firstUpAt))) false else sawDown,
     },
     now' = now, physicalDown' = physicalDown, downSince' = downSince,
-    ipcDown' = ipcDown, unchangedAudio, unchangedText,
+    ipcDown' = ipcDown, holdOwner' = holdOwner, unchangedAudio, unchangedText,
   }
 
   // ───────────── time: capture + heartbeat ─────────────
@@ -218,7 +231,7 @@ module cantrip_zero_loss {
       now' = t, physicalDown' = physicalDown, downSince' = downSince,
       staleMs' = if (pending) staleMs + dt else 0,
       key' = key, take' = take, firstUpAt' = firstUpAt, latched' = latched,
-      sawDown' = sawDown, ipcDown' = ipcDown,
+      sawDown' = sawDown, ipcDown' = ipcDown, holdOwner' = holdOwner,
       receivedMs' = if (take == TRecording) receivedMs + dt else receivedMs,
       durableMs' = if (take == TRecording) durableMs + dt else durableMs,
       droppedMs' = droppedMs,
@@ -284,7 +297,7 @@ module cantrip_zero_loss {
     take' = if (take == TRecording or take == TProcessing) TInterrupted else take,
     key' = KIdle, physicalDown' = physicalDown, downSince' = downSince, now' = now,
     staleMs' = 0, firstUpAt' = -1, sawDown' = false, latched' = false, ipcDown' = false,
-    unchangedAudio, unchangedText,
+    holdOwner' = OwnerNone, unchangedAudio, unchangedText,
   }
 
   action step = {
@@ -322,6 +335,7 @@ module cantrip_zero_loss {
     take == TRecording implies (key == KDown or key == KToggled or key == KIdle),
     key == KDown implies take == TRecording,
     key == KStoppingDown implies take != TRecording,
+    ipcHeld implies (not(pending) and firstUpAt < 0),
   }
 
   val AllZeroLoss = ZeroAudioLoss and ZeroByteTruncation
@@ -375,4 +389,36 @@ module cantrip_zero_loss {
       .expect(key == KDown and firstUpAt == -1 and staleMs == 0)
       .then(ipcRelease)
       .expect(key == KIdle and take == TProcessing and firstUpAt == -1)
+
+  // The cold verifier's trace: physical hold #1 is sampled down and cancelled
+  // by Escape; its key-up is lost, so the backend latch stays set. An IPC
+  // hold begins at 65 ms with the chord up. The stale latch is not trusted
+  // while the IPC hold is held: no poll is due at 100 or 150 ms, the hold is
+  // never toggled, and the IPC key-up at 700 ms stops the take. The latch is
+  // reconciled only afterwards, without touching the take.
+  run cancelledPhysicalLostReleaseThenIpcTest =
+    init
+      .then(press)
+      .then(tick(50))
+      .then(heartbeatPoll)
+      .expect(sawDown and latched and holdOwner == OwnerPhysical)
+      .then(escape)
+      .then(release(true))
+      .expect(latched and not(physicalDown) and key == KIdle)
+      .then(tick(15))
+      .then(ipcPress)
+      .expect(key == KDown and take == TRecording and holdOwner == OwnerIpc
+              and latched and not(physicalDown) and firstUpAt == -1)
+      .then(tick(35))
+      .expect(now == 100 and latched and not(pending) and not(pollDue))
+      .then(tick(50))
+      .expect(now == 150 and latched and not(pending) and not(pollDue))
+      .then(tick(550))
+      .expect(now == 700 and key == KDown and firstUpAt == -1 and staleMs == 0)
+      .then(ipcRelease)
+      .expect(key == KIdle and take == TProcessing and firstUpAt == -1)
+      .then(heartbeatPoll)
+      .then(tick(50))
+      .then(heartbeatPoll)
+      .expect(not(latched) and key == KIdle and take == TProcessing)
 }

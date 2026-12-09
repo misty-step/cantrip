@@ -471,7 +471,7 @@ fn hotkey_fuzz_hold_toggle_cancel_lost_keyups_never_sticks() {
             match tracker.on_event(KeyEvent::Heartbeat {
                 held: physical,
                 at,
-                generation: tracker.hold().0,
+                generation: tracker.hold().generation,
             }) {
                 ShortcutAction::Stop => recording = false,
                 ShortcutAction::Start => panic!("a heartbeat never starts a take"),
@@ -500,13 +500,13 @@ fn heartbeat_recovers_a_lost_keyup_in_every_held_state() {
     let hb = |m: &PressTracker, ms| KeyEvent::Heartbeat {
         held: false,
         at: t + Duration::from_millis(ms),
-        generation: m.hold().0,
+        generation: m.hold().generation,
     };
     assert_eq!(
         m.on_event(KeyEvent::Heartbeat {
             held: true,
             at: t + Duration::from_millis(200),
-            generation: m.hold().0,
+            generation: m.hold().generation,
         }),
         ShortcutAction::None
     );
@@ -532,7 +532,7 @@ fn heartbeat_recovers_a_lost_keyup_in_every_held_state() {
         m.on_event(KeyEvent::Heartbeat {
             held: true,
             at: t,
-            generation: m.hold().0,
+            generation: m.hold().generation,
         }),
         ShortcutAction::None
     );
