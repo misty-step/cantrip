@@ -783,7 +783,15 @@ impl eframe::App for Shell {
                 // Shown by the native surface; keep the accessible label.
                 egui::Rect::from_min_size(origin, self.hud_size)
             } else {
-                hud::paint_pill(ui, &p, origin, &hud, snap.level, close)
+                hud::paint_pill_within(
+                    ui,
+                    &p,
+                    origin,
+                    &hud,
+                    snap.level,
+                    close,
+                    ui.max_rect().width(),
+                )
             };
             let desc = hud::describe(&hud);
             let dismissible = close != hud::Close::None;

@@ -140,6 +140,7 @@ impl StatusTarget {
             sel!(menuQuit:),
         ];
         let mut next = actions.iter();
+        let mut labels = Vec::new();
         for entry in logic::tray_menu(self.ivars().recording.get()) {
             let Some((title, key)) = entry else {
                 menu.addItem(&NSMenuItem::separatorItem(mtm));
@@ -163,6 +164,10 @@ impl StatusTarget {
             }
             entry.setEnabled(true);
             menu.addItem(&entry);
+            labels.push(entry.title().to_string());
+        }
+        if let Ok(mut m) = crate::platform::TRAY_MENU.lock() {
+            *m = labels;
         }
         item.setMenu(Some(&menu));
         if let Some(button) = item.button(mtm) {
@@ -186,6 +191,14 @@ pub struct MacTray {
 
 fn apply_glyph(mtm: MainThreadMarker, parts: &Parts, recording: bool) {
     parts.target.ivars().recording.set(recording);
+    // What the next right-click builds (rebuilt from the real items then).
+    if let Ok(mut m) = crate::platform::TRAY_MENU.lock() {
+        *m = logic::tray_menu(recording)
+            .iter()
+            .flatten()
+            .map(|(t, _)| t.to_string())
+            .collect();
+    }
     let Some(button) = parts.item.button(mtm) else {
         return;
     };

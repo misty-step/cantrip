@@ -140,6 +140,14 @@ pub struct WindowInfo {
     pub level: i64,
 }
 
+/// Labels of the native tray menu as last built (macOS; empty elsewhere),
+/// for `cantrip status`.
+pub static TRAY_MENU: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+pub fn tray_menu_labels() -> Vec<String> {
+    TRAY_MENU.lock().map(|m| m.clone()).unwrap_or_default()
+}
+
 /// Status-area icon. Left-click toggles the popover; on macOS a right-click
 /// (or Control-click) opens the native menu (Start/Stop Dictation, Copy Last
 /// Dictation, Re-Transcribe Last, Settings…, Quit Cantrip).

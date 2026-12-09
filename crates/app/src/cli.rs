@@ -444,6 +444,7 @@ pub fn status_json(control: &dyn cantrip_core::app::Control, session: &str) -> s
             KeyState::Error(_) => "error",
         },
         "local_stt": crate::models::status_json(),
+        "tray_menu": crate::platform::tray_menu_labels(),
         "ui": crate::ui::state_json(),
         "socket": crate::ipc::socket_path(),
     })

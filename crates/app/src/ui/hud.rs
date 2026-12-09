@@ -92,7 +92,32 @@ fn claim_font() -> FontId {
 
 /// Logical size of the pill for `hud`, with room for the `×` when `close`.
 pub fn pill_size(ctx: &egui::Context, hud: &Hud, close: Close) -> Vec2 {
-    let p = parts(hud);
+    let p = fitted_parts(ctx, hud, close, MAX_PILL_W);
+    measure(ctx, &p, close)
+}
+
+/// Widest pill, logical px; longer text ends in `…` so the `×` always fits.
+pub const MAX_PILL_W: f32 = 520.0;
+
+/// The pill's parts with the main text shortened (ending in `…`) until the
+/// whole pill, `×` included, fits in `max_w`.
+fn fitted_parts(ctx: &egui::Context, hud: &Hud, close: Close, max_w: f32) -> Parts {
+    let mut p = parts(hud);
+    let full: Vec<char> = p.main.chars().collect();
+    let mut keep = full.len();
+    while keep > 1 && measure(ctx, &p, close).x > max_w {
+        keep -= 1;
+        p.main = full[..keep]
+            .iter()
+            .collect::<String>()
+            .trim_end()
+            .to_string()
+            + "…";
+    }
+    p
+}
+
+fn measure(ctx: &egui::Context, p: &Parts, close: Close) -> Vec2 {
     let w = ctx.fonts_mut(|f| {
         let mut w = PAD_L + ICON + GAP;
         if let Some(t) = &p.timer {
@@ -137,7 +162,22 @@ pub fn pill_size(ctx: &egui::Context, hud: &Hud, close: Close) -> Vec2 {
 
 /// Paint the pill for `hud` with its top-left at `origin`; returns its rect.
 pub fn paint_pill(ui: &Ui, p: &Palette, origin: Pos2, hud: &Hud, level: f32, close: Close) -> Rect {
-    let size = pill_size(ui.ctx(), hud, close);
+    paint_pill_within(ui, p, origin, hud, level, close, MAX_PILL_W)
+}
+
+/// [`paint_pill`] inside `max_w` (the HUD window's actual width): the text
+/// truncates, the `×` never clips.
+pub fn paint_pill_within(
+    ui: &Ui,
+    p: &Palette,
+    origin: Pos2,
+    hud: &Hud,
+    level: f32,
+    close: Close,
+    max_w: f32,
+) -> Rect {
+    let parts = fitted_parts(ui.ctx(), hud, close, max_w.min(MAX_PILL_W));
+    let size = measure(ui.ctx(), &parts, close);
     let rect = Rect::from_min_size(origin, size);
     let painter = ui.painter();
     let alarm = hud.tone() == Tone::Alarm;
@@ -154,7 +194,6 @@ pub fn paint_pill(ui: &Ui, p: &Palette, origin: Pos2, hud: &Hud, level: f32, clo
         Stroke::new(1.0, p.hud_border),
         StrokeKind::Inside,
     );
-    let parts = parts(hud);
     let cy = rect.center().y;
     let icon_c = Pos2::new(rect.left() + PAD_L + ICON / 2.0, cy);
     match hud.tone() {
@@ -250,4 +289,35 @@ pub fn describe(hud: &Hud) -> String {
         s.push_str(extra);
     }
     s
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::*;
+
+    #[test]
+    fn close_button_always_fits_and_text_truncates_with_ellipsis() {
+        let hud = Hud::LoudError {
+            reason: "HUD check ".repeat(30),
+            take_id: String::new(),
+        };
+        let close = Close::Shown { hovered: false };
+        let mut r = super::super::raster::PillRaster::new(None, None);
+        let p = theme::palette(true);
+        for max_w in [MAX_PILL_W, 278.0, 200.0] {
+            let mut checked = false;
+            r.render_surface(&p, 1, Vec2::new(800.0, 64.0), |ui| {
+                let rect = paint_pill_within(ui, &p, Pos2::ZERO, &hud, 0.0, close, max_w);
+                assert!(rect.width() <= max_w, "{} > {max_w}", rect.width());
+                assert!(close_rect(rect).right() <= rect.right());
+                assert!(fitted_parts(ui.ctx(), &hud, close, max_w)
+                    .main
+                    .ends_with('…'));
+                assert!(pill_size(ui.ctx(), &hud, close).x <= MAX_PILL_W);
+                checked = true;
+                rect.size()
+            });
+            assert!(checked);
+        }
+    }
 }
