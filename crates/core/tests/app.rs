@@ -169,6 +169,7 @@ fn hold_to_talk_through_the_shortcut_inserts_the_rewrite() {
         .on_key(KeyEvent::Released(t + Duration::from_millis(450)));
     idle(&r);
     assert_eq!(r.app.snapshot().hud, Hud::Inserted);
+    assert!(!r.app.wants_escape(), "a passive pill never grabs Escape");
     assert!(r.desktop.field_text().contains("Open Scry and search."));
     assert!(r.app.snapshot().has_last_dictation);
     assert!(r
@@ -573,12 +574,19 @@ fn dismissing_a_failure_pill_keeps_the_take_and_escape_dismisses_when_idle() {
         r.app.send(Command::ToggleDictation);
         idle(&r);
         assert!(r.app.snapshot().hud.is_dismissible());
+        // The HUD never takes focus: Escape reaches Cantrip only through
+        // the grab, so it must be held while the failure pill shows.
+        assert!(
+            r.app.wants_escape(),
+            "Escape is grabbed for the failure pill"
+        );
         if dismiss {
             r.app.send(Command::DismissHud);
         } else {
             r.app.on_key(KeyEvent::Escape);
         }
         assert_eq!(r.app.snapshot().hud, Hud::Hidden);
+        assert!(!r.app.wants_escape(), "released once the pill is gone");
     }
     assert_eq!(r.staging.recoverable_dictations().len(), 2);
     assert!(r.app.snapshot().recovery.is_some());

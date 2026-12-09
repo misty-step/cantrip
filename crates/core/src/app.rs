@@ -261,9 +261,14 @@ impl AppCore {
         self.notice(Hud::Notice(MEETING_STOPPED_SLEEP.into()));
     }
 
-    /// Whether Escape should be grabbed now (a take is active).
+    /// Whether Escape should be grabbed now: a take is active, or a
+    /// dismissible pill (a failure or notice) is on screen. The HUD never
+    /// takes focus, so the grab is the only way Escape can dismiss that pill
+    /// "at once" (DESIGN.md). The grab lasts only while the pill shows, at
+    /// most its dwell (10 s for a failure); Escape then hides the pill and
+    /// never touches the take.
     pub fn wants_escape(&self) -> bool {
-        self.dictation.busy()
+        self.dictation.busy() || self.hud().is_dismissible()
     }
 
     /// A new shortcut the platform must register (taken once).

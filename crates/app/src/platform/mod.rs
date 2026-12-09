@@ -30,11 +30,13 @@ pub enum HotkeyMode {
     ActivationOnly,
 }
 
-/// The one global shortcut plus Escape-during-a-take.
+/// The one global shortcut plus Escape during a take (or while a
+/// dismissible pill shows).
 pub trait Hotkeys: Send {
     /// (Re)register `chord`; events go to `sink`. Replaces any earlier chord.
     fn register(&mut self, chord: &Chord, sink: Sender<KeyEvent>) -> Result<HotkeyMode, String>;
-    /// Grab Escape only while a take is active (`KeyEvent::Escape` to the sink).
+    /// Grab Escape only while `AppCore::wants_escape` (a take is active, or a
+    /// dismissible pill shows); `KeyEvent::Escape` goes to the sink.
     fn set_escape_grab(&mut self, active: bool);
     /// The mechanism, for the startup log (e.g. `x11-grab`, `sway-ipc`).
     fn backend(&self) -> &'static str {
