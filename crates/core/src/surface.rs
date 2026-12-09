@@ -81,6 +81,8 @@ impl SettingsControl {
 /// Actions the contextual recovery row may offer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecoveryAction {
+    /// 1-click re-paste of a take's persisted text (no network).
+    Copy,
     Retranscribe,
     Retry,
     SavePartialNotes,
@@ -90,6 +92,7 @@ pub enum RecoveryAction {
 impl RecoveryAction {
     pub fn label(self) -> &'static str {
         match self {
+            RecoveryAction::Copy => "Copy",
             RecoveryAction::Retranscribe => "Re-Transcribe",
             RecoveryAction::Retry => "Retry",
             RecoveryAction::SavePartialNotes => "Save partial notes",
@@ -129,6 +132,14 @@ impl RecoveryRow {
             actions: vec![RecoveryAction::Retranscribe, RecoveryAction::Discard],
             discard_warning: "Discard this dictation's recording? It cannot be recovered.".into(),
         }
+    }
+
+    /// Offer the 1-click re-paste first: the take has durable text.
+    pub fn with_copy(mut self) -> Self {
+        if !self.actions.contains(&RecoveryAction::Copy) {
+            self.actions.insert(0, RecoveryAction::Copy);
+        }
+        self
     }
 
     /// Build the row for one item. `hhmm` is the local start time.

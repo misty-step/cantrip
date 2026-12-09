@@ -156,6 +156,13 @@ impl PressTracker {
         self.state != State::Idle
     }
 
+    /// True while the tracker believes the chord is physically down, which is
+    /// exactly when a lost key-up would leave it stuck: the window in which
+    /// a platform heartbeat ([`KeyEvent::Heartbeat`]) needs to sample.
+    pub fn key_down(&self) -> bool {
+        matches!(self.state, State::Down { .. } | State::StoppingDown)
+    }
+
     /// The take was started or stopped elsewhere (popover button, failure):
     /// keep the machine in step.
     pub fn sync_active(&mut self, active: bool) {

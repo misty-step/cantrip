@@ -8,12 +8,14 @@
 //! the main run loop, which winit drives). Not run on a Mac yet; type-checked
 //! only (see `platform::macos` docs).
 
+use crate::platform::heartbeat::KeyProbe;
 use crate::platform::macos_logic as logic;
 use crate::platform::{HotkeyMode, Hotkeys};
 use cantrip_core::shortcut::{Chord, KeyEvent};
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use objc2::MainThreadMarker;
+use objc2_core_graphics::{CGEventSource, CGEventSourceStateID};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::Sender;
@@ -27,6 +29,28 @@ struct Ids {
     escape: AtomicU32,
 }
 
+/// No chord key registered (virtual key codes are 0..=0x7f).
+const NO_KEY: u32 = u32::MAX;
+
+/// Physical state of the registered chord key through
+/// `CGEventSourceKeyState(kCGEventSourceStateHIDSystemState, …)`, which reads
+/// the hardware key state and works from any thread. Only the chord's key is
+/// sampled, not its modifier flags: Carbon reports the release when that key
+/// comes up, so letting go of ⌃ or ⌥ first must not end a hold early.
+struct MacProbe {
+    key: Arc<AtomicU32>,
+}
+
+impl KeyProbe for MacProbe {
+    fn chord_held(&self) -> Option<bool> {
+        let key = u16::try_from(self.key.load(Ordering::SeqCst)).ok()?;
+        Some(CGEventSource::key_state(
+            CGEventSourceStateID::HIDSystemState,
+            key,
+        ))
+    }
+}
+
 pub struct MacHotkeys {
     manager: GlobalHotKeyManager,
     chord: Option<HotKey>,
@@ -34,6 +58,8 @@ pub struct MacHotkeys {
     escape_on: bool,
     ids: Arc<Ids>,
     sink: Arc<Mutex<Option<Sender<KeyEvent>>>>,
+    /// Virtual key code of the chord's key, for the heartbeat probe.
+    key: Arc<AtomicU32>,
 }
 
 // The manager is only touched from the thread that created it (main); the
@@ -75,16 +101,19 @@ impl MacHotkeys {
             escape_on: false,
             ids,
             sink,
+            key: Arc::new(AtomicU32::new(NO_KEY)),
         })
     }
 }
 
-fn to_hotkey(chord: &Chord) -> Result<HotKey, String> {
+/// The Carbon hot key and the virtual key code of its key.
+fn to_hotkey(chord: &Chord) -> Result<(HotKey, Option<u16>), String> {
     if !chord.is_valid() {
         return Err("Choose a shortcut with a modifier and a key".into());
     }
     let name = logic::chord_key_code_name(&chord.key)
         .ok_or_else(|| format!("{} cannot be used as a shortcut key", chord.key))?;
+    let key = logic::virtual_key_code(&name);
     let code = Code::from_str(&name).map_err(|_| format!("unknown key {}", chord.key))?;
     let (ctrl, alt, shift, meta) = logic::chord_modifiers(chord);
     let mut mods = Modifiers::empty();
@@ -100,12 +129,12 @@ fn to_hotkey(chord: &Chord) -> Result<HotKey, String> {
     if meta {
         mods |= Modifiers::META;
     }
-    Ok(HotKey::new(Some(mods), code))
+    Ok((HotKey::new(Some(mods), code), key))
 }
 
 impl Hotkeys for MacHotkeys {
     fn register(&mut self, chord: &Chord, sink: Sender<KeyEvent>) -> Result<HotkeyMode, String> {
-        let hotkey = to_hotkey(chord)?;
+        let (hotkey, key) = to_hotkey(chord)?;
         if let Some(old) = self.chord.take() {
             let _ = self.manager.unregister(old);
         }
@@ -117,10 +146,18 @@ impl Hotkeys for MacHotkeys {
         })?;
         self.ids.chord.store(hotkey.id(), Ordering::SeqCst);
         self.chord = Some(hotkey);
+        self.key
+            .store(key.map_or(NO_KEY, u32::from), Ordering::SeqCst);
         if let Ok(mut s) = self.sink.lock() {
             *s = Some(sink);
         }
         Ok(HotkeyMode::PressRelease)
+    }
+
+    fn key_probe(&self) -> Option<Arc<dyn KeyProbe>> {
+        Some(Arc::new(MacProbe {
+            key: self.key.clone(),
+        }))
     }
 
     fn set_escape_grab(&mut self, active: bool) {

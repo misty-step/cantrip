@@ -150,6 +150,16 @@ fn run_app(request: Option<UiRequest>) -> anyhow::Result<()> {
         ),
         Err(e) => eprintln!("[cantrip] shortcut unavailable: {e}"),
     }
+    // Lost key-ups: sample the physical chord key every 50 ms while it is
+    // believed held, so a missed release can never leave hold-to-talk stuck.
+    if let Some(probe) = hotkeys.key_probe() {
+        let core = core.clone();
+        if let Err(e) =
+            platform::heartbeat::spawn(probe, move || core.shortcut_held(), key_tx.clone())
+        {
+            eprintln!("[cantrip] shortcut heartbeat unavailable ({})", e.kind());
+        }
+    }
     {
         let core = core.clone();
         std::thread::spawn(move || core.refresh());

@@ -1,0 +1,239 @@
+//! Lost key-up reconciliation for the global shortcut. A hotkey backend can
+//! miss the chord's release (secure input, sleep, a grab handed to another
+//! client, focus quirks). The core tracker would then stay `Down` and treat
+//! every later press as auto-repeat, so the take could not be stopped from
+//! the keyboard. While the chord is believed held, this samples the *physical*
+//! key every 50 ms through the backend's [`KeyProbe`]. When the key is up on
+//! two consecutive samples, it sends [`KeyEvent::Heartbeat`] `{ held: false }`
+//! (applied as a release at the first "up" sample) and clears the backend's
+//! own down latch.
+//!
+//! OS-free: the probes live in `platform/{linux,macos}`.
+
+use cantrip_core::shortcut::KeyEvent;
+use std::sync::mpsc::Sender;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// Sampling period while the chord is believed held.
+pub const PERIOD: Duration = Duration::from_millis(50);
+
+/// Physical state of the registered chord key, read by the heartbeat thread.
+pub trait KeyProbe: Send + Sync {
+    /// `Some(true)` while the chord's key is physically down, `Some(false)`
+    /// while it is up, `None` when this session cannot tell right now.
+    fn chord_held(&self) -> Option<bool>;
+    /// The backend itself believes the chord is still down (it would swallow
+    /// the next press as a repeat).
+    fn latched(&self) -> bool {
+        false
+    }
+    /// A lost key-up was reconciled: forget the backend's down latch.
+    fn reconcile_release(&self) {}
+}
+
+/// The sampling decision, separate from threads and clocks so it is tested
+/// directly.
+#[derive(Debug, Default)]
+pub struct Reconciler {
+    /// First of the consecutive "up" samples seen while believed down.
+    up_since: Option<Instant>,
+    /// The probe has reported the key held during *this* hold. A probe that
+    /// cannot see the key (macOS without the Input Monitoring grant, or a
+    /// hold driven by `cantrip ipc hotkey-down` from another key) reads "up"
+    /// throughout and must never end a real hold, so "up" is trusted only
+    /// after "down" was seen since the hold began. Any hold of one period or
+    /// more is sampled held at least once.
+    trusted: bool,
+}
+
+impl Reconciler {
+    /// One sample. `believed_down`: the tracker or the backend thinks the
+    /// chord is held. `held`: the probe's physical reading.
+    pub fn sample(
+        &mut self,
+        believed_down: bool,
+        held: Option<bool>,
+        now: Instant,
+    ) -> Option<KeyEvent> {
+        if !believed_down {
+            *self = Reconciler::default();
+            return None;
+        }
+        match held {
+            Some(true) => {
+                self.trusted = true;
+                self.up_since = None;
+                None
+            }
+            Some(false) if self.trusted => match self.up_since {
+                // A real key-up is normally delivered well inside one period;
+                // wait one more sample so it always wins the race.
+                None => {
+                    self.up_since = Some(now);
+                    None
+                }
+                Some(at) if now.saturating_duration_since(at) >= PERIOD => {
+                    self.up_since = None;
+                    Some(KeyEvent::Heartbeat { held: false, at })
+                }
+                Some(_) => None,
+            },
+            Some(false) | None => {
+                self.up_since = None;
+                None
+            }
+        }
+    }
+}
+
+/// Run the heartbeat for the app's lifetime. `believed_down` reads the core
+/// tracker ([`cantrip_core::app::AppCore::shortcut_held`]); events go to the
+/// same channel as the backend's presses and releases, so they stay ordered.
+pub fn spawn(
+    probe: Arc<dyn KeyProbe>,
+    believed_down: impl Fn() -> bool + Send + 'static,
+    sink: Sender<KeyEvent>,
+) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name("cantrip-key-heartbeat".into())
+        .spawn(move || {
+            let mut r = Reconciler::default();
+            loop {
+                std::thread::sleep(PERIOD);
+                let down = believed_down() || probe.latched();
+                let held = if down { probe.chord_held() } else { None };
+                if let Some(ev) = r.sample(down, held, Instant::now()) {
+                    probe.reconcile_release();
+                    if sink.send(ev).is_err() {
+                        return;
+                    }
+                }
+            }
+        })
+        .map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cantrip_core::shortcut::{PressTracker, ShortcutAction};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{mpsc, Mutex};
+
+    fn ms(t0: Instant, n: u64) -> Instant {
+        t0 + Duration::from_millis(n)
+    }
+
+    #[test]
+    fn two_up_samples_end_a_hold_at_the_first() {
+        let t0 = Instant::now();
+        let mut r = Reconciler::default();
+        assert_eq!(r.sample(true, Some(true), ms(t0, 50)), None);
+        assert_eq!(r.sample(true, Some(false), ms(t0, 400)), None, "grace");
+        assert_eq!(
+            r.sample(true, Some(false), ms(t0, 450)),
+            Some(KeyEvent::Heartbeat {
+                held: false,
+                at: ms(t0, 400)
+            })
+        );
+    }
+
+    #[test]
+    fn a_key_down_again_or_a_delivered_release_cancels_the_grace() {
+        let t0 = Instant::now();
+        let mut r = Reconciler::default();
+        r.sample(true, Some(true), ms(t0, 50));
+        r.sample(true, Some(false), ms(t0, 100));
+        assert_eq!(r.sample(true, Some(true), ms(t0, 150)), None);
+        assert_eq!(r.sample(true, Some(false), ms(t0, 200)), None);
+        // The real key-up arrived: the tracker no longer believes down.
+        assert_eq!(r.sample(false, None, ms(t0, 250)), None);
+        assert_eq!(r.sample(true, Some(false), ms(t0, 300)), None);
+    }
+
+    #[test]
+    fn a_probe_that_never_saw_the_key_held_never_ends_a_hold() {
+        let t0 = Instant::now();
+        let mut r = Reconciler::default();
+        for i in 1..100 {
+            assert_eq!(r.sample(true, Some(false), ms(t0, 50 * i)), None);
+        }
+        let mut r = Reconciler::default();
+        for i in 1..100 {
+            assert_eq!(r.sample(true, None, ms(t0, 50 * i)), None);
+        }
+    }
+
+    #[test]
+    fn trust_is_earned_again_on_every_hold() {
+        let t0 = Instant::now();
+        let mut r = Reconciler::default();
+        r.sample(true, Some(true), ms(t0, 50));
+        r.sample(false, None, ms(t0, 100)); // that hold ended normally
+                                            // A later hold the probe cannot see (another key via IPC, or a
+                                            // revoked permission) is never cut short.
+        for i in 3..100 {
+            assert_eq!(r.sample(true, Some(false), ms(t0, 50 * i)), None);
+        }
+    }
+
+    struct Probe {
+        held: AtomicBool,
+        latch: AtomicBool,
+        reconciled: Mutex<usize>,
+    }
+    impl KeyProbe for Probe {
+        fn chord_held(&self) -> Option<bool> {
+            Some(self.held.load(Ordering::SeqCst))
+        }
+        fn latched(&self) -> bool {
+            self.latch.load(Ordering::SeqCst)
+        }
+        fn reconcile_release(&self) {
+            self.latch.store(false, Ordering::SeqCst);
+            *self.reconciled.lock().unwrap() += 1;
+        }
+    }
+
+    /// The production thread against the core tracker: a hold whose key-up
+    /// the backend lost still stops, and the backend latch is released so
+    /// the next press starts a new take.
+    #[test]
+    fn the_heartbeat_thread_stops_a_hold_whose_key_up_was_lost() {
+        let probe = Arc::new(Probe {
+            held: AtomicBool::new(true),
+            latch: AtomicBool::new(true),
+            reconciled: Mutex::new(0),
+        });
+        let tracker = Arc::new(Mutex::new(PressTracker::new()));
+        let t0 = Instant::now();
+        assert_eq!(
+            tracker.lock().unwrap().on_event(KeyEvent::Pressed(t0)),
+            ShortcutAction::Start
+        );
+        let (tx, rx) = mpsc::channel();
+        let t = tracker.clone();
+        spawn(probe.clone(), move || t.lock().unwrap().key_down(), tx).unwrap();
+        std::thread::sleep(Duration::from_millis(400)); // held ≥ 300 ms
+        probe.held.store(false, Ordering::SeqCst); // key-up never delivered
+        let ev = rx.recv_timeout(Duration::from_secs(2)).expect("heartbeat");
+        assert!(matches!(ev, KeyEvent::Heartbeat { held: false, .. }));
+        assert_eq!(
+            tracker.lock().unwrap().on_event(ev),
+            ShortcutAction::Stop,
+            "hold-to-talk ends"
+        );
+        assert!(!probe.latched(), "backend latch released");
+        assert_eq!(*probe.reconciled.lock().unwrap(), 1);
+        assert_eq!(
+            tracker
+                .lock()
+                .unwrap()
+                .on_event(KeyEvent::Pressed(Instant::now())),
+            ShortcutAction::Start,
+            "the next press starts a take"
+        );
+    }
+}

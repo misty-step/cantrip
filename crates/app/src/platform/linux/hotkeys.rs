@@ -28,6 +28,7 @@
 
 use super::sway::{SwayIpc, SwayKeys};
 use super::x11::{self, X11};
+use crate::platform::heartbeat::KeyProbe;
 use crate::platform::{HotkeyMode, Hotkeys};
 use cantrip_core::shortcut::{Chord, KeyEvent};
 use std::sync::mpsc::Sender;
@@ -220,12 +221,59 @@ impl Hotkeys for LinuxHotkeys {
         }
     }
 
+    /// X11 reads the physical keymap (`XQueryKeymap`). Sway and the portal
+    /// get releases from the compositor and have no key-state query: `None`.
+    fn key_probe(&self) -> Option<Arc<dyn KeyProbe>> {
+        match &self.inner {
+            Inner::X11(k) => Some(Arc::new(X11Probe {
+                x: k.x.clone(),
+                shared: k.shared.clone(),
+            })),
+            Inner::Sway(_) | Inner::Portal(_) | Inner::None => None,
+        }
+    }
+
     fn backend(&self) -> &'static str {
         match self.inner {
             Inner::X11(_) => "x11-grab",
             Inner::Sway(_) => "sway-ipc",
             Inner::Portal(_) => "xdg-portal",
             Inner::None => "none",
+        }
+    }
+}
+
+/// Physical state of the grabbed chord key on X11.
+struct X11Probe {
+    x: Arc<X11>,
+    shared: Arc<Mutex<Shared>>,
+}
+
+/// Whether `keycode` is down in an `XQueryKeymap` bit vector.
+pub fn keymap_has(keys: &[u8; 32], keycode: u8) -> bool {
+    keys[usize::from(keycode / 8)] & (1 << (keycode % 8)) != 0
+}
+
+impl KeyProbe for X11Probe {
+    fn chord_held(&self) -> Option<bool> {
+        let (code, _) = self
+            .shared
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .chord?;
+        let reply = self.x.conn.query_keymap().ok()?.reply().ok()?;
+        Some(keymap_has(&reply.keys, code))
+    }
+    fn latched(&self) -> bool {
+        self.shared.lock().unwrap_or_else(|p| p.into_inner()).down
+    }
+    /// The event loop drops presses while `down`; without this a lost
+    /// release would also swallow the next press at the X11 layer.
+    fn reconcile_release(&self) {
+        // Re-check first, so a press landing since the last sample keeps
+        // its latch (and its release is still delivered).
+        if self.chord_held() == Some(false) {
+            self.shared.lock().unwrap_or_else(|p| p.into_inner()).down = false;
         }
     }
 }
@@ -653,6 +701,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn keymap_bits_follow_xquerykeymap_layout() {
+        let mut keys = [0u8; 32];
+        keys[65 / 8] = 1 << (65 % 8); // keycode 65 is Space on evdev
+        assert!(keymap_has(&keys, 65));
+        assert!(!keymap_has(&keys, 64));
+        assert!(!keymap_has(&keys, 66));
+        keys[31] = 0x80;
+        assert!(keymap_has(&keys, 255));
+    }
+
+    #[test]
     fn keysyms_cover_supported_key_names() {
         assert_eq!(keysym_for("Space"), Some(0x20));
         assert_eq!(keysym_for("A"), Some(0x61));
@@ -716,6 +775,61 @@ mod tests {
         std::thread::sleep(Duration::from_millis(150));
         assert_eq!(rx.try_iter().collect::<Vec<_>>(), vec![KeyEvent::Escape]);
         keys.set_escape_grab(false);
+    }
+
+    /// Live: the heartbeat's X11 probe reads the physical chord key with
+    /// `XQueryKeymap`, and the production heartbeat thread reconciles a
+    /// lost key-up end to end. The loss is simulated by re-latching the
+    /// backend and dropping the delivered release after the real key-up.
+    #[test]
+    #[ignore]
+    fn live_x11_heartbeat_reconciles_a_lost_key_up() {
+        use crate::platform::heartbeat;
+        use cantrip_core::shortcut::{PressTracker, ShortcutAction};
+        let mut keys = LinuxHotkeys::new();
+        let (tx, rx) = std::sync::mpsc::channel();
+        keys.register(&Chord::platform_default(), tx.clone())
+            .unwrap();
+        let probe = keys.key_probe().expect("X11 has a key probe");
+        let run = |args: &[&str]| {
+            assert!(std::process::Command::new("xdotool")
+                .args(args)
+                .status()
+                .unwrap()
+                .success())
+        };
+        assert_eq!(probe.chord_held(), Some(false));
+        run(&["keydown", "ctrl+alt+space"]);
+        std::thread::sleep(Duration::from_millis(400));
+        assert_eq!(probe.chord_held(), Some(true), "physically down");
+        assert!(probe.latched());
+        let tracker = Arc::new(Mutex::new(PressTracker::new()));
+        let ev = rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert_eq!(tracker.lock().unwrap().on_event(ev), ShortcutAction::Start);
+        let t = tracker.clone();
+        heartbeat::spawn(probe.clone(), move || t.lock().unwrap().key_down(), tx).unwrap();
+        std::thread::sleep(Duration::from_millis(200)); // the probe sees it held
+        run(&["keyup", "space"]);
+        run(&["keyup", "ctrl+alt"]);
+        // Lose the release: drop it and put the backend latch back.
+        let Inner::X11(k) = &keys.inner else {
+            panic!("x11")
+        };
+        let lost = rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(matches!(lost, KeyEvent::Released(_)));
+        k.shared.lock().unwrap().down = true;
+        assert_eq!(probe.chord_held(), Some(false), "physically up");
+        let ev = rx.recv_timeout(Duration::from_secs(1)).expect("heartbeat");
+        eprintln!("heartbeat: {ev:?}");
+        assert!(matches!(ev, KeyEvent::Heartbeat { held: false, .. }));
+        assert_eq!(tracker.lock().unwrap().on_event(ev), ShortcutAction::Stop);
+        assert!(!probe.latched(), "backend latch released");
+        // The next real press reaches the tracker and starts a new take.
+        run(&["keydown", "ctrl+alt+space"]);
+        let ev = rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        run(&["keyup", "space"]);
+        run(&["keyup", "ctrl+alt"]);
+        assert_eq!(tracker.lock().unwrap().on_event(ev), ShortcutAction::Start);
     }
 
     /// Live: a window manager that owns `Alt+Escape` (stock Openbox's
