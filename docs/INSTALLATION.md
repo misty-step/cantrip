@@ -355,7 +355,7 @@ The command produces `Cantrip.app`, a `-development.zip`, `manifest.json`, and
 `SHA256SUMS`. It snapshots the executable and every non-system dylib, rewrites
 their load paths inside the bundle, checks Mach-O architecture/minimum OS, and
 verifies the signature and bundled executable version. System Apple libraries
-remain OS dependencies. The stable app identifier is `com.misty-step.cantrip`;
+remain OS dependencies. The stable app identifier is `io.mistystep.cantrip`;
 the bundle contains the microphone purpose string and audio-input entitlement.
 
 **Development signing is not hardened, Developer ID signed, or notarized.**

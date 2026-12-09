@@ -271,24 +271,24 @@ class MacCaptureRefusalContracts(unittest.TestCase):
 
 
 class MacBundleVersionContracts(unittest.TestCase):
-    SOURCES = {
-        "contrib/macos/Info.plist": plistlib.dumps({
-            "CFBundleIdentifier": "com.misty-step.cantrip", "CFBundleExecutable": "cantrip",
-            "CFBundlePackageType": "APPL", "LSUIElement": True,
-            "NSMicrophoneUsageDescription": "Records only while dictating.", "LSMinimumSystemVersion": "15.0",
-        }),
-        "contrib/macos/entitlements.plist": plistlib.dumps({"com.apple.security.device.audio-input": True}),
-    }
-
-    def bundle(self, directory, version, **options):
+    def bundle(self, directory, version, read_source=lambda path: (ROOT / path).read_bytes(), **options):
         app = Path(directory) / "Cantrip.app"
-        read_source = lambda path: self.SOURCES.get(path) or (ROOT / path).read_bytes()
-        # Only the version policy is under test; native containment needs a Mac.
+        # Native containment needs a Mac; the checked-in bundle metadata and version policy do not.
         with mock.patch.dict(PACKAGE["create_bundle"].__globals__, {"contain_runtime": lambda *_: ([], [])}):
             PACKAGE["create_bundle"](
                 Path(directory) / "cantrip", app, "aarch64-apple-darwin", version, read_source, **options,
             )
         return plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
+
+    def test_checked_in_metadata_carries_the_v2_bundle_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(self.bundle(directory, "1.2.3")["CFBundleIdentifier"], "io.mistystep.cantrip")
+        stale = plistlib.loads((ROOT / "contrib/macos/Info.plist").read_bytes())
+        stale["CFBundleIdentifier"] = "com.misty-step.cantrip"
+        read_stale = lambda path: plistlib.dumps(stale) if path == "contrib/macos/Info.plist" else (ROOT / path).read_bytes()
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(PACKAGE["ReleaseError"], "identity"):
+                self.bundle(directory, "1.2.3", read_stale)
 
     def test_production_bundle_requires_a_numeric_release_version(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -360,7 +360,7 @@ class NativeMacBundleContracts(unittest.TestCase):
         info, entitlements, libraries, _ = self.bundle()
         self.assertEqual(info["CFBundleShortVersionString"], VERSION)
         self.assertEqual(info["CFBundleVersion"], VERSION)
-        self.assertEqual(info["CFBundleIdentifier"], "com.misty-step.cantrip")
+        self.assertEqual(info["CFBundleIdentifier"], "io.mistystep.cantrip")
         self.assertTrue(info["NSMicrophoneUsageDescription"])
         self.assertTrue(info["LSUIElement"])
         self.assertEqual(entitlements, {"com.apple.security.device.audio-input": True})
