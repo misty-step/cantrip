@@ -30,6 +30,8 @@ PUBLIC_FILES = {
     "install.sh": "contrib/install.sh",
     "sample.wav": "samples/jfk.wav",
 }
+# The virtual workspace member that owns the cantrip package.
+APP_CRATE = "crates/app"
 SEMVER = re.compile(
     r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
     r"(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
@@ -260,9 +262,21 @@ def publish_files(output, files):
         raise
 
 
-def workspace_version(cargo):
-    package = cargo.get("package", {})
-    version = cargo.get("workspace", {}).get("package", {}).get("version")
+def workspace_version(read_source):
+    """Return the root [workspace.package] version that the cantrip package inherits.
+
+    read_source(path) returns a repository file's bytes. The virtual workspace keeps
+    cantrip in the APP_CRATE member; a root [package] (single-crate layout) also works.
+    """
+    cargo = tomllib.loads(read_source("Cargo.toml").decode("utf-8"))
+    workspace = cargo.get("workspace", {})
+    version = workspace.get("package", {}).get("version")
+    if "package" in cargo:
+        manifest, package = "Cargo.toml", cargo["package"]
+    else:
+        manifest, package = f"{APP_CRATE}/Cargo.toml", {}
+        if APP_CRATE in workspace.get("members", []):
+            package = tomllib.loads(read_source(manifest).decode("utf-8")).get("package", {})
     if (
         package.get("name") != "cantrip"
         or package.get("version") != {"workspace": True}
@@ -270,7 +284,7 @@ def workspace_version(cargo):
         or not SEMVER.fullmatch(version)
     ):
         raise ReleaseError(
-            "Cargo.toml must have one [workspace.package] version inherited by cantrip"
+            f"Cargo.toml must have one [workspace.package] version inherited by cantrip in {manifest}"
         )
     return version
 
@@ -279,8 +293,7 @@ def package_release(root, binary, output, version, revision):
     if not SEMVER.fullmatch(version):
         raise ReleaseError("--version must be a SemVer version without a v prefix")
     verify_checkout(root, revision)
-    cargo = tomllib.loads(committed_file(root, revision, "Cargo.toml").decode("utf-8"))
-    if workspace_version(cargo) != version:
+    if workspace_version(lambda path: committed_file(root, revision, path)) != version:
         raise ReleaseError("--version does not match the workspace package version in Cargo.toml")
     toolchain = tomllib.loads(committed_file(root, revision, "rust-toolchain.toml").decode("utf-8"))
     rust = toolchain.get("toolchain", {}).get("channel")

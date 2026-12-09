@@ -270,6 +270,45 @@ class MacCaptureRefusalContracts(unittest.TestCase):
                     self.assertEqual(result["guard"], expected_error)
 
 
+class MacBundleVersionContracts(unittest.TestCase):
+    SOURCES = {
+        "contrib/macos/Info.plist": plistlib.dumps({
+            "CFBundleIdentifier": "com.misty-step.cantrip", "CFBundleExecutable": "cantrip",
+            "CFBundlePackageType": "APPL", "LSUIElement": True,
+            "NSMicrophoneUsageDescription": "Records only while dictating.", "LSMinimumSystemVersion": "15.0",
+        }),
+        "contrib/macos/entitlements.plist": plistlib.dumps({"com.apple.security.device.audio-input": True}),
+    }
+
+    def bundle(self, directory, version, **options):
+        app = Path(directory) / "Cantrip.app"
+        read_source = lambda path: self.SOURCES.get(path) or (ROOT / path).read_bytes()
+        # Only the version policy is under test; native containment needs a Mac.
+        with mock.patch.dict(PACKAGE["create_bundle"].__globals__, {"contain_runtime": lambda *_: ([], [])}):
+            PACKAGE["create_bundle"](
+                Path(directory) / "cantrip", app, "aarch64-apple-darwin", version, read_source, **options,
+            )
+        return plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
+
+    def test_production_bundle_requires_a_numeric_release_version(self):
+        with tempfile.TemporaryDirectory() as directory:
+            info = self.bundle(directory, "1.2.3")
+            self.assertEqual((info["CFBundleShortVersionString"], info["CFBundleVersion"]), ("1.2.3", "1.2.3"))
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(PACKAGE["ReleaseError"], "prereleases are development-only"):
+                self.bundle(directory, "2.0.0-dev")
+            self.assertFalse((Path(directory) / "Cantrip.app").exists())
+
+    def test_development_bundle_labels_a_prerelease_with_its_numeric_core(self):
+        with tempfile.TemporaryDirectory() as directory:
+            info = self.bundle(directory, "2.0.0-dev", development=True)
+            self.assertEqual((info["CFBundleShortVersionString"], info["CFBundleVersion"]), ("2.0.0", "2.0.0"))
+        for version in ("2.0.0+build.1", "12345.0.0-dev"):
+            with self.subTest(version), tempfile.TemporaryDirectory() as directory:
+                with self.assertRaisesRegex(PACKAGE["ReleaseError"], "CFBundleVersion"):
+                    self.bundle(directory, version, development=True)
+
+
 @unittest.skipUnless(
     sys.platform == "darwin" and platform.machine() in ("arm64", "x86_64")
     and all(shutil.which(tool) for tool in ("xcrun", "otool", "lipo", "install_name_tool", "codesign", "ditto")),

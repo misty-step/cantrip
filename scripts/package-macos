@@ -309,7 +309,7 @@ def contain_runtime(binary, app, architecture, minimum):
     return sorted(frameworks.iterdir()), sorted(system)
 
 
-def create_bundle(binary, app, target, version, read_source):
+def create_bundle(binary, app, target, version, read_source, *, development=False):
     info = plistlib.loads(read_source("contrib/macos/Info.plist"))
     entitlements = plistlib.loads(read_source("contrib/macos/entitlements.plist"))
     if (
@@ -319,10 +319,16 @@ def create_bundle(binary, app, target, version, read_source):
         or entitlements != {"com.apple.security.device.audio-input": True}
     ):
         raise ReleaseError("native bundle metadata must retain its identity, microphone purpose, agent policy, and minimal entitlement")
-    if not re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,2}\.[0-9]{1,2}", version):
-        raise ReleaseError("macOS packaging requires a numeric workspace version compatible with CFBundleVersion")
+    # CFBundleVersion is numeric; a SemVer prerelease (e.g. 2.0.0-dev) is development-only
+    # and its numeric core labels the bundle, while build.json keeps the full version.
+    numeric = re.fullmatch(r"([0-9]{1,4}\.[0-9]{1,2}\.[0-9]{1,2})(?:-[0-9A-Za-z.-]+)?", version)
+    if not numeric or (numeric[1] != version and not development):
+        raise ReleaseError(
+            "macOS packaging requires a numeric workspace version compatible with CFBundleVersion"
+            " (SemVer prereleases are development-only)"
+        )
     minimum = info["LSMinimumSystemVersion"]
-    info.update(CFBundleShortVersionString=version, CFBundleVersion=version)
+    info.update(CFBundleShortVersionString=numeric[1], CFBundleVersion=numeric[1])
     info["LSArchitecturePriority"] = [TARGETS[target]]
     (app / "Contents" / "MacOS").mkdir(parents=True)
     resources = app / "Contents" / "Resources"
@@ -439,7 +445,7 @@ def package(args):
         RELEASE["verify_checkout"](ROOT, revision or "")
         read_source = lambda path: RELEASE["committed_file"](ROOT, revision, path)
         dirty = False
-    version = RELEASE["workspace_version"](tomllib.loads(read_source("Cargo.toml").decode()))
+    version = RELEASE["workspace_version"](read_source)
     toolchain = tomllib.loads(read_source("rust-toolchain.toml").decode())["toolchain"]["channel"]
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", toolchain):
         raise ReleaseError("rust-toolchain.toml must pin an exact Rust release")
@@ -460,7 +466,9 @@ def package(args):
     with tempfile.TemporaryDirectory(prefix="cantrip-macos-package-") as directory:
         staging = Path(directory).resolve()
         app = staging / "Cantrip.app"
-        info, entitlements, libraries, system = create_bundle(binary, app, args.target, version, read_source)
+        info, entitlements, libraries, system = create_bundle(
+            binary, app, args.target, version, read_source, development=development,
+        )
         build = {
             "schema_version": 1, "version": version, "target": args.target,
             "bundle_identifier": info["CFBundleIdentifier"], "minimum_macos": info["LSMinimumSystemVersion"],
