@@ -243,6 +243,56 @@ pub fn chord_modifiers(chord: &Chord) -> (bool, bool, bool, bool) {
     (chord.ctrl, chord.alt, chord.shift, chord.meta)
 }
 
+// ───────────────────────────── shortcut heartbeat ─────────────────────────────
+
+/// No chord key registered (virtual key codes are `0..=0x7f`).
+pub const NO_KEY: u32 = u32::MAX;
+
+/// The heartbeat's reading of the registered chord key. Without the Input
+/// Monitoring grant `CGEventSourceKeyState` reads every key as up, so the
+/// grant (`CGPreflightListenEventAccess`) is checked *first* and its absence
+/// is "cannot tell" (`None`): a hold is never ended by a blind probe. Only
+/// the chord's own key is read, never its modifiers: Carbon reports the
+/// release when that key comes up, so letting go of ⌃ or ⌥ first must not
+/// end a hold early.
+pub fn chord_reading(
+    key: u32,
+    input_monitoring: impl FnOnce() -> bool,
+    key_down: impl FnOnce(u16) -> bool,
+) -> Option<bool> {
+    if !input_monitoring() {
+        return None;
+    }
+    let key = u16::try_from(key).ok().filter(|k| *k <= 0x7f)?;
+    Some(key_down(key))
+}
+
+/// The Carbon press latch: set by the chord's `Pressed`, cleared by its
+/// `Released` or by [`CarbonLatch::clear_latch`] once the heartbeat has
+/// reconciled a lost release.
+#[derive(Debug, Default)]
+pub struct CarbonLatch(std::sync::atomic::AtomicBool);
+
+impl CarbonLatch {
+    /// A Carbon hot key event for the chord.
+    pub fn on_carbon(&self, pressed: bool) {
+        self.0.store(pressed, std::sync::atomic::Ordering::SeqCst);
+    }
+    /// Carbon delivered the chord's press and not yet its release.
+    pub fn latched(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    /// Forget the latch after a reconciled lost release, but only on a fresh
+    /// `Some(false)` reading: a press landing since the last sample keeps
+    /// its latch (and its release is still delivered), and a blind probe
+    /// never unlatches.
+    pub fn clear_latch(&self, fresh: Option<bool>) {
+        if fresh == Some(false) {
+            self.0.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+}
+
 // ───────────────────────────── audio ─────────────────────────────
 
 /// AVCaptureAudioChannel.averagePowerLevel (dBFS, ≤ 0) → 0..1 meter level.
@@ -648,5 +698,184 @@ mod tests {
         assert_ne!(app_instance(42, Some(1.0)), app_instance(42, Some(2.0)));
         assert_eq!(fourcc(0x77686174), "what");
         assert!(aggregate_uid(1, 2).ends_with(".1.2"));
+    }
+
+    // ───────── shortcut heartbeat: the macOS probe against the Reconciler ─────────
+
+    use crate::platform::heartbeat::{KeyProbe, Reconciler, PERIOD};
+    use cantrip_core::shortcut::{HoldOwner, KeyEvent, PressTracker, ShortcutAction};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Instant;
+
+    /// `MacProbe` with the two Apple calls replaced: the Input Monitoring
+    /// grant and the HID-state key reading.
+    struct FakeMac {
+        key: u32,
+        granted: AtomicBool,
+        down: AtomicBool,
+        latch: CarbonLatch,
+    }
+    impl FakeMac {
+        fn new(granted: bool) -> Self {
+            FakeMac {
+                key: u32::from(virtual_key_code("Space").unwrap()),
+                granted: AtomicBool::new(granted),
+                down: AtomicBool::new(false),
+                latch: CarbonLatch::default(),
+            }
+        }
+        /// The physical key and Carbon's report of it.
+        fn press(&self) {
+            self.down.store(true, Ordering::SeqCst);
+            self.latch.on_carbon(true);
+        }
+        /// The key comes up but Carbon's release is lost.
+        fn lose_release(&self) {
+            self.down.store(false, Ordering::SeqCst);
+        }
+    }
+    impl KeyProbe for FakeMac {
+        fn chord_held(&self) -> Option<bool> {
+            chord_reading(
+                self.key,
+                || self.granted.load(Ordering::SeqCst),
+                |k| {
+                    assert_eq!(u32::from(k), self.key, "only the chord's key is read");
+                    self.down.load(Ordering::SeqCst)
+                },
+            )
+        }
+        fn latched(&self) -> bool {
+            self.latch.latched()
+        }
+        fn reconcile_release(&self) {
+            self.latch.clear_latch(self.chord_held())
+        }
+    }
+
+    fn at(t0: Instant, n: u32) -> Instant {
+        t0 + PERIOD * n
+    }
+
+    #[test]
+    fn no_input_monitoring_grant_reads_cannot_tell_without_touching_the_key() {
+        assert_eq!(chord_reading(0x31, || false, |_| panic!("not read")), None);
+        assert_eq!(chord_reading(NO_KEY, || true, |_| panic!("not read")), None);
+        assert_eq!(chord_reading(0x80, || true, |_| panic!("not read")), None);
+        assert_eq!(chord_reading(0x31, || true, |k| k == 0x31), Some(true));
+        assert_eq!(chord_reading(0x31, || true, |_| false), Some(false));
+    }
+
+    #[test]
+    fn carbon_latch_follows_press_release_and_only_a_fresh_up_clears_it() {
+        let l = CarbonLatch::default();
+        assert!(!l.latched());
+        l.on_carbon(true);
+        l.clear_latch(None);
+        assert!(l.latched(), "blind probe never unlatches");
+        l.clear_latch(Some(true));
+        assert!(l.latched(), "pressed again since the sample");
+        l.clear_latch(Some(false));
+        assert!(!l.latched());
+        l.on_carbon(true);
+        l.on_carbon(false);
+        assert!(!l.latched(), "Carbon Released");
+    }
+
+    /// Without the grant, a hold whose Carbon release was lost is never
+    /// ended by the heartbeat — the probe cannot tell, so it never falsely
+    /// unlatches — and the latch stays for the real release.
+    #[test]
+    fn a_blind_mac_probe_never_ends_a_hold_or_clears_the_latch() {
+        let t0 = Instant::now();
+        let mac = FakeMac::new(false);
+        let mut tracker = PressTracker::new();
+        mac.press();
+        assert_eq!(
+            tracker.on_event(KeyEvent::Pressed(t0)),
+            ShortcutAction::Start
+        );
+        mac.lose_release();
+        let mut r = Reconciler::default();
+        for n in 1..200 {
+            assert_eq!(r.poll(tracker.hold(), &mac, at(t0, n)), None);
+        }
+        assert!(tracker.key_down() && mac.latched());
+    }
+
+    /// With the grant, the same lost release ends hold-to-talk within two
+    /// 50 ms periods, clears the Carbon latch, and the next press starts a
+    /// new take.
+    #[test]
+    fn a_granted_mac_probe_reconciles_a_lost_carbon_release_within_two_periods() {
+        let t0 = Instant::now();
+        let mac = FakeMac::new(true);
+        let mut tracker = PressTracker::new();
+        mac.press();
+        assert_eq!(
+            tracker.on_event(KeyEvent::Pressed(t0)),
+            ShortcutAction::Start
+        );
+        let mut r = Reconciler::default();
+        for n in 1..=8 {
+            assert_eq!(r.poll(tracker.hold(), &mac, at(t0, n)), None, "held");
+        }
+        mac.lose_release();
+        assert_eq!(r.poll(tracker.hold(), &mac, at(t0, 9)), None, "grace");
+        let ev = r.poll(tracker.hold(), &mac, at(t0, 10)).expect("released");
+        assert!(matches!(ev, KeyEvent::Heartbeat { held: false, .. }));
+        assert_eq!(tracker.on_event(ev), ShortcutAction::Stop, "hold ends");
+        assert!(!mac.latched(), "Carbon latch cleared");
+        mac.press();
+        assert_eq!(
+            tracker.on_event(KeyEvent::Pressed(at(t0, 12))),
+            ShortcutAction::Start
+        );
+    }
+
+    /// Losing the grant mid-hold (revoked in System Settings) turns the
+    /// probe blind: the grace is dropped and the hold is kept.
+    #[test]
+    fn revoking_input_monitoring_mid_grace_keeps_the_hold() {
+        let t0 = Instant::now();
+        let mac = FakeMac::new(true);
+        let mut tracker = PressTracker::new();
+        mac.press();
+        tracker.on_event(KeyEvent::Pressed(t0));
+        let mut r = Reconciler::default();
+        assert_eq!(r.poll(tracker.hold(), &mac, at(t0, 1)), None);
+        mac.lose_release();
+        assert_eq!(r.poll(tracker.hold(), &mac, at(t0, 2)), None, "grace");
+        mac.granted.store(false, Ordering::SeqCst);
+        for n in 3..50 {
+            assert_eq!(r.poll(tracker.hold(), &mac, at(t0, n)), None);
+        }
+        assert!(tracker.key_down() && mac.latched());
+    }
+
+    /// An IPC hold is never sampled, even with the grant and a stale Carbon
+    /// latch from a cancelled physical hold.
+    #[test]
+    fn a_granted_mac_probe_never_ends_an_ipc_hold() {
+        let t0 = Instant::now();
+        let mac = FakeMac::new(true);
+        let mut tracker = PressTracker::new();
+        mac.press();
+        tracker.on_event(KeyEvent::Pressed(t0));
+        assert_eq!(tracker.on_event(KeyEvent::Escape), ShortcutAction::Cancel);
+        mac.lose_release();
+        assert_eq!(
+            tracker.on_event(KeyEvent::IpcPressed(at(t0, 1))),
+            ShortcutAction::Start
+        );
+        assert_eq!(tracker.hold().owner, HoldOwner::Ipc);
+        let mut r = Reconciler::default();
+        for n in 2..40 {
+            assert_eq!(r.poll(tracker.hold(), &mac, at(t0, n)), None);
+        }
+        assert_eq!(
+            tracker.on_event(KeyEvent::IpcReleased(at(t0, 40))),
+            ShortcutAction::Stop
+        );
     }
 }

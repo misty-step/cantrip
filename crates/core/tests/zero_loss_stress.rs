@@ -222,6 +222,26 @@ type Pipeline = (
 );
 
 fn pipeline(ms: u64) -> Pipeline {
+    pipeline_with(ms, 8_000, |_, src| {
+        // Cleanup: a faithful rewrite of exactly the source text.
+        ok(&chat_json(&format!("{src}."), "stop"))
+    })
+}
+
+/// Which transcription window (0-based, in recognition order) `src` came
+/// from: every word of window `c` starts with `naïve{c}café`.
+fn window_of(src: &str) -> usize {
+    let rest = src.strip_prefix("naïve").expect("window text");
+    rest[..rest.find("café").unwrap()].parse().unwrap()
+}
+
+/// A take of `ms` whose window `c` transcribes to `big_chunk_text(c, bytes)`
+/// and whose cleanup of a window's source text is `rewrite(c, src)`.
+fn pipeline_with(
+    ms: u64,
+    bytes: usize,
+    rewrite: impl Fn(usize, &str) -> Result<HttpReply, TransportError> + Send + Sync + 'static,
+) -> Pipeline {
     let dir = tempfile::tempdir().unwrap();
     let staging = Staging::open(&dir.path().join("stage")).unwrap();
     let produced = Arc::new(Mutex::new(Vec::new()));
@@ -230,11 +250,10 @@ fn pipeline(ms: u64) -> Pipeline {
     let transport = FakeTransport::new(move |url, body| {
         if url.ends_with("/audio/transcriptions") {
             let c = n.fetch_add(1, Ordering::SeqCst);
-            let text = big_chunk_text(c, 8_000);
+            let text = big_chunk_text(c, bytes);
             log.lock().unwrap().push(text.clone());
             ok(&transcript_json(&text))
         } else {
-            // Cleanup: a faithful rewrite of exactly the source text.
             let src = body["messages"][1]["content"].as_str().unwrap();
             let src = src.strip_prefix("Source:\n").unwrap();
             let words = src.split_whitespace().count() as u64;
@@ -242,7 +261,7 @@ fn pipeline(ms: u64) -> Pipeline {
                 body["max_tokens"].as_u64().unwrap() >= words,
                 "budget fits input"
             );
-            ok(&chat_json(&format!("{src}."), "stop"))
+            rewrite(window_of(src), src)
         }
     });
     let desktop = FakeDesktop::new(target_a());
@@ -537,4 +556,117 @@ fn heartbeat_recovers_a_lost_keyup_in_every_held_state() {
         ShortcutAction::None
     );
     assert!(!m.active());
+}
+
+// ───────── parallel cleanup: per-window deadlines, order, isolation ─────────
+
+const MIN_36_MS: u64 = 2_160_000;
+/// 180 s windows advancing 176 s (4 s overlap): 1 + ⌈(2100 − 180) / 176⌉ = 12.
+const TWELVE_WINDOWS_MS: u64 = 2_100_000;
+const REWRITE_LATENCY: Duration = Duration::from_millis(500);
+
+/// A 36-minute take (13 windows with the 4 s overlaps) whose every rewrite
+/// takes 500 ms. Sequential cleanup needs 6.5 s and broke the old shared 4 s
+/// deadline (all-Raw). In parallel it finishes in a few rounds, every window
+/// is cleaned, and the text is exactly the windows' rewrites in order.
+#[test]
+fn thirty_six_minute_take_cleans_every_window_in_parallel_and_in_order() {
+    let (live, peak) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let (l, p) = (live.clone(), peak.clone());
+    let (d, _clip, desktop, staging, produced, _dir) =
+        pipeline_with(MIN_36_MS, 2_000, move |c, src| {
+            p.fetch_max(l.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+            std::thread::sleep(REWRITE_LATENCY);
+            l.fetch_sub(1, Ordering::SeqCst);
+            ok(&chat_json(&format!("⟨{c}⟩ {src}."), "stop"))
+        });
+    d.start(cfg(true));
+    d.stop();
+    assert!(d.wait_idle(Duration::from_secs(300)));
+    let windows = produced.lock().unwrap().clone();
+    assert_eq!(windows.len(), 13, "36 min = 13 overlapping 180 s windows");
+    let expected = windows
+        .iter()
+        .enumerate()
+        .map(|(c, w)| format!("⟨{c}⟩ {w}."))
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    let report = d.last_report().unwrap();
+    let rewrite_ms = report.rewrite_ms.expect("cleanup ran");
+    assert!(
+        rewrite_ms < 3_000,
+        "cleanup {rewrite_ms} ms: parallel, not 13 × 500 ms sequential"
+    );
+    assert!(peak.load(Ordering::SeqCst) > 1, "rewrites overlapped");
+    assert!(peak.load(Ordering::SeqCst) <= cantrip_core::chunker::REWRITE_CONCURRENCY);
+    let hud = d.hud();
+    assert!(
+        !hud.text().contains("cleanup skipped") && hud.note().is_none(),
+        "{hud:?}"
+    );
+
+    let take = staging.list_takes().remove(0);
+    assert_eq!(take.raw_text.as_deref(), Some(windows.join(" ").as_str()));
+    assert_eq!(
+        take.text.as_deref(),
+        Some(expected.as_str()),
+        "exact order, untruncated"
+    );
+    assert!(
+        desktop.field_text().ends_with(&expected),
+        "delivered verbatim"
+    );
+    eprintln!(
+        "36-min take: {} windows cleaned in {rewrite_ms} ms (peak {} in flight), {} bytes",
+        windows.len(),
+        peak.load(Ordering::SeqCst),
+        expected.len()
+    );
+}
+
+/// Exactly 12 windows. Window 3's rewrite errs (HTTP 500), window 7's
+/// outlives its own 4 s deadline and window 10's is truncated. Only those
+/// three keep their raw words; the other nine stay cleaned, in order, and
+/// the slow window delays nobody else's deadline.
+#[test]
+fn a_failed_window_rewrite_falls_back_to_raw_for_that_window_only() {
+    let (d, _clip, _desktop, staging, produced, _dir) =
+        pipeline_with(TWELVE_WINDOWS_MS, 2_000, |c, src| match c {
+            3 => status(500),
+            7 => {
+                std::thread::sleep(Duration::from_millis(4_500));
+                ok(&chat_json(&format!("late {src}."), "stop"))
+            }
+            10 => ok(&chat_json(&format!("cut {src}"), "length")),
+            _ => {
+                std::thread::sleep(REWRITE_LATENCY);
+                ok(&chat_json(&format!("⟨{c}⟩ {src}."), "stop"))
+            }
+        });
+    d.start(cfg(true));
+    d.stop();
+    assert!(d.wait_idle(Duration::from_secs(300)));
+    let windows = produced.lock().unwrap().clone();
+    assert_eq!(windows.len(), 12, "35 min = exactly 12 windows");
+    let expected = windows
+        .iter()
+        .enumerate()
+        .map(|(c, w)| match c {
+            3 | 7 | 10 => w.clone(),
+            _ => format!("⟨{c}⟩ {w}."),
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let take = staging.list_takes().remove(0);
+    assert_eq!(take.state, DictationState::Delivered);
+    assert_eq!(take.text.as_deref(), Some(expected.as_str()));
+    assert_eq!(take.raw_text.as_deref(), Some(windows.join(" ").as_str()));
+    assert_eq!(d.hud().text(), "Raw (cleanup skipped)", "fails loud");
+    assert!(take.incident, "a partly raw take is protected from expiry");
+    let rewrite_ms = d.last_report().unwrap().rewrite_ms.unwrap();
+    assert!(
+        (4_000..6_000).contains(&rewrite_ms),
+        "bounded by one window's 4 s deadline: {rewrite_ms} ms"
+    );
 }

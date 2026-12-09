@@ -148,29 +148,45 @@ impl Worker {
                 .available
                 .iter()
                 .find(|(p, _)| *p == Provider::OpenRouter);
-            // Rewrite only the new words in each accepted window. The
-            // entire cleanup shares one deadline and succeeds as a unit.
-            let cleaned = key.and_then(|(_, key)| {
-                let mut parts = Vec::new();
-                for (chunk, unique) in chunker::unique_parts(&item.chunks) {
-                    if unique.is_empty() {
-                        continue;
-                    }
-                    drop(self.current().ok()?);
-                    let remaining = REWRITE_TIMEOUT.checked_sub(start.elapsed())?;
-                    let text = deps
-                        .openrouter
-                        .rewrite(key, cfg.mode, unique, &cfg.vocabulary, remaining)
-                        .ok()?;
-                    check_transcript(&text, chunk.active_ms as f64 / 1000.0).ok()?;
-                    parts.push(text);
-                }
-                Some(parts.join(" "))
+            // Rewrite only the new words in each accepted window, up to
+            // REWRITE_CONCURRENCY windows at once, each under its own
+            // REWRITE_TIMEOUT. A window whose rewrite errs, times out, is
+            // truncated or mangled keeps its raw words; every other window
+            // stays cleaned, and the parts join in window order.
+            let cleaned = key.map(|(_, key)| {
+                let parts: Vec<_> = chunker::unique_parts(&item.chunks)
+                    .filter(|(_, unique)| !unique.is_empty())
+                    .collect();
+                let rewritten = chunker::map_ordered(
+                    &parts,
+                    chunker::REWRITE_CONCURRENCY,
+                    |&(chunk, unique)| {
+                        drop(self.current().ok()?);
+                        let text = deps
+                            .openrouter
+                            .rewrite(key, cfg.mode, unique, &cfg.vocabulary, REWRITE_TIMEOUT)
+                            .ok()?;
+                        check_transcript(&text, chunk.active_ms as f64 / 1000.0).ok()?;
+                        Some(text)
+                    },
+                );
+                let all_clean = rewritten.iter().all(Option::is_some);
+                let text = parts
+                    .iter()
+                    .zip(rewritten)
+                    .map(|(&(_, unique), part)| part.unwrap_or_else(|| unique.to_owned()))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                (text, all_clean)
             });
-            if let Some(text) = cleaned {
-                produced.text = text
-            } else {
-                produced.note = Some(HudNote::RawCleanupSkipped)
+            match cleaned {
+                Some((text, true)) => produced.text = text,
+                // Any raw window is reported; the rest stay cleaned.
+                Some((text, false)) => {
+                    produced.text = text;
+                    produced.note = Some(HudNote::RawCleanupSkipped)
+                }
+                None => produced.note = Some(HudNote::RawCleanupSkipped),
             }
             produced.rewrite_ms = Some(ms(start.elapsed()));
         }
