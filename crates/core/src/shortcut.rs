@@ -106,8 +106,13 @@ pub enum KeyEvent {
     /// `CGEventSourceKeyState`, X11 `XQueryKeymap`). `held: false` while the
     /// tracker believes the key is down means the key-up was lost (secure
     /// input, sleep, focus quirks): it is applied as a release at `at`. A
-    /// heartbeat never starts a take.
-    Heartbeat { held: bool, at: Instant },
+    /// heartbeat never starts a take, and one sampled during an earlier hold
+    /// (`generation` is no longer [`PressTracker::hold`]'s) is ignored.
+    Heartbeat {
+        held: bool,
+        at: Instant,
+        generation: u64,
+    },
 }
 
 /// What the dictation controller should do.
@@ -138,6 +143,9 @@ enum State {
 #[derive(Debug)]
 pub struct PressTracker {
     state: State,
+    /// Bumped at every hold boundary (key believed down ↔ up), so a sampler
+    /// can tell a new hold from the one it last saw.
+    generation: u64,
 }
 
 impl Default for PressTracker {
@@ -148,7 +156,10 @@ impl Default for PressTracker {
 
 impl PressTracker {
     pub fn new() -> Self {
-        PressTracker { state: State::Idle }
+        PressTracker {
+            state: State::Idle,
+            generation: 0,
+        }
     }
 
     /// True while a take started by the shortcut is active.
@@ -163,14 +174,27 @@ impl PressTracker {
         matches!(self.state, State::Down { .. } | State::StoppingDown)
     }
 
+    /// `(generation, key_down)` read together: the hold a heartbeat samples.
+    pub fn hold(&self) -> (u64, bool) {
+        (self.generation, self.key_down())
+    }
+
+    fn set_state(&mut self, state: State) {
+        let was = self.key_down();
+        self.state = state;
+        if self.key_down() != was {
+            self.generation += 1;
+        }
+    }
+
     /// The take was started or stopped elsewhere (popover button, failure):
     /// keep the machine in step.
     pub fn sync_active(&mut self, active: bool) {
-        self.state = match (active, self.state) {
+        self.set_state(match (active, self.state) {
             (false, _) => State::Idle,
             (true, State::Idle) => State::Toggled,
             (true, s) => s,
-        };
+        });
     }
 
     pub fn on_event(&mut self, ev: KeyEvent) -> ShortcutAction {
@@ -180,42 +204,47 @@ impl PressTracker {
                 if self.state == State::Idle {
                     A::None
                 } else {
-                    self.state = State::Idle;
+                    self.set_state(State::Idle);
                     A::Cancel
                 }
             }
             (State::Idle, KeyEvent::Pressed(t)) => {
-                self.state = State::Down { since: t };
+                self.set_state(State::Down { since: t });
                 A::Start
             }
             (State::Down { since }, KeyEvent::Released(t)) => {
                 if t.saturating_duration_since(since) >= HOLD_THRESHOLD {
-                    self.state = State::Idle;
+                    self.set_state(State::Idle);
                     A::Stop
                 } else {
-                    self.state = State::Toggled;
+                    self.set_state(State::Toggled);
                     A::None
                 }
             }
             (State::Toggled, KeyEvent::Pressed(_)) => {
-                self.state = State::StoppingDown;
+                self.set_state(State::StoppingDown);
                 A::Stop
             }
             (State::StoppingDown, KeyEvent::Released(_)) => {
-                self.state = State::Idle;
+                self.set_state(State::Idle);
                 A::None
             }
             (State::Idle, KeyEvent::Activated(_)) => {
-                self.state = State::Toggled;
+                self.set_state(State::Toggled);
                 A::Start
             }
             (State::Toggled | State::Down { .. }, KeyEvent::Activated(_)) => {
-                self.state = State::Idle;
+                self.set_state(State::Idle);
                 A::Stop
             }
-            (State::Down { .. } | State::StoppingDown, KeyEvent::Heartbeat { held: false, at }) => {
-                self.on_event(KeyEvent::Released(at))
-            }
+            (
+                State::Down { .. } | State::StoppingDown,
+                KeyEvent::Heartbeat {
+                    held: false,
+                    at,
+                    generation,
+                },
+            ) if generation == self.generation => self.on_event(KeyEvent::Released(at)),
             // Auto-repeat presses while down, stray releases: ignore.
             _ => A::None,
         }

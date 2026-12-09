@@ -155,7 +155,7 @@ fn run_app(request: Option<UiRequest>) -> anyhow::Result<()> {
     if let Some(probe) = hotkeys.key_probe() {
         let core = core.clone();
         if let Err(e) =
-            platform::heartbeat::spawn(probe, move || core.shortcut_held(), key_tx.clone())
+            platform::heartbeat::spawn(probe, move || core.shortcut_hold(), key_tx.clone())
         {
             eprintln!("[cantrip] shortcut heartbeat unavailable ({})", e.kind());
         }

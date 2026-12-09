@@ -807,7 +807,7 @@ mod tests {
         let ev = rx.recv_timeout(Duration::from_secs(1)).unwrap();
         assert_eq!(tracker.lock().unwrap().on_event(ev), ShortcutAction::Start);
         let t = tracker.clone();
-        heartbeat::spawn(probe.clone(), move || t.lock().unwrap().key_down(), tx).unwrap();
+        heartbeat::spawn(probe.clone(), move || t.lock().unwrap().hold(), tx).unwrap();
         std::thread::sleep(Duration::from_millis(200)); // the probe sees it held
         run(&["keyup", "space"]);
         run(&["keyup", "ctrl+alt"]);

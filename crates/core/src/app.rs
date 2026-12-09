@@ -223,10 +223,12 @@ impl AppCore {
         }
     }
 
-    /// Whether the shortcut tracker believes the chord is held. The platform
-    /// heartbeat samples physical key state only while this is true.
-    pub fn shortcut_held(&self) -> bool {
-        self.tracker.lock().unwrap().key_down()
+    /// `(hold generation, held)`: whether the shortcut tracker believes the
+    /// chord is held, read under one lock with the hold it belongs to. The
+    /// platform heartbeat samples physical key state only while held, and
+    /// starts afresh whenever the generation moves.
+    pub fn shortcut_hold(&self) -> (u64, bool) {
+        self.tracker.lock().unwrap().hold()
     }
 
     /// The system is going to sleep (logind `PrepareForSleep`, macOS

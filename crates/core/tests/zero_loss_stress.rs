@@ -468,7 +468,11 @@ fn hotkey_fuzz_hold_toggle_cancel_lost_keyups_never_sticks() {
         stale += dt;
         if stale >= heartbeat {
             stale = Duration::ZERO;
-            match tracker.on_event(KeyEvent::Heartbeat { held: physical, at }) {
+            match tracker.on_event(KeyEvent::Heartbeat {
+                held: physical,
+                at,
+                generation: tracker.hold().0,
+            }) {
                 ShortcutAction::Stop => recording = false,
                 ShortcutAction::Start => panic!("a heartbeat never starts a take"),
                 _ => {}
@@ -493,29 +497,31 @@ fn heartbeat_recovers_a_lost_keyup_in_every_held_state() {
     // Hold-to-talk, key-up lost: the heartbeat stops the take.
     let mut m = PressTracker::new();
     assert_eq!(m.on_event(KeyEvent::Pressed(t)), ShortcutAction::Start);
-    let hb = |ms| KeyEvent::Heartbeat {
+    let hb = |m: &PressTracker, ms| KeyEvent::Heartbeat {
         held: false,
         at: t + Duration::from_millis(ms),
+        generation: m.hold().0,
     };
     assert_eq!(
         m.on_event(KeyEvent::Heartbeat {
             held: true,
-            at: t + Duration::from_millis(200)
+            at: t + Duration::from_millis(200),
+            generation: m.hold().0,
         }),
         ShortcutAction::None
     );
-    assert_eq!(m.on_event(hb(900)), ShortcutAction::Stop);
+    assert_eq!(m.on_event(hb(&m, 900)), ShortcutAction::Stop);
     assert!(!m.active());
     // Tap, key-up lost: becomes a toggle; the next press stops.
     let mut m = PressTracker::new();
     m.on_event(KeyEvent::Pressed(t));
-    assert_eq!(m.on_event(hb(120)), ShortcutAction::None);
+    assert_eq!(m.on_event(hb(&m, 120)), ShortcutAction::None);
     assert_eq!(
         m.on_event(KeyEvent::Pressed(t + Duration::from_secs(2))),
         ShortcutAction::Stop
     );
     // Stopping press, key-up lost: the next press starts a new take.
-    assert_eq!(m.on_event(hb(2100)), ShortcutAction::None);
+    assert_eq!(m.on_event(hb(&m, 2100)), ShortcutAction::None);
     assert_eq!(
         m.on_event(KeyEvent::Pressed(t + Duration::from_secs(3))),
         ShortcutAction::Start
@@ -523,7 +529,11 @@ fn heartbeat_recovers_a_lost_keyup_in_every_held_state() {
     // A heartbeat never starts anything.
     let mut m = PressTracker::new();
     assert_eq!(
-        m.on_event(KeyEvent::Heartbeat { held: true, at: t }),
+        m.on_event(KeyEvent::Heartbeat {
+            held: true,
+            at: t,
+            generation: m.hold().0,
+        }),
         ShortcutAction::None
     );
     assert!(!m.active());

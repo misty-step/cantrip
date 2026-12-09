@@ -128,7 +128,16 @@ module cantrip_zero_loss {
   // The heartbeat fires on staleness alone: a lost key-up is reconciled
   // whether or not the key was ever sampled down (platform/heartbeat.rs
   // trusts "up" once the backend latched the press), so a tap shorter than
-  // one sampling period cannot leave the tracker latched.
+  // one sampling period cannot leave the tracker latched. In code the first
+  // "up" sample opens a one-period grace (a real key-up wins the race) and
+  // the second fires, dated at the first: that dated release is the one
+  // HEARTBEAT_MS step modelled here.
+  // Holds are physical in this model (press sets physicalDown). An IPC hold
+  // (`cantrip ipc hotkey-down` from another key) is never backend-latched and
+  // ends only on its own hotkey-up; the tracker's hold generation moves at
+  // every hold boundary and resets the sampler, so trust from a previous
+  // physical hold never carries into it, and a heartbeat stamped with an
+  // ended hold's generation is ignored.
   action tick(dt: int): bool = {
     val t = now + dt
     val stale = (key == KDown or key == KStoppingDown) and not(physicalDown)
