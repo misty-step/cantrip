@@ -6,7 +6,9 @@
 //! key every 50 ms through the backend's [`KeyProbe`]. When the key is up on
 //! two consecutive samples, it sends [`KeyEvent::Heartbeat`] `{ held: false }`
 //! (applied as a release at the first "up" sample) and clears the backend's
-//! own down latch.
+//! own down latch. A release is therefore reconciled within two periods
+//! (50–100 ms) of the key coming up, including a tap shorter than one period
+//! whose key-up was lost before the first sample.
 //!
 //! OS-free: the probes live in `platform/{linux,macos}`.
 
@@ -38,21 +40,25 @@ pub trait KeyProbe: Send + Sync {
 pub struct Reconciler {
     /// First of the consecutive "up" samples seen while believed down.
     up_since: Option<Instant>,
-    /// The probe has reported the key held during *this* hold. A probe that
-    /// cannot see the key (macOS without the Input Monitoring grant, or a
-    /// hold driven by `cantrip ipc hotkey-down` from another key) reads "up"
-    /// throughout and must never end a real hold, so "up" is trusted only
-    /// after "down" was seen since the hold began. Any hold of one period or
-    /// more is sampled held at least once.
+    /// The probe has reported the key held during *this* hold. A hold driven
+    /// by `cantrip ipc hotkey-down` from another key reads "up" throughout and
+    /// must never be ended by it, so without a backend latch "up" is trusted
+    /// only after "down" was seen since the hold began.
     trusted: bool,
 }
 
 impl Reconciler {
     /// One sample. `believed_down`: the tracker or the backend thinks the
-    /// chord is held. `held`: the probe's physical reading.
+    /// chord is held. `latched`: the backend itself saw this chord's key go
+    /// down and has not seen it come up, so an "up" reading is trusted at
+    /// once — a tap shorter than one period whose key-up was lost is never
+    /// sampled "down" and would otherwise stay latched. `held`: the probe's
+    /// physical reading; a probe that cannot see the key (macOS without the
+    /// Input Monitoring grant) reports `None` and never ends a hold.
     pub fn sample(
         &mut self,
         believed_down: bool,
+        latched: bool,
         held: Option<bool>,
         now: Instant,
     ) -> Option<KeyEvent> {
@@ -66,7 +72,7 @@ impl Reconciler {
                 self.up_since = None;
                 None
             }
-            Some(false) if self.trusted => match self.up_since {
+            Some(false) if self.trusted || latched => match self.up_since {
                 // A real key-up is normally delivered well inside one period;
                 // wait one more sample so it always wins the race.
                 None => {
@@ -101,9 +107,10 @@ pub fn spawn(
             let mut r = Reconciler::default();
             loop {
                 std::thread::sleep(PERIOD);
-                let down = believed_down() || probe.latched();
+                let latched = probe.latched();
+                let down = believed_down() || latched;
                 let held = if down { probe.chord_held() } else { None };
-                if let Some(ev) = r.sample(down, held, Instant::now()) {
+                if let Some(ev) = r.sample(down, latched, held, Instant::now()) {
                     probe.reconcile_release();
                     if sink.send(ev).is_err() {
                         return;
@@ -129,10 +136,14 @@ mod tests {
     fn two_up_samples_end_a_hold_at_the_first() {
         let t0 = Instant::now();
         let mut r = Reconciler::default();
-        assert_eq!(r.sample(true, Some(true), ms(t0, 50)), None);
-        assert_eq!(r.sample(true, Some(false), ms(t0, 400)), None, "grace");
+        assert_eq!(r.sample(true, false, Some(true), ms(t0, 50)), None);
         assert_eq!(
-            r.sample(true, Some(false), ms(t0, 450)),
+            r.sample(true, false, Some(false), ms(t0, 400)),
+            None,
+            "grace"
+        );
+        assert_eq!(
+            r.sample(true, false, Some(false), ms(t0, 450)),
             Some(KeyEvent::Heartbeat {
                 held: false,
                 at: ms(t0, 400)
@@ -144,13 +155,13 @@ mod tests {
     fn a_key_down_again_or_a_delivered_release_cancels_the_grace() {
         let t0 = Instant::now();
         let mut r = Reconciler::default();
-        r.sample(true, Some(true), ms(t0, 50));
-        r.sample(true, Some(false), ms(t0, 100));
-        assert_eq!(r.sample(true, Some(true), ms(t0, 150)), None);
-        assert_eq!(r.sample(true, Some(false), ms(t0, 200)), None);
+        r.sample(true, false, Some(true), ms(t0, 50));
+        r.sample(true, false, Some(false), ms(t0, 100));
+        assert_eq!(r.sample(true, false, Some(true), ms(t0, 150)), None);
+        assert_eq!(r.sample(true, false, Some(false), ms(t0, 200)), None);
         // The real key-up arrived: the tracker no longer believes down.
-        assert_eq!(r.sample(false, None, ms(t0, 250)), None);
-        assert_eq!(r.sample(true, Some(false), ms(t0, 300)), None);
+        assert_eq!(r.sample(false, false, None, ms(t0, 250)), None);
+        assert_eq!(r.sample(true, false, Some(false), ms(t0, 300)), None);
     }
 
     #[test]
@@ -158,11 +169,58 @@ mod tests {
         let t0 = Instant::now();
         let mut r = Reconciler::default();
         for i in 1..100 {
-            assert_eq!(r.sample(true, Some(false), ms(t0, 50 * i)), None);
+            assert_eq!(r.sample(true, false, Some(false), ms(t0, 50 * i)), None);
         }
         let mut r = Reconciler::default();
         for i in 1..100 {
-            assert_eq!(r.sample(true, None, ms(t0, 50 * i)), None);
+            assert_eq!(r.sample(true, false, None, ms(t0, 50 * i)), None);
+        }
+    }
+
+    /// A tap shorter than one period whose key-up was lost before the first
+    /// poll: the probe never samples "down", yet the backend latched the
+    /// press, so the first "up" sample starts the grace and the second ends
+    /// the hold — within two periods of the press, never latched for good.
+    #[test]
+    fn a_lost_key_up_on_a_tap_never_sampled_down_unlatches_within_two_periods() {
+        let t0 = Instant::now(); // Pressed; the key-up at ~20 ms is lost
+        let mut r = Reconciler::default();
+        assert_eq!(r.sample(true, true, Some(false), ms(t0, 50)), None, "grace");
+        assert_eq!(
+            r.sample(true, true, Some(false), ms(t0, 100)),
+            Some(KeyEvent::Heartbeat {
+                held: false,
+                at: ms(t0, 50)
+            }),
+            "unlatched at the second up sample, 2 × PERIOD after the press"
+        );
+        // Released at the first up sample: a tap, so the take toggles on.
+        let mut tracker = PressTracker::new();
+        assert_eq!(
+            tracker.on_event(KeyEvent::Pressed(t0)),
+            ShortcutAction::Start
+        );
+        assert_eq!(
+            tracker.on_event(KeyEvent::Heartbeat {
+                held: false,
+                at: ms(t0, 50)
+            }),
+            ShortcutAction::None
+        );
+        assert!(!tracker.key_down(), "the tracker no longer believes down");
+        assert_eq!(
+            tracker.on_event(KeyEvent::Pressed(ms(t0, 500))),
+            ShortcutAction::Stop,
+            "one press stops the toggled take"
+        );
+    }
+
+    #[test]
+    fn a_latched_hold_with_a_blind_probe_is_never_ended() {
+        let t0 = Instant::now();
+        let mut r = Reconciler::default();
+        for i in 1..100 {
+            assert_eq!(r.sample(true, true, None, ms(t0, 50 * i)), None);
         }
     }
 
@@ -170,12 +228,12 @@ mod tests {
     fn trust_is_earned_again_on_every_hold() {
         let t0 = Instant::now();
         let mut r = Reconciler::default();
-        r.sample(true, Some(true), ms(t0, 50));
-        r.sample(false, None, ms(t0, 100)); // that hold ended normally
-                                            // A later hold the probe cannot see (another key via IPC, or a
-                                            // revoked permission) is never cut short.
+        r.sample(true, false, Some(true), ms(t0, 50));
+        r.sample(false, false, None, ms(t0, 100)); // that hold ended normally
+                                                   // A later hold the probe cannot see (another key via IPC, or a
+                                                   // revoked permission) is never cut short.
         for i in 3..100 {
-            assert_eq!(r.sample(true, Some(false), ms(t0, 50 * i)), None);
+            assert_eq!(r.sample(true, false, Some(false), ms(t0, 50 * i)), None);
         }
     }
 
@@ -195,6 +253,34 @@ mod tests {
             self.latch.store(false, Ordering::SeqCst);
             *self.reconciled.lock().unwrap() += 1;
         }
+    }
+
+    /// The production thread: a tap whose key-up was lost before the first
+    /// poll (the probe never reads the key held) is still reconciled.
+    #[test]
+    fn the_heartbeat_thread_unlatches_a_tap_never_sampled_down() {
+        let probe = Arc::new(Probe {
+            held: AtomicBool::new(false),
+            latch: AtomicBool::new(true),
+            reconciled: Mutex::new(0),
+        });
+        let tracker = Arc::new(Mutex::new(PressTracker::new()));
+        assert_eq!(
+            tracker
+                .lock()
+                .unwrap()
+                .on_event(KeyEvent::Pressed(Instant::now())),
+            ShortcutAction::Start
+        );
+        let (tx, rx) = mpsc::channel();
+        let t = tracker.clone();
+        spawn(probe.clone(), move || t.lock().unwrap().key_down(), tx).unwrap();
+        let ev = rx.recv_timeout(Duration::from_secs(2)).expect("heartbeat");
+        assert!(matches!(ev, KeyEvent::Heartbeat { held: false, .. }));
+        assert_eq!(tracker.lock().unwrap().on_event(ev), ShortcutAction::None);
+        assert!(!tracker.lock().unwrap().key_down(), "no longer latched");
+        assert!(!probe.latched(), "backend latch released");
+        assert_eq!(*probe.reconciled.lock().unwrap(), 1);
     }
 
     /// The production thread against the core tracker: a hold whose key-up

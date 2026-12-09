@@ -125,6 +125,10 @@ module cantrip_zero_loss {
   // the next one is accepted (TapeWriter::append), so there is no RAM-only
   // pending audio and no length guard: the WAV size field saturates at
   // 0xFFFFFFFF and readers trust the file length.
+  // The heartbeat fires on staleness alone: a lost key-up is reconciled
+  // whether or not the key was ever sampled down (platform/heartbeat.rs
+  // trusts "up" once the backend latched the press), so a tap shorter than
+  // one sampling period cannot leave the tracker latched.
   action tick(dt: int): bool = {
     val t = now + dt
     val stale = (key == KDown or key == KStoppingDown) and not(physicalDown)

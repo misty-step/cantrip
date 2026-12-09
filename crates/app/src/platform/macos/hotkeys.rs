@@ -15,9 +15,9 @@ use cantrip_core::shortcut::{Chord, KeyEvent};
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use objc2::MainThreadMarker;
-use objc2_core_graphics::{CGEventSource, CGEventSourceStateID};
+use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGPreflightListenEventAccess};
 use std::str::FromStr;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -37,17 +37,34 @@ const NO_KEY: u32 = u32::MAX;
 /// the hardware key state and works from any thread. Only the chord's key is
 /// sampled, not its modifier flags: Carbon reports the release when that key
 /// comes up, so letting go of ⌃ or ⌥ first must not end a hold early.
+/// Without the Input Monitoring grant the key always reads up, so the probe
+/// reports "cannot tell" instead of ending a real hold.
 struct MacProbe {
     key: Arc<AtomicU32>,
+    /// Carbon delivered the chord's press and not yet its release.
+    down: Arc<AtomicBool>,
 }
 
 impl KeyProbe for MacProbe {
     fn chord_held(&self) -> Option<bool> {
         let key = u16::try_from(self.key.load(Ordering::SeqCst)).ok()?;
+        if !CGPreflightListenEventAccess() {
+            return None;
+        }
         Some(CGEventSource::key_state(
             CGEventSourceStateID::HIDSystemState,
             key,
         ))
+    }
+    fn latched(&self) -> bool {
+        self.down.load(Ordering::SeqCst)
+    }
+    fn reconcile_release(&self) {
+        // Re-check first, so a press landing since the last sample keeps
+        // its latch (and its release is still delivered).
+        if self.chord_held() == Some(false) {
+            self.down.store(false, Ordering::SeqCst);
+        }
     }
 }
 
@@ -60,6 +77,8 @@ pub struct MacHotkeys {
     sink: Arc<Mutex<Option<Sender<KeyEvent>>>>,
     /// Virtual key code of the chord's key, for the heartbeat probe.
     key: Arc<AtomicU32>,
+    /// The chord's press was delivered and its release not yet.
+    down: Arc<AtomicBool>,
 }
 
 // The manager is only touched from the thread that created it (main); the
@@ -75,15 +94,19 @@ impl MacHotkeys {
         let sink: Arc<Mutex<Option<Sender<KeyEvent>>>> = Arc::new(Mutex::new(None));
         let escape = HotKey::new(None, Code::Escape);
         ids.escape.store(escape.id(), Ordering::SeqCst);
-        let (h_ids, h_sink) = (ids.clone(), sink.clone());
+        let down = Arc::new(AtomicBool::new(false));
+        let (h_ids, h_sink, h_down) = (ids.clone(), sink.clone(), down.clone());
         GlobalHotKeyEvent::set_event_handler(Some(move |ev: GlobalHotKeyEvent| {
             let now = Instant::now();
             let event = if ev.id() == h_ids.escape.load(Ordering::SeqCst) {
                 (ev.state() == HotKeyState::Pressed).then_some(KeyEvent::Escape)
             } else if ev.id() == h_ids.chord.load(Ordering::SeqCst) {
-                Some(match ev.state() {
-                    HotKeyState::Pressed => KeyEvent::Pressed(now),
-                    HotKeyState::Released => KeyEvent::Released(now),
+                let pressed = ev.state() == HotKeyState::Pressed;
+                h_down.store(pressed, Ordering::SeqCst);
+                Some(if pressed {
+                    KeyEvent::Pressed(now)
+                } else {
+                    KeyEvent::Released(now)
                 })
             } else {
                 None
@@ -102,6 +125,7 @@ impl MacHotkeys {
             ids,
             sink,
             key: Arc::new(AtomicU32::new(NO_KEY)),
+            down,
         })
     }
 }
@@ -157,6 +181,7 @@ impl Hotkeys for MacHotkeys {
     fn key_probe(&self) -> Option<Arc<dyn KeyProbe>> {
         Some(Arc::new(MacProbe {
             key: self.key.clone(),
+            down: self.down.clone(),
         }))
     }
 
