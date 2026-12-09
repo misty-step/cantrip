@@ -18,7 +18,7 @@
     "@astrojs/markdown-satteri": "0.4.10",
     "@fontsource/ibm-plex-mono": "5.3.0",
     "@fontsource/ibm-plex-sans": "5.3.0",
-    "@types/node": "24.19.1",
+    "@types/node": "26.6.11",
     "@sentry/browser": "11.23.0",
     "astro": "7.4.14",
     "typescript": "6.0.3",
