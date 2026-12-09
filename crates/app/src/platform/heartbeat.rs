@@ -440,7 +440,7 @@ mod tests {
         assert!(tracker.key_down(), "hold #2 is still a hold, not a toggle");
         assert_eq!(*probe.reconciled.lock().unwrap(), 0);
         assert_eq!(
-            tracker.on_event(KeyEvent::Released(ms(t0, 700))),
+            tracker.on_event(KeyEvent::IpcReleased(ms(t0, 700))),
             ShortcutAction::Stop,
             "the IPC key-up stops recording"
         );
@@ -492,7 +492,7 @@ mod tests {
             tracker
                 .lock()
                 .unwrap()
-                .on_event(KeyEvent::Released(Instant::now())),
+                .on_event(KeyEvent::IpcReleased(Instant::now())),
             ShortcutAction::Stop,
             "the IPC key-up stops recording"
         );

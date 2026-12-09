@@ -13,7 +13,9 @@
 //                                 polls (first "up" poll + one-period grace), and
 //                                 a recording take is always stoppable by one press;
 //                                 a hold begun over IPC is never ended by the
-//                                 physical heartbeat (not even via a stale latch).
+//                                 physical heartbeat (not even via a stale latch)
+//                                 or a delayed physical key-up, and a physical
+//                                 hold never by a delayed IPC key-up.
 //
 // Mirrors crates/core: wav::TapeWriter (append + fsync per callback),
 // chunker (180 s windows), staging::DictationItem.{raw_text,text},
@@ -149,12 +151,16 @@ module cantrip_zero_loss {
 
   // The OS may lose the key-up (secure input, sleep, Carbon focus quirks):
   // then the tracker and the backend latch both still believe it down.
+  // KeyEvent::Released ends only a hold a physical press began: a delayed
+  // physical key-up during an IPC-owned hold is a stray (the backend latch
+  // still clears, since the key really came up).
   action release(lost: bool): bool = {
-    val k2 = if (lost) key else releasedKey(now)
+    val ours = not(lost) and holdOwner == OwnerPhysical
+    val k2 = if (ours) releasedKey(now) else key
     all {
       physicalDown, physicalDown' = false, latched' = (lost and latched),
       now' = now, downSince' = downSince, ipcDown' = ipcDown, holdOwner' = holdOwner,
-      key' = k2, take' = if (lost) take else releasedTake(now),
+      key' = k2, take' = if (ours) releasedTake(now) else take,
       unchangedAudio, unchangedText, sampler(boundary(k2), true),
     }
   }
@@ -166,11 +172,17 @@ module cantrip_zero_loss {
     latched' = latched, now' = now, holdOwner' = ownerAfterPress(OwnerIpc),
     pressEvent, sampler(boundary(pressedKey), false),
   }
-  action ipcRelease = all {
-    ipcDown, ipcDown' = false, physicalDown' = physicalDown, latched' = latched,
-    now' = now, downSince' = downSince, holdOwner' = holdOwner,
-    key' = releasedKey(now), take' = releasedTake(now),
-    unchangedAudio, unchangedText, sampler(boundary(releasedKey(now)), false),
+  // KeyEvent::IpcReleased ends only a hold an IPC press began: a delayed IPC
+  // key-up during a physically owned hold is a stray.
+  action ipcRelease = {
+    val ours = holdOwner == OwnerIpc
+    val k2 = if (ours) releasedKey(now) else key
+    all {
+      ipcDown, ipcDown' = false, physicalDown' = physicalDown, latched' = latched,
+      now' = now, downSince' = downSince, holdOwner' = holdOwner,
+      key' = k2, take' = if (ours) releasedTake(now) else take,
+      unchangedAudio, unchangedText, sampler(boundary(k2), false),
+    }
   }
 
   action escape = all {
@@ -421,4 +433,48 @@ module cantrip_zero_loss {
       .then(tick(50))
       .then(heartbeatPoll)
       .expect(not(latched) and key == KIdle and take == TProcessing)
+
+  // The cold verifier's release-ownership trace: a physical hold is cancelled
+  // by Escape with the chord still down; an IPC hold begins at 65 ms. The
+  // delayed physical key-up at 500 ms is a stray (it only clears the backend
+  // latch); the IPC key-up at 700 ms stops the take.
+  run cancelledPhysicalDelayedReleaseThenIpcTest =
+    init
+      .then(tick(10))
+      .then(press)
+      .expect(now == 10 and key == KDown and holdOwner == OwnerPhysical and latched)
+      .then(escape)
+      .then(tick(55))
+      .then(ipcPress)
+      .expect(now == 65 and key == KDown and take == TRecording
+              and holdOwner == OwnerIpc and physicalDown)
+      .then(tick(435))
+      .then(release(false))
+      .expect(now == 500 and key == KDown and take == TRecording
+              and not(latched) and not(physicalDown) and holdOwner == OwnerIpc
+              and not(pending) and firstUpAt == -1 and staleMs == 0)
+      .then(tick(200))
+      .then(ipcRelease)
+      .expect(now == 700 and key == KIdle and take == TProcessing)
+
+  // The mirror: an IPC hold is cancelled; a physical hold begins at 65 ms.
+  // The delayed IPC key-up at 500 ms is a stray; the physical key-up at
+  // 700 ms stops the take.
+  run cancelledIpcDelayedReleaseThenPhysicalTest =
+    init
+      .then(tick(10))
+      .then(ipcPress)
+      .expect(now == 10 and key == KDown and holdOwner == OwnerIpc)
+      .then(escape)
+      .then(tick(55))
+      .then(press)
+      .expect(now == 65 and key == KDown and take == TRecording
+              and holdOwner == OwnerPhysical and latched and ipcDown)
+      .then(tick(435))
+      .then(ipcRelease)
+      .expect(now == 500 and key == KDown and take == TRecording
+              and holdOwner == OwnerPhysical and not(ipcDown) and latched)
+      .then(tick(200))
+      .then(release(false))
+      .expect(now == 700 and key == KIdle and take == TProcessing and not(latched))
 }
