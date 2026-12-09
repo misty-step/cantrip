@@ -14,15 +14,15 @@
     "sync:releases": "node scripts/sync-releases.mjs"
   },
   "devDependencies": {
-    "@astrojs/check": "0.9.10",
-    "@astrojs/markdown-satteri": "0.4.0",
+    "@astrojs/check": "0.9.12",
+    "@astrojs/markdown-satteri": "0.4.10",
     "@fontsource/ibm-plex-mono": "5.3.0",
     "@fontsource/ibm-plex-sans": "5.3.0",
     "@types/node": "24.19.1",
-    "@sentry/browser": "11.8.0",
-    "astro": "7.3.1",
+    "@sentry/browser": "11.23.0",
+    "astro": "7.4.14",
     "typescript": "6.0.3",
-    "wrangler": "4.129.1"
+    "wrangler": "4.171.0"
   },
   "allowScripts": {
     "esbuild@0.28.2": true,
