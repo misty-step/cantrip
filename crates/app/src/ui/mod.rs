@@ -437,11 +437,13 @@ impl Shell {
                 let out = slot.clone();
                 let path = dir.join("hud.png");
                 let size = self.hud_size;
+                // The frame buffer is physical pixels; the pill size is points.
+                let ppp = ctx.pixels_per_point();
                 ctx.send_viewport_cmd_to(
                     ViewportId::ROOT,
                     ViewportCommand::Screenshot(egui::ScreenshotCallback::new(move |img| {
-                        let result =
-                            save_color_image(&img, size, &path).map(|_| path.display().to_string());
+                        let result = save_color_image(&img, size, ppp, &path)
+                            .map(|_| path.display().to_string());
                         *out.lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
                         wake();
                     })),
@@ -895,14 +897,11 @@ fn save_snapshot(
 fn save_color_image(
     img: &egui::ColorImage,
     size: Vec2,
+    pixels_per_point: f32,
     path: &std::path::Path,
 ) -> Result<(), String> {
     let [w, h] = img.size;
-    let scale = if img.source_size.x > 0.0 {
-        w as f32 / img.source_size.x
-    } else {
-        1.0
-    };
+    let scale = pixels_per_point.max(1.0);
     let cw = ((size.x * scale).round() as usize).clamp(1, w.max(1));
     let ch = ((size.y * scale).round() as usize).clamp(1, h.max(1));
     let mut rgba = Vec::with_capacity(cw * ch * 4);
@@ -920,4 +919,27 @@ fn save_color_image(
         image::ColorType::Rgba8,
     )
     .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retina_hud_screenshot_keeps_the_full_physical_pill() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("hud.png");
+        // A 278×32 pt pill on a 2× display: a 556×64 px frame buffer.
+        let img = egui::ColorImage::new([556, 64], vec![egui::Color32::RED; 556 * 64]);
+        save_color_image(&img, Vec2::new(278.0, 32.0), 2.0, &path).unwrap();
+        let saved = image::open(&path).unwrap();
+        assert_eq!(
+            (saved.width(), saved.height()),
+            (556, 64),
+            "not cropped to points"
+        );
+        save_color_image(&img, Vec2::new(278.0, 32.0), 1.0, &path).unwrap();
+        let saved = image::open(&path).unwrap();
+        assert_eq!((saved.width(), saved.height()), (278, 32));
+    }
 }
