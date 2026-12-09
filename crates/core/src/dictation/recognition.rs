@@ -177,6 +177,11 @@ impl Worker {
         if local && !all_local && cfg.post_processing && cfg.mode != Mode::Raw {
             produced.note = Some(HudNote::RawCleanupSkipped)
         }
+        // Write-ahead history: raw and final text are durable before any
+        // handoff, so a crash or failed delivery is always a 1-click re-paste.
+        item.raw_text = Some(chunker::stitch_chunks(&item.chunks));
+        item.text = Some(produced.text.clone());
+        self.update(|| self.staging().write_item(&item))?;
         Ok(produced)
     }
 }

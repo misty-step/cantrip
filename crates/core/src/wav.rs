@@ -123,15 +123,26 @@ pub fn has_speech(samples: &[i16], rate: u32) -> bool {
 }
 
 /// Canonical PCM tape header. Only size fields change after creation.
+/// There is no duration ceiling: past 4 GiB (~37 h) the size fields saturate
+/// at `0xFFFFFFFF`, the streaming-WAV convention, and every Cantrip reader
+/// ([`tape_layout`], [`decode_pcm16`]) takes the PCM length from the file.
 pub fn tape_header(samples: u64) -> io::Result<Vec<u8>> {
-    let bytes = u32::try_from(samples.saturating_mul(2))
-        .ok()
-        .filter(|n| *n <= u32::MAX - 36)
-        .ok_or_else(|| io::Error::other("WAV size limit"))?;
     let mut header = encode_pcm16(&[], SAMPLE_RATE);
-    header[4..8].copy_from_slice(&(bytes + 36).to_le_bytes());
-    header[40..44].copy_from_slice(&bytes.to_le_bytes());
+    write_sizes(&mut header, samples.saturating_mul(2));
     Ok(header)
+}
+
+/// (RIFF size, data size) for `data_bytes` of PCM, saturating instead of failing.
+pub fn size_fields(data_bytes: u64) -> (u32, u32) {
+    let riff = u32::try_from(data_bytes.saturating_add(36)).unwrap_or(u32::MAX);
+    let data = u32::try_from(data_bytes).unwrap_or(u32::MAX);
+    (riff, data)
+}
+
+fn write_sizes(header: &mut [u8], data_bytes: u64) {
+    let (riff, data) = size_fields(data_bytes);
+    header[4..8].copy_from_slice(&riff.to_le_bytes());
+    header[40..44].copy_from_slice(&data.to_le_bytes());
 }
 
 /// Locate PCM in both canonical tapes and WAVs made by earlier OS adapters.
@@ -181,12 +192,12 @@ pub fn repair_tape(path: &Path) -> io::Result<()> {
     }
     let (offset, samples) = tape_layout(&mut file)?;
     let len = offset + samples * 2;
-    let size = u32::try_from(len - 8).map_err(io::Error::other)?;
+    let size = u32::try_from(len - 8).unwrap_or(u32::MAX);
     file.set_len(len)?;
     file.seek(SeekFrom::Start(4))?;
     file.write_all(&size.to_le_bytes())?;
     file.seek(SeekFrom::Start(offset - 4))?;
-    file.write_all(&((samples * 2) as u32).to_le_bytes())?;
+    file.write_all(&size_fields(samples * 2).1.to_le_bytes())?;
     file.sync_all()
 }
 
@@ -194,7 +205,7 @@ pub fn repair_tape(path: &Path) -> io::Result<()> {
 /// exposed to live recognition only after its write reaches durable storage.
 pub struct TapeWriter {
     file: std::fs::File,
-    data_len: u32,
+    data_len: u64,
     pub signal: std::sync::Arc<std::sync::Mutex<crate::guards::InputSignal>>,
 }
 
@@ -227,13 +238,11 @@ impl TapeWriter {
             return Err(io::Error::other("incomplete PCM16 sample"));
         }
         use std::os::unix::fs::FileExt;
-        let size = u32::try_from(self.data_len as usize + pcm.len())
-            .ok()
-            .filter(|n| *n <= u32::MAX - 36)
-            .ok_or_else(|| io::Error::other("WAV size limit"))?;
+        let size = self.data_len + pcm.len() as u64;
+        let (riff, data) = size_fields(size);
         self.file.write_all(pcm)?;
-        self.file.write_all_at(&(size + 36).to_le_bytes(), 4)?;
-        self.file.write_all_at(&size.to_le_bytes(), 40)?;
+        self.file.write_all_at(&riff.to_le_bytes(), 4)?;
+        self.file.write_all_at(&data.to_le_bytes(), 40)?;
         self.data_len = size;
         self.file.sync_data()?;
         self.signal.lock().unwrap().observe(pcm);

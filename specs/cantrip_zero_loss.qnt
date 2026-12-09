@@ -1,0 +1,247 @@
+// Cantrip zero-loss contract: the four owner-mandated invariants in one model.
+//
+//   1. ZeroAudioLoss              every received millisecond is on the durable
+//                                 tape; no duration ceiling, no pending drop.
+//   2. ZeroByteTruncation         raw, cleaned, history and clipboard carry the
+//                                 exact byte count of what was recognized; no
+//                                 16,384-byte (or any) cap, multi-chunk > 120 KB.
+//   3. AtomicDeliveryAndRecovery  text is persisted before any handoff; a crash or
+//                                 failed delivery always leaves the take
+//                                 re-pasteable (text) or re-transcribable (audio).
+//   4. ZeroStaleHotkeyDrift       hold/toggle tracker never outlives a physical
+//                                 release by more than one heartbeat, and a
+//                                 recording take is always stoppable by one press.
+//
+// Mirrors crates/core: wav::TapeWriter (append + fsync per callback),
+// chunker (180 s windows), staging::DictationItem.{raw_text,text},
+// Dictation::recopy, shortcut::PressTracker + KeyEvent::Heartbeat.
+// Byte counts abstract text; milliseconds abstract PCM (32 bytes per ms).
+module cantrip_zero_loss {
+  type KeyPhase = KIdle | KDown | KToggled | KStoppingDown
+  type Take = TNone | TRecording | TProcessing | TDelivered | TNotDelivered
+            | TInterrupted | TCancelled
+
+  pure val HOLD_MS = 300
+  pure val HEARTBEAT_MS = 50
+  pure val CHUNK_MS = 180000
+  pure val HEX_AUDIO_CEILING_MS = 1800000   // what Hex 3.7.0 dropped past
+  pure val HEX_OUTPUT_CAP = 16384           // what Hex 3.7.0 truncated to
+
+  // hotkey
+  var key: KeyPhase
+  var physicalDown: bool
+  var downSince: int
+  var now: int
+  var staleMs: int
+  // audio
+  var take: Take
+  var receivedMs: int
+  var durableMs: int
+  var droppedMs: int
+  // text
+  var chunkBytes: List[int]
+  var stitched: bool
+  var rawBytes: int
+  var cleanedBytes: int
+  var historyTextBytes: int
+  var clipboardBytes: int
+  var deliveryAttempted: bool
+
+  pure def sum(l: List[int]): int = l.foldl(0, (acc, x) => acc + x)
+  val finished = take == TDelivered or take == TNotDelivered or take == TInterrupted
+                 or take == TCancelled or take == TNone
+  val chunksNeeded = (durableMs + CHUNK_MS - 1) / CHUNK_MS
+
+  action init = all {
+    key' = KIdle, physicalDown' = false, downSince' = 0, now' = 0, staleMs' = 0,
+    take' = TNone, receivedMs' = 0, durableMs' = 0, droppedMs' = 0,
+    chunkBytes' = List(), stitched' = false, rawBytes' = 0, cleanedBytes' = 0,
+    historyTextBytes' = 0, clipboardBytes' = 0, deliveryAttempted' = false,
+  }
+
+  action unchangedText = all {
+    chunkBytes' = chunkBytes, stitched' = stitched, rawBytes' = rawBytes,
+    cleanedBytes' = cleanedBytes, historyTextBytes' = historyTextBytes,
+    clipboardBytes' = clipboardBytes, deliveryAttempted' = deliveryAttempted,
+  }
+  action unchangedAudio = all {
+    receivedMs' = receivedMs, durableMs' = durableMs, droppedMs' = droppedMs,
+  }
+  action unchangedKey = all {
+    key' = key, physicalDown' = physicalDown, downSince' = downSince,
+    now' = now, staleMs' = staleMs,
+  }
+
+  // A new take: create the durable tape (header fsync'd) before any audio.
+  action startTake = all {
+    take' = TRecording, receivedMs' = 0, durableMs' = 0, droppedMs' = 0,
+    chunkBytes' = List(), stitched' = false, rawBytes' = 0, cleanedBytes' = 0,
+    historyTextBytes' = 0, clipboardBytes' = 0, deliveryAttempted' = false,
+  }
+
+  // ───────────── hotkey (PressTracker) ─────────────
+  // One Pressed per physical press (backends filter autorepeat).
+  action press = all {
+    not(physicalDown), physicalDown' = true, now' = now, staleMs' = 0,
+    if (key == KIdle and finished) all {
+      key' = KDown, downSince' = now, startTake,
+    } else if (key == KToggled and take == TRecording) all {
+      key' = KStoppingDown, downSince' = downSince, take' = TProcessing,
+      unchangedAudio, unchangedText,
+    } else all {
+      // KDown (lost release, then pressed again): continue the hold; the
+      // release that follows stops it. Busy (processing): start refused.
+      key' = if (key == KToggled) KIdle else key, downSince' = downSince,
+      take' = take, unchangedAudio, unchangedText,
+    },
+  }
+
+  // Released (or a heartbeat that saw the key physically up) at time t.
+  def releasedKey(t: int): KeyPhase =
+    if (key == KDown) (if (t - downSince >= HOLD_MS) KIdle else KToggled)
+    else if (key == KStoppingDown) KIdle
+    else key
+  def releasedTake(t: int): Take =
+    if (key == KDown and t - downSince >= HOLD_MS and take == TRecording) TProcessing
+    else take
+
+  // The OS may lose the key-up (secure input, sleep, Carbon focus quirks).
+  action release(lost: bool): bool = all {
+    physicalDown, physicalDown' = false, now' = now, staleMs' = 0,
+    downSince' = downSince, unchangedAudio, unchangedText,
+    key' = if (lost) key else releasedKey(now),
+    take' = if (lost) take else releasedTake(now),
+  }
+
+  action escape = all {
+    take == TRecording or take == TProcessing,
+    key' = KIdle, take' = TCancelled, physicalDown' = physicalDown,
+    downSince' = downSince, now' = now, staleMs' = staleMs,
+    unchangedAudio, unchangedText,
+  }
+
+  // ───────────── time: capture + heartbeat ─────────────
+  // Each capture callback is appended and fsync'd on the capture queue before
+  // the next one is accepted (TapeWriter::append), so there is no RAM-only
+  // pending audio and no length guard: the WAV size field saturates at
+  // 0xFFFFFFFF and readers trust the file length.
+  action tick(dt: int): bool = {
+    val t = now + dt
+    val stale = (key == KDown or key == KStoppingDown) and not(physicalDown)
+    val fire = stale and staleMs + dt >= HEARTBEAT_MS
+    all {
+      dt > 0, now' = t, physicalDown' = physicalDown, downSince' = downSince,
+      staleMs' = if (stale and not(fire)) staleMs + dt else 0,
+      key' = if (fire) releasedKey(t) else key,
+      take' = if (fire) releasedTake(t) else take,
+      receivedMs' = if (take == TRecording) receivedMs + dt else receivedMs,
+      durableMs' = if (take == TRecording) durableMs + dt else durableMs,
+      droppedMs' = droppedMs,
+      unchangedText,
+    }
+  }
+
+  // ───────────── recognition, history, delivery ─────────────
+  action transcribeChunk(bytes: int): bool = all {
+    take == TProcessing, not(stitched), chunkBytes.length() < chunksNeeded, bytes > 0,
+    chunkBytes' = chunkBytes.append(bytes),   // persisted per chunk (item.chunks)
+    stitched' = false, rawBytes' = rawBytes, cleanedBytes' = cleanedBytes,
+    historyTextBytes' = historyTextBytes, clipboardBytes' = clipboardBytes,
+    deliveryAttempted' = deliveryAttempted, take' = take, unchangedAudio, unchangedKey,
+  }
+
+  // Stitch, optionally clean (cleanup is all-or-nothing: Raw on any skip), and
+  // persist raw + final text to history BEFORE any delivery attempt.
+  action stitchAndPersist(cleanOk: bool, cleanBytes: int): bool = {
+    val raw = sum(chunkBytes)
+    val final = if (cleanOk) cleanBytes else raw
+    all {
+      take == TProcessing, not(stitched), chunkBytes.length() == chunksNeeded,
+      durableMs > 0, cleanBytes > 0,
+      stitched' = true, chunkBytes' = chunkBytes, rawBytes' = raw,
+      cleanedBytes' = if (cleanOk) cleanBytes else 0, historyTextBytes' = final,
+      // A new text version: Cantrip has not yet written THIS version anywhere.
+      clipboardBytes' = 0, deliveryAttempted' = deliveryAttempted,
+      take' = take, unchangedAudio, unchangedKey,
+    }
+  }
+
+  action deliver(ok: bool): bool = all {
+    take == TProcessing, stitched,
+    deliveryAttempted' = true, clipboardBytes' = historyTextBytes,
+    take' = if (ok) TDelivered else TNotDelivered,
+    chunkBytes' = chunkBytes, stitched' = stitched, rawBytes' = rawBytes,
+    cleanedBytes' = cleanedBytes, historyTextBytes' = historyTextBytes,
+    unchangedAudio, unchangedKey,
+  }
+
+  // One click: copy the persisted text, no network.
+  action repaste = all {
+    historyTextBytes > 0, take != TRecording, take != TProcessing,
+    clipboardBytes' = historyTextBytes, deliveryAttempted' = true,
+    chunkBytes' = chunkBytes, stitched' = stitched, rawBytes' = rawBytes,
+    cleanedBytes' = cleanedBytes, historyTextBytes' = historyTextBytes,
+    take' = take, unchangedAudio, unchangedKey,
+  }
+
+  // Re-transcribe from the durable tape (history text kept until replaced).
+  action retranscribe = all {
+    take == TInterrupted or take == TNotDelivered or take == TCancelled, durableMs > 0,
+    take' = TProcessing, chunkBytes' = List(), stitched' = false,
+    rawBytes' = rawBytes, cleanedBytes' = cleanedBytes,
+    historyTextBytes' = historyTextBytes, clipboardBytes' = clipboardBytes,
+    deliveryAttempted' = false, unchangedAudio, unchangedKey,
+  }
+
+  // Process death at any point: RAM is gone, the tape and item.json survive.
+  // Relaunch marks Recording/Processing takes Interrupted (Staging::open).
+  action crash = all {
+    take' = if (take == TRecording or take == TProcessing) TInterrupted else take,
+    key' = KIdle, physicalDown' = physicalDown, downSince' = downSince, now' = now,
+    staleMs' = 0, unchangedAudio, unchangedText,
+  }
+
+  action step = {
+    nondet dt = Set(20, 45, 300, 60000, 900000).oneOf()
+    nondet lost = Bool.oneOf()
+    nondet bytes = Set(1, 16383, 16384, 16385, 40000, 130000).oneOf()
+    nondet cleanOk = Bool.oneOf()
+    nondet cleanBytes = Set(16384, 125000).oneOf()
+    nondet ok = Bool.oneOf()
+    any {
+      press, release(lost), escape, tick(dt), transcribeChunk(bytes),
+      stitchAndPersist(cleanOk, cleanBytes), deliver(ok), repaste, retranscribe, crash,
+    }
+  }
+
+  // ───────────── the four invariants ─────────────
+  val ZeroAudioLoss = durableMs == receivedMs and droppedMs == 0
+
+  val ZeroByteTruncation = all {
+    stitched implies rawBytes == sum(chunkBytes),
+    historyTextBytes == 0 or historyTextBytes == (if (cleanedBytes > 0) cleanedBytes else rawBytes),
+    clipboardBytes == 0 or clipboardBytes == historyTextBytes,
+  }
+
+  val AtomicDeliveryAndRecovery = all {
+    deliveryAttempted implies historyTextBytes > 0,
+    take == TNotDelivered implies historyTextBytes > 0,
+    take == TInterrupted implies durableMs == receivedMs,
+  }
+
+  val ZeroStaleHotkeyDrift = all {
+    staleMs < HEARTBEAT_MS,
+    take == TRecording implies (key == KDown or key == KToggled or key == KIdle),
+    key == KDown implies take == TRecording,
+    key == KStoppingDown implies take != TRecording,
+  }
+
+  val AllZeroLoss = ZeroAudioLoss and ZeroByteTruncation
+                    and AtomicDeliveryAndRecovery and ZeroStaleHotkeyDrift
+
+  // Reachability witnesses: quint run --invariant=<witness> must FIND a
+  // violation, proving the model really reaches Hex's failure regions.
+  val NoTakeBeyondHexCeiling = receivedMs <= HEX_AUDIO_CEILING_MS
+  val NoTakeBeyond45Min = durableMs <= 2700000
+  val NoClipboardBeyond120KB = clipboardBytes <= 120000
+}

@@ -102,6 +102,12 @@ pub enum KeyEvent {
     Activated(Instant),
     /// Escape while a take is active.
     Escape,
+    /// Periodic physical-state sample of the chord key (macOS
+    /// `CGEventSourceKeyState`, X11 `XQueryKeymap`). `held: false` while the
+    /// tracker believes the key is down means the key-up was lost (secure
+    /// input, sleep, focus quirks): it is applied as a release at `at`. A
+    /// heartbeat never starts a take.
+    Heartbeat { held: bool, at: Instant },
 }
 
 /// What the dictation controller should do.
@@ -199,6 +205,9 @@ impl PressTracker {
             (State::Toggled | State::Down { .. }, KeyEvent::Activated(_)) => {
                 self.state = State::Idle;
                 A::Stop
+            }
+            (State::Down { .. } | State::StoppingDown, KeyEvent::Heartbeat { held: false, at }) => {
+                self.on_event(KeyEvent::Released(at))
             }
             // Auto-repeat presses while down, stray releases: ignore.
             _ => A::None,

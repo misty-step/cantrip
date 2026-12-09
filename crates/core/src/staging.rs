@@ -118,6 +118,13 @@ pub struct DictationItem {
     pub incident: bool,
     #[serde(default)]
     pub chunks: Vec<crate::chunker::AcceptedChunk>,
+    /// Stitched raw transcript, persisted before any delivery attempt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_text: Option<String>,
+    /// The exact text Cantrip delivers (cleaned, or raw when cleanup was
+    /// skipped), persisted before any delivery attempt: 1-click re-paste.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
 }
 
 /// Take metadata and meeting staging, plus the private WAV tape directory.
@@ -279,6 +286,8 @@ impl Staging {
             state: DictationState::Recording,
             incident: false,
             chunks: Vec::new(),
+            raw_text: None,
+            text: None,
         };
         let audio = self.dictation_audio(id);
         let mut file = OpenOptions::new()
