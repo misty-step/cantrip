@@ -15,6 +15,14 @@ pub const TRANSCRIBE_MODEL: &str = "microsoft/mai-transcribe-2";
 pub const REWRITE_MODEL: &str = "openai/gpt-6-luna";
 pub const REWRITE_TIMEOUT: Duration = Duration::from_secs(4);
 pub const REWRITE_MAX_TOKENS: u32 = 400;
+
+/// Output budget for one rewrite: at least [`REWRITE_MAX_TOKENS`], and never
+/// less than the input could need (a 180 s window holds ~450+ words; a fixed
+/// 400-token cap would force `finish_reason=length` and skip cleanup).
+pub fn rewrite_max_tokens(text: &str) -> u32 {
+    let words = text.split_whitespace().count() as u32;
+    REWRITE_MAX_TOKENS.max(words.saturating_mul(2).saturating_add(64))
+}
 /// Test hook only (loopback stub servers); not a user setting.
 pub const BASE_URL_ENV: &str = "CANTRIP_OPENROUTER_BASE";
 
@@ -188,7 +196,7 @@ pub fn rewrite_body(mode: Mode, text: &str, terms: &[String]) -> Option<Value> {
     Some(chat_body(
         &system,
         &format!("Source:\n{text}"),
-        REWRITE_MAX_TOKENS,
+        rewrite_max_tokens(text),
     ))
 }
 

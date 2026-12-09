@@ -405,9 +405,44 @@ impl Dictation {
     pub fn last_text(&self) -> Option<String> {
         self.lock().last_text.clone()
     }
+    /// Copy the last text. With nothing in RAM (after a restart) this is
+    /// [`Dictation::recopy`] of the newest take whose text is in history.
     pub fn copy_last(&self) -> bool {
-        self.last_text()
-            .is_some_and(|s| self.deps.clipboard.write_text(&s, true).is_ok())
+        if let Some(text) = self.last_text() {
+            return self.deps.clipboard.write_text(&text, true).is_ok();
+        }
+        self.last_take_with_text()
+            .is_some_and(|id| self.recopy(&id).unwrap_or(false))
+    }
+    /// The newest take whose final text is durable in `item.json`.
+    pub fn last_take_with_text(&self) -> Option<String> {
+        self.list_takes()
+            .into_iter()
+            .find(|i| i.text.is_some())
+            .map(|i| i.id)
+    }
+    /// 1-click re-paste: copy a take's persisted text verbatim (no network,
+    /// no re-recognition, no size cap). `Ok(false)` when it has no text yet;
+    /// re-transcribe from its tape instead.
+    pub fn recopy(&self, id: &str) -> io::Result<bool> {
+        let item = self
+            .deps
+            .staging
+            .dictation(id)
+            .ok_or_else(|| io::Error::other("Take unavailable"))?;
+        let Some(text) = item.text else {
+            return Ok(false);
+        };
+        self.deps
+            .clipboard
+            .write_text(&text, true)
+            .map_err(|_| io::Error::other("Clipboard unavailable"))?;
+        let mut g = self.lock();
+        g.set_hud(Hud::Notice(RETRY_COPIED.into()));
+        g.last_text = Some(text);
+        drop(g);
+        self.notify();
+        Ok(true)
     }
     pub fn last_report(&self) -> Option<TakeReport> {
         self.lock().last_report.clone()

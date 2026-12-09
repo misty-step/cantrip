@@ -89,7 +89,7 @@ use crate::dictation::{Dictation, DictationDeps, TakeConfig};
 use crate::meeting::{self, MeetingDeps, Meetings};
 use crate::ports::{LoginItem, Recorder, SecretError, SecretStore};
 use crate::settings::Settings;
-use crate::shortcut::{KeyEvent, PressTracker, ShortcutAction};
+use crate::shortcut::{Hold, KeyEvent, PressTracker, ShortcutAction};
 use crate::staging::Staging;
 
 use crate::vocabulary;
@@ -113,10 +113,14 @@ pub struct AppDeps {
     pub home: PathBuf,
 }
 
+#[derive(Clone)]
 struct TakeHistory {
     revision: u64,
     refreshed: Instant,
     rows: Vec<(u64, RecoveryRow)>,
+    /// Some retained take has durable text, so "Copy last dictation" works
+    /// even with nothing in RAM (after a restart).
+    has_text: bool,
 }
 
 #[derive(Default)]
@@ -217,6 +221,14 @@ impl AppCore {
             ShortcutAction::Cancel => self.dictation.cancel(),
             ShortcutAction::None => {}
         }
+    }
+
+    /// Whether the shortcut tracker believes the chord is held, read under
+    /// one lock with the hold's generation and owner. The platform heartbeat
+    /// samples physical key state only while a physical hold is held, and
+    /// starts afresh whenever the generation moves.
+    pub fn shortcut_hold(&self) -> Hold {
+        self.tracker.lock().unwrap().hold()
     }
 
     /// The system is going to sleep (logind `PrepareForSleep`, macOS
@@ -331,14 +343,15 @@ impl AppCore {
         (self.notify)();
     }
 
-    fn history(&self) -> Vec<(u64, RecoveryRow)> {
+    fn history(&self) -> TakeHistory {
         let version = self.staging.revision();
         let mut x = self.extras();
         if let Some(history) = &x.history {
             if history.revision == version && history.refreshed.elapsed() < Duration::from_secs(2) {
-                return history.rows.clone();
+                return history.clone();
             }
         }
+        let mut has_text = false;
         let rows: Vec<_> = self
             .staging
             .list_takes()
@@ -357,15 +370,23 @@ impl AppCore {
                     self.staging.duration_secs(&d.id),
                     d.state.label(),
                 );
+                let row = if d.text.is_some() {
+                    has_text = true;
+                    row.with_copy()
+                } else {
+                    row
+                };
                 (d.started_unix, row)
             })
             .collect();
-        x.history = Some(TakeHistory {
+        let history = TakeHistory {
             revision: version,
             refreshed: Instant::now(),
-            rows: rows.clone(),
-        });
-        rows
+            rows,
+            has_text,
+        };
+        x.history = Some(history.clone());
+        history
     }
 
     /// A meeting finished processing since the last snapshot: say how.
@@ -448,7 +469,9 @@ impl Control for AppCore {
         } else {
             "Idle"
         };
-        let mut rows = self.history();
+        let history = self.history();
+        let has_last_dictation = history.has_text || self.dictation.last_text().is_some();
+        let mut rows = history.rows;
         rows.extend(self.meetings.recoverable().into_iter().map(|m| {
             (
                 m.started_unix,
@@ -466,7 +489,7 @@ impl Control for AppCore {
             meeting_active,
             mode: s.mode,
             post_processing: s.post_processing,
-            has_last_dictation: self.dictation.last_text().is_some(),
+            has_last_dictation,
             recovery: rows.next(),
             other_takes: rows.collect(),
             status: status.into(),
@@ -520,7 +543,10 @@ impl Control for AppCore {
             Command::SetMode(m) => self.update_settings(|s| s.mode = m),
             Command::SetPostProcessing(on) => self.update_settings(|s| s.post_processing = on),
             Command::CopyLastDictation => {
-                if !self.dictation.copy_last() && self.dictation.last_text().is_some() {
+                if !self.dictation.copy_last()
+                    && (self.dictation.last_text().is_some()
+                        || self.dictation.last_take_with_text().is_some())
+                {
                     self.notice(Hud::NotDelivered);
                 }
             }
@@ -595,6 +621,13 @@ impl AppCore {
             (false, RecoveryAction::Retry | RecoveryAction::Retranscribe) => {
                 self.dictation.retry(id, self.take_config())
             }
+            // 1-click re-paste from history; a take with no text yet is
+            // re-transcribed from its tape onto the clipboard instead.
+            (false, RecoveryAction::Copy) => match self.dictation.recopy(id) {
+                Ok(true) => {}
+                Ok(false) => self.dictation.retry(id, self.take_config()),
+                Err(_) => self.notice(Hud::NotDelivered),
+            },
             (false, RecoveryAction::Discard) => self.dictation.discard(id),
             (false, RecoveryAction::SavePartialNotes) => {}
             (true, RecoveryAction::Retry | RecoveryAction::Retranscribe) => {
@@ -604,6 +637,7 @@ impl AppCore {
                 self.meetings.save_partial(id, self.meeting_folder())
             }
             (true, RecoveryAction::Discard) => self.meetings.discard(id),
+            (true, RecoveryAction::Copy) => {}
         }
         (self.notify)();
     }

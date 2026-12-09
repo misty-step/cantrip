@@ -22,6 +22,47 @@ pub fn read_pcm16(path: &Path) -> io::Result<(Vec<i16>, u32)> {
 
 /// Decode a WAV byte buffer; see [`read_pcm16`].
 pub fn decode_pcm16(bytes: &[u8]) -> io::Result<(Vec<i16>, u32)> {
+    let pcm = pcm16_data(bytes)?;
+    Ok((pcm.samples().collect(), pcm.rate))
+}
+
+/// Data-chunk size meaning "streaming: the PCM runs to end of file". Cantrip
+/// writes it once a tape passes 4 GiB ([`size_fields`]), so it is never a
+/// literal byte count, even when ≥ `0xFFFFFFFF` bytes follow.
+pub const STREAMING_SIZE: u32 = u32::MAX;
+
+/// The located PCM of a WAV buffer, borrowed (no copy, so it also works on a
+/// memory-mapped multi-GiB file).
+#[derive(Clone, Copy, Debug)]
+pub struct Pcm16<'a> {
+    /// Whole interleaved frames only; a torn trailing frame is dropped.
+    pub data: &'a [u8],
+    pub channels: u16,
+    pub rate: u32,
+}
+
+impl Pcm16<'_> {
+    pub fn frames(&self) -> usize {
+        self.data.len() / (2 * self.channels as usize)
+    }
+    /// First-channel samples, in order.
+    pub fn samples(&self) -> impl Iterator<Item = i16> + '_ {
+        self.data
+            .chunks_exact(2 * self.channels as usize)
+            .map(|c| i16::from_le_bytes([c[0], c[1]]))
+    }
+    /// First-channel sample of frame `i`.
+    pub fn sample(&self, i: usize) -> Option<i16> {
+        let at = i.checked_mul(2 * self.channels as usize)?;
+        let s = self.data.get(at..at + 2)?;
+        Some(i16::from_le_bytes([s[0], s[1]]))
+    }
+}
+
+/// Locate the PCM16 data of a WAV buffer. The data chunk ends at its declared
+/// size, except that an unfinalized size (0), a size past the buffer (crash
+/// before the header caught up) and [`STREAMING_SIZE`] all mean "to EOF".
+pub fn pcm16_data(bytes: &[u8]) -> io::Result<Pcm16<'_>> {
     let bad = |m: &str| io::Error::new(io::ErrorKind::InvalidData, m.to_string());
     if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
         return Err(bad("not a RIFF/WAVE file"));
@@ -30,7 +71,8 @@ pub fn decode_pcm16(bytes: &[u8]) -> io::Result<(Vec<i16>, u32)> {
     let mut fmt: Option<(u16, u16, u32, u16)> = None;
     while pos + 8 <= bytes.len() {
         let id = &bytes[pos..pos + 4];
-        let len = u32::from_le_bytes(bytes[pos + 4..pos + 8].try_into().unwrap()) as usize;
+        let size = u32::from_le_bytes(bytes[pos + 4..pos + 8].try_into().unwrap());
+        let len = size as usize;
         let body = pos + 8;
         if id == b"fmt " {
             if body + 16 > bytes.len() {
@@ -48,18 +90,18 @@ pub fn decode_pcm16(bytes: &[u8]) -> io::Result<(Vec<i16>, u32)> {
             if !(format == 1 || format == 0xFFFE) || bits != 16 || channels == 0 {
                 return Err(bad("only PCM16 WAV is supported"));
             }
-            // Unfinalized headers carry 0 or 0xFFFFFFFF; trust the file length.
-            let end = if len == 0 || body + len > bytes.len() {
+            let end = if size == 0 || size == STREAMING_SIZE || body + len > bytes.len() {
                 bytes.len()
             } else {
                 body + len
             };
             let frame = 2 * channels as usize;
-            let samples = bytes[body..end]
-                .chunks_exact(frame)
-                .map(|c| i16::from_le_bytes([c[0], c[1]]))
-                .collect();
-            return Ok((samples, rate));
+            let whole = (end - body) / frame * frame;
+            return Ok(Pcm16 {
+                data: &bytes[body..body + whole],
+                channels,
+                rate,
+            });
         }
         pos = body + len + (len & 1);
     }
@@ -123,15 +165,26 @@ pub fn has_speech(samples: &[i16], rate: u32) -> bool {
 }
 
 /// Canonical PCM tape header. Only size fields change after creation.
+/// There is no duration ceiling: past 4 GiB (~37 h) the size fields saturate
+/// at `0xFFFFFFFF`, the streaming-WAV convention, and every Cantrip reader
+/// ([`tape_layout`], [`decode_pcm16`]) takes the PCM length from the file.
 pub fn tape_header(samples: u64) -> io::Result<Vec<u8>> {
-    let bytes = u32::try_from(samples.saturating_mul(2))
-        .ok()
-        .filter(|n| *n <= u32::MAX - 36)
-        .ok_or_else(|| io::Error::other("WAV size limit"))?;
     let mut header = encode_pcm16(&[], SAMPLE_RATE);
-    header[4..8].copy_from_slice(&(bytes + 36).to_le_bytes());
-    header[40..44].copy_from_slice(&bytes.to_le_bytes());
+    write_sizes(&mut header, samples.saturating_mul(2));
     Ok(header)
+}
+
+/// (RIFF size, data size) for `data_bytes` of PCM, saturating instead of failing.
+pub fn size_fields(data_bytes: u64) -> (u32, u32) {
+    let riff = u32::try_from(data_bytes.saturating_add(36)).unwrap_or(STREAMING_SIZE);
+    let data = u32::try_from(data_bytes).unwrap_or(STREAMING_SIZE);
+    (riff, data)
+}
+
+fn write_sizes(header: &mut [u8], data_bytes: u64) {
+    let (riff, data) = size_fields(data_bytes);
+    header[4..8].copy_from_slice(&riff.to_le_bytes());
+    header[40..44].copy_from_slice(&data.to_le_bytes());
 }
 
 /// Locate PCM in both canonical tapes and WAVs made by earlier OS adapters.
@@ -181,12 +234,12 @@ pub fn repair_tape(path: &Path) -> io::Result<()> {
     }
     let (offset, samples) = tape_layout(&mut file)?;
     let len = offset + samples * 2;
-    let size = u32::try_from(len - 8).map_err(io::Error::other)?;
+    let size = u32::try_from(len - 8).unwrap_or(u32::MAX);
     file.set_len(len)?;
     file.seek(SeekFrom::Start(4))?;
     file.write_all(&size.to_le_bytes())?;
     file.seek(SeekFrom::Start(offset - 4))?;
-    file.write_all(&((samples * 2) as u32).to_le_bytes())?;
+    file.write_all(&size_fields(samples * 2).1.to_le_bytes())?;
     file.sync_all()
 }
 
@@ -194,7 +247,7 @@ pub fn repair_tape(path: &Path) -> io::Result<()> {
 /// exposed to live recognition only after its write reaches durable storage.
 pub struct TapeWriter {
     file: std::fs::File,
-    data_len: u32,
+    data_len: u64,
     pub signal: std::sync::Arc<std::sync::Mutex<crate::guards::InputSignal>>,
 }
 
@@ -227,13 +280,11 @@ impl TapeWriter {
             return Err(io::Error::other("incomplete PCM16 sample"));
         }
         use std::os::unix::fs::FileExt;
-        let size = u32::try_from(self.data_len as usize + pcm.len())
-            .ok()
-            .filter(|n| *n <= u32::MAX - 36)
-            .ok_or_else(|| io::Error::other("WAV size limit"))?;
+        let size = self.data_len + pcm.len() as u64;
+        let (riff, data) = size_fields(size);
         self.file.write_all(pcm)?;
-        self.file.write_all_at(&(size + 36).to_le_bytes(), 4)?;
-        self.file.write_all_at(&size.to_le_bytes(), 40)?;
+        self.file.write_all_at(&riff.to_le_bytes(), 4)?;
+        self.file.write_all_at(&data.to_le_bytes(), 40)?;
         self.data_len = size;
         self.file.sync_data()?;
         self.signal.lock().unwrap().observe(pcm);
@@ -283,5 +334,133 @@ mod tests {
     #[test]
     fn rejects_non_wav() {
         assert!(decode_pcm16(b"hello world!").is_err());
+    }
+
+    /// A sparse tape whose PCM runs past 4 GiB: a canonical header with
+    /// saturated (streaming) sizes, holes for the body, and `tail` written
+    /// so its first sample sits past byte `u32::MAX` of PCM.
+    pub(crate) fn sparse_tape_past_4gib(dir: &Path, tail: &[i16]) -> (std::path::PathBuf, u64) {
+        use std::os::unix::fs::FileExt;
+        let head = (1u64 << 31) + 3; // samples before the tail: 4 GiB + 6 bytes
+        let samples = head + tail.len() as u64;
+        let path = dir.join("long.wav");
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len(44 + samples * 2).unwrap();
+        let header = tape_header(samples).unwrap();
+        assert_eq!(header[40..44], STREAMING_SIZE.to_le_bytes());
+        file.write_all_at(&header, 0).unwrap();
+        let bytes: Vec<u8> = tail.iter().flat_map(|s| s.to_le_bytes()).collect();
+        file.write_all_at(&bytes, 44 + head * 2).unwrap();
+        (path, head)
+    }
+
+    /// Read-only private mapping (the sparse body costs no RAM).
+    struct Map(*mut libc::c_void, usize);
+    impl Map {
+        fn open(path: &Path) -> Map {
+            use std::os::fd::AsRawFd;
+            let file = std::fs::File::open(path).unwrap();
+            let len = file.metadata().unwrap().len() as usize;
+            // SAFETY: a fresh read-only private mapping of a file we own.
+            let ptr = unsafe {
+                libc::mmap(
+                    std::ptr::null_mut(),
+                    len,
+                    libc::PROT_READ,
+                    libc::MAP_PRIVATE,
+                    file.as_raw_fd(),
+                    0,
+                )
+            };
+            assert_ne!(ptr, libc::MAP_FAILED);
+            Map(ptr, len)
+        }
+        fn bytes(&self) -> &[u8] {
+            // SAFETY: the mapping lives as long as `self` and is never written.
+            unsafe { std::slice::from_raw_parts(self.0 as *const u8, self.1) }
+        }
+    }
+    impl Drop for Map {
+        fn drop(&mut self) {
+            // SAFETY: unmaps exactly what `open` mapped.
+            unsafe { libc::munmap(self.0, self.1) };
+        }
+    }
+
+    #[test]
+    fn streaming_size_is_never_a_literal_length() {
+        // Exactly `0xFFFFFFFF` bytes cannot be whole PCM16 frames, so the
+        // sentinel is unambiguous: it always means "to EOF".
+        let s = tone(20, 0.4);
+        let mut bytes = encode_pcm16(&s, SAMPLE_RATE);
+        bytes[40..44].copy_from_slice(&STREAMING_SIZE.to_le_bytes());
+        bytes.extend_from_slice(&[7, 0, 9]); // one more sample + a torn byte
+        let pcm = pcm16_data(&bytes).unwrap();
+        assert_eq!(pcm.frames(), s.len() + 1);
+        assert_eq!(pcm.sample(s.len()), Some(7));
+        assert_eq!(size_fields(u64::from(u32::MAX) + 1).1, STREAMING_SIZE);
+    }
+
+    /// Regression for the cold-verification finding: with more than
+    /// `0xFFFFFFFF` PCM bytes on disk, the decoder used to read the sentinel
+    /// as a byte count and drop every sample after 4 GiB.
+    #[test]
+    fn decoder_keeps_samples_past_4_gib_of_a_streaming_tape() {
+        let dir = tempfile::tempdir().unwrap();
+        let tail: Vec<i16> = (1..=4096).map(|i| (i * 7 - 9000) as i16).collect();
+        let (path, head) = sparse_tape_past_4gib(dir.path(), &tail);
+        let map = Map::open(&path);
+        let pcm = pcm16_data(map.bytes()).unwrap();
+        assert_eq!(pcm.rate, SAMPLE_RATE);
+        assert_eq!(pcm.frames() as u64, head + tail.len() as u64);
+        assert!(
+            pcm.data.len() as u64 > u32::MAX as u64,
+            "nothing past 4 GiB dropped"
+        );
+        for (i, want) in tail.iter().enumerate() {
+            assert_eq!(pcm.sample(head as usize + i), Some(*want), "sample {i}");
+        }
+        assert_eq!(
+            pcm.sample(head as usize - 1),
+            Some(0),
+            "sparse body is silence"
+        );
+        assert_eq!(pcm.sample(head as usize + tail.len()), None);
+
+        // The streaming reader (tape layout → recognition windows) agrees.
+        let mut file = std::fs::File::open(&path).unwrap();
+        assert_eq!(
+            tape_layout(&mut file).unwrap(),
+            (44, head + tail.len() as u64)
+        );
+        let mut tape = crate::chunker::Tape::open(&path).unwrap();
+        let window = tape.window(head - 10, head + tail.len() as u64).unwrap();
+        let back = pcm16_data(&window).unwrap();
+        assert_eq!(back.samples().skip(10).collect::<Vec<_>>(), tail);
+
+        // Repair keeps every byte and the streaming sizes.
+        repair_tape(&path).unwrap();
+        let map = Map::open(&path);
+        assert_eq!(map.bytes()[40..44], STREAMING_SIZE.to_le_bytes());
+        assert_eq!(map.bytes()[4..8], STREAMING_SIZE.to_le_bytes());
+        let pcm = pcm16_data(map.bytes()).unwrap();
+        assert_eq!(
+            pcm.sample(head as usize + tail.len() - 1),
+            tail.last().copied()
+        );
+    }
+
+    /// The full owned decode of a > 4 GiB tape. Needs ~9 GiB of free memory,
+    /// so it is opt-in: `cargo test -p cantrip-core -- --ignored past_4_gib`.
+    #[test]
+    #[ignore]
+    fn read_pcm16_returns_every_sample_past_4_gib() {
+        let dir = tempfile::tempdir().unwrap();
+        let tail = [1i16, -2, 3, -4];
+        let (path, head) = sparse_tape_past_4gib(dir.path(), &tail);
+        let (samples, rate) = read_pcm16(&path).unwrap();
+        assert_eq!(rate, SAMPLE_RATE);
+        assert_eq!(samples.len() as u64, head + 4);
+        assert_eq!(samples[head as usize..], tail);
     }
 }

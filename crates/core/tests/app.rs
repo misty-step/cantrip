@@ -44,6 +44,7 @@ impl LoginItem for FakeLogin {
 struct Rig {
     app: AppCore,
     desktop: Arc<FakeDesktop>,
+    clip: Arc<FakeClipboard>,
     transport: Arc<FakeTransport>,
     staging: Staging,
     settings_path: std::path::PathBuf,
@@ -93,11 +94,21 @@ fn rig_with_capture(
     secrets: Arc<FakeSecrets>,
     capture: Arc<dyn MeetingCapture>,
 ) -> Rig {
-    let dir = tempfile::tempdir().unwrap();
+    rig_in(tempfile::tempdir().unwrap(), transport, secrets, capture)
+}
+
+/// The app over `dir`: a relaunch when `dir` already holds staging.
+fn rig_in(
+    dir: tempfile::TempDir,
+    transport: Arc<FakeTransport>,
+    secrets: Arc<FakeSecrets>,
+    capture: Arc<dyn MeetingCapture>,
+) -> Rig {
     let staging = Staging::open(&dir.path().join("stage")).unwrap();
     let desktop = FakeDesktop::new(target_a());
     let clip = FakeClipboard::new();
     *desktop.clipboard.lock().unwrap() = Some(clip.clone());
+    let clipboard = clip.clone();
     let openrouter = OpenRouter::with_base(transport.clone(), "http://stub");
     let settings_path = dir.path().join("config/settings.json");
     std::fs::create_dir_all(settings_path.parent().unwrap()).unwrap();
@@ -129,6 +140,7 @@ fn rig_with_capture(
     Rig {
         app,
         desktop,
+        clip: clipboard,
         transport,
         staging,
         settings_path,
@@ -241,6 +253,88 @@ fn failed_take_shows_one_recovery_row_and_confirmed_discard_clears_it() {
     });
     assert!(r.app.snapshot().recovery.is_none());
     assert!(r.staging.recoverable_dictations().is_empty());
+}
+
+#[test]
+fn after_restart_copy_last_and_take_copy_repaste_from_disk_with_zero_ram() {
+    let r = rig(clean_speech(), FakeSecrets::with_key());
+    r.app.send(Command::ToggleDictation);
+    r.app.send(Command::ToggleDictation);
+    idle(&r);
+    assert!(r.desktop.field_text().contains("Open Scry and search."));
+    let id = r.app.snapshot().recovery.unwrap().item_id;
+    let Rig { app, dir, .. } = r;
+    drop(app);
+
+    // Relaunch: new process state, no network, nothing in RAM.
+    let r = rig_in(
+        dir,
+        FakeTransport::new(|_, _| panic!("re-paste must not hit the network")),
+        FakeSecrets::with_key(),
+        Arc::new(NoMeetingCapture),
+    );
+    assert_eq!(r.app.dictation().last_text(), None);
+    let snap = r.app.snapshot();
+    assert!(snap.has_last_dictation, "Copy last enabled from history");
+    let row = snap.recovery.unwrap();
+    assert_eq!(row.item_id, id);
+    assert_eq!(
+        row.actions,
+        vec![
+            RecoveryAction::Copy,
+            RecoveryAction::Retranscribe,
+            RecoveryAction::Discard
+        ]
+    );
+    r.app.send(Command::CopyLastDictation);
+    assert_eq!(r.clip.text().as_deref(), Some("Open Scry and search."));
+
+    r.clip.external_copy("something else", false);
+    r.app.send(Command::Recovery {
+        item_id: id,
+        action: RecoveryAction::Copy,
+    });
+    assert_eq!(r.clip.text().as_deref(), Some("Open Scry and search."));
+    assert_eq!(r.desktop.inserts() + r.desktop.pastes(), 0, "copy only");
+    assert_eq!(r.transport.total(), 0);
+}
+
+#[test]
+fn copy_on_a_take_without_text_re_transcribes_it_to_the_clipboard() {
+    let fail = Arc::new(AtomicBool::new(true));
+    let f = fail.clone();
+    let t = FakeTransport::new(move |url, _| {
+        if f.load(Ordering::SeqCst) {
+            status(500)
+        } else if url.ends_with("/audio/transcriptions") {
+            ok(&transcript_json("hello"))
+        } else {
+            ok(&chat_json("Hello.", "stop"))
+        }
+    });
+    let r = rig(t, FakeSecrets::with_key());
+    r.app.send(Command::ToggleDictation);
+    r.app.send(Command::ToggleDictation);
+    idle(&r);
+    let snap = r.app.snapshot();
+    assert!(!snap.has_last_dictation, "no text anywhere yet");
+    let row = snap.recovery.unwrap();
+    assert!(!row.actions.contains(&RecoveryAction::Copy));
+    fail.store(false, Ordering::SeqCst);
+    r.app.send(Command::Recovery {
+        item_id: row.item_id.clone(),
+        action: RecoveryAction::Copy,
+    });
+    idle(&r);
+    assert_eq!(r.clip.text().as_deref(), Some("Hello."));
+    assert_eq!(r.desktop.inserts() + r.desktop.pastes(), 0, "copy only");
+    let snap = r.app.snapshot();
+    assert!(snap.has_last_dictation);
+    assert!(snap
+        .recovery
+        .unwrap()
+        .actions
+        .contains(&RecoveryAction::Copy));
 }
 
 #[test]

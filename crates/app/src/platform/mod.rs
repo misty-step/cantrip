@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
+pub mod heartbeat;
 #[cfg(target_os = "linux")]
 pub mod linux;
 #[cfg(target_os = "macos")]
@@ -38,6 +39,12 @@ pub trait Hotkeys: Send {
     /// The mechanism, for the startup log (e.g. `x11-grab`, `sway-ipc`).
     fn backend(&self) -> &'static str {
         "native"
+    }
+    /// Physical key state of the registered chord, for the lost key-up
+    /// heartbeat ([`heartbeat`]). `None` where the session cannot query it
+    /// (Wayland compositors and portals report releases themselves).
+    fn key_probe(&self) -> Option<Arc<dyn heartbeat::KeyProbe>> {
+        None
     }
 }
 

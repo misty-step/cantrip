@@ -153,6 +153,91 @@ pub fn chord_key_code_name(key: &str) -> Option<String> {
     None
 }
 
+/// macOS virtual key code (`kVK_*`, ANSI layout positions) for a code name
+/// from [`chord_key_code_name`], for `CGEventSourceKeyState`. The same table
+/// the Carbon hot key registration uses, so the heartbeat samples exactly
+/// the key that was registered.
+pub fn virtual_key_code(code_name: &str) -> Option<u16> {
+    const LETTERS: [(char, u16); 26] = [
+        ('A', 0x00),
+        ('B', 0x0b),
+        ('C', 0x08),
+        ('D', 0x02),
+        ('E', 0x0e),
+        ('F', 0x03),
+        ('G', 0x05),
+        ('H', 0x04),
+        ('I', 0x22),
+        ('J', 0x26),
+        ('K', 0x28),
+        ('L', 0x25),
+        ('M', 0x2e),
+        ('N', 0x2d),
+        ('O', 0x1f),
+        ('P', 0x23),
+        ('Q', 0x0c),
+        ('R', 0x0f),
+        ('S', 0x01),
+        ('T', 0x11),
+        ('U', 0x20),
+        ('V', 0x09),
+        ('W', 0x0d),
+        ('X', 0x07),
+        ('Y', 0x10),
+        ('Z', 0x06),
+    ];
+    const DIGITS: [u16; 10] = [0x1d, 0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1a, 0x1c, 0x19];
+    const FKEYS: [u16; 20] = [
+        0x7a, 0x78, 0x63, 0x76, 0x60, 0x61, 0x62, 0x64, 0x65, 0x6d, 0x67, 0x6f, 0x69, 0x6b, 0x71,
+        0x6a, 0x40, 0x4f, 0x50, 0x5a,
+    ];
+    if let Some(c) = code_name.strip_prefix("Key") {
+        let mut cs = c.chars();
+        if let (Some(c), None) = (cs.next(), cs.next()) {
+            return LETTERS.iter().find(|(l, _)| *l == c).map(|(_, k)| *k);
+        }
+    }
+    if let Some(d) = code_name
+        .strip_prefix("Digit")
+        .and_then(|d| d.parse::<usize>().ok())
+    {
+        return DIGITS.get(d).copied();
+    }
+    if let Some(n) = code_name
+        .strip_prefix('F')
+        .and_then(|n| n.parse::<usize>().ok())
+    {
+        return (1..=20).contains(&n).then(|| FKEYS[n - 1]);
+    }
+    Some(match code_name {
+        "Space" => 0x31,
+        "Enter" => 0x24,
+        "Tab" => 0x30,
+        "Backspace" => 0x33,
+        "Delete" => 0x75,
+        "Home" => 0x73,
+        "End" => 0x77,
+        "PageUp" => 0x74,
+        "PageDown" => 0x79,
+        "ArrowLeft" => 0x7b,
+        "ArrowRight" => 0x7c,
+        "ArrowDown" => 0x7d,
+        "ArrowUp" => 0x7e,
+        "Minus" => 0x1b,
+        "Equal" => 0x18,
+        "Comma" => 0x2b,
+        "Period" => 0x2f,
+        "Slash" => 0x2c,
+        "Semicolon" => 0x29,
+        "Quote" => 0x27,
+        "Backquote" => 0x32,
+        "BracketLeft" => 0x21,
+        "BracketRight" => 0x1e,
+        "Backslash" => 0x2a,
+        _ => return None,
+    })
+}
+
 /// Modifier flags for a chord as (ctrl, alt/option, shift, meta/command).
 pub fn chord_modifiers(chord: &Chord) -> (bool, bool, bool, bool) {
     (chord.ctrl, chord.alt, chord.shift, chord.meta)
@@ -390,6 +475,35 @@ pub fn fourcc(code: i32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_chord_key_has_a_virtual_key_code() {
+        // kVK_Space, kVK_ANSI_A / _Z / _0 / _9, kVK_F1 / F20, kVK_Return.
+        assert_eq!(virtual_key_code("Space"), Some(0x31));
+        assert_eq!(virtual_key_code("KeyA"), Some(0x00));
+        assert_eq!(virtual_key_code("KeyZ"), Some(0x06));
+        assert_eq!(virtual_key_code("Digit0"), Some(0x1d));
+        assert_eq!(virtual_key_code("Digit9"), Some(0x19));
+        assert_eq!(virtual_key_code("F1"), Some(0x7a));
+        assert_eq!(virtual_key_code("F20"), Some(0x5a));
+        assert_eq!(virtual_key_code("Enter"), Some(0x24));
+        assert_eq!(virtual_key_code("F21"), None);
+        assert_eq!(virtual_key_code("Escape"), None);
+        let mut names: Vec<String> = ["Space", "Enter", "Tab", "Backspace", "Delete", "Home"]
+            .iter()
+            .chain(&["End", "PageUp", "PageDown", "Up", "Down", "Left", "Right"])
+            .chain(&["-", "=", ",", ".", "/", ";", "'", "`", "[", "]", "\\"])
+            .map(|s| s.to_string())
+            .collect();
+        names.extend(('a'..='z').chain('0'..='9').map(String::from));
+        names.extend((1..=20).map(|n| format!("F{n}")));
+        let mut codes = std::collections::HashSet::new();
+        for key in names {
+            let name = chord_key_code_name(&key).unwrap();
+            let code = virtual_key_code(&name).unwrap_or_else(|| panic!("{key} → {name}"));
+            assert!(codes.insert(code), "{key}: duplicate code {code:#x}");
+        }
+    }
 
     #[test]
     fn utf16_ranges_map_emoji_and_combining_marks_to_chars() {

@@ -202,6 +202,11 @@ pub fn show(ui: &mut Ui, p: &Palette, snap: &UiSnapshot, st: &mut PopoverState) 
                                     item_id: row.item_id.clone(),
                                     action: *action,
                                 }));
+                                // 1-click re-paste: get out of the way, like
+                                // Copy last dictation.
+                                if *action == RecoveryAction::Copy {
+                                    out.push(Action::Close);
+                                }
                             }
                         }
                     }
@@ -266,6 +271,358 @@ mod tests {
             .filter(|(_, n)| matches!(n.role(), Role::Button | Role::RadioButton | Role::Switch))
             .filter_map(|(_, n)| n.label().map(|l| (n.role(), l.to_string())))
             .collect()
+    }
+
+    /// One popover pass with `events`; returns the actions and the tree.
+    fn pass(
+        snap: &UiSnapshot,
+        st: &mut PopoverState,
+        events: Vec<egui::Event>,
+    ) -> (Vec<Action>, egui::accesskit::TreeUpdate) {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let p = theme::LIGHT;
+        let mut actions = vec![];
+        let raw = egui::RawInput {
+            events: events.clone(),
+            ..Default::default()
+        };
+        // Two passes on one context so widget ids line up with the click.
+        let mut first = ctx.run_ui(egui::RawInput::default(), |ui| {
+            show(ui, &p, snap, st);
+        });
+        first.textures_delta.clear();
+        let mut out = ctx.run_ui(raw, |ui| actions = show(ui, &p, snap, st));
+        out.textures_delta.clear();
+        (
+            actions,
+            out.platform_output.accesskit_update.take().unwrap(),
+        )
+    }
+
+    /// The button named `label`: (node id, enabled).
+    fn button(
+        tree: &egui::accesskit::TreeUpdate,
+        label: &str,
+    ) -> Option<(egui::accesskit::NodeId, bool)> {
+        tree.nodes
+            .iter()
+            .find(|(_, n)| n.role() == Role::Button && n.label() == Some(label))
+            .map(|(id, n)| (*id, !n.is_disabled()))
+    }
+
+    /// Click the button named `label` the way a screen reader (or a mouse)
+    /// does; returns what the popover asked for.
+    fn click(snap: &UiSnapshot, label: &str) -> Vec<Action> {
+        click_in(snap, &mut PopoverState::default(), label)
+    }
+
+    fn click_in(snap: &UiSnapshot, st: &mut PopoverState, label: &str) -> Vec<Action> {
+        let (_, tree) = pass(snap, st, vec![]);
+        let (node, enabled) = button(&tree, label).unwrap_or_else(|| panic!("{label} shown"));
+        assert!(enabled, "{label} enabled");
+        let request = egui::accesskit::ActionRequest {
+            action: egui::accesskit::Action::Click,
+            target_tree: egui::accesskit::TreeId::ROOT,
+            target_node: node,
+            data: None,
+        };
+        pass(snap, st, vec![egui::Event::AccessKitActionRequest(request)]).0
+    }
+
+    #[test]
+    fn copy_last_is_disabled_only_without_any_text() {
+        let mut snap = fixture();
+        snap.has_last_dictation = false;
+        let (_, tree) = pass(&snap, &mut PopoverState::default(), vec![]);
+        assert_eq!(
+            button(&tree, "Copy last dictation").map(|b| b.1),
+            Some(false)
+        );
+        snap.has_last_dictation = true;
+        assert_eq!(
+            click(&snap, "Copy last dictation"),
+            vec![Action::Send(Command::CopyLastDictation), Action::Close]
+        );
+    }
+
+    #[test]
+    fn take_row_copy_is_a_one_click_repaste() {
+        let mut snap = fixture();
+        snap.recovery = Some(
+            cantrip_core::surface::RecoveryRow::for_take("d-7", "09:15", 12, "delivered")
+                .with_copy(),
+        );
+        assert_eq!(
+            click(&snap, "Copy"),
+            vec![
+                Action::Send(Command::Recovery {
+                    item_id: "d-7".into(),
+                    action: RecoveryAction::Copy,
+                }),
+                Action::Close
+            ]
+        );
+    }
+
+    /// The real app over durable history, rebuilt from disk the way a
+    /// relaunch does: nothing but `item.json` survives.
+    mod restart {
+        use super::*;
+        use cantrip_core::app::{AppCore, AppDeps, Control};
+        use cantrip_core::dictation::DictationDeps;
+        use cantrip_core::meeting::MeetingDeps;
+        use cantrip_core::ports::*;
+        use cantrip_core::speech::OpenRouter;
+        use cantrip_core::staging::{DictationState, Staging};
+        use std::path::Path;
+        use std::sync::{Arc, Mutex};
+
+        #[derive(Default)]
+        struct Clip(Mutex<Option<String>>);
+        impl Clipboard for Clip {
+            fn snapshot(&self) -> Option<ClipSnapshot> {
+                None
+            }
+            fn write_text(&self, text: &str, _: bool) -> Result<ClipToken, String> {
+                *self.0.lock().unwrap() = Some(text.into());
+                Ok(ClipToken(1))
+            }
+            fn unchanged_since(&self, _: &ClipToken) -> bool {
+                true
+            }
+            fn restore(&self, _: &ClipSnapshot, _: &ClipToken) -> bool {
+                false
+            }
+        }
+
+        /// Re-paste never touches the desktop, the mic or the network.
+        struct Untouched;
+        impl Desktop for Untouched {
+            fn capture_target(&self) -> Option<Target> {
+                None
+            }
+            fn focus_now(&self) -> Option<FocusNow> {
+                None
+            }
+            fn app_alive(&self, _: &AppIdentity) -> bool {
+                unreachable!()
+            }
+            fn missing_delivery_permission(&self) -> Option<String> {
+                unreachable!()
+            }
+            fn session_epoch(&self) -> u64 {
+                0
+            }
+            fn field_support(&self, _: &Target) -> FieldSupport {
+                unreachable!()
+            }
+            fn read_field(&self, _: &Target) -> Option<FieldState> {
+                unreachable!()
+            }
+            fn insert_text(&self, _: &Target, _: &str) -> InsertResult {
+                unreachable!("re-paste inserted text")
+            }
+            fn can_address_paste(&self, _: &AppIdentity) -> bool {
+                unreachable!()
+            }
+            fn post_paste(&self, _: &Target) -> PasteResult {
+                unreachable!("re-paste posted a paste")
+            }
+        }
+        impl Recorder for Untouched {
+            fn devices(&self) -> Vec<(String, String)> {
+                vec![]
+            }
+            fn start(&self, _: Option<&str>, _: &Path) -> Result<Box<dyn Recording>, MicError> {
+                unreachable!("re-paste started the mic")
+            }
+        }
+        impl SecretStore for Untouched {
+            fn get_key(&self) -> Result<Option<String>, SecretError> {
+                Ok(Some("k".into()))
+            }
+            fn set_key(&self, _: &str) -> Result<(), SecretError> {
+                Ok(())
+            }
+            fn delete_key(&self) -> Result<(), SecretError> {
+                Ok(())
+            }
+        }
+        impl LocalRecognizer for Untouched {
+            fn availability(&self) -> LocalAvailability {
+                LocalAvailability::NoOnDeviceEnglish
+            }
+            fn recognize_on_device(&self, _: &Path) -> Result<String, String> {
+                unreachable!()
+            }
+        }
+        impl Transport for Untouched {
+            fn post_json(
+                &self,
+                _: &str,
+                _: &str,
+                _: &serde_json::Value,
+                _: Option<std::time::Duration>,
+            ) -> Result<HttpReply, TransportError> {
+                unreachable!("re-paste hit the network")
+            }
+        }
+        impl MeetingCapture for Untouched {
+            fn start(
+                &self,
+                _: Option<&str>,
+                _: &Path,
+                _: &Path,
+            ) -> Result<Box<dyn MeetingRecording>, String> {
+                unreachable!()
+            }
+        }
+        impl LoginItem for Untouched {
+            fn enabled(&self) -> bool {
+                false
+            }
+            fn set_enabled(&self, _: bool) -> Result<(), String> {
+                Ok(())
+            }
+        }
+
+        /// A fresh process: new staging handle, new app, empty clipboard.
+        fn relaunch(dir: &Path) -> (AppCore, Arc<Clip>) {
+            let staging = Staging::open(&dir.join("stage")).unwrap();
+            let clip = Arc::new(Clip::default());
+            let u = Arc::new(Untouched);
+            let openrouter = OpenRouter::with_base(u.clone(), "http://unused");
+            let app = AppCore::new(AppDeps {
+                dictation: DictationDeps {
+                    recorder: u.clone(),
+                    desktop: u.clone(),
+                    clipboard: clip.clone(),
+                    secrets: u.clone(),
+                    local: u.clone(),
+                    openrouter: openrouter.clone(),
+                    staging: staging.clone(),
+                    notify: Arc::new(|| {}),
+                },
+                meeting: MeetingDeps {
+                    capture: u.clone(),
+                    secrets: u.clone(),
+                    openrouter,
+                    staging,
+                    notify: Arc::new(|| {}),
+                },
+                recorder: u.clone(),
+                secrets: u.clone(),
+                login: u,
+                settings_path: dir.join("settings.json"),
+                home: dir.to_path_buf(),
+            })
+            .unwrap();
+            (app, clip)
+        }
+
+        /// A finished take as an earlier process left it on disk.
+        fn durable_take(dir: &Path, started: u64, text: &str) -> String {
+            let staging = Staging::open(&dir.join("stage")).unwrap();
+            let (mut item, wav) = staging.new_dictation(started).unwrap();
+            std::fs::write(&wav, cantrip_core::wav::encode_pcm16(&[0; 16_000], 16_000)).unwrap();
+            item.state = DictationState::Delivered;
+            item.raw_text = Some(text.to_lowercase());
+            item.text = Some(text.into());
+            let path = dir
+                .join("stage/dictations")
+                .join(&item.id)
+                .join("item.json");
+            std::fs::write(path, serde_json::to_vec(&item).unwrap()).unwrap();
+            item.id
+        }
+
+        /// Forward popover actions exactly like the UI shell does.
+        fn forward(app: &AppCore, actions: Vec<Action>) -> bool {
+            let mut closed = false;
+            for a in actions {
+                match a {
+                    Action::Send(cmd) => app.send(cmd),
+                    Action::Close => closed = true,
+                    Action::OpenSettings => {}
+                }
+            }
+            closed
+        }
+
+        #[test]
+        fn after_restart_copy_last_and_take_copy_repaste_from_disk() {
+            let dir = tempfile::tempdir().unwrap();
+            // Recent, so the 30-day retention sweep on open keeps them.
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs();
+            let older = durable_take(dir.path(), now - 600, "Older take — kept.");
+            let newer = durable_take(dir.path(), now - 60, "Newest take, ünïcode ✓");
+
+            // Restart 1: zero RAM state, yet "Copy last dictation" is live.
+            let (app, clip) = relaunch(dir.path());
+            assert_eq!(app.dictation().last_text(), None, "nothing in RAM");
+            let snap = app.snapshot();
+            assert!(snap.has_last_dictation, "enabled from durable history");
+            assert!(forward(&app, click(&snap, "Copy last dictation")));
+            assert_eq!(
+                clip.0.lock().unwrap().as_deref(),
+                Some("Newest take, ünïcode ✓")
+            );
+
+            // Restart 2: the newest take's own Copy re-pastes it.
+            let (app, clip) = relaunch(dir.path());
+            let snap = app.snapshot();
+            let row = snap.recovery.clone().unwrap();
+            assert_eq!(row.item_id, newer);
+            assert_eq!(row.actions[0], RecoveryAction::Copy);
+            assert!(forward(&app, click(&snap, "Copy")));
+            assert_eq!(
+                clip.0.lock().unwrap().as_deref(),
+                Some("Newest take, ünïcode ✓")
+            );
+
+            // Restart 3: pick the older take in the take list, then Copy.
+            let (app, clip) = relaunch(dir.path());
+            let snap = app.snapshot();
+            assert_eq!(snap.other_takes[0].item_id, older);
+            let mut st = PopoverState {
+                selected: Some(older.clone()),
+                ..Default::default()
+            };
+            assert!(forward(&app, click_in(&snap, &mut st, "Copy")));
+            assert_eq!(
+                clip.0.lock().unwrap().as_deref(),
+                Some("Older take — kept.")
+            );
+            assert_eq!(
+                app.dictation().last_text().as_deref(),
+                Some("Older take — kept."),
+                "Copy last now follows the re-pasted take"
+            );
+        }
+
+        #[test]
+        fn copy_last_stays_disabled_when_no_take_has_text() {
+            let dir = tempfile::tempdir().unwrap();
+            let staging = Staging::open(&dir.path().join("stage")).unwrap();
+            let (item, _) = staging.new_dictation(1_700_000_000).unwrap();
+            staging
+                .set_dictation_state(&item.id, DictationState::Failed { reason: "x".into() })
+                .unwrap();
+            let (app, clip) = relaunch(dir.path());
+            let snap = app.snapshot();
+            assert!(!snap.has_last_dictation);
+            assert!(!snap
+                .recovery
+                .unwrap()
+                .actions
+                .contains(&RecoveryAction::Copy));
+            app.send(Command::CopyLastDictation);
+            assert_eq!(*clip.0.lock().unwrap(), None);
+        }
     }
 
     fn sorted(mut v: Vec<String>) -> Vec<String> {
