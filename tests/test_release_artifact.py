@@ -112,6 +112,46 @@ def checksum_map(contents):
     return {name: digest for digest, name in (line.split("  ", 1) for line in contents.splitlines())}
 
 
+VIRTUAL_ROOT = (
+    '[workspace]\nmembers = ["crates/core", "crates/app"]\n\n'
+    '[workspace.package]\nversion = "{version}"\n'
+)
+APP_MANIFEST = '[package]\nname = "cantrip"\nversion.workspace = true\n'
+
+
+class WorkspaceVersionContracts(unittest.TestCase):
+    def version(self, files):
+        return PACKAGE["workspace_version"](lambda path: files[path].encode())
+
+    def test_virtual_workspace_version_is_inherited_by_the_app_crate(self):
+        self.assertEqual(self.version({
+            "Cargo.toml": VIRTUAL_ROOT.format(version="2.0.0-dev"),
+            "crates/app/Cargo.toml": APP_MANIFEST,
+        }), "2.0.0-dev")
+
+    def test_single_crate_root_package_remains_supported(self):
+        self.assertEqual(self.version({
+            "Cargo.toml": APP_MANIFEST + '\n[workspace.package]\nversion = "1.2.3"\n',
+        }), "1.2.3")
+
+    def test_app_crate_must_be_cantrip_inheriting_a_semver_workspace_version(self):
+        refused = {
+            "pinned app version": (VIRTUAL_ROOT.format(version="2.0.0"), APP_MANIFEST.replace("version.workspace = true", 'version = "2.0.0"')),
+            "renamed app crate": (VIRTUAL_ROOT.format(version="2.0.0"), APP_MANIFEST.replace('"cantrip"', '"cantrip-core"')),
+            "app crate outside the workspace": (VIRTUAL_ROOT.format(version="2.0.0").replace(', "crates/app"', ""), APP_MANIFEST),
+            "non-SemVer version": (VIRTUAL_ROOT.format(version="2.0"), APP_MANIFEST),
+            "missing workspace version": ('[workspace]\nmembers = ["crates/app"]\n', APP_MANIFEST),
+        }
+        for case, (root, app) in refused.items():
+            with self.subTest(case), self.assertRaisesRegex(PACKAGE["ReleaseError"], "crates/app/Cargo.toml"):
+                self.version({"Cargo.toml": root, "crates/app/Cargo.toml": app})
+
+    def test_checkout_manifest_declares_the_released_version(self):
+        root = PACKAGER.parents[1]
+        version = PACKAGE["workspace_version"](lambda path: (root / path).read_bytes())
+        self.assertRegex(version, PACKAGE["SEMVER"])
+
+
 @unittest.skipUnless(
     sys.platform.startswith("linux") and platform.machine() in ("x86_64", "AMD64")
     and shutil.which("git") and shutil.which("readelf"),
@@ -205,6 +245,19 @@ class ReleaseArtifactContracts(unittest.TestCase):
         self.git("add", "src/main.rs")
         (self.root / "src/untracked.rs").write_text("uncommitted source\n")
         self.assert_refused(self.package(), "checkout is dirty")
+
+    def test_virtual_workspace_app_manifest_is_read_from_the_commit(self):
+        (self.root / "Cargo.toml").write_text(VIRTUAL_ROOT.format(version=VERSION))
+        app = self.root / "crates" / "app" / "Cargo.toml"
+        app.parent.mkdir(parents=True)
+        app.write_text(APP_MANIFEST.replace("version.workspace = true", f'version = "{VERSION}"'))
+        self.commit()
+        self.assert_refused(self.package(), "crates/app/Cargo.toml")
+        app.write_text(APP_MANIFEST)
+        self.commit()
+        result = self.package()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.output / f"{ROOT_NAME}.tar.gz").is_file())
 
     def test_moving_rust_channel_cannot_be_recorded_as_a_pinned_release(self):
         (self.root / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "stable"\n')

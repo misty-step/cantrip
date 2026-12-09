@@ -11,7 +11,6 @@ import runpy
 import shutil
 import sys
 import tempfile
-import tomllib
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -27,7 +26,7 @@ def released_source(tag):
         raise ReleaseError("--tag must be a released numeric vMAJOR.MINOR.PATCH tag")
     revision = RELEASE["git"](ROOT, "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}").decode().strip()
     RELEASE["verify_checkout"](ROOT, revision)
-    version = RELEASE["workspace_version"](tomllib.loads(RELEASE["committed_file"](ROOT, revision, "Cargo.toml").decode()))
+    version = RELEASE["workspace_version"](lambda path: RELEASE["committed_file"](ROOT, revision, path))
     if tag != f"v{version}":
         raise ReleaseError("tag and committed workspace version differ")
     remote = json.loads(run(["gh", "api", f"repos/{REPOSITORY}/git/ref/tags/{tag}"]).stdout)["object"]
