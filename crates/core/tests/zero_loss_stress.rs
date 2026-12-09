@@ -670,3 +670,71 @@ fn a_failed_window_rewrite_falls_back_to_raw_for_that_window_only() {
         "bounded by one window's 4 s deadline: {rewrite_ms} ms"
     );
 }
+
+/// The cold verifier's case: a 36-minute take (13 windows) whose every
+/// rewrite request takes 4.5 s against its window's 4 s deadline. A caller
+/// that times out no longer frees room for another request while its own is
+/// still in flight, so the next windows wait for a transport slot (out of
+/// their own deadline) instead of stacking a second batch of six on the
+/// first: never more than six requests outstanding (twelve before the fix).
+/// Every window times out and keeps its raw words, in exact order, and the
+/// whole cleanup stays bounded by three 4 s rounds.
+#[test]
+fn late_transport_replies_never_exceed_concurrency_cap() {
+    use cantrip_core::chunker::REWRITE_CONCURRENCY;
+    let (live, peak) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (l, p, n) = (live.clone(), peak.clone(), calls.clone());
+    let (d, _clip, desktop, staging, produced, _dir) =
+        pipeline_with(MIN_36_MS, 2_000, move |c, src| {
+            n.fetch_add(1, Ordering::SeqCst);
+            p.fetch_max(l.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(4_500));
+            l.fetch_sub(1, Ordering::SeqCst);
+            ok(&chat_json(&format!("late ⟨{c}⟩ {src}."), "stop"))
+        });
+    d.start(cfg(true));
+    d.stop();
+    assert!(d.wait_idle(Duration::from_secs(300)));
+    let windows = produced.lock().unwrap().clone();
+    assert_eq!(windows.len(), 13, "36 min = 13 overlapping 180 s windows");
+    let raw = windows.join(" ");
+
+    let take = staging.list_takes().remove(0);
+    assert_eq!(take.state, DictationState::Delivered);
+    assert_eq!(take.raw_text.as_deref(), Some(raw.as_str()));
+    assert_eq!(
+        take.text.as_deref(),
+        Some(raw.as_str()),
+        "every timed-out window keeps its raw words, in exact order"
+    );
+    assert!(desktop.field_text().ends_with(&raw), "delivered verbatim");
+    assert_eq!(d.hud().text(), "Raw (cleanup skipped)", "fails loud");
+    let rewrite_ms = d.last_report().unwrap().rewrite_ms.unwrap();
+    assert!(
+        (4_000..14_000).contains(&rewrite_ms),
+        "bounded by three 4 s rounds, never 13 × 4 s: {rewrite_ms} ms"
+    );
+
+    // Let the late requests drain, then judge every instant of the run.
+    let drained = Instant::now();
+    while live.load(Ordering::SeqCst) > 0 {
+        assert!(
+            drained.elapsed() < Duration::from_secs(10),
+            "requests drain"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let peak = peak.load(Ordering::SeqCst);
+    assert!(
+        peak <= REWRITE_CONCURRENCY,
+        "{peak} transport calls active at once"
+    );
+    assert_eq!(peak, REWRITE_CONCURRENCY, "still six windows in parallel");
+    assert!(calls.load(Ordering::SeqCst) <= windows.len());
+    eprintln!(
+        "late replies: {} windows raw in {rewrite_ms} ms, {} requests, peak {peak} in flight",
+        windows.len(),
+        calls.load(Ordering::SeqCst)
+    );
+}

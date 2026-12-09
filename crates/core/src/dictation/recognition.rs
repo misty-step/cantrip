@@ -150,7 +150,8 @@ impl Worker {
                 .find(|(p, _)| *p == Provider::OpenRouter);
             // Rewrite only the new words in each accepted window, up to
             // REWRITE_CONCURRENCY windows at once, each under its own
-            // REWRITE_TIMEOUT. A window whose rewrite errs, times out, is
+            // REWRITE_TIMEOUT (a window waiting for a transport slot still
+            // held by a timed-out request spends its own deadline waiting). A window whose rewrite errs, times out, is
             // truncated or mangled keeps its raw words; every other window
             // stays cleaned, and the parts join in window order.
             let cleaned = key.map(|(_, key)| {

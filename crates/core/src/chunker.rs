@@ -7,8 +7,10 @@ use std::path::Path;
 
 pub const CHUNK_THRESHOLD_SECS: u64 = 180;
 pub const OVERLAP_SECS: u64 = 4;
-/// Most window rewrites one take keeps in flight at once. A 36-minute take
-/// (12 windows) cleans in two rounds of one rewrite each, not twelve.
+/// Most rewrite requests in flight at once: the bound on callers here
+/// ([`map_ordered`] workers) and, enforced by `OpenRouter::rewrite`, on
+/// outstanding transport calls, counting ones whose caller already timed out.
+/// A 36-minute take (13 windows) cleans in three rounds, not thirteen.
 pub const REWRITE_CONCURRENCY: usize = 6;
 const RATE: u64 = wav::SAMPLE_RATE as u64;
 

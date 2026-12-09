@@ -28,7 +28,7 @@
 
 use super::sway::{SwayIpc, SwayKeys};
 use super::x11::{self, X11};
-use crate::platform::heartbeat::KeyProbe;
+use crate::platform::heartbeat::{KeyProbe, Latch};
 use crate::platform::{HotkeyMode, Hotkeys};
 use cantrip_core::shortcut::{Chord, KeyEvent};
 use std::sync::mpsc::Sender;
@@ -142,6 +142,9 @@ struct Shared {
     /// The exact masks plain Escape is currently grabbed under.
     escape_masks: Vec<u16>,
     down: bool,
+    /// Chord presses delivered (the latch generation the heartbeat's clear
+    /// is guarded by).
+    presses: u64,
 }
 
 impl Shared {
@@ -264,17 +267,28 @@ impl KeyProbe for X11Probe {
         let reply = self.x.conn.query_keymap().ok()?.reply().ok()?;
         Some(keymap_has(&reply.keys, code))
     }
-    fn latched(&self) -> bool {
-        self.shared.lock().unwrap_or_else(|p| p.into_inner()).down
+    fn latch(&self) -> Latch {
+        let s = self.shared.lock().unwrap_or_else(|p| p.into_inner());
+        Latch {
+            latched: s.down,
+            generation: s.presses,
+        }
     }
     /// The event loop drops presses while `down`; without this a lost
     /// release would also swallow the next press at the X11 layer.
-    fn reconcile_release(&self) {
-        // Re-check first, so a press landing since the last sample keeps
-        // its latch (and its release is still delivered).
-        if self.chord_held() == Some(false) {
-            self.shared.lock().unwrap_or_else(|p| p.into_inner()).down = false;
+    fn reconcile_release(&self, seen: Latch) -> bool {
+        // Re-check the key, then clear only if no press was delivered since
+        // `seen` (checked under the same lock the event loop latches under),
+        // so a press landing after the HID read keeps its latch.
+        if self.chord_held() != Some(false) {
+            return false;
         }
+        let mut s = self.shared.lock().unwrap_or_else(|p| p.into_inner());
+        if s.presses != seen.generation {
+            return false;
+        }
+        s.down = false;
+        true
     }
 }
 
@@ -438,6 +452,7 @@ fn x11_loop(x: &X11, shared: &Mutex<Shared>) {
             Event::KeyPress(e) if e.detail == code => {
                 if !s.down {
                     s.down = true;
+                    s.presses = s.presses.wrapping_add(1);
                     s.send(KeyEvent::Pressed(now));
                 }
             }
@@ -802,7 +817,7 @@ mod tests {
         run(&["keydown", "ctrl+alt+space"]);
         std::thread::sleep(Duration::from_millis(400));
         assert_eq!(probe.chord_held(), Some(true), "physically down");
-        assert!(probe.latched());
+        assert!(probe.latch().latched);
         let tracker = Arc::new(Mutex::new(PressTracker::new()));
         let ev = rx.recv_timeout(Duration::from_secs(1)).unwrap();
         assert_eq!(tracker.lock().unwrap().on_event(ev), ShortcutAction::Start);
@@ -823,7 +838,7 @@ mod tests {
         eprintln!("heartbeat: {ev:?}");
         assert!(matches!(ev, KeyEvent::Heartbeat { held: false, .. }));
         assert_eq!(tracker.lock().unwrap().on_event(ev), ShortcutAction::Stop);
-        assert!(!probe.latched(), "backend latch released");
+        assert!(!probe.latch().latched, "backend latch released");
         // The next real press reaches the tracker and starts a new take.
         run(&["keydown", "ctrl+alt+space"]);
         let ev = rx.recv_timeout(Duration::from_secs(1)).unwrap();

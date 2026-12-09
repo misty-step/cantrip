@@ -86,14 +86,47 @@ impl CantripSession {
 pub trait IosPorts: Send + Sync {          // implemented in Swift
     fn clipboard_write(&self, text: String) -> bool;           // UIPasteboard
     fn secret(&self, provider: String) -> Option<String>;      // Keychain
-    fn post_json(&self, url: String, key: String, body: String, timeout_ms: Option<u64>) -> HttpResult; // URLSession
     fn local_recognize(&self, wav_path: String) -> LocalResult; // SFSpeechRecognizer, on-device only
     fn notify(&self);                                           // wake SwiftUI
 }
+
+/// The core's `ports::Transport`, one method per request shape (URLSession).
+#[uniffi::export(with_foreign)]
+pub trait IosTransport: Send + Sync {
+    /// `Transport::post_json`: OpenRouter only. `body` is the JSON the core
+    /// built (`deny` included), sent verbatim with
+    /// `Authorization: Bearer <key>` and `Content-Type: application/json`.
+    fn post_json(&self, url: String, key: String, body: String, timeout_ms: Option<u64>) -> HttpResult;
+    /// `Transport::post_bytes`: binary bodies, sent byte-for-byte with the
+    /// given auth header and `Content-Type`; Swift never re-encodes them.
+    fn post_bytes(&self, url: String, auth_name: String, auth_value: String,
+                  content_type: String, body: Vec<u8>) -> HttpResult;
+}
+
+pub enum HttpResult {                     // `Result<HttpReply, TransportError>`
+    Reply { status: u16, body: String, retry_after_ms: Option<u64> }, // 4xx/5xx too
+    Offline { detail: String },  // DNS / refused / unreachable: nothing was sent
+    Failed { detail: String },   // may have been sent
+    Timeout,                     // the request's own timeout elapsed
+}
 ```
 
-Inside `cantrip-ffi`, small adapters turn `IosPorts` into the core's
-`Clipboard`, `SecretStore`, `Transport` and `LocalRecognizer`. `Recorder` is a
+The requests the core already builds, and the method each one uses:
+
+| Request (core) | Method | Wire shape |
+|---|---|---|
+| OpenRouter `mai-transcribe-2` (`transcribe_bytes`) | `post_json` | JSON POST to `/audio/transcriptions`, WAV base64 in `input_audio`, `timeout_ms: None` |
+| OpenRouter rewrite (`rewrite`) and meeting `chat` | `post_json` | JSON POST to `/chat/completions`, `timeout_ms` = the time the 4 s deadline has left |
+| Deepgram Nova-3 (`recognize`) | `post_bytes` | Raw WAV POST to `/v1/listen?model=nova-3&smart_format=true&punctuate=true`, `Authorization: Token <key>`, `Content-Type: audio/wav` |
+| ElevenLabs Scribe (`recognize`) | `post_bytes` | `multipart/form-data` POST to `/v1/speech-to-text`, `xi-api-key: <key>`. The core builds the whole body and `Content-Type: multipart/form-data; boundary=cantrip-…` (a `model_id=scribe_v1` field and a `file` part `chunk.wav`, `audio/wav`); Swift sends both unchanged and never adds its own boundary |
+
+`post_bytes` carries no deadline in the core trait. As on desktop (`net.rs`
+gives binary POSTs 180 s), the Swift side sets `timeoutInterval = 180`.
+`live_words` (streaming preview) keeps the trait's default `None` on iOS in
+this version, so previews are off and the final text is unchanged.
+
+Inside `cantrip-ffi`, small adapters turn `IosPorts` and `IosTransport` into
+the core's `Clipboard`, `SecretStore`, `Transport` and `LocalRecognizer`. `Recorder` is a
 push recorder: Swift owns the engine and Rust owns the tape. That is the only
 new port shape. Ship an `XCFramework` built from `aarch64-apple-ios` and
 `aarch64-apple-ios-sim`, packaged as a local Swift package.
@@ -103,19 +136,46 @@ new port shape. Ship an `XCFramework` built from `aarch64-apple-ios` and
 ```
 AVAudioEngine.inputNode ──installTap(bufferSize ≈ 100 ms)──▶ AVAudioConverter
    (48 kHz float, hw format)                                 (16 kHz mono Int16)
-        ──▶ serial DispatchQueue "tape" ──▶ CantripSession.append_pcm16
+        ──▶ bounded SPSC ring (MAX_UNSYNCED = 8 buffers, preallocated)
+        ──▶ serial DispatchQueue "tape": drain the ring ──▶ CantripSession.append_pcm16
                                               └─ TapeWriter::append: write, patch
                                                  RIFF/data sizes, sync_data
+                                                 (F_FULLFSYNC on Apple)
 ```
 
 - **Never write on the audio thread.** The tap block copies the converted
-  buffer and dispatches it to one serial queue. Order is the queue's order, so
-  the tape is the exact concatenation of the buffers.
-- **Durability per buffer.** Each `append` reaches stable storage before the
-  next one, as on desktop, so a crash loses at most the buffer in flight
-  (about 100 ms). On Apple platforms `sync_data` can cost several ms with
-  `F_FULLFSYNC`. Measure it on a real device first. If it cannot keep up, grow
-  the buffer up to 1 s, the desktop's cadence, rather than skip syncs.
+  buffer into a preallocated single-producer ring (no allocation, no lock)
+  and signals the serial "tape" queue. Order is the ring's order, so the tape
+  is the exact concatenation of the buffers.
+- **Group commit.** Each pass of the tape queue takes *every* buffer in the
+  ring and appends them as one `append_pcm16` call: one write, one size
+  patch, one `sync_data`. Rust's `File::sync_data` is `fcntl(F_FULLFSYNC)` on
+  Apple targets, so a returned `append` is on stable media, not just in the
+  drive cache. A slow sync therefore makes the next batch larger, not the
+  backlog longer.
+- **Bounded unsynced audio.** A buffer counts as *unsynced* from the moment
+  the tap hands it off until the `sync_data` covering it returns, whether it
+  is still in the ring or in the batch being written. The ring admits a
+  buffer only while fewer than `MAX_UNSYNCED` (8) buffers are unsynced, so at
+  every instant at most 8 × 100 ms = 800 ms of handed-off audio (25.6 KB of
+  PCM16) is not yet durable. Add the one buffer the tap is still filling,
+  and the **crash-loss bound is 900 ms**. That holds for any crash, including
+  jetsam or power loss, because everything else was synced. In steady state
+  (one `F_FULLFSYNC` shorter than one 100 ms buffer) at most two buffers are
+  unsynced, about 200 ms.
+- **Backpressure, never silent loss.** The ring only fills if storage stalls
+  so long that one sync outlasts about 700 ms of audio. The audio thread
+  never blocks and never grows the queue past the bound. Instead the tap
+  stops admitting buffers and records the gap, as an interruption does: the
+  take is flagged `incident` (which protects it from any retention), the HUD
+  shows `Paused — saving fell behind` with the dead-mic alarm, and admission
+  resumes once the unsynced count drops to half the bound. The bound is never
+  traded for memory.
+- **Measure first.** `F_FULLFSYNC` can cost several ms on a real device.
+  Record p95 and p99 per batch in the device soak. If p99 approaches the 800
+  ms headroom, raise the buffer to 250 ms and `MAX_UNSYNCED` to match. The
+  stated bound is always `(MAX_UNSYNCED + 1) × buffer`, and every sync still
+  covers every frame.
 - **Dead-mic alarm.** `TapeWriter.signal` (`InputSignal`) already measures
   flat input. The Swift HUD reads it through `snapshot()` and plays the same
   1.5 s alarm.
@@ -160,6 +220,9 @@ This is the unmodified core worker:
 4. Cleanup rewrites windows on up to `REWRITE_CONCURRENCY` (6) threads, each
    under its own 4 s deadline. A window that fails keeps its raw words. A
    36-minute take cleans in about 1.5 s of wall time at 500 ms per rewrite.
+   `OpenRouter::rewrite` also caps the *requests* outstanding at 6: a request
+   whose caller timed out keeps its slot until the transport returns, and a
+   window waiting for a slot spends its own deadline doing so.
 5. `raw_text` and `text` are written to `item.json` before the clipboard
    handoff.
 
@@ -171,11 +234,14 @@ iOS-specific:
   resume at the first unaccepted window (Re-Transcribe already resumes). Do
   not use background `URLSession` for STT. Its requests outlive the process
   but cannot run the core's provider fallback or guards.
-- **Transport.** Swift `URLSession` behind `IosPorts::post_json`, with the
-  core's deadline passed as `timeoutInterval`. The core's watchdog still
-  enforces the deadline and drops late replies. Every OpenRouter body is built
-  by the core, so `provider.data_collection: "deny"` cannot be forgotten in
-  Swift.
+- **Transport.** Swift `URLSession` behind `IosTransport` (JSON for
+  OpenRouter, raw WAV for Deepgram, core-built multipart for ElevenLabs; see
+  the table above), with `timeout_ms` passed as `timeoutInterval`. The core's
+  watchdog still enforces the deadline and drops late replies. A late rewrite
+  holds one of the 6 rewrite slots until `post_json` returns, so the Swift
+  side must cancel its `URLSessionTask` at `timeout_ms` rather than let it
+  run on. Every request body is built by the core, so
+  `provider.data_collection: "deny"` cannot be forgotten in Swift.
 - **Local recognition** fails closed, as on desktop. Use
   `SFSpeechRecognizer` only when `supportsOnDeviceRecognition` is true and
   with `requiresOnDeviceRecognition = true`, only with no key or no
@@ -219,6 +285,10 @@ A later keyboard extension could add a real insert tier behind the same port.
   tape, a 36-min parallel cleanup, crash repair and retention.
 - `cantrip-ffi` gets Rust tests that drive `CantripSession` with fake ports:
   - append from many queues → byte-exact tape;
+  - a fake storage stall → unsynced audio never exceeds `MAX_UNSYNCED`, and
+    the gap is flagged, never silently dropped;
+  - each provider request through `IosTransport` → JSON, raw `audio/wav` and
+    multipart bodies byte-identical to the desktop `Transport`'s;
   - an interruption gap → one continuous tape;
   - a kill mid-take → `Interrupted`.
 - On a device (the only real evidence, per CLAUDE.md):
@@ -226,7 +296,8 @@ A later keyboard extension could add a real insert tier behind the same port.
   - a phone call mid-take, then resume;
   - force-quit mid-take → relaunch → Re-Transcribe;
   - airplane mode → fail closed;
-  - measured `sync_data` p95 per buffer.
+  - measured `sync_data` (`F_FULLFSYNC`) p95 and p99 per batch, and the peak
+    unsynced count against `MAX_UNSYNCED`.
 
 ## Phasing
 
@@ -240,7 +311,7 @@ A later keyboard extension could add a real insert tier behind the same port.
 
 - Is a custom keyboard extension worth its review and memory limits, given
   that it would be the only real insert tier on iOS?
-- Is `F_FULLFSYNC` per 100 ms buffer sustainable on older devices, or should
-  the cadence be 250 ms?
+- Is group-committed `F_FULLFSYNC` with 100 ms buffers (crash loss ≤ 900 ms)
+  sustainable on older devices, or should the buffer be 250 ms (≤ 2.25 s)?
 - Should memos on iOS use the meeting pipeline (notes and summary) or stay
   long dictations?

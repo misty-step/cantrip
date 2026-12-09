@@ -8,7 +8,7 @@
 //! the main run loop, which winit drives). Not run on a Mac yet; type-checked
 //! only (see `platform::macos` docs).
 
-use crate::platform::heartbeat::KeyProbe;
+use crate::platform::heartbeat::{KeyProbe, Latch};
 use crate::platform::macos_logic as logic;
 use crate::platform::{HotkeyMode, Hotkeys};
 use cantrip_core::shortcut::{Chord, KeyEvent};
@@ -49,13 +49,14 @@ impl KeyProbe for MacProbe {
             |key| CGEventSource::key_state(CGEventSourceStateID::HIDSystemState, key),
         )
     }
-    fn latched(&self) -> bool {
-        self.latch.latched()
+    fn latch(&self) -> Latch {
+        self.latch.snapshot()
     }
-    fn reconcile_release(&self) {
-        // Re-read first, so a press landing since the last sample keeps
-        // its latch (and its release is still delivered).
-        self.latch.clear_latch(self.chord_held())
+    fn reconcile_release(&self, seen: Latch) -> bool {
+        // Re-read the key, then clear by compare-and-swap on `seen`'s press
+        // generation: a Carbon press landing at any point since `seen` was
+        // read (before or after this HID read) keeps its latch.
+        self.latch.reconcile(seen, self.chord_held())
     }
 }
 
