@@ -1,5 +1,6 @@
 //! CPU rendering of the HUD pill for native overlay surfaces (the Wayland
-//! `wlr-layer-shell` HUD), pixel-for-pixel the same drawing as the egui HUD:
+//! `wlr-layer-shell` HUD), and of any surface for `cantrip snapshot-ui`,
+//! pixel-for-pixel the same drawing as the egui windows:
 //! the real [`hud::paint_pill`] runs in an offscreen egui context with the
 //! same fonts and [`theme`] palette; its tessellated, feathered (anti-aliased)
 //! meshes are filled here into a premultiplied buffer (`wl_shm` ARGB8888).
@@ -47,10 +48,37 @@ impl PillRaster {
 
     /// Paint `hud` (with mic `level`) in palette `p` at integer `scale`.
     pub fn render(&mut self, hud: &Hud, level: f32, p: &theme::Palette, scale: u32) -> Pixels {
+        // The layer-shell surface is click-through: no `×` to offer.
+        self.paint(scale, Vec2::new(2048.0, 64.0), |ui| {
+            hud::paint_pill(ui, p, Pos2::ZERO, hud, level, hud::Close::None);
+            hud::pill_size(ui.ctx(), hud, hud::Close::None)
+        })
+    }
+
+    /// Paint any of Cantrip's surfaces (`cantrip snapshot-ui`): `draw` runs
+    /// the real UI code in a `screen`-sized offscreen pass with the theme of
+    /// `p` and returns the logical size to keep.
+    pub fn render_surface(
+        &mut self,
+        p: &theme::Palette,
+        scale: u32,
+        screen: Vec2,
+        draw: impl FnMut(&mut egui::Ui) -> Vec2,
+    ) -> Pixels {
+        theme::apply(&self.ctx, p);
+        self.paint(scale, screen, draw)
+    }
+
+    fn paint(
+        &mut self,
+        scale: u32,
+        screen: Vec2,
+        mut draw: impl FnMut(&mut egui::Ui) -> Vec2,
+    ) -> Pixels {
         let scale = scale.clamp(1, 4);
         let ppp = scale as f32;
         let mut input = RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(2048.0, 64.0))),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
             time: Some(self.start.elapsed().as_secs_f64()),
             ..Default::default()
         };
@@ -61,8 +89,7 @@ impl PillRaster {
             .native_pixels_per_point = Some(ppp);
         let mut size = Vec2::ZERO;
         let mut out = self.ctx.run_ui(input, |ui| {
-            size = hud::pill_size(ui.ctx(), hud);
-            hud::paint_pill(ui, p, Pos2::ZERO, hud, level);
+            size = draw(ui);
         });
         for (id, deltas) in &out.textures_delta.set {
             for d in deltas {
@@ -240,6 +267,26 @@ fn fill_triangle(
     }
 }
 
+/// Straight (un-premultiplied) RGBA from [`Pixels`], for PNG files.
+pub fn to_rgba(px: &Pixels) -> Vec<u8> {
+    px.argb
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|c| {
+            let (b, g, r, a) = (c[0], c[1], c[2], c[3]);
+            let un = |v: u8| {
+                if a == 0 {
+                    0
+                } else {
+                    ((u32::from(v) * 255 + u32::from(a) / 2) / u32::from(a)).min(255) as u8
+                }
+            };
+            [un(r), un(g), un(b), a]
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,5 +346,19 @@ mod tests {
                 .any(|c| c[2] != px(&one, 6, 16)[2]);
             assert!(partial, "label pixels differ from the fill");
         }
+    }
+
+    #[test]
+    fn to_rgba_unpremultiplies_bgra() {
+        let px = Pixels {
+            width: 2,
+            height: 1,
+            scale: 1,
+            argb: vec![0x10, 0x20, 0x30, 0xff, 0x00, 0x40, 0x80, 0x80],
+        };
+        assert_eq!(
+            to_rgba(&px),
+            vec![0x30, 0x20, 0x10, 0xff, 0xff, 0x80, 0x00, 0x80]
+        );
     }
 }

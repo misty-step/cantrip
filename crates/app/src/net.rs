@@ -48,7 +48,7 @@ impl UreqTransport {
 }
 
 /// The TLS provider compiled in for this OS.
-fn tls_config() -> ureq::tls::TlsConfig {
+pub(crate) fn tls_config() -> ureq::tls::TlsConfig {
     let provider = if cfg!(target_os = "macos") {
         ureq::tls::TlsProvider::NativeTls
     } else {

@@ -250,7 +250,12 @@ fn rejected_cloud_candidates_fall_back_per_chunk_and_exhaustion_can_be_retried()
         if exhaust {
             assert!(matches!(d.hud(),Hud::LoudError{take_id,..} if take_id==item.id));
             assert_eq!(d.hud().tone(), Tone::Alarm);
-            assert_eq!(d.hud().dwell_ms(), None);
+            assert_eq!(
+                d.hud().dwell_ms(),
+                Some(cantrip_core::surface::ERROR_DWELL_MS),
+                "loud but never sticky"
+            );
+            assert!(d.hud().is_dismissible());
             assert!(d.last_text().is_none());
             assert!(stage.dictation(&item.id).unwrap().chunks.is_empty());
             transport.fail.store(false, Ordering::SeqCst);

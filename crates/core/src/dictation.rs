@@ -116,20 +116,12 @@ fn ms(d: Duration) -> u64 {
 }
 
 impl Dictation {
+    /// A cold start always begins with the HUD hidden. Takes a previous run
+    /// left failed or interrupted stay staged and surface only in the
+    /// popover's recovery row (Re-Transcribe / Discard), never as an alarm
+    /// pill before the user has dictated anything.
     pub fn new(deps: DictationDeps) -> Self {
-        let hud = deps
-            .staging
-            .recoverable_dictations()
-            .first()
-            .map(|item| Hud::LoudError {
-                reason: match &item.state {
-                    DictationState::Interrupted => "Recording interrupted".into(),
-                    DictationState::Failed { reason } => reason.clone(),
-                    _ => "Dictation not delivered".into(),
-                },
-                take_id: item.id.clone(),
-            })
-            .unwrap_or(Hud::Hidden);
+        let hud = Hud::Hidden;
         Self {
             deps,
             inner: Arc::new(Mutex::new(Inner {
@@ -395,6 +387,28 @@ impl Dictation {
             g.hud = Hud::Hidden
         }
         g.hud.clone()
+    }
+    /// Hide a dismissible pill now (`×`, a click on the pill, Escape).
+    /// Nothing else changes: the take stays staged for Re-Transcribe and an
+    /// active take's pill is never hidden. `true` when a pill was hidden.
+    pub fn dismiss_hud(&self) -> bool {
+        let mut g = self.lock();
+        if !g.hud.is_dismissible() {
+            return false;
+        }
+        g.set_hud(Hud::Hidden);
+        drop(g);
+        self.notify();
+        true
+    }
+    /// Test seam: pretend the current pill has been visible `by` longer
+    /// (dwell / auto-fade checks without sleeping).
+    #[doc(hidden)]
+    pub fn age_hud(&self, by: Duration) {
+        let mut g = self.lock();
+        if let Some(earlier) = g.hud_since.checked_sub(by) {
+            g.hud_since = earlier;
+        }
     }
     pub fn level(&self) -> f32 {
         match &self.lock().phase {

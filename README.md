@@ -32,9 +32,18 @@ One shortcut, three modes, one vocabulary list, one API key.
   Retry or Discard in the menu.
 
 Speech goes to OpenRouter (`microsoft/mai-transcribe-2`, `openai/gpt-6-luna`)
-with `provider.data_collection: "deny"`. Without a key or network, Cantrip uses
-on-device recognition only where it's guaranteed. Otherwise it refuses and
-keeps the recording.
+with `provider.data_collection: "deny"`. Without a key or network, Cantrip
+transcribes on-device with NVIDIA Parakeet TDT 0.6B v3 (int8 ONNX, in-process)
+from `~/Library/Application Support/cantrip/models/parakeet-tdt-0.6b-v3-int8`
+(macOS) or `~/.local/share/cantrip/models/…` (Linux; `$CANTRIP_MODELS_DIR`
+overrides). The model is fetched once and verified by SHA-256
+(`cantrip models pull`). Audio never leaves the machine. Otherwise it
+refuses and keeps the recording.
+
+Controls of the running app: `cantrip status [--json]`, `show-popover`,
+`toggle`, `copy-last`, `retranscribe-last`, `dismiss-hud`, `hud-demo`,
+`snapshot-ui <dir>` (PNGs of Cantrip's own windows), `quit`. Local speech
+check: `cantrip transcribe <wav> [--clipboard] [--json]`.
 
 ## Build and run from source
 

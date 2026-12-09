@@ -422,10 +422,15 @@ impl Hud {
             Hud::Copied { .. } | Hud::RawCleanupSkipped | Hud::OnDevice | Hud::Notice(_) => {
                 Some(2000)
             }
-            Hud::NotTranscribed(_) | Hud::NotDelivered | Hud::MicrophoneBlocked => Some(6000),
+            // Failures fade after a long, readable dwell: the take stays
+            // staged and in the popover's recovery row, so a pill never
+            // becomes permanent screen graffiti.
+            Hud::NotTranscribed(_)
+            | Hud::NotDelivered
+            | Hud::MicrophoneBlocked
+            | Hud::LoudError { .. } => Some(ERROR_DWELL_MS),
             Hud::ProviderRetry { .. }
             | Hud::ChunkProgress { .. }
-            | Hud::LoudError { .. }
             | Hud::DeadMicAlarm { .. }
             | Hud::LiveInput { .. }
             | Hud::Hidden
@@ -436,7 +441,22 @@ impl Hud {
             Hud::Noted { outcome, .. } => outcome.dwell_ms().map(|d| d.max(2000)),
         }
     }
+
+    /// Whether the user may dismiss this pill (an `×` button, a click on the
+    /// pill, or Escape). Only terminal outcomes that ask for attention are:
+    /// every alarm or attention pill that would fade on its own anyway.
+    /// Active states (listening, transcribing, a provider retry, a meeting, a
+    /// dead-mic alarm while recording) are never dismissible, and passive
+    /// confirmations (`✓ Inserted`) stay click-through. Dismissing only hides
+    /// the pill; the take stays staged for Re-Transcribe.
+    pub fn is_dismissible(&self) -> bool {
+        matches!(self.tone(), Tone::Alarm | Tone::Attention) && self.dwell_ms().is_some()
+    }
 }
+
+/// Dwell of a failure pill (`LoudError`, `Not transcribed`, `Not delivered`,
+/// `Microphone blocked`) before it fades.
+pub const ERROR_DWELL_MS: u64 = 10_000;
 
 /// `MM:SS` (minutes keep counting past 59).
 pub fn mm_ss(secs: u64) -> String {
@@ -565,7 +585,7 @@ mod tests {
 
         let nd = HudNote::RawCleanupSkipped.with(Hud::NotDelivered);
         assert_eq!(nd.text(), "Not delivered. Use Copy last dictation");
-        assert_eq!(nd.dwell_ms(), Some(6000));
+        assert_eq!(nd.dwell_ms(), Some(ERROR_DWELL_MS));
         assert_eq!(nd.note(), Some("Raw (cleanup skipped)"));
 
         // A confirmed insert shows the note alone, as DESIGN.md draws it.
@@ -575,6 +595,51 @@ mod tests {
         );
         assert_eq!(HudNote::OnDevice.with(Hud::Inserted), Hud::OnDevice);
         assert_eq!(Hud::Inserted.note(), None);
+    }
+
+    #[test]
+    fn failure_pills_fade_and_are_dismissible_but_active_states_are_not() {
+        let loud = Hud::LoudError {
+            reason: "Speech service failed".into(),
+            take_id: "t".into(),
+        };
+        for h in [
+            loud.clone(),
+            Hud::NotTranscribed("x".into()),
+            Hud::NotDelivered,
+            Hud::MicrophoneBlocked,
+        ] {
+            assert_eq!(h.dwell_ms(), Some(10_000), "{h:?}");
+            assert!(h.is_dismissible(), "{h:?}");
+        }
+        assert!(Hud::Notice("n".into()).is_dismissible());
+        assert!(HudNote::OnDevice.with(Hud::NotDelivered).is_dismissible());
+        for h in [
+            Hud::Hidden,
+            Hud::Listening,
+            Hud::Transcribing,
+            Hud::Inserted,
+            Hud::SentUnconfirmed,
+            Hud::Meeting { elapsed_secs: 1 },
+            Hud::DeadMicAlarm { reason: "m".into() },
+            Hud::ProviderRetry {
+                reason: "r".into(),
+                next: "n".into(),
+            },
+            Hud::ChunkProgress {
+                completed: 1,
+                total: 2,
+            },
+        ] {
+            assert!(!h.is_dismissible(), "{h:?}");
+        }
+        for h in [
+            Hud::Listening,
+            Hud::Transcribing,
+            Hud::Meeting { elapsed_secs: 1 },
+        ] {
+            assert_eq!(h.dwell_ms(), None, "{h:?}");
+        }
     }
 
     #[test]

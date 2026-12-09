@@ -78,17 +78,79 @@ pub fn watch_sleep(on_sleep: Arc<dyn Fn() + Send + Sync>) -> Box<dyn SleepWatch>
     }
 }
 
-/// Requests from the tray / launcher / IPC to the UI.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Requests from the tray / launcher / IPC to the UI. Every sender also wakes
+/// the UI loop, so a request runs at once, not on the next idle poll.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UiRequest {
+    /// Open (or re-raise) the popover.
     ShowPopover,
+    /// Open the popover, or close it when it is open (tray left-click).
+    TogglePopover,
     ShowSettings,
-    ToggleDictation,
+    /// Start or stop dictation, like the popover's first control.
+    StartStopDictation,
+    CopyLastDictation,
+    /// Re-transcribe the newest recoverable take onto the clipboard.
+    RetranscribeLast,
+    /// Hide a dismissible HUD pill (the take stays staged).
+    DismissHud,
+    /// Verification hook: show a dismissible pill (`alarm`: the red failure
+    /// pill with its 10 s dwell; else a notice).
+    HudDemo {
+        alarm: bool,
+    },
+    /// Save PNGs of Cantrip's own windows (HUD, popover, Settings) to the
+    /// directory, read back from Cantrip's own frame buffers: no screen
+    /// recording permission, no other app's pixels.
+    SnapshotUi(PathBuf),
     /// Quit like the Quit control (a termination signal).
     Quit,
 }
 
-/// Status-area icon. Activation (click) sends `UiRequest::ShowPopover`.
+/// Where local speech models live: `$CANTRIP_MODELS_DIR`, else
+/// `~/Library/Application Support/cantrip/models` (macOS) or
+/// `$XDG_DATA_HOME/cantrip/models` (`~/.local/share/cantrip/models`, Linux).
+pub fn models_root() -> PathBuf {
+    if let Some(dir) = std::env::var_os("CANTRIP_MODELS_DIR").filter(|d| !d.is_empty()) {
+        return PathBuf::from(dir);
+    }
+    let home = crate::home();
+    #[cfg(target_os = "macos")]
+    {
+        home.join("Library/Application Support/cantrip/models")
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| home.join(".local/share"))
+            .join("cantrip/models")
+    }
+}
+
+/// One of Cantrip's own windows, as the OS sees it (for `cantrip status`).
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct WindowInfo {
+    pub title: String,
+    /// Screen frame in points: x, y (bottom-left origin on macOS), w, h.
+    pub frame: [f64; 4],
+    pub visible: bool,
+    pub ignores_mouse: bool,
+    pub level: i64,
+}
+
+/// Labels of the native tray menu as last built (macOS; empty elsewhere),
+/// for `cantrip status`.
+pub static TRAY_MENU: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+pub fn tray_menu_labels() -> Vec<String> {
+    TRAY_MENU.lock().map(|m| m.clone()).unwrap_or_default()
+}
+
+/// Status-area icon. Left-click toggles the popover; on macOS a right-click
+/// (or Control-click) opens the native menu (Start/Stop Dictation, Copy Last
+/// Dictation, Re-Transcribe Last, Settings…, Quit Cantrip).
 pub trait Tray: Send {
     /// Reflect recording state in the icon (red when recording).
     fn set_recording(&self, recording: bool);
@@ -109,6 +171,16 @@ pub trait UiPlatform: Send + Sync {
     /// The HUD was resized to `width`×`height` physical pixels: clip it to
     /// its pill shape where the session cannot composite transparency.
     fn shape_hud(&self, _raw: raw_window::Raw, _width: u32, _height: u32) {}
+    /// Make the HUD take clicks (`true`: a dismissible pill is showing, so
+    /// its `×` and body can be clicked) or pass them through (`false`: the
+    /// passive Listening / Transcribing / Inserted pills never steal a
+    /// click). Never activates Cantrip or takes keyboard focus.
+    fn set_hud_interactive(&self, _raw: raw_window::Raw, _interactive: bool) {}
+    /// Cantrip's own windows as the OS sees them (titles, frames, whether
+    /// they take clicks), for `cantrip status`. Never another app's.
+    fn cantrip_windows(&self) -> Vec<WindowInfo> {
+        Vec::new()
+    }
     /// Bottom-centre of the work area of the display under the pointer, in
     /// *physical* pixels of the global desktop, if known. The UI converts with
     /// its window's own scale factor.
@@ -203,6 +275,31 @@ pub fn detect(requests: Sender<UiRequest>) -> anyhow::Result<(Platform, Option<B
     #[cfg(target_os = "macos")]
     {
         macos::platform(requests)
+    }
+}
+
+/// This OS's on-device speech (Parakeet first; macOS adds Apple Speech as
+/// the fallback while Parakeet is not installed), for `cantrip transcribe`.
+pub fn local_speech() -> Arc<crate::models::LocalSpeech> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::local_speech()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Arc::new(crate::models::LocalSpeech::new(None))
+    }
+}
+
+/// This OS's clipboard, for `cantrip transcribe --clipboard`.
+pub fn clipboard() -> Arc<dyn Clipboard> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::clipboard()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Arc::new(linux::clipboard::LinuxClipboard::new())
     }
 }
 

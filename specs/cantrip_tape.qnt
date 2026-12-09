@@ -3,6 +3,10 @@
 // audio separately from the durable prefix. A write-ahead append commits atomically.
 // A persisted cursor stands for accepted text plus its unique source interval.
 // Recognition, the audio driver, physical storage faults and text alignment are abstract.
+// `ui.shown` is whether the HUD pill is on screen. `loud` records that a failure
+// was flagged; the pill that flagged it is never sticky: it fades after its
+// dwell or the user dismisses it, and a relaunch starts with no pill at all.
+// The take itself then lives on in the popover's recovery row.
 module cantrip_tape {
   type Phase = Idle | Recording | DeadMicAlarm | Transcribing | Delivered
              | LoudError | Interrupted | Cancelled | Deleted | Expired
@@ -12,7 +16,7 @@ module cantrip_tape {
 
   var receivedMs: int           // history, survives even legal disposal
   var tape: { exists: bool, ms: int, speechMs: int, stitchedMs: int, chunks: int, validPrefix: bool }
-  var ui: { phase: Phase, loud: bool, flatMs: int, provider: Provider, reply: Reply }
+  var ui: { phase: Phase, loud: bool, shown: bool, flatMs: int, provider: Provider, reply: Reply }
   var retention: { days: int, incident: bool, acknowledged: bool, delivered: bool, removal: Removal }
 
   pure val windowMs = 300000
@@ -22,7 +26,7 @@ module cantrip_tape {
   action init = all {
     receivedMs' = 0,
     tape' = { exists: false, ms: 0, speechMs: 0, stitchedMs: 0, chunks: 0, validPrefix: true },
-    ui' = { phase: Idle, loud: false, flatMs: 0, provider: DeepgramNova3, reply: NoReply },
+    ui' = { phase: Idle, loud: false, shown: false, flatMs: 0, provider: DeepgramNova3, reply: NoReply },
     retention' = { days: 0, incident: false, acknowledged: false, delivered: false, removal: Retained },
   }
 
@@ -30,7 +34,7 @@ module cantrip_tape {
   val processing = ui.phase == Transcribing
   val incident = retention.with("incident", true).with("acknowledged", false)
   val startingSTT = ui.with("phase", Transcribing).with("provider", DeepgramNova3)
-                      .with("reply", NoReply).with("loud", false)
+                      .with("reply", NoReply).with("loud", false).with("shown", true)
   val protectedTake = retention.incident or receivedMs > 30000
   val eligible = retention.days >= 30 and retention.delivered and
                  (not(protectedTake) or retention.acknowledged)
@@ -38,7 +42,7 @@ module cantrip_tape {
   action startRecording = all {
     ui.phase == Idle,
     tape' = tape.with("exists", true), // durable, owner-only WAV header
-    ui' = ui.with("phase", Recording),
+    ui' = ui.with("phase", Recording).with("shown", true),
     receivedMs' = receivedMs, retention' = retention,
   }
 
@@ -69,7 +73,7 @@ module cantrip_tape {
 
   action stopAndChunk = all {
     capturing,
-    ui' = if (tape.ms > 0) startingSTT else ui.with("phase", LoudError).with("loud", true),
+    ui' = if (tape.ms > 0) startingSTT else ui.with("phase", LoudError).with("loud", true).with("shown", true),
     retention' = if (tape.ms > 0) retention else incident,
     tape' = tape, receivedMs' = receivedMs,
   }
@@ -112,21 +116,25 @@ module cantrip_tape {
     }
   }
 
+  // The process dies mid-take. The relaunched app starts with no pill: the
+  // interrupted take is flagged (`loud`) and offered in the recovery row only.
   action crashMidTake = all {
     capturing or processing,
-    ui' = ui.with("phase", Interrupted).with("loud", true).with("reply", NoReply),
+    ui' = ui.with("phase", Interrupted).with("loud", true).with("shown", false).with("reply", NoReply),
     retention' = incident, tape' = tape, receivedMs' = receivedMs,
   }
   action cancelTake = all {
     capturing or processing,
-    ui' = ui.with("phase", Cancelled).with("loud", false).with("reply", NoReply),
+    ui' = ui.with("phase", Cancelled).with("loud", false).with("shown", false).with("reply", NoReply),
     retention' = incident, tape' = tape, receivedMs' = receivedMs,
   }
   action recoverFromDisk = all {
     ui.phase == Interrupted, tape.exists,
-    ui' = if (tape.ms > 0) startingSTT else ui.with("phase", LoudError),
+    ui' = if (tape.ms > 0) startingSTT else ui.with("phase", LoudError).with("shown", true),
     tape' = tape, receivedMs' = receivedMs, retention' = retention,
   }
+  // Re-Transcribe is offered by the recovery row (and the tray menu), so it
+  // never needs the pill to be visible.
   action retranscribeTake = all {
     Set(Delivered, LoudError, Interrupted, Cancelled, DeadMicAlarm).contains(ui.phase),
     tape.exists, tape.ms > 0,
@@ -151,13 +159,36 @@ module cantrip_tape {
                     .with("stitchedMs", 0).with("chunks", 0)
   action explicitUserDelete = all {
     tape.exists, not(capturing), not(processing),
-    tape' = removed, ui' = ui.with("phase", Deleted).with("loud", false),
+    tape' = removed, ui' = ui.with("phase", Deleted).with("loud", false).with("shown", false),
     receivedMs' = receivedMs, retention' = retention.with("removal", UserDeletion),
   }
   action expireRetention = all {
     ui.phase == Delivered, eligible,
     tape' = removed, ui' = ui.with("phase", Expired),
     receivedMs' = receivedMs, retention' = retention.with("removal", RollingExpiry),
+  }
+
+  // A pill on a settled take is never permanent: it fades after its dwell
+  // (10 s for a failure) or the user dismisses it (×, click, Escape). An
+  // active take's pill (recording, transcribing) is neither. Hiding the
+  // pill changes nothing else.
+  val settled = not(capturing) and not(processing)
+  action fadePill = all {
+    ui.shown, settled,
+    ui' = ui.with("shown", false),
+    tape' = tape, receivedMs' = receivedMs, retention' = retention,
+  }
+  action dismissPill = all {
+    ui.shown, settled, ui.loud or ui.phase == Delivered,
+    ui' = ui.with("shown", false),
+    tape' = tape, receivedMs' = receivedMs, retention' = retention,
+  }
+  // Quit and launch again with no take in flight: the new process shows no
+  // pill, whatever the last take's outcome was.
+  action relaunch = all {
+    settled,
+    ui' = ui.with("shown", false),
+    tape' = tape, receivedMs' = receivedMs, retention' = retention,
   }
 
   action step = any {
@@ -180,6 +211,7 @@ module cantrip_tape {
     { nondet days = Set(1, 29, 30).oneOf()
       age(days) },
     acknowledgeTake, explicitUserDelete, expireRetention,
+    fadePill, dismissPill, relaunch,
     // Quiescence after disposal and waiting for input/provider response.
     all { ui' = ui, tape' = tape, receivedMs' = receivedMs, retention' = retention },
   }
@@ -199,8 +231,13 @@ module cantrip_tape {
     ui.phase == Delivered implies
       (ui.reply == Accepted and tape.ms > 0 and tape.stitchedMs == receivedMs and tape.chunks > 0),
   }
+  // An active take always has its pill; a crashed take never raises one on
+  // launch (it is offered in the recovery row instead).
+  val inv_active_pill_visible = (capturing or processing) implies ui.shown
+  val inv_interrupted_never_alarms_on_launch = ui.phase == Interrupted implies not(ui.shown)
   val inv_safety = inv_no_audio_loss and inv_loud_failure_preserves_tape and
-                   inv_dead_mic_fires_at_1500ms and inv_mangle_never_silently_delivered
+                   inv_dead_mic_fires_at_1500ms and inv_mangle_never_silently_delivered and
+                   inv_active_pill_visible and inv_interrupted_never_alarms_on_launch
 
   run crashRecoveryTest = init.then(startRecording).then(appendAudioChunk(2000, true))
     .then(crashMidTake).expect(ui.phase == Interrupted and inv_safety)
@@ -249,4 +286,20 @@ module cantrip_tape {
 
   run userDeleteTest = init.then(startRecording).then(appendAudioChunk(1, true))
     .then(cancelTake).then(explicitUserDelete).expect(ui.phase == Deleted and not(tape.exists) and inv_safety)
+
+  run quietColdBootTest = init.then(startRecording).then(appendAudioChunk(2000, true))
+    .then(crashMidTake)
+    .expect(ui.phase == Interrupted and not(ui.shown) and ui.loud and tape.ms == 2000 and inv_safety)
+    .then(retranscribeTake).expect(processing and ui.shown)
+    .then(transcribeSuccess(2000, 4, false)).expect(ui.phase == Delivered and inv_safety)
+
+  run failurePillFadesOrDismissesKeepingTapeTest = init.then(startRecording)
+    .then(appendAudioChunk(2000, true)).then(stopAndChunk)
+    .then(3.reps(_ => transcribeMangledOrFailed(2000, 0, false, true)))
+    .expect(ui.phase == LoudError and ui.shown)
+    .then(fadePill).expect(ui.phase == LoudError and not(ui.shown) and tape.ms == 2000 and inv_safety)
+    .then(relaunch).expect(not(ui.shown) and tape.exists)
+    .then(retranscribeTake).then(3.reps(_ => transcribeMangledOrFailed(2000, 0, false, true)))
+    .then(dismissPill).expect(ui.phase == LoudError and not(ui.shown) and tape.ms == 2000 and inv_safety)
+    .then(retranscribeTake).then(transcribeSuccess(2000, 4, false)).expect(ui.phase == Delivered)
 }

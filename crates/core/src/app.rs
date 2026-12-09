@@ -58,6 +58,14 @@ pub enum Command {
     SetMode(Mode),
     SetPostProcessing(bool),
     CopyLastDictation,
+    /// Re-transcribe the newest failed / interrupted / undelivered take (else
+    /// the newest finished take) onto the clipboard (tray menu).
+    RetranscribeLast,
+    /// Hide a dismissible HUD pill (`×`, click, Escape). The take stays.
+    DismissHud,
+    /// Verification hook (`cantrip hud-demo`): show `hud` as a transient
+    /// notice with its own dwell. Never reachable from the control surface.
+    PreviewHud(Hud),
     OpenSettings,
     Quit,
     /// Recovery row action on the item `item_id`. `Discard` arrives only after
@@ -81,6 +89,10 @@ pub enum Command {
 pub trait Control: Send + Sync {
     fn snapshot(&self) -> UiSnapshot;
     fn send(&self, cmd: Command);
+    /// Hide a dismissible HUD pill now, keeping its take staged.
+    fn dismiss_hud(&self) {
+        self.send(Command::DismissHud)
+    }
 }
 
 // ───────────────────────────── the running app ─────────────────────────────
@@ -198,10 +210,13 @@ impl AppCore {
     pub fn on_key(&self, ev: KeyEvent) {
         // Escape cancels the active take in any phase (recording or
         // transcribing) and discards it.
+        // With no take, Escape dismisses a dismissible pill (never a take).
         if ev == KeyEvent::Escape {
             if self.dictation.busy() {
                 self.tracker.lock().unwrap().sync_active(false);
                 self.dictation.cancel();
+            } else {
+                self.dismiss_hud();
             }
             return;
         }
@@ -550,6 +565,9 @@ impl Control for AppCore {
                     self.notice(Hud::NotDelivered);
                 }
             }
+            Command::RetranscribeLast => self.retranscribe_last(),
+            Command::DismissHud => self.dismiss_hud(),
+            Command::PreviewHud(hud) => self.notice(hud),
             Command::OpenSettings => {}
             Command::Quit => {
                 if self.meetings.active() {
@@ -615,6 +633,49 @@ impl Control for AppCore {
 }
 
 impl AppCore {
+    /// Hide a dismissible pill: the dictation's own (a failure, an outcome)
+    /// and any transient notice. Active pills (recording, transcribing, a
+    /// meeting) are never hidden, and no take is touched.
+    pub fn dismiss_hud(&self) {
+        let dismissed_notice = {
+            let mut x = self.extras();
+            let dismissible = x.notice.as_ref().is_some_and(|(h, _)| h.is_dismissible());
+            if dismissible {
+                x.notice = None;
+            }
+            dismissible
+        };
+        if !self.dictation.dismiss_hud() && dismissed_notice {
+            (self.notify)();
+        }
+    }
+
+    /// The take "Re-Transcribe Last" acts on: the newest recoverable one
+    /// (failed, interrupted, not delivered), else the newest finished take.
+    pub fn last_retranscribable(&self) -> Option<String> {
+        if let Some(item) = self.staging.recoverable_dictations().into_iter().next() {
+            return Some(item.id);
+        }
+        self.staging
+            .list_takes()
+            .into_iter()
+            .find(|d| {
+                !matches!(
+                    d.state,
+                    crate::staging::DictationState::Recording
+                        | crate::staging::DictationState::Processing
+                )
+            })
+            .map(|d| d.id)
+    }
+
+    fn retranscribe_last(&self) {
+        match self.last_retranscribable() {
+            Some(id) => self.dictation.retry(&id, self.take_config()),
+            None => self.notice(Hud::Notice("Nothing to re-transcribe".into())),
+        }
+    }
+
     fn recover(&self, id: &str, action: RecoveryAction) {
         let is_meeting = self.meetings.recoverable().iter().any(|m| m.id == id);
         match (is_meeting, action) {

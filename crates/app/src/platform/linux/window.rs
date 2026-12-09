@@ -95,6 +95,31 @@ impl WindowPatcher {
         x.flush();
     }
 
+    /// Click-through (empty XShape input region) or clickable (input shape
+    /// reset to the whole window). Focus never moves either way: the HUD is
+    /// override-redirect with `WM_HINTS.input = False`.
+    pub fn set_hud_interactive(&self, raw: Raw, interactive: bool) {
+        let (Some(x), Some(win)) = (self.x.as_ref(), Self::window(raw)) else {
+            return;
+        };
+        if interactive {
+            let _ = x
+                .conn
+                .shape_mask(shape::SO::SET, shape::SK::INPUT, win, 0, 0, x11rb::NONE);
+        } else {
+            let _ = x.conn.shape_rectangles(
+                shape::SO::SET,
+                shape::SK::INPUT,
+                ClipOrdering::UNSORTED,
+                win,
+                0,
+                0,
+                &[],
+            );
+        }
+        x.flush();
+    }
+
     /// Map (and raise) or unmap the HUD. Mapping an override-redirect window
     /// never changes keyboard focus.
     pub fn show_hud(&self, raw: Raw, visible: bool) {
