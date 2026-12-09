@@ -579,7 +579,7 @@ name = "cantrip"
 version = "2.0.0-dev"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "block2 0.6.2",
  "cantrip-core",
  "dbus",
@@ -623,7 +623,7 @@ dependencies = [
 name = "cantrip-core"
 version = "2.0.0-dev"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "libc",
  "serde",
  "serde_json",

@@ -11,7 +11,7 @@ name = "cantrip"
 path = "src/main.rs"
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 # On-device speech (owned by models.rs): Parakeet TDT over ONNX Runtime,
 # statically linked from ort's prebuilt binaries (no cmake, no dylibs).
 transcribe-rs = { version = "0.3", features = ["onnx"] }
