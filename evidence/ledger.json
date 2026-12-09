@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "repo": "misty-step/cantrip",
+  "entries": [
+    {
+      "requirementId": "DESIGN.md#floating-hud/non-sticky-failure-pill",
+      "claim": "Failure pill fades on its own after 10 s (up at 9 s, gone at 11 s), real X11 session",
+      "verifiedSha": "11b8add4c359b25e82f4fa9ec42bc11157b5758a",
+      "verifiedAt": "2026-12-09T17:31:58Z",
+      "criticVerdict": "PENDING",
+      "sourceIntent": {
+        "file": "DESIGN.md",
+        "commitRange": "83c47fad..3c5a41a1"
+      },
+      "status": "verified-real-path",
+      "localPath": "~/chief-evidence/media/02-hud-escape-x-body-fade-relaunch.mp4",
+      "mediaType": "video/mp4",
+      "artifactUrl": null
+    },
+    {
+      "requirementId": "DESIGN.md#floating-hud/dismiss-x-click-escape",
+      "claim": "×, a click on the pill, and Escape (other app focused) each dismiss a failure pill at once; take stays in recovery; fixed in 8b50ac7 (Escape was not grabbed outside a take)",
+      "verifiedSha": "11b8add4c359b25e82f4fa9ec42bc11157b5758a",
+      "verifiedAt": "2026-12-09T17:31:58Z",
+      "criticVerdict": "PENDING",
+      "sourceIntent": {
+        "file": "DESIGN.md",
+        "commitRange": "83c47fad..3c5a41a1"
+      },
+      "status": "verified-real-path",
+      "localPath": "~/chief-evidence/media/03-real-failure-pill-escape-and-x.mp4",
+      "mediaType": "video/mp4",
+      "artifactUrl": null
+    },
+    {
+      "requirementId": "DESIGN.md#floating-hud/click-through-unless-dismissible",
+      "claim": "HUD X input shape empty when hidden/after dismissal, full pill rect only while a dismissible pill shows; focus never moves to the HUD",
+      "verifiedSha": "11b8add4c359b25e82f4fa9ec42bc11157b5758a",
+      "verifiedAt": "2026-12-09T17:31:58Z",
+      "criticVerdict": "PENDING",
+      "sourceIntent": {
+        "file": "DESIGN.md",
+        "commitRange": "83c47fad..3c5a41a1"
+      },
+      "status": "verified-real-path",
+      "localPath": "~/chief-evidence/media/19-focus-kept-after-x-click-1440.png",
+      "mediaType": "image/png",
+      "artifactUrl": null
+    },
+    {
+      "requirementId": "DESIGN.md#floating-hud/never-at-launch",
+      "claim": "Relaunch with 2 failed takes: HUD Hidden, recovery row offers Re-Transcribe",
+      "verifiedSha": "11b8add4c359b25e82f4fa9ec42bc11157b5758a",
+      "verifiedAt": "2026-12-09T17:31:58Z",
+      "criticVerdict": "PENDING",
+      "sourceIntent": {
+        "file": "DESIGN.md",
+        "commitRange": "83c47fad..3c5a41a1"
+      },
+      "status": "verified-real-path",
+      "localPath": "~/chief-evidence/media/15-relaunch-quiet-recovery-row-1440.png",
+      "mediaType": "image/png",
+      "artifactUrl": null
+    },
+    {
+      "requirementId": "DESIGN.md#local-recognition/parakeet-no-key",
+      "claim": "No key: Parakeet TDT 0.6B v3 int8 downloaded in background at launch, SHA-256 verified, installed; e2e dictation delivered verbatim with HUD On-device",
+      "verifiedSha": "11b8add4c359b25e82f4fa9ec42bc11157b5758a",
+      "verifiedAt": "2026-12-09T17:31:58Z",
+      "criticVerdict": "PENDING",
+      "sourceIntent": {
+        "file": "DESIGN.md",
+        "commitRange": "83c47fad..3c5a41a1"
+      },
+      "status": "verified-real-path",
+      "localPath": "~/chief-evidence/media/10-no-key-parakeet-dictation-delivered-1440.png",
+      "mediaType": "image/png",
+      "artifactUrl": null
+    },
+    {
+      "requirementId": "DESIGN.md#control-surface/macos-tray-menu",
+      "claim": "macOS right-click/Control-click NSMenu: type-checked only (clippy aarch64-apple-darwin) and macos_logic unit tests; NOT runtime-verified (no Mac in sandbox)",
+      "verifiedSha": "11b8add4c359b25e82f4fa9ec42bc11157b5758a",
+      "verifiedAt": "2026-12-09T17:31:58Z",
+      "criticVerdict": "PENDING",
+      "sourceIntent": {
+        "file": "DESIGN.md",
+        "commitRange": "83c47fad..3c5a41a1"
+      },
+      "status": "type-checked-only",
+      "localPath": "~/chief-evidence/builder.md",
+      "mediaType": "text/markdown",
+      "artifactUrl": null
+    },
+    {
+      "requirementId": "observability/site-wrangler",
+      "claim": "observability.enabled restored in site/wrangler.jsonc; wrangler dev serves /health.json 200 {status:ok, environment, release}",
+      "verifiedSha": "11b8add4c359b25e82f4fa9ec42bc11157b5758a",
+      "verifiedAt": "2026-12-09T17:31:58Z",
+      "criticVerdict": "PENDING",
+      "sourceIntent": {
+        "file": "DESIGN.md",
+        "commitRange": "83c47fad..3c5a41a1"
+      },
+      "status": "verified-real-path",
+      "localPath": "~/chief-evidence/builder.md",
+      "mediaType": "text/markdown",
+      "artifactUrl": null
+    }
+  ]
+}
