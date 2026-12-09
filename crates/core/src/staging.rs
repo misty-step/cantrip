@@ -60,7 +60,38 @@ pub fn unique_suffix() -> String {
     )
 }
 
-pub const RETENTION_DAYS: u64 = 30;
+/// The shortest retention window a user can opt into: a clean delivery is
+/// never pruned younger than this, whatever `retention_days` says.
+pub const MIN_RETENTION_DAYS: u64 = 30;
+
+/// How long clean short deliveries are kept. The default keeps every take —
+/// tape, raw text and cleaned text — until the user deletes it or opts into
+/// pruning (`retention_days` in `settings.json`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Retention {
+    /// Never expire anything (the default).
+    #[default]
+    KeepAll,
+    /// Expire clean deliveries of at most 30 s once this many days old
+    /// (raised to [`MIN_RETENTION_DAYS`]).
+    Days(u64),
+}
+
+impl Retention {
+    /// From the persisted `retention_days` setting: `None` keeps everything.
+    pub fn from_days(days: Option<u64>) -> Self {
+        days.map_or(Retention::KeepAll, Retention::Days)
+    }
+
+    /// Minimum age in seconds before a clean delivery may expire; `None`
+    /// never expires.
+    fn window_secs(self) -> Option<u64> {
+        match self {
+            Retention::KeepAll => None,
+            Retention::Days(d) => Some(d.max(MIN_RETENTION_DAYS).saturating_mul(86400)),
+        }
+    }
+}
 
 fn validate_id(id: &str) -> io::Result<()> {
     if id.is_empty()
@@ -204,16 +235,17 @@ impl Staging {
                 staging.set_dictation_state(&item.id, state)?;
             }
         }
-        staging.sweep_now()?;
         Ok(staging)
     }
 
-    pub fn sweep_now(&self) -> io::Result<()> {
+    /// Apply `policy` now. Opening staging never prunes: only the app, which
+    /// knows the user's retention setting, sweeps.
+    pub fn sweep_now(&self, policy: Retention) -> io::Result<()> {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        self.sweep_retention(now)
+        self.sweep_retention(now, policy)
     }
 
     /// Default per-user root: `$XDG_DATA_HOME/cantrip/v2` (Linux),
@@ -383,9 +415,14 @@ impl Staging {
         }
     }
 
-    pub fn sweep_retention(&self, now: u64) -> io::Result<()> {
+    /// Expire clean (delivered, no incident) takes of at most 30 s older
+    /// than the `policy` window. [`Retention::KeepAll`] deletes nothing.
+    pub fn sweep_retention(&self, now: u64, policy: Retention) -> io::Result<()> {
+        let Some(window) = policy.window_secs() else {
+            return Ok(());
+        };
         for entry in self.list_takes() {
-            if now.saturating_sub(entry.started_unix) < RETENTION_DAYS * 86400 {
+            if now.saturating_sub(entry.started_unix) < window {
                 continue;
             }
             let Ok(_lease) = self.lock_take(&entry.id) else {

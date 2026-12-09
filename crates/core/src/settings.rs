@@ -1,6 +1,7 @@
 //! The persisted user choices: the six Settings-pane values (the OpenRouter key
 //! lives only in the OS secret store, never here) plus the popover's Mode and
-//! Post-Processing switch. Nothing else is configurable.
+//! Post-Processing switch. The one file-only value, `retention_days`, has no
+//! control: by default every take is kept until the user deletes it.
 
 use crate::shortcut::Chord;
 use crate::speech::Mode;
@@ -26,6 +27,11 @@ pub struct Settings {
     pub mode: Mode,
     /// Popover (4).
     pub post_processing: bool,
+    /// `settings.json` only, no control. `None` (default) keeps every take —
+    /// tape, raw and cleaned text — forever; `Some(days)` opts into expiring
+    /// clean deliveries of at most 30 s after `days` (at least 30).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retention_days: Option<u64>,
 }
 
 impl Default for Settings {
@@ -38,6 +44,7 @@ impl Default for Settings {
             open_at_login: false,
             mode: Mode::Clean,
             post_processing: true,
+            retention_days: None,
         }
     }
 }
@@ -111,6 +118,26 @@ mod tests {
         assert_eq!(s.mode, Mode::Clean);
         assert!(s.post_processing);
         assert!(s.microphone.is_none());
+        assert_eq!(s.retention_days, None, "keep every take by default");
+    }
+
+    /// Existing settings files have no `retention_days`: they load as
+    /// keep-all, and an explicit opt-in round-trips.
+    #[test]
+    fn retention_defaults_to_keep_all_and_opt_in_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, br#"{"post_processing":true}"#).unwrap();
+        assert_eq!(Settings::load(&path).unwrap().retention_days, None);
+        Settings::default().save(&path).unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(!saved.contains("retention_days"), "nothing to opt out of");
+        let s = Settings {
+            retention_days: Some(45),
+            ..Default::default()
+        };
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path).unwrap().retention_days, Some(45));
     }
 
     #[test]

@@ -553,7 +553,7 @@ mod tests {
         #[test]
         fn after_restart_copy_last_and_take_copy_repaste_from_disk() {
             let dir = tempfile::tempdir().unwrap();
-            // Recent, so the 30-day retention sweep on open keeps them.
+            // Recent; opening staging never prunes anyway (keep-all default).
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()

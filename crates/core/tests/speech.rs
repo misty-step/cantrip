@@ -3,6 +3,8 @@ mod support;
 
 use cantrip_core::ports::TransportError;
 use cantrip_core::speech::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use support::*;
 
@@ -179,6 +181,88 @@ fn rewrite_gives_up_at_the_real_four_second_deadline() {
     assert_eq!(r, Err(RewriteSkip::Timeout));
     assert!(took >= Duration::from_millis(3990), "{took:?}");
     assert!(took < Duration::from_millis(4600), "{took:?}");
+}
+
+/// A transport that ignores its timeout and answers after `delay`,
+/// counting the calls in flight inside it.
+struct SlowTransport {
+    delay: Duration,
+    live: AtomicUsize,
+    peak: AtomicUsize,
+    calls: AtomicUsize,
+    timeouts: Mutex<Vec<Option<Duration>>>,
+}
+
+impl cantrip_core::ports::Transport for SlowTransport {
+    fn post_json(
+        &self,
+        _url: &str,
+        _key: &str,
+        _body: &serde_json::Value,
+        timeout: Option<Duration>,
+    ) -> Result<cantrip_core::ports::HttpReply, TransportError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.timeouts.lock().unwrap().push(timeout);
+        let n = self.live.fetch_add(1, Ordering::SeqCst) + 1;
+        self.peak.fetch_max(n, Ordering::SeqCst);
+        std::thread::sleep(self.delay);
+        self.live.fetch_sub(1, Ordering::SeqCst);
+        ok(&chat_json("late", "stop"))
+    }
+}
+
+/// Thirteen callers at once against requests that outlive their deadline
+/// (600 ms vs 400 ms, the 4.5 s / 4 s case scaled down). Six get transport
+/// slots; the other seven wait for one, find none before their own deadline
+/// (the six late requests still hold theirs) and give up without ever
+/// calling the transport. Every caller times out, at most six requests are
+/// ever outstanding, and each one is given only the time its caller has left.
+#[test]
+fn timed_out_rewrites_keep_their_transport_slot_until_the_request_returns() {
+    use cantrip_core::chunker::REWRITE_CONCURRENCY;
+    let slow = Arc::new(SlowTransport {
+        delay: Duration::from_millis(600),
+        live: AtomicUsize::new(0),
+        peak: AtomicUsize::new(0),
+        calls: AtomicUsize::new(0),
+        timeouts: Mutex::new(Vec::new()),
+    });
+    let or = OpenRouter::with_base(slow.clone(), "http://stub");
+    let deadline = Duration::from_millis(400);
+    let started = Instant::now();
+    let results: Vec<_> = std::thread::scope(|s| {
+        let callers: Vec<_> = (0..13)
+            .map(|_| s.spawn(|| or.rewrite("k", Mode::Clean, "x", &[], deadline)))
+            .collect();
+        callers.into_iter().map(|c| c.join().unwrap()).collect()
+    });
+    let took = started.elapsed();
+    assert!(results.iter().all(|r| *r == Err(RewriteSkip::Timeout)));
+    assert!(
+        took < Duration::from_millis(600),
+        "every caller kept its deadline: {took:?}"
+    );
+    assert_eq!(slow.calls.load(Ordering::SeqCst), REWRITE_CONCURRENCY);
+    // The six late requests are still running past their callers' deadline.
+    assert_eq!(slow.live.load(Ordering::SeqCst), REWRITE_CONCURRENCY);
+    // A new caller now waits for a slot instead of starting a seventh request.
+    let r = or.rewrite("k", Mode::Clean, "x", &[], Duration::from_secs(2));
+    assert_eq!(r, Ok("late".into()), "served once a late request returned");
+    assert!(
+        started.elapsed() >= Duration::from_millis(1_200),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(slow.peak.load(Ordering::SeqCst), REWRITE_CONCURRENCY);
+    assert_eq!(slow.calls.load(Ordering::SeqCst), REWRITE_CONCURRENCY + 1);
+    for t in slow.timeouts.lock().unwrap().iter() {
+        let t = t.expect("the transport is always given a timeout");
+        assert!(t <= Duration::from_secs(2), "the caller's time left: {t:?}");
+    }
+    assert!(
+        slow.timeouts.lock().unwrap()[REWRITE_CONCURRENCY].unwrap() <= Duration::from_millis(1_900),
+        "the slot wait came out of the request's own deadline"
+    );
 }
 
 #[test]

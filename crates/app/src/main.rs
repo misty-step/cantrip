@@ -21,7 +21,7 @@ use cantrip_core::app::{default_settings_path, AppCore, AppDeps};
 use cantrip_core::dictation::DictationDeps;
 use cantrip_core::meeting::MeetingDeps;
 use cantrip_core::speech::OpenRouter;
-use cantrip_core::staging::Staging;
+use cantrip_core::staging::{Retention, Staging};
 use platform::{Hotkeys, UiRequest};
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -89,7 +89,9 @@ fn run_app(request: Option<UiRequest>) -> anyhow::Result<()> {
 
     let staging = Staging::open_default()?;
     let retention = staging.clone();
-    let mut last_sweep = std::time::Instant::now();
+    // Retention follows the user's setting (default: keep every take), so
+    // the first sweep runs on the first tick, once settings are loaded.
+    let mut last_sweep: Option<std::time::Instant> = None;
     let openrouter = OpenRouter::new(platform.transport.clone());
     let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(ui::wake);
     let core = Arc::new(AppCore::new(AppDeps {
@@ -181,11 +183,12 @@ fn run_app(request: Option<UiRequest>) -> anyhow::Result<()> {
     let mut recording = false;
     let mut meeting = false;
     let tick = Box::new(move || {
-        if last_sweep.elapsed() >= std::time::Duration::from_secs(86400) {
-            last_sweep = std::time::Instant::now();
+        if last_sweep.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(86400)) {
+            last_sweep = Some(std::time::Instant::now());
             let staging = retention.clone();
+            let policy = Retention::from_days(tick_core.settings().retention_days);
             std::thread::spawn(move || {
-                if let Err(e) = staging.sweep_now() {
+                if let Err(e) = staging.sweep_now(policy) {
                     eprintln!("[cantrip] retention sweep failed ({})", e.kind())
                 }
             });

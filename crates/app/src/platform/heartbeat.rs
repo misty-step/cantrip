@@ -25,18 +25,34 @@ use std::time::{Duration, Instant};
 /// Sampling period while the chord is believed held.
 pub const PERIOD: Duration = Duration::from_millis(50);
 
+/// A snapshot of the backend's own down latch. `generation` moves at every
+/// press the backend delivers, so a snapshot names one press: a clear made
+/// for it can never erase a newer press that landed after it was taken.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Latch {
+    /// The backend delivered the chord's press and not yet its release.
+    pub latched: bool,
+    /// Presses the backend has delivered (monotonic).
+    pub generation: u64,
+}
+
 /// Physical state of the registered chord key, read by the heartbeat thread.
 pub trait KeyProbe: Send + Sync {
     /// `Some(true)` while the chord's key is physically down, `Some(false)`
     /// while it is up, `None` when this session cannot tell right now.
     fn chord_held(&self) -> Option<bool>;
-    /// The backend itself believes the chord is still down (it would swallow
-    /// the next press as a repeat).
-    fn latched(&self) -> bool {
-        false
+    /// The backend's down latch (it would swallow the next press as a
+    /// repeat while latched). Read *before* [`KeyProbe::chord_held`].
+    fn latch(&self) -> Latch {
+        Latch::default()
     }
-    /// A lost key-up was reconciled: forget the backend's down latch.
-    fn reconcile_release(&self) {}
+    /// A lost key-up was reconciled for the press `seen` names: forget the
+    /// backend's down latch, but only if no press was delivered since `seen`
+    /// was read (compare-and-swap on the generation). `false` means a newer
+    /// press owns the latch now and it was kept.
+    fn reconcile_release(&self, _seen: Latch) -> bool {
+        true
+    }
 }
 
 /// The sampling decision, separate from threads and clocks so it is tested
@@ -52,34 +68,47 @@ pub struct Reconciler {
     /// must never be ended by it, so without a backend latch "up" is trusted
     /// only after "down" was seen since the hold began.
     trusted: bool,
+    /// The backend latch generation the current "up" streak belongs to: a
+    /// press delivered mid-streak restarts it.
+    latch_generation: u64,
 }
 
 impl Reconciler {
     /// One sample. `generation`: the tracker's hold generation; a new one
     /// starts from nothing, never inheriting the last hold's trust or grace.
-    /// `believed_down`: the tracker or the backend thinks the chord is held. `latched`: the backend itself saw this chord's key go
-    /// down and has not seen it come up, so an "up" reading is trusted at
-    /// once — a tap shorter than one period whose key-up was lost is never
-    /// sampled "down" and would otherwise stay latched. `held`: the probe's
+    /// `believed_down`: the tracker or the backend thinks the chord is held.
+    /// `latch`: the backend's latch, read before `held`. When latched, the
+    /// backend itself saw this chord's key go down and has not seen it come
+    /// up, so an "up" reading is trusted at once — a tap shorter than one
+    /// period whose key-up was lost is never sampled "down" and would
+    /// otherwise stay latched. `held`: the probe's
     /// physical reading; a probe that cannot see the key (macOS without the
     /// Input Monitoring grant) reports `None` and never ends a hold.
     pub fn sample(
         &mut self,
         generation: u64,
         believed_down: bool,
-        latched: bool,
+        latch: Latch,
         held: Option<bool>,
         now: Instant,
     ) -> Option<KeyEvent> {
         if !believed_down || generation != self.generation {
             *self = Reconciler {
                 generation,
+                latch_generation: latch.generation,
                 ..Reconciler::default()
             };
         }
         if !believed_down {
             return None;
         }
+        if latch.generation != self.latch_generation {
+            // A press was delivered since the streak began: its up samples
+            // only count from here.
+            self.latch_generation = latch.generation;
+            self.up_since = None;
+        }
+        let latched = latch.latched;
         match held {
             Some(true) => {
                 self.trusted = true;
@@ -117,18 +146,26 @@ impl Reconciler {
     /// While an IPC-owned hold is held, nothing is read or trusted — not
     /// even a backend latch a cancelled physical hold left set when its
     /// key-up was lost — so no synthetic release can end it.
+    ///
+    /// The latch is read before the key, and the clear is a compare-and-swap
+    /// on that reading's generation: a press delivered between the key read
+    /// and the clear keeps its latch, no release is sent, and the streak
+    /// starts again for the new press. A release is sent only together with
+    /// a clear the probe accepted; when it refuses (a newer press, the key
+    /// down again, or a blind re-read) the hold simply continues.
     pub fn poll(&mut self, hold: Hold, probe: &dyn KeyProbe, now: Instant) -> Option<KeyEvent> {
         if hold.held && hold.owner == HoldOwner::Ipc {
-            return self.sample(hold.generation, false, false, None, now);
+            return self.sample(hold.generation, false, Latch::default(), None, now);
         }
-        let latched = probe.latched();
-        let down = hold.held || latched;
+        let latch = probe.latch();
+        let down = hold.held || latch.latched;
         let held = if down { probe.chord_held() } else { None };
-        let ev = self.sample(hold.generation, down, latched, held, now);
-        if ev.is_some() {
-            probe.reconcile_release();
+        let ev = self.sample(hold.generation, down, latch, held, now)?;
+        if probe.reconcile_release(latch) {
+            Some(ev)
+        } else {
+            None
         }
-        ev
     }
 }
 
@@ -163,6 +200,15 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{mpsc, Mutex};
 
+    const UNLATCHED: Latch = Latch {
+        latched: false,
+        generation: 0,
+    };
+    const LATCHED: Latch = Latch {
+        latched: true,
+        generation: 0,
+    };
+
     fn ms(t0: Instant, n: u64) -> Instant {
         t0 + Duration::from_millis(n)
     }
@@ -171,14 +217,14 @@ mod tests {
     fn two_up_samples_end_a_hold_at_the_first() {
         let t0 = Instant::now();
         let mut r = Reconciler::default();
-        assert_eq!(r.sample(0, true, false, Some(true), ms(t0, 50)), None);
+        assert_eq!(r.sample(0, true, UNLATCHED, Some(true), ms(t0, 50)), None);
         assert_eq!(
-            r.sample(0, true, false, Some(false), ms(t0, 400)),
+            r.sample(0, true, UNLATCHED, Some(false), ms(t0, 400)),
             None,
             "grace"
         );
         assert_eq!(
-            r.sample(0, true, false, Some(false), ms(t0, 450)),
+            r.sample(0, true, UNLATCHED, Some(false), ms(t0, 450)),
             Some(KeyEvent::Heartbeat {
                 held: false,
                 at: ms(t0, 400),
@@ -191,13 +237,13 @@ mod tests {
     fn a_key_down_again_or_a_delivered_release_cancels_the_grace() {
         let t0 = Instant::now();
         let mut r = Reconciler::default();
-        r.sample(0, true, false, Some(true), ms(t0, 50));
-        r.sample(0, true, false, Some(false), ms(t0, 100));
-        assert_eq!(r.sample(0, true, false, Some(true), ms(t0, 150)), None);
-        assert_eq!(r.sample(0, true, false, Some(false), ms(t0, 200)), None);
+        r.sample(0, true, UNLATCHED, Some(true), ms(t0, 50));
+        r.sample(0, true, UNLATCHED, Some(false), ms(t0, 100));
+        assert_eq!(r.sample(0, true, UNLATCHED, Some(true), ms(t0, 150)), None);
+        assert_eq!(r.sample(0, true, UNLATCHED, Some(false), ms(t0, 200)), None);
         // The real key-up arrived: the tracker no longer believes down.
-        assert_eq!(r.sample(0, false, false, None, ms(t0, 250)), None);
-        assert_eq!(r.sample(0, true, false, Some(false), ms(t0, 300)), None);
+        assert_eq!(r.sample(0, false, UNLATCHED, None, ms(t0, 250)), None);
+        assert_eq!(r.sample(0, true, UNLATCHED, Some(false), ms(t0, 300)), None);
     }
 
     #[test]
@@ -205,11 +251,14 @@ mod tests {
         let t0 = Instant::now();
         let mut r = Reconciler::default();
         for i in 1..100 {
-            assert_eq!(r.sample(0, true, false, Some(false), ms(t0, 50 * i)), None);
+            assert_eq!(
+                r.sample(0, true, UNLATCHED, Some(false), ms(t0, 50 * i)),
+                None
+            );
         }
         let mut r = Reconciler::default();
         for i in 1..100 {
-            assert_eq!(r.sample(0, true, false, None, ms(t0, 50 * i)), None);
+            assert_eq!(r.sample(0, true, UNLATCHED, None, ms(t0, 50 * i)), None);
         }
     }
 
@@ -232,11 +281,11 @@ mod tests {
         } = tracker.hold();
         let mut r = Reconciler::default();
         assert_eq!(
-            r.sample(generation, down, true, Some(false), ms(t0, 50)),
+            r.sample(generation, down, LATCHED, Some(false), ms(t0, 50)),
             None,
             "grace"
         );
-        let ev = r.sample(generation, down, true, Some(false), ms(t0, 100));
+        let ev = r.sample(generation, down, LATCHED, Some(false), ms(t0, 100));
         assert_eq!(
             ev,
             Some(KeyEvent::Heartbeat {
@@ -274,7 +323,8 @@ mod tests {
                 held: down,
                 ..
             } = tracker.hold();
-            r.sample(generation, down || latched, latched, held, ms(t0, at))
+            let latch = if latched { LATCHED } else { UNLATCHED };
+            r.sample(generation, down || latched, latch, held, ms(t0, at))
         };
         assert_eq!(
             tracker.on_event(KeyEvent::Pressed(ms(t0, 10))),
@@ -335,7 +385,7 @@ mod tests {
         let t0 = Instant::now();
         let mut r = Reconciler::default();
         for i in 1..100 {
-            assert_eq!(r.sample(0, true, true, None, ms(t0, 50 * i)), None);
+            assert_eq!(r.sample(0, true, LATCHED, None, ms(t0, 50 * i)), None);
         }
     }
 
@@ -343,12 +393,15 @@ mod tests {
     fn trust_is_earned_again_on_every_hold() {
         let t0 = Instant::now();
         let mut r = Reconciler::default();
-        r.sample(0, true, false, Some(true), ms(t0, 50));
-        r.sample(0, false, false, None, ms(t0, 100)); // that hold ended normally
-                                                      // A later hold the probe cannot see (another key via IPC, or a
-                                                      // revoked permission) is never cut short.
+        r.sample(0, true, UNLATCHED, Some(true), ms(t0, 50));
+        r.sample(0, false, UNLATCHED, None, ms(t0, 100)); // that hold ended normally
+                                                          // A later hold the probe cannot see (another key via IPC, or a
+                                                          // revoked permission) is never cut short.
         for i in 3..100 {
-            assert_eq!(r.sample(0, true, false, Some(false), ms(t0, 50 * i)), None);
+            assert_eq!(
+                r.sample(0, true, UNLATCHED, Some(false), ms(t0, 50 * i)),
+                None
+            );
         }
     }
 
@@ -361,12 +414,21 @@ mod tests {
         fn chord_held(&self) -> Option<bool> {
             Some(self.held.load(Ordering::SeqCst))
         }
-        fn latched(&self) -> bool {
-            self.latch.load(Ordering::SeqCst)
+        fn latch(&self) -> Latch {
+            Latch {
+                latched: self.latched(),
+                generation: 0,
+            }
         }
-        fn reconcile_release(&self) {
+        fn reconcile_release(&self, _seen: Latch) -> bool {
             self.latch.store(false, Ordering::SeqCst);
             *self.reconciled.lock().unwrap() += 1;
+            true
+        }
+    }
+    impl Probe {
+        fn latched(&self) -> bool {
+            self.latch.load(Ordering::SeqCst)
         }
     }
 

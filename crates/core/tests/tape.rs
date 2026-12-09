@@ -5,7 +5,7 @@ use cantrip_core::{
     guards::{check_transcript, InputSignal, MangleError},
     ports::*,
     speech::{Mode, OpenRouter, Provider},
-    staging::{DictationState, Staging, RETENTION_DAYS},
+    staging::{DictationState, Retention, Staging, MIN_RETENTION_DAYS},
     surface::{Hud, Tone},
     wav::{self, TapeWriter},
 };
@@ -269,7 +269,7 @@ fn rejected_cloud_candidates_fall_back_per_chunk_and_exhaustion_can_be_retried()
 }
 
 #[test]
-fn crash_repairs_physical_pcm_prefix_and_retention_only_expires_clean_short_delivery() {
+fn crash_repairs_physical_pcm_prefix_and_opt_in_retention_only_expires_clean_short_delivery() {
     let dir = tempfile::tempdir().unwrap();
     let stage = Staging::new(dir.path()).unwrap();
     let (crashed, path) = stage.new_dictation(100).unwrap();
@@ -303,7 +303,7 @@ fn crash_repairs_physical_pcm_prefix_and_retention_only_expires_clean_short_deli
     idle(&d);
     assert_eq!(d.last_text().as_deref(), Some("recovered"));
     assert_eq!(fs::read(&path).unwrap(), bytes);
-    let age = RETENTION_DAYS * 86400;
+    let age = MIN_RETENTION_DAYS * 86400;
     let mut protected = vec![crashed.id];
     for state in [
         DictationState::Failed {
@@ -331,12 +331,27 @@ fn crash_repairs_physical_pcm_prefix_and_retention_only_expires_clean_short_deli
     protected.push(create(30 * 16000 + 1, false));
     protected.push(create(100, true));
     let clean = create(30 * 16000, false);
-    stage.sweep_retention(100 + age - 1).unwrap();
+    // Default: keep everything, at any age.
+    for now in [100 + age, 100 + 10 * age, u64::MAX] {
+        stage.sweep_retention(now, Retention::default()).unwrap();
+        assert!(stage.dictation_audio(&clean).exists());
+    }
+    // Opting in below the 30-day floor is raised to it.
+    stage
+        .sweep_retention(100 + age - 1, Retention::Days(1))
+        .unwrap();
     assert!(stage.dictation_audio(&clean).exists());
-    stage.sweep_retention(100 + age).unwrap();
+    stage
+        .sweep_retention(100 + age - 1, Retention::from_days(Some(30)))
+        .unwrap();
+    assert!(stage.dictation_audio(&clean).exists());
+    stage
+        .sweep_retention(100 + age, Retention::from_days(Some(30)))
+        .unwrap();
     assert!(!stage.dictation_audio(&clean).exists());
     for id in protected {
         assert!(stage.dictation_audio(&id).exists());
+        assert!(stage.dictation(&id).is_some(), "metadata kept too");
         stage.delete_take(&id).unwrap();
         assert!(!stage.dictation_audio(&id).exists());
     }
@@ -483,4 +498,51 @@ fn mangle_guard_checks_duration_loops_and_symbol_soup() {
         Err(MangleError::RepetitionLoop)
     );
     assert_eq!(check_transcript("今日は晴れです。", 1.0), Ok(()));
+}
+
+/// Default retention keeps every take forever: a clean, short, delivered
+/// take from 1970 keeps its tape, raw text and cleaned text through reopen
+/// and sweeps at any age. Only an explicit opt-in prunes it.
+#[test]
+fn default_retention_preserves_every_take_at_any_age() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("stage");
+    let stage = Staging::new(&root).unwrap();
+    let mut ids = vec![];
+    for started in [0, 1, 86_400, 365 * 86_400] {
+        let (mut item, wav_path) = stage.new_dictation(started).unwrap();
+        fs::write(&wav_path, wav::encode_pcm16(&[7; 16_000], 16_000)).unwrap();
+        item.state = DictationState::Delivered;
+        item.raw_text = Some(format!("um raw take {started}"));
+        item.text = Some(format!("Clean take {started}."));
+        let json = root.join("dictations").join(&item.id).join("item.json");
+        fs::write(json, serde_json::to_vec(&item).unwrap()).unwrap();
+        ids.push((item.id, started));
+    }
+    let far_future = 100 * 365 * 86_400;
+    let stage = Staging::new(&root).unwrap(); // reopening never prunes
+    stage
+        .sweep_retention(far_future, Retention::KeepAll)
+        .unwrap();
+    stage
+        .sweep_retention(far_future, Retention::from_days(None))
+        .unwrap();
+    stage.sweep_now(Retention::default()).unwrap();
+    for (id, started) in &ids {
+        assert_eq!(
+            fs::read(stage.dictation_audio(id)).unwrap(),
+            wav::encode_pcm16(&[7; 16_000], 16_000)
+        );
+        let item = stage.dictation(id).unwrap();
+        assert_eq!(item.raw_text, Some(format!("um raw take {started}")));
+        assert_eq!(item.text, Some(format!("Clean take {started}.")));
+    }
+    // Opt in to 90 days: everything is older, so every clean take expires.
+    stage
+        .sweep_retention(far_future, Retention::from_days(Some(90)))
+        .unwrap();
+    for (id, _) in &ids {
+        assert!(!stage.dictation_audio(id).exists());
+        assert!(stage.dictation(id).is_none());
+    }
 }

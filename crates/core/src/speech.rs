@@ -7,8 +7,8 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::Path;
-use std::sync::{mpsc, Arc};
-use std::time::Duration;
+use std::sync::{mpsc, Arc, Condvar, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 pub const DEFAULT_BASE_URL: &str = "https://openrouter.ai/api/v1";
 pub const TRANSCRIBE_MODEL: &str = "microsoft/mai-transcribe-2";
@@ -280,11 +280,60 @@ fn parse_chat(body: &str) -> Result<(String, String), SpeechError> {
     Ok((content, finish))
 }
 
+/// Counting semaphore over rewrite transport calls. A slot is taken before
+/// a call is handed to the transport and released only when the transport
+/// returns, not when its caller's deadline gives up on it, so late replies
+/// still count against the bound.
+struct RewriteSlots {
+    busy: Mutex<usize>,
+    freed: Condvar,
+    cap: usize,
+}
+
+/// One rewrite transport call's slot; dropping it frees the slot.
+struct RewriteSlot(Arc<RewriteSlots>);
+
+impl RewriteSlots {
+    fn new(cap: usize) -> Arc<Self> {
+        Arc::new(RewriteSlots {
+            busy: Mutex::new(0),
+            freed: Condvar::new(),
+            cap: cap.max(1),
+        })
+    }
+
+    /// Wait for a free slot until `deadline`; `None` if none frees in time.
+    fn acquire_until(self: &Arc<Self>, deadline: Instant) -> Option<RewriteSlot> {
+        let mut busy = self.busy.lock().unwrap_or_else(PoisonError::into_inner);
+        while *busy >= self.cap {
+            let left = deadline.checked_duration_since(Instant::now())?;
+            busy = self
+                .freed
+                .wait_timeout(busy, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        *busy += 1;
+        Some(RewriteSlot(self.clone()))
+    }
+}
+
+impl Drop for RewriteSlot {
+    fn drop(&mut self) {
+        *self.0.busy.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
+        self.0.freed.notify_one();
+    }
+}
+
 /// OpenRouter client over an injected transport.
 #[derive(Clone)]
 pub struct OpenRouter {
     transport: Arc<dyn Transport>,
     base: String,
+    /// Shared by every clone: at most [`crate::chunker::REWRITE_CONCURRENCY`]
+    /// rewrite transport calls are outstanding at any instant, including
+    /// ones whose caller has already timed out.
+    rewrite_slots: Arc<RewriteSlots>,
 }
 
 impl OpenRouter {
@@ -298,6 +347,7 @@ impl OpenRouter {
         OpenRouter {
             transport,
             base: base.trim_end_matches('/').to_string(),
+            rewrite_slots: RewriteSlots::new(crate::chunker::REWRITE_CONCURRENCY),
         }
     }
 
@@ -401,6 +451,14 @@ impl OpenRouter {
 
     /// Rewrite with the mode's prompt under a hard deadline (watchdog thread;
     /// late replies are discarded). Raw must never be passed here.
+    ///
+    /// `deadline` covers the whole call, waiting for a transport slot
+    /// included. The transport thread holds its slot until the transport
+    /// itself returns, so a caller that gave up never frees room for another
+    /// call while its request is still in flight: at most
+    /// [`crate::chunker::REWRITE_CONCURRENCY`] rewrite requests are ever
+    /// outstanding. The transport gets the time left as its own timeout, so
+    /// a real socket is abandoned at the same deadline.
     pub fn rewrite(
         &self,
         key: &str,
@@ -411,15 +469,25 @@ impl OpenRouter {
     ) -> Result<String, RewriteSkip> {
         let body = rewrite_body(mode, text, terms)
             .ok_or_else(|| RewriteSkip::Error("Raw has no rewrite".into()))?;
+        let due = Instant::now() + deadline;
+        let slot = self
+            .rewrite_slots
+            .acquire_until(due)
+            .ok_or(RewriteSkip::Timeout)?;
+        let left = due
+            .checked_duration_since(Instant::now())
+            .filter(|d| !d.is_zero())
+            .ok_or(RewriteSkip::Timeout)?;
         let (tx, rx) = mpsc::channel();
         let transport = self.transport.clone();
         let url = self.url("/chat/completions");
         let key = key.to_string();
         std::thread::spawn(move || {
-            let r = transport.post_json(&url, &key, &body, Some(deadline));
+            let r = transport.post_json(&url, &key, &body, Some(left));
+            drop(slot); // the request is over: only now is its slot free
             let _ = tx.send(r); // receiver gone after the deadline: discarded
         });
-        let reply = match rx.recv_timeout(deadline) {
+        let reply = match rx.recv_timeout(left) {
             Ok(Ok(reply)) => reply,
             Ok(Err(TransportError::Timeout)) | Err(_) => return Err(RewriteSkip::Timeout),
             Ok(Err(e)) => return Err(RewriteSkip::Error(format!("{:?}", map_transport(e)))),
