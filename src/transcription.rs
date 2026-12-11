@@ -54,7 +54,7 @@ use crate::parakeet::Parakeet;
 use crate::transcription::models::TranscriptionModelId;
 #[cfg(target_os = "macos")]
 use crate::transcription::models::{
-    ModelRuntime, TranscriptionModelId, TranscriptionSelection, validate,
+    CloudRuntime, ModelRuntime, TranscriptionModelId, TranscriptionSelection, validate,
 };
 #[cfg(target_os = "macos")]
 pub use crate::transcription::transcript::{Transcript, TranscriptSegment};
@@ -81,9 +81,57 @@ pub struct SpeechBackend {
 }
 
 #[cfg(target_os = "macos")]
+#[derive(Clone, Debug)]
+pub struct CloudTranscriber {
+    selection: TranscriptionSelection,
+    kind: CloudRuntime,
+}
+
+#[cfg(target_os = "macos")]
+impl CloudTranscriber {
+    fn load(selection: &TranscriptionSelection, kind: CloudRuntime) -> Self {
+        Self {
+            selection: selection.clone(),
+            kind,
+        }
+    }
+
+    fn matches_selection(&self, selection: &TranscriptionSelection) -> bool {
+        &self.selection == selection
+    }
+
+    fn transcribe_in(&self, samples: &[f32], language: &str) -> Result<String> {
+        let cfg = crate::cantrip::config::Config::load()?;
+        let provider = match self.kind {
+            CloudRuntime::GeminiTranscribe1 => {
+                crate::cantrip::config::TranscriptionProvider::Gemini
+            }
+            CloudRuntime::OpenRouterAudio => {
+                crate::cantrip::config::TranscriptionProvider::Openrouter
+            }
+        };
+        crate::cantrip::transcribe::transcribe_samples(
+            samples,
+            Some(language),
+            &cfg,
+            Some(provider),
+        )
+    }
+
+    fn transcribe(&self, samples: &[f32]) -> Result<Transcript> {
+        let text = self.transcribe_in(samples, &self.selection.language)?;
+        Ok(Transcript {
+            text,
+            ..Default::default()
+        })
+    }
+}
+
+#[cfg(target_os = "macos")]
 pub enum Transcriber {
     Gguf(Box<Parakeet>),
     AppleSpeech(AppleSpeech),
+    Cloud(CloudTranscriber),
 }
 
 #[cfg(target_os = "macos")]
@@ -105,6 +153,7 @@ impl Transcriber {
                 .map(Box::new)
                 .map(Self::Gguf),
             ModelRuntime::AppleSpeech => AppleSpeech::load(selection).map(Self::AppleSpeech),
+            ModelRuntime::Cloud(kind) => Ok(Self::Cloud(CloudTranscriber::load(selection, kind))),
         }
     }
 
@@ -112,6 +161,7 @@ impl Transcriber {
         match self {
             Self::Gguf(model) => model.matches_selection(selection),
             Self::AppleSpeech(model) => model.matches_selection(selection),
+            Self::Cloud(model) => model.matches_selection(selection),
         }
     }
 
@@ -120,7 +170,7 @@ impl Transcriber {
     pub fn prewarm(&mut self) -> Result<()> {
         match self {
             Self::Gguf(model) => model.prewarm(),
-            Self::AppleSpeech(_) => Ok(()),
+            Self::AppleSpeech(_) | Self::Cloud(_) => Ok(()),
         }
     }
 
@@ -133,6 +183,7 @@ impl Transcriber {
                 model.transcribe(&samples)
             }
             Self::AppleSpeech(model) => model.transcribe(&samples).map(|result| result.text),
+            Self::Cloud(model) => model.transcribe_in(&samples, &model.selection.language),
         }
     }
 
@@ -145,6 +196,7 @@ impl Transcriber {
                 model.transcribe_segments(&samples)
             }
             Self::AppleSpeech(model) => model.transcribe(&samples),
+            Self::Cloud(model) => model.transcribe(&samples),
         }
     }
 
@@ -161,6 +213,10 @@ impl Transcriber {
                 model.transcribe_segments_in(&samples, language)
             }
             Self::AppleSpeech(model) => model.transcribe(&samples),
+            Self::Cloud(model) => Ok(Transcript {
+                text: model.transcribe_in(&samples, language)?,
+                ..Default::default()
+            }),
         }
     }
 
@@ -174,6 +230,7 @@ impl Transcriber {
             }
             // Apple Speech segments the whole clip itself.
             Self::AppleSpeech(model) => model.transcribe(&samples),
+            Self::Cloud(model) => model.transcribe(&samples),
         }
     }
 
@@ -183,6 +240,7 @@ impl Transcriber {
         match self {
             Self::Gguf(model) => model.timestamps(),
             Self::AppleSpeech(_) => crate::transcription::transcript::TimestampLevel::Segment,
+            Self::Cloud(_) => crate::transcription::transcript::TimestampLevel::None,
         }
     }
 }
@@ -231,6 +289,7 @@ impl WarmTranscriber {
         match &self.active {
             Some(Transcriber::Gguf(model)) => model.model_id(),
             Some(Transcriber::AppleSpeech(_)) => Some(TranscriptionModelId::AppleSpeech),
+            Some(Transcriber::Cloud(model)) => Some(model.selection.model),
             None => None,
         }
     }

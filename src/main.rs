@@ -36,6 +36,7 @@ mod audio;
 mod calendar;
 #[cfg_attr(any(target_os = "linux", target_os = "windows"), allow(dead_code))]
 mod calendar_menu;
+mod cantrip;
 #[cfg_attr(any(target_os = "linux", target_os = "windows"), allow(dead_code))]
 mod caps_lock_dictation;
 #[cfg(hex_capture)]
@@ -148,6 +149,7 @@ fn main() -> Result<()> {
     // lock, GUI, or permission setup of their own, so an agent may run them
     // over SSH while the app is running.
     let cli = match cli.command {
+        Some(Command::Cantrip { command }) => return cantrip::run_cli(command),
         Some(Command::Control(command)) => {
             control::cli::finish(control::cli::run(command, Cli::command))
         }
@@ -253,7 +255,7 @@ fn main() -> Result<()> {
             }
             local_api::run_service(&log_dir, event_path, embedded, &SHUTDOWN)
         }
-        Command::Control(_) => unreachable!("handled before startup"),
+        Command::Cantrip { .. } | Command::Control(_) => unreachable!("handled before startup"),
         Command::Dev { command } => {
             #[cfg(debug_assertions)]
             {

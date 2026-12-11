@@ -1,0 +1,7 @@
+# Exact toolchain for local checks, CI, and published artifacts.
+# rustup reads this file on every cargo invocation inside the repository.
+[toolchain]
+channel = "1.98.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
+targets = ["aarch64-apple-darwin"]

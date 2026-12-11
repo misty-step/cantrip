@@ -27,6 +27,11 @@ pub(super) struct Cli {
 pub(super) enum Command {
     #[command(flatten)]
     Control(control::cli::ControlCli),
+    /// Cantrip cloud transcription, OpenRouter post-processing, and simple TOML config.
+    Cantrip {
+        #[command(subcommand)]
+        command: crate::cantrip::CantripCli,
+    },
     /// Run the desktop app with local dictation.
     App {
         /// Start in the menu bar without opening the window.

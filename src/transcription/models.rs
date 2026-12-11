@@ -16,7 +16,8 @@ use sha2::{Digest, Sha256};
 use super::artifacts::{PARAKEET_V3_LANGUAGES, QWEN_LANGUAGES};
 pub use super::custom_models::CustomModelId;
 pub use super::definitions::{
-    AUTO_LANGUAGE, GgufArtifact, MODELS, ModelDefinition, ModelRef, ModelRuntime, VocabularyUse,
+    AUTO_LANGUAGE, CloudRuntime, GgufArtifact, MODELS, ModelDefinition, ModelRef, ModelRuntime,
+    VocabularyUse,
 };
 pub use super::languages::{LANGUAGES, language_name, menu_order};
 pub(crate) use super::model_benchmarks::most_accurate_is_comparable;
@@ -51,6 +52,8 @@ pub enum TranscriptionModelId {
     KbWhisperMedium,
     GraniteSpeech5,
     AppleSpeech,
+    GeminiTranscribe1,
+    OpenRouterAudio,
     Custom(CustomModelId),
 }
 
@@ -92,6 +95,8 @@ impl TranscriptionModelId {
             Self::KbWhisperMedium => "kb_whisper_medium",
             Self::GraniteSpeech5 => "granite_speech_5",
             Self::AppleSpeech => "apple_speech",
+            Self::GeminiTranscribe1 => "gemini_transcribe_1",
+            Self::OpenRouterAudio => "openrouter_audio",
             Self::Custom(id) => id.as_str(),
         }
     }
@@ -135,6 +140,8 @@ impl FromStr for TranscriptionModelId {
             "kb_whisper_medium" => Ok(Self::KbWhisperMedium),
             "granite_speech_5" => Ok(Self::GraniteSpeech5),
             "apple_speech" => Ok(Self::AppleSpeech),
+            "gemini_transcribe_1" => Ok(Self::GeminiTranscribe1),
+            "openrouter_audio" => Ok(Self::OpenRouterAudio),
             _ => CustomModelId::parse(value)
                 .map(Self::Custom)
                 .ok_or_else(|| eyre!("unknown transcription model: {value}")),
@@ -507,6 +514,7 @@ pub fn is_installed(model: &ModelDefinition, language: &str) -> bool {
         ModelRuntime::AppleSpeech => crate::apple_speech::AppleSpeech::is_ready(language),
         #[cfg(not(target_os = "macos"))]
         ModelRuntime::AppleSpeech => false,
+        ModelRuntime::Cloud(_) => true,
     }
 }
 
@@ -1398,7 +1406,7 @@ mod tests {
             .iter()
             .filter_map(|model| match &model.runtime {
                 ModelRuntime::Gguf(artifact) => Some(artifact.as_ref()),
-                ModelRuntime::AppleSpeech => None,
+                ModelRuntime::AppleSpeech | ModelRuntime::Cloud(_) => None,
             })
             .chain([&SPEECH_DETECTOR_ARTIFACT]);
         for artifact in artifacts {
@@ -1437,7 +1445,7 @@ mod tests {
             .iter()
             .filter_map(|model| match &model.runtime {
                 ModelRuntime::Gguf(artifact) => Some(artifact.as_ref()),
-                ModelRuntime::AppleSpeech => None,
+                ModelRuntime::AppleSpeech | ModelRuntime::Cloud(_) => None,
             })
             .chain([&SPEECH_DETECTOR_ARTIFACT]);
         for artifact in artifacts {
@@ -1465,7 +1473,9 @@ mod tests {
             .filter(|model| model.streams)
             .map(|model| match &model.runtime {
                 ModelRuntime::Gguf(artifact) => artifact.variant.to_string(),
-                ModelRuntime::AppleSpeech => panic!("a streaming model has a GGUF artifact"),
+                ModelRuntime::AppleSpeech | ModelRuntime::Cloud(_) => {
+                    panic!("a streaming model has a GGUF artifact")
+                }
             })
             .collect::<Vec<_>>();
         assert_eq!(
@@ -1542,6 +1552,11 @@ mod tests {
             (TranscriptionModelId::NbWhisperMedium, "nb_whisper_medium"),
             (TranscriptionModelId::KbWhisperMedium, "kb_whisper_medium"),
             (TranscriptionModelId::AppleSpeech, "apple_speech"),
+            (
+                TranscriptionModelId::GeminiTranscribe1,
+                "gemini_transcribe_1",
+            ),
+            (TranscriptionModelId::OpenRouterAudio, "openrouter_audio"),
         ] {
             assert_eq!(id.as_str(), name);
             assert_eq!(name.parse::<TranscriptionModelId>().unwrap(), id);
@@ -1952,7 +1967,9 @@ mod tests {
                 QwenCleoAsr17B,
                 IvritWhisperLargeV3Turbo,
                 NbWhisperMedium,
-                KbWhisperMedium
+                KbWhisperMedium,
+                GeminiTranscribe1,
+                OpenRouterAudio,
             ]
         );
         assert_eq!(

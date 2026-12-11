@@ -718,6 +718,17 @@ impl Profiles {
                 tech_terms,
             );
         }
+        if source == Source::Dictation
+            && !numbers_only
+            && let Some(processed) = crate::cantrip::postproc::try_dictation_hook(
+                &corrected,
+                context.application.as_deref(),
+                context.window_title.as_deref(),
+                &profile.transformations,
+            )
+        {
+            return with_style(processed, style, is_dictation, language, tech_terms);
+        }
         if profile.ai_enabled && numbers_only {
             tracing::info!(
                 profile = profile.name,

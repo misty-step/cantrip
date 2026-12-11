@@ -21,3 +21,4 @@ rustflags = ["-C", "target-feature=+crt-static"]
 # (`gguf_artifacts_are_q8_0_for_the_vulkan_shader_subset` guards the catalog).
 [env]
 CMAKE_ARGS = "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DGGML_VULKAN_SHADER_TYPES=f32,f16,q8_0,q5_0 -DGGML_VULKAN_MUL_MAT_ID=OFF"
+MACOSX_DEPLOYMENT_TARGET = "15.0"

@@ -121,7 +121,14 @@ fn main() {
             "{}/Toolchains/XcodeDefault.xctoolchain/usr/lib/{runtime}",
             developer_dir.trim()
         );
+        if runtime == "swift/macosx" && std::path::Path::new(&swift_runtime).exists() {
+            println!("cargo:rustc-link-search=native={swift_runtime}");
+        }
         println!("cargo:rustc-link-arg=-Wl,-rpath,{swift_runtime}");
+        let clt_swift = format!("{}/usr/lib/{runtime}", developer_dir.trim());
+        if runtime == "swift/macosx" && std::path::Path::new(&clt_swift).exists() {
+            println!("cargo:rustc-link-search=native={clt_swift}");
+        }
     }
 }
 

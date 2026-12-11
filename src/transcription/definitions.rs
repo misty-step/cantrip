@@ -80,11 +80,18 @@ pub enum VocabularyUse {
     None,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CloudRuntime {
+    GeminiTranscribe1,
+    OpenRouterAudio,
+}
+
 #[derive(Clone)]
 pub enum ModelRuntime {
     /// A GGUF file: the catalog's pinned artifact, or an import's own.
     Gguf(Cow<'static, GgufArtifact>),
     AppleSpeech,
+    Cloud(CloudRuntime),
 }
 
 impl ModelRuntime {
@@ -145,6 +152,7 @@ impl ModelDefinition {
     pub(crate) fn available_where(&self, k_quants: bool, parakeet_ultra: bool) -> bool {
         match (&self.runtime, self.id) {
             (ModelRuntime::AppleSpeech, _) => false,
+            (ModelRuntime::Cloud(_), _) => true,
             (ModelRuntime::Gguf(_), TranscriptionModelId::Custom(id)) => {
                 super::custom_models::usable(id)
                     && (!super::custom_models::uses_k_quants(id) || k_quants)
@@ -242,6 +250,7 @@ impl ModelDefinition {
     pub fn size_label(&self) -> String {
         match &self.runtime {
             ModelRuntime::AppleSpeech => "Managed".into(),
+            ModelRuntime::Cloud(_) => "Cloud API".into(),
             ModelRuntime::Gguf(artifact) if artifact.bytes >= 1_000_000_000 => {
                 format!("{:.1} GB", artifact.bytes as f64 / 1_000_000_000.0)
             }
@@ -258,6 +267,7 @@ impl ModelDefinition {
                 super::readiness::vocabulary_use_for_architecture(artifact.architecture)
             }
             ModelRuntime::AppleSpeech => VocabularyUse::None,
+            ModelRuntime::Cloud(_) => VocabularyUse::Prompt,
         }
     }
 
@@ -271,6 +281,9 @@ impl ModelDefinition {
             ModelRuntime::Gguf(artifact) => {
                 crate::dictation::vocabulary::terms_read(entries, artifact.architecture)
             }
+            ModelRuntime::Cloud(_) => entries
+                .len()
+                .min(crate::cantrip::config::MAX_GEMINI_VOCAB_TERMS),
             _ => 0,
         }
     }
@@ -307,7 +320,7 @@ impl ModelDefinition {
     pub fn download_bytes(&self) -> Option<u64> {
         match &self.runtime {
             ModelRuntime::Gguf(artifact) => Some(artifact.bytes),
-            ModelRuntime::AppleSpeech => None,
+            ModelRuntime::AppleSpeech | ModelRuntime::Cloud(_) => None,
         }
     }
 }
@@ -641,5 +654,27 @@ pub const MODELS: &[ModelDefinition] = &[
         languages: languages(&["*"]),
         accepts_language_hint: true,
         supports_language_detection: false,
+    },
+    ModelDefinition {
+        id: TranscriptionModelId::GeminiTranscribe1,
+        name: text("Gemini Transcribe 1"),
+        realtime: "Cloud",
+        word_error_rate: Some(2.2),
+        streams: false,
+        runtime: ModelRuntime::Cloud(CloudRuntime::GeminiTranscribe1),
+        languages: languages(&["*"]),
+        accepts_language_hint: true,
+        supports_language_detection: true,
+    },
+    ModelDefinition {
+        id: TranscriptionModelId::OpenRouterAudio,
+        name: text("OpenRouter Audio"),
+        realtime: "Cloud",
+        word_error_rate: None,
+        streams: false,
+        runtime: ModelRuntime::Cloud(CloudRuntime::OpenRouterAudio),
+        languages: languages(&["*"]),
+        accepts_language_hint: true,
+        supports_language_detection: true,
     },
 ];
