@@ -1,0 +1,411 @@
+//! Labs › Screenshots' card while on: its shortcut, where shots go, and a note
+//! while macOS's own screenshot shortcut takes the same keys first.
+
+use std::path::{Path, PathBuf};
+
+use rune::{El, col, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Switch};
+
+use super::super::controls::{
+    ButtonKind, DESCRIPTION, Paint, PushSize, button, folder_label, icon_button, note, segmented,
+    value_button,
+};
+use super::super::general::keys_button;
+use super::super::{ShortcutTarget, Ui};
+use crate::desktop::file_dialog::{Choice, Dialog, Pending, Target};
+use crate::desktop::i18n::{tr, tr_named};
+
+/// The saves-folder chooser's answer and the last save's, polled from the
+/// window: a picked folder is saved as `screenshots.folder` and applied
+/// live, and a chooser, folder open, or settings save that fails says why
+/// under the row.
+#[derive(Default)]
+pub(in crate::rune_ui) struct FolderChoice {
+    /// The open dialog, while one is.
+    pending: Option<Pending>,
+    /// Why the last chooser, folder open, or settings save failed, until
+    /// another is tried.
+    error: Option<String>,
+    /// The save error's generation the card last drew, so a save that
+    /// failed or worked on its own thread redraws the note.
+    seen: u64,
+    /// The folder the last Open folder press made and opened, for tests.
+    #[cfg(test)]
+    pub(in crate::rune_ui) opened: Option<PathBuf>,
+}
+
+pub(super) fn body(ui: &Ui, p: Paint, system_takes_shortcut: bool) -> El {
+    let folder = ui.settings.screenshots.folder();
+    let label = folder_label(&folder);
+    let open_at = folder;
+    let mut body = col()
+        .key("screenshots")
+        .gap(12.0)
+        .child(fact(
+            p,
+            "screenshot-shortcut",
+            tr("Shortcut"),
+            keys_button(ui, p, ShortcutTarget::Screenshot),
+        ))
+        .child(fact(
+            p,
+            "screenshot-record-shortcut",
+            tr("Record screen"),
+            record_control(ui, p),
+        ))
+        .child(folder_row(p, &label, open_at));
+    // How a recording is made, only while one can be.
+    if ui.settings.capture_on() {
+        body = body.child(recording(ui, p));
+    }
+    if let Some(error) = &ui.screenshot_folder.error {
+        body = body.child(note("screenshot-folder-error", error, p.danger()));
+    } else if let Some((failed, error)) = crate::screenshots::save_error() {
+        // The folder the save meant, which the setting may have left since.
+        let failed = folder_label(&failed);
+        body = body.child(note(
+            "screenshot-save-error",
+            &tr_named(
+                "Couldn't save to {folder}: {error}",
+                &[("folder", failed.as_str()), ("error", error.as_str())],
+            ),
+            p.danger(),
+        ));
+    }
+    if system_takes_shortcut {
+        body = body.child(
+            col()
+                .key("system-shortcut")
+                .gap(8.0)
+                .child(
+                    text(tr("macOS takes this shortcut first. Turn off its screenshot shortcuts in Keyboard Shortcuts › Screenshots, or choose another"))
+                        .key("copy")
+                        .font(DESCRIPTION)
+                        .color(p.muted())
+                        .wrap(),
+                )
+                .child(row().key("actions").child(button(
+                    p,
+                    "open-keyboard-settings",
+                    tr("Open Keyboard Settings"),
+                    ButtonKind::Secondary,
+                    |_, _| open_keyboard_settings(),
+                ))),
+        );
+    }
+    body
+}
+
+fn folder_row(p: Paint, label: &str, open_at: PathBuf) -> El {
+    let shown = label.to_owned();
+    let chooser = Button::new(label)
+        .variant(ButtonVariant::Neutral)
+        .label_with(move |font, ink| {
+            text(shown)
+                .key("label")
+                .font(font)
+                .color(ink)
+                .truncate()
+                .shrink()
+                .min_w(0.0)
+        })
+        .on_press(|ui: &mut Ui| choose_folder(ui))
+        .build_push(p.k)
+        .key("choose-screenshot-folder")
+        .shrink()
+        .min_w(0.0);
+    let open = IconButton::new(&rune_theme_opencode::icons::FOLDER)
+        .variant(IconButtonVariant::Neutral)
+        .control_size(ControlSize::Large)
+        .help(tr("Open folder"))
+        .on_press(move |ui: &mut Ui| open_folder(ui, &open_at))
+        .build(p.k)
+        .key("open-screenshot-folder");
+    row()
+        .key("screenshot-folder")
+        .gap(8.0)
+        .center_y()
+        .child(
+            text(tr("Saves to"))
+                .key("label")
+                .font(DESCRIPTION)
+                .color(p.muted())
+                .grow(1.0),
+        )
+        .child(
+            row()
+                .key("controls")
+                .min_w(0.0)
+                .shrink()
+                .gap(4.0)
+                .center_y()
+                .child(chooser)
+                .child(open),
+        )
+}
+
+/// The saves-folder chooser, one at a time, starting where shots go now (or
+/// its parent folder before the default `Pictures/Hex` folder has been made).
+fn choose_folder(ui: &mut Ui) {
+    if ui.screenshot_folder.pending.is_some() {
+        return;
+    }
+    ui.screenshot_folder.error = None;
+    let waker = ui.modes.waker.clone();
+    let wake = move || {
+        if let Some(waker) = &waker {
+            waker();
+        }
+    };
+    let folder = ui.settings.screenshots.folder();
+    let directory = if folder.is_dir() {
+        Some(folder)
+    } else {
+        folder.parent().map(Path::to_path_buf)
+    };
+    ui.screenshot_folder.pending = Some(crate::desktop::file_dialog::open(
+        Dialog {
+            title: tr("Screenshots folder").into(),
+            target: Target::Folder,
+            directory,
+        },
+        wake,
+    ));
+}
+
+/// The chooser's answer and the last save's, polled from the window: a
+/// picked folder is saved and applied live, a cancel changes nothing, a
+/// chooser that couldn't open shows why, and a save that failed or worked
+/// elsewhere redraws the note. True when the card shows something new.
+pub(in crate::rune_ui) fn poll(ui: &mut Ui) -> bool {
+    let mut changed = false;
+    if let Some(choice) = ui
+        .screenshot_folder
+        .pending
+        .as_ref()
+        .and_then(Pending::poll)
+    {
+        ui.screenshot_folder.pending = None;
+        changed = apply_chosen_folder(ui, choice);
+    }
+    // A save records or clears its error on its own thread. The poll that
+    // draws it has to say something changed: the window's tick alone
+    // redraws nothing.
+    let generation = crate::screenshots::save_error_generation();
+    if generation != ui.screenshot_folder.seen {
+        ui.screenshot_folder.seen = generation;
+        changed = true;
+    }
+    changed
+}
+
+/// What a chooser's answer does to the card and its settings: a pick
+/// redraws the card either way, while only a saved pick clears the last
+/// save's note; a refused settings save reads as the card's danger note.
+pub(in crate::rune_ui) fn apply_chosen_folder(ui: &mut Ui, choice: Choice) -> bool {
+    match choice {
+        Ok(Some(folder)) => {
+            if ui.update(|settings| settings.screenshots.folder = Some(folder)) {
+                ui.screenshot_folder.error = None;
+                // A save that failed into the old folder doesn't speak for
+                // the new one.
+                crate::screenshots::clear_save_error();
+            } else {
+                ui.screenshot_folder.error = ui.error.clone();
+            }
+            true
+        }
+        Ok(None) => false,
+        Err(error) => {
+            ui.screenshot_folder.error = Some(error);
+            true
+        }
+    }
+}
+
+/// Opens the saves folder in Finder, making it first as a save would; a
+/// failure reads on the card, as Meetings' and Annotate's folders' do.
+fn open_folder(ui: &mut Ui, folder: &Path) {
+    match std::fs::create_dir_all(folder) {
+        Ok(()) => {
+            #[cfg(test)]
+            {
+                ui.screenshot_folder.opened = Some(folder.to_path_buf());
+            }
+            if ui.live() {
+                crate::meeting::open_folder(folder);
+            }
+            ui.screenshot_folder.error = None;
+        }
+        Err(error) => {
+            tracing::warn!(%error, folder = %folder.display(), "could not make the screenshots folder");
+            ui.screenshot_folder.error = Some(error.to_string());
+        }
+    }
+}
+
+/// The record shortcut, unbound until recorded, or why it can't record:
+/// a recording is an Annotate capture. With Annotate off, a saved shortcut
+/// still shows (and can be cleared) so the key it holds stays visible.
+fn record_control(ui: &Ui, p: Paint) -> El {
+    let saved = ui.settings.screenshots.record_hotkey.is_some();
+    if !ui.settings.capture_on() {
+        let mut control = row().key("control").gap(8.0).center_y().child(
+            text(tr("Needs Annotate"))
+                .key("needs-annotate")
+                .font(DESCRIPTION)
+                .color(p.muted()),
+        );
+        if saved {
+            control = control
+                .child(keys_button(ui, p, ShortcutTarget::ScreenshotRecord))
+                .child(clear_record_shortcut(p));
+        }
+        return control;
+    }
+    let mut control = row().key("control").gap(4.0).center_y().child(keys_button(
+        ui,
+        p,
+        ShortcutTarget::ScreenshotRecord,
+    ));
+    if saved {
+        control = control.child(clear_record_shortcut(p));
+    }
+    control
+}
+
+/// Clears the saved record shortcut, freeing the key it holds while
+/// Annotate is off.
+fn clear_record_shortcut(p: Paint) -> El {
+    icon_button(
+        p,
+        "clear-screenshot-record-shortcut",
+        &rune_theme_opencode::icons::TRASH,
+        tr("Clear shortcut"),
+        |ui: &mut Ui| {
+            ui.update(|settings| settings.screenshots.record_hotkey = None);
+        },
+    )
+}
+
+/// How a recording is made: at one pixel a point, its largest size, its
+/// frame rate, its codec, and its quality. Each applies from the next
+/// recording.
+fn recording(ui: &Ui, p: Paint) -> El {
+    use crate::app_settings::{MaxResolution, RecordingCodec, RecordingQuality};
+    let s = &ui.settings.screenshots;
+    let one_x = Switch::new(s.scale_to_1x)
+        .control_size(ControlSize::Mini)
+        .label(tr("Scale Retina to 1x"))
+        .hide_label()
+        .on_toggle(|ui: &mut Ui| {
+            ui.update(|settings| {
+                settings.screenshots.scale_to_1x = !settings.screenshots.scale_to_1x;
+            });
+        })
+        .build(p.k)
+        .key("switch");
+    let chosen = s.max_resolution;
+    let sizes: Vec<(String, String)> = MaxResolution::ALL
+        .iter()
+        .map(|size| (size.id().to_owned(), tr(size.name()).to_owned()))
+        .collect();
+    let max_resolution = value_button(
+        p,
+        "max-resolution-control",
+        tr("Max resolution"),
+        tr(chosen.name()),
+        &rune_theme_opencode::icons::CHEVRON_GRABBER_VERTICAL,
+        |_: &mut Ui| {},
+    )
+    .on_press_tx(move |_: &mut Ui, tx| {
+        let menu = rune::PopupMenu::picker(sizes.clone(), chosen.id());
+        tx.popup_menu(menu, "max-resolution-control", |ui: &mut Ui, picked, _| {
+            if let Some(size) = MaxResolution::ALL
+                .into_iter()
+                .find(|size| Some(size.id()) == picked)
+            {
+                ui.update(|settings| settings.screenshots.max_resolution = size);
+            }
+        });
+    });
+    let rates = [tr("30 fps"), tr("60 fps")];
+    let rate = usize::from(s.fps() == 60);
+    let qualities: Vec<&str> = RecordingQuality::ALL
+        .iter()
+        .map(|quality| tr(quality.name()))
+        .collect();
+    let quality = RecordingQuality::ALL
+        .iter()
+        .position(|quality| *quality == s.quality)
+        .unwrap_or(0);
+    let codecs = RecordingCodec::ALL.map(RecordingCodec::name);
+    let codec = RecordingCodec::ALL
+        .iter()
+        .position(|codec| *codec == s.record_codec)
+        .unwrap_or(0);
+    col()
+        .key("recording")
+        .gap(12.0)
+        .child(
+            text(tr("Recording"))
+                .key("title")
+                .font(p.k.ty.ui_medium)
+                .color(p.text()),
+        )
+        .child(fact(p, "scale-to-1x", tr("Scale Retina to 1x"), one_x))
+        .child(fact(
+            p,
+            "max-resolution",
+            tr("Max resolution"),
+            max_resolution,
+        ))
+        .child(fact(
+            p,
+            "frame-rate",
+            tr("Frame rate"),
+            segmented(p, "frame-rate", &rates, rate, |ui, index| {
+                ui.update(|settings| {
+                    settings.screenshots.frame_rate =
+                        crate::app_settings::SCREENSHOT_FRAME_RATES[index];
+                });
+            }),
+        ))
+        .child(fact(
+            p,
+            "codec",
+            tr("Codec"),
+            segmented(p, "codec", &codecs, codec, |ui, index| {
+                let codec = RecordingCodec::ALL[index];
+                ui.update(|settings| settings.screenshots.record_codec = codec);
+            }),
+        ))
+        .child(fact(
+            p,
+            "quality",
+            tr("Quality"),
+            segmented(p, "quality", &qualities, quality, |ui, index| {
+                let quality = RecordingQuality::ALL[index];
+                ui.update(|settings| settings.screenshots.quality = quality);
+            }),
+        ))
+}
+
+fn fact(p: Paint, key: &str, label: &str, value: El) -> El {
+    row()
+        .key(key)
+        .gap(8.0)
+        .center_y()
+        .child(
+            text(label)
+                .key("label")
+                .font(DESCRIPTION)
+                .color(p.muted())
+                .grow(1.0),
+        )
+        .child(value)
+}
+
+fn open_keyboard_settings() {
+    crate::screenshots::system_shortcut::open_settings();
+}

@@ -1,229 +1,996 @@
-name: Verified Linux release
+name: Release
 
+# Builds, signs, and publishes Hex for macOS, Windows, and Linux from one
+# exact commit to the Anomaly release service (docs/releasing.md,
+# docs/plans/release-service.md), split the way OpenCode's release is:
+#
+# - build jobs (Build desktop, build-macos, the Windows setup engine, Windows
+#   installers, the AUR and Homebrew staging) run repository code: cargo,
+#   build.rs, makepkg, brew. They have no environment, no secrets, and no
+#   id-token, and they produce unsigned files.
+# - sign and publish jobs run in the release environment. They check out only
+#   .github/release/ and run only those scripts and SHA-pinned actions, on
+#   artifacts they treat as data: they never build, install dependencies, or
+#   execute repository code or the artifacts. Their credentials come from AWS
+#   Secrets Manager through GitHub OIDC, not repository secrets, and are
+#   step-scoped: the AWS session is only a step output of
+#   configure-aws-credentials, passed to the one step that reads secrets
+#   (.github/release/with-secrets.sh), so neither it nor a secret is ever in
+#   the job's environment or $GITHUB_ENV.
+# - every artifact carries a SHA256SUMS whose digest the job that made it
+#   reports as an output; every job that downloads it checks that digest
+#   (.github/release/verify-artifacts.sh), so nothing swapped in between
+#   jobs is signed or published.
+#
+# This file and .github/release/ are the security boundary for releases, and
+# a ruleset lets only Dax change .github/ (docs/releasing.md).
+#
+# There is one environment, release, like OpenCode's: no approval, deployment
+# policy dev only. The service authorizes publish jobs by their OIDC token:
+# anomalyco/hex, this file, refs/heads/dev, environment release
+# (anomalyco/release registry/hex.json).
+# Hex never uses the service's dev stage.
+#
+# Channels (.github/release/plan.sh):
+# - dev: every push to dev (except docs/site/Markdown-only) publishes
+#   0.0.0-dev-<run number> on the dev channel, as OpenCode numbers dev builds;
+#   a running release finishes and only the newest push waits behind it
+#   (the ones between are skipped). Only signed platforms are
+#   published. Versions are display text: installs follow the channel's
+#   current release and never compare versions.
+# - check: a dispatch from dev builds, signs, and verifies the same and
+#   publishes nothing; its last job pushes and deletes a throwaway
+#   v0.0.0-test-<run> tag to prove it can tag.
+# - stable: a dispatch from dev publishes the crate version with every
+#   platform signed, the AUR, and Homebrew. Tags trigger nothing: only after
+#   everything published does the last job tag v<version> on the released
+#   commit and create the GitHub release. Site deployment is separate.
+#
+# A run always releases the commit it runs on (github.sha): there is no ref
+# input, every job checks out github.sha, and plan.sh fails unless the commit
+# it checked out is github.sha. So the scripts the release-environment jobs
+# run are always this workflow's own commit of dev.
 on:
   workflow_dispatch:
-
-# Writer/qualification policy: docs/decisions/0035-bounded-ci-feedback.md
-concurrency:
-  group: cantrip-release
-  cancel-in-progress: false
-  queue: max
+    inputs:
+      channel:
+        description: Run from dev. Select check (build, sign, and verify), dev (dev channel), or stable (public release).
+        type: choice
+        options: [check, dev, stable]
+        default: check
+  push:
+    branches: [dev]
+    # Docs and the site alone cut no dev build.
+    paths-ignore: ["docs/**", "site/**", "**/*.md"]
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.channel || 'dev' }}
+  # Releases never cancel each other: the running one finishes, and of the
+  # pushes that land meanwhile only the newest waits (GitHub replaces an
+  # older pending run in the group), so a busy dev branch still publishes.
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
 env:
-  CARGO_TERM_COLOR: always
+  HEX_TEAM_ID: 5NZ4Q7NXJ4
 
 jobs:
-  qualification:
-    needs: plan
-    if: needs.plan.outputs.mode == 'publish'
-    uses: ./.github/workflows/ci.yml
-
   plan:
-    if: github.ref == 'refs/heads/master' && github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: write
-      pull-requests: write
     outputs:
-      mode: ${{ steps.plan.outputs.mode }}
       version: ${{ steps.plan.outputs.version }}
-      previous_tag: ${{ steps.plan.outputs.previous_tag }}
+      channel: ${{ steps.plan.outputs.channel }}
+      service: ${{ steps.plan.outputs.service }}
+      tag: ${{ steps.plan.outputs.tag }}
+      notes-url: ${{ steps.plan.outputs.notes-url }}
+      release-channel: ${{ steps.plan.outputs.release-channel }}
+      release-version: ${{ steps.plan.outputs.release-version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          ref: ${{ github.sha }}
+          sparse-checkout: |
+            /.github/release/
+            /Cargo.toml
+            /docs/releases/
+          sparse-checkout-cone-mode: false
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Require the hosted GitHub CLI
-        run: gh --version
       - id: plan
-        name: Prepare the release PR or select its approved candidate
+        run: SHA=$(git rev-parse HEAD) bash .github/release/plan.sh
         env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          CHANNEL: ${{ github.event_name == 'workflow_dispatch' && inputs.channel || 'dev' }}
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/release decide
+
+  # ---- Build: repository code; no environment, secrets, or id-token ----------
 
   build:
     needs: plan
-    if: needs.plan.outputs.mode == 'publish'
+    uses: ./.github/workflows/build-desktop.yml
+    with:
+      sha: ${{ github.sha }}
+      version: ${{ needs.plan.outputs.release-version }}
+      channel: ${{ needs.plan.outputs.release-channel }}
+
+  # ---- Full test suites: check and stable only; repository code, no secrets ---
+  # Pull requests only compile and dev pushes run no checks (CI is minimal),
+  # so the candidate's full suites run here. A stable run publishes nothing
+  # until all three pass.
+
+  check-linux:
+    needs: plan
+    if: needs.plan.outputs.channel == 'stable' || needs.plan.outputs.channel == 'check'
+    uses: ./.github/workflows/check-linux.yml
+    with:
+      sha: ${{ github.sha }}
+
+  check-macos:
+    needs: plan
+    if: needs.plan.outputs.channel == 'stable' || needs.plan.outputs.channel == 'check'
+    uses: ./.github/workflows/check-macos.yml
+    with:
+      sha: ${{ github.sha }}
+
+  check-windows:
+    needs: plan
+    if: needs.plan.outputs.channel == 'stable' || needs.plan.outputs.channel == 'check'
+    uses: ./.github/workflows/check-windows.yml
+    with:
+      sha: ${{ github.sha }}
+
+  # Onboarding gates every stable release (AGENTS.md): every onboarding scene
+  # against its approved golden, and a first run through the real tour in a
+  # clean data folder (scripts/check-onboarding.sh, Linux; the macOS and
+  # Windows scenes are fixtures of the same window, rendered here), from
+  # repository code with no secrets. Publishing waits for this job and the
+  # three suites above; its scene images go into the go/no-go given to Dax.
+  onboarding:
+    needs: plan
+    if: needs.plan.outputs.channel == 'stable' || needs.plan.outputs.channel == 'check'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    outputs:
-      artifact_id: ${{ steps.upload.outputs.artifact-id }}
-      checksums_sha256: ${{ steps.assemble.outputs.checksums_sha256 }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
     env:
-      RUSTFLAGS: ""
-      CARGO_ENCODED_RUSTFLAGS: ""
-      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      BLA_VENDOR: OpenBLAS
+      OPENSSL_NO_VENDOR: "1"
+      CC: clang
+      CXX: clang++
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
-          python-version: "3.12"
-      - name: Install baseline build dependencies and the exact Rust toolchain
+          toolchain: stable
+      - name: Install native libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libdbus-1-dev libssl-dev pkg-config
-          rustup install
-          rustc --version --verbose
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: release-ubuntu24-cpu
-      - name: Build the locked CPU-only target
-        run: cargo build --release --locked --package cantrip --bin cantrip --no-default-features --target x86_64-unknown-linux-gnu
-      - name: Package only committed public files and enforce the ELF baseline
-        env:
-          RELEASE_VERSION: ${{ needs.plan.outputs.version }}
+          sudo apt-get install -y clang cmake pkg-config python3 libasound2-dev \
+            libssl-dev libgtk-3-dev libxkbcommon-x11-dev libx11-xcb-dev \
+            libfontconfig1-dev libfreetype-dev libxcursor-dev libxi-dev \
+            libxrandr-dev libopenblas-dev libvulkan-dev glslc libshaderc-dev \
+            mesa-vulkan-drivers
+      - name: Check onboarding
         run: |
-          python3 scripts/package-release \
-            --binary target/x86_64-unknown-linux-gnu/release/cantrip \
-            --output dist --version "$RELEASE_VERSION" --source-revision "$GITHUB_SHA"
-      - id: assemble
-        name: Render approved notes and versioned release data
-        run: python3 scripts/release assemble --directory dist
-      - id: upload
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          status=0
+          scripts/check-onboarding.sh "$RUNNER_TEMP/onboarding" || status=$?
+          cat "$RUNNER_TEMP/onboarding/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$status"
+      - name: Upload the scenes
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: cantrip-release-candidate
-          path: dist/
-          if-no-files-found: error
-          retention-days: 7
+          name: onboarding-scenes
+          path: |
+            ${{ runner.temp }}/onboarding
+            /tmp/rune-settings-*-actual.png
+          if-no-files-found: ignore
 
-  verify:
-    needs: [plan, build]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
+  # Hex.app as the release identity (anomaly.hex), ad-hoc signed; sign-macos
+  # signs it with the Developer ID.
+  build-macos:
+    needs: plan
+    runs-on: blacksmith-6vcpu-macos-26
+    timeout-minutes: 120
+    env:
+      HEX_VERSION: ${{ needs.plan.outputs.release-version }}
+      HEX_BUILD_CHANNEL: ${{ needs.plan.outputs.release-channel }}
     outputs:
-      proof_id: ${{ steps.proof.outputs.artifact-id }}
+      digest: ${{ steps.upload.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
-          python-version: "3.12"
-      - name: Install GitHub CLI with attestation verification support
+          toolchain: stable
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - name: Install the Metal toolchain
+        run: xcrun --sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
+      - name: Build Hex.app
         run: |
-          sudo mkdir -p -m 755 /etc/apt/keyrings
-          curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg > /dev/null
-          sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
-          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null
-          sudo apt-get update
-          sudo apt-get install -y gh
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+          scripts/setup.sh
+          scripts/set-crate-version.sh "$PWD" "$HEX_VERSION"
+          bundle=$(HEX_RELEASE_UNSIGNED=1 scripts/build-app.sh)
+          mkdir -p "$RUNNER_TEMP/macos"
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$bundle" "$RUNNER_TEMP/macos/Hex.app.zip"
+          # The DMG window's background and Finder layout: data for sign-macos.sh.
+          cp packaging/macos/dmg/background.tiff "$RUNNER_TEMP/macos/dmg-background.tiff"
+          cp packaging/macos/dmg/DS_Store "$RUNNER_TEMP/macos/dmg-DS_Store"
+      - id: upload
+        uses: ./.github/release/upload
         with:
-          artifact-ids: ${{ needs.build.outputs.artifact_id }}
-          merge-multiple: true
-          path: ${{ runner.temp }}/candidate
-      - name: Download the previous published rollback target when one exists
-        if: needs.plan.outputs.previous_tag != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PREVIOUS_TAG: ${{ needs.plan.outputs.previous_tag }}
-        run: |
-          gh release download "$PREVIOUS_TAG" --repo "$GITHUB_REPOSITORY" \
-            --dir "$RUNNER_TEMP/previous" \
-            --pattern 'cantrip-*.tar.gz' --pattern release.json --pattern provenance.json
-      - name: Exercise the downloaded artifact without a compiler, checkout, or GPU
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EXPECTED_CHECKSUMS: ${{ needs.build.outputs.checksums_sha256 }}
-          PREVIOUS_TAG: ${{ needs.plan.outputs.previous_tag }}
-        run: |
-          previous=()
-          if [[ -n "$PREVIOUS_TAG" ]]; then
-            previous=(--previous-directory "$RUNNER_TEMP/previous")
-          fi
-          python3 scripts/verify-release --directory "$RUNNER_TEMP/candidate" \
-            --source-revision "$GITHUB_SHA" --checksums-sha256 "$EXPECTED_CHECKSUMS" \
-            --output "$RUNNER_TEMP/verification.json" "${previous[@]}"
-      - id: proof
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cantrip-release-verification
-          path: ${{ runner.temp }}/verification.json
-          if-no-files-found: error
-          retention-days: 7
+          name: build-macos-arm64
+          path: ${{ runner.temp }}/macos
 
+  # Setup runs from a copy of its engine that it extracts to %TEMP%, and the
+  # uninstaller it writes is another copy of it, so Smart App Control blocks
+  # both when they are unsigned ("Unable to execute file in the temporary
+  # directory", error 4551). The compiler needs credentials to sign that
+  # engine, so it has none: this job compiles once with SignedUninstaller=yes
+  # and keeps the unsigned uninst-*.e32 ISCC asks to have signed, and
+  # sign-windows-engine signs it for the installers job to embed. Runs only
+  # when Windows is signed, because an unsigned run has no engine pass at all.
+  # Repository code: a build, like the installers.
+  setup-engine:
+    needs: [plan, build, sign-windows]
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' && needs.sign-windows.result == 'success'
+      && needs.sign-windows.outputs.signed == 'true' }}
+    uses: ./.github/workflows/windows-setup-engine.yml
+    with:
+      sha: ${{ github.sha }}
+      version: ${{ needs.plan.outputs.release-version }}
+      pattern: build-windows-*
+      digests: build-windows-x86_64=${{ needs.build.outputs.windows-x64-digest }} build-windows-aarch64=${{ needs.build.outputs.windows-arm64-digest }}
+      artifact-name: windows-setup-engine
+
+  # ---- Sign: release environment; only .github/release/ is checked out -------
+
+  # Signs Hex.app inside-out with the Developer ID, notarizes and staples it,
+  # and makes the updater zip and the DMG from the stapled app. Without the
+  # Apple values, dev and check go on without macOS; stable fails.
+  sign-macos:
+    needs: [plan, build-macos]
+    if: ${{ !cancelled() && needs.build-macos.result == 'success' }}
+    runs-on: macos-26
+    timeout-minutes: 90
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      HEX_VERSION: ${{ needs.plan.outputs.release-version }}
+      CHANNEL: ${{ needs.plan.outputs.channel }}
+    outputs:
+      signed: ${{ steps.credentials.outputs.available }}
+      digest: ${{ steps.upload.outputs.digest }}
+    steps:
+      - &checkout-release
+        name: Check out the release scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: /.github/release/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      # The certificate and notary key are read in the import step itself
+      # (.github/release/with-secrets.sh), which fails if either is empty.
+      - id: credentials
+        name: Require the Apple values
+        env:
+          KEY_ID: ${{ vars.APPLE_NOTARY_KEY_ID }}
+          ISSUER: ${{ vars.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          missing=
+          [ -n "$KEY_ID" ] || missing="$missing APPLE_NOTARY_KEY_ID"
+          [ -n "$ISSUER" ] || missing="$missing APPLE_NOTARY_ISSUER_ID"
+          if [ -z "$missing" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          elif [ "$CHANNEL" = stable ]; then
+            echo "::error::Stable releases need the macOS build, and the release environment lacks:$missing."
+            exit 1
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "No macOS targets: the release environment lacks$missing." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Download
+        if: steps.credentials.outputs.available == 'true'
+        uses: ./.github/release/download
+        with:
+          pattern: build-macos-arm64
+          digests: build-macos-arm64=${{ needs.build-macos.outputs.digest }}
+      # AWS credentials only as this action's step outputs (never in the job's
+      # environment), for the one step below that reads the secrets.
+      - &aws-credentials
+        id: aws
+        name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::604439173067:role/github/hex-release
+          role-session-name: hex-${{ github.run_id }}
+          role-duration-seconds: 900
+          aws-region: us-east-1
+          output-env-credentials: false
+          output-credentials: true
+      - name: Import the certificate and notary key
+        if: steps.credentials.outputs.available == 'true'
+        env: &aws-env
+          AWS_ACCESS_KEY_ID: ${{ steps.aws.outputs.aws-access-key-id }}
+          AWS_SECRET_ACCESS_KEY: ${{ steps.aws.outputs.aws-secret-access-key }}
+          AWS_SESSION_TOKEN: ${{ steps.aws.outputs.aws-session-token }}
+        run: |
+          bash .github/release/with-secrets.sh \
+            APPLE_SIGNING_CERTIFICATE=shared/APPLE_SIGNING_CERTIFICATE \
+            APPLE_NOTARY_KEY=shared/APPLE_NOTARY_KEY \
+            -- bash .github/release/macos-credentials.sh "$RUNNER_TEMP/credentials"
+      - name: Sign, notarize, and staple
+        if: steps.credentials.outputs.available == 'true'
+        run: bash .github/release/sign-macos.sh "$RUNNER_TEMP/in/build-macos-arm64/Hex.app.zip" "$RUNNER_TEMP/out"
+        env:
+          HEX_NOTARY_KEY_ID: ${{ vars.APPLE_NOTARY_KEY_ID }}
+          HEX_NOTARY_ISSUER: ${{ vars.APPLE_NOTARY_ISSUER_ID }}
+      - name: Remove the credentials
+        if: always() && steps.credentials.outputs.available == 'true'
+        run: |
+          security delete-keychain "$RUNNER_TEMP/credentials/signing.keychain-db" 2>/dev/null || true
+          rm -rf "$RUNNER_TEMP/credentials"
+      - id: upload
+        if: steps.credentials.outputs.available == 'true'
+        uses: ./.github/release/upload
+        with:
+          name: sign-macos
+          path: ${{ runner.temp }}/out
+
+  # Authenticode-signs both architectures' hex.exe and hex.com through Azure
+  # Artifact Signing.
+  # Without the Azure values, dev and check go on without Windows; stable
+  # fails.
+  sign-windows:
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    env: &windows-sign-env
+      CHANNEL: ${{ needs.plan.outputs.channel }}
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      AZURE_TRUSTED_SIGNING_ENDPOINT: ${{ vars.AZURE_TRUSTED_SIGNING_ENDPOINT }}
+      AZURE_TRUSTED_SIGNING_ACCOUNT_NAME: ${{ vars.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME }}
+      AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE: ${{ vars.AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE }}
+    outputs:
+      signed: ${{ steps.credentials.outputs.available }}
+      digest: ${{ steps.upload.outputs.digest }}
+    steps:
+      - *checkout-release
+      - &azure-credentials
+        id: credentials
+        name: Require the Azure values
+        run: |
+          missing=
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID AZURE_TRUSTED_SIGNING_ENDPOINT \
+            AZURE_TRUSTED_SIGNING_ACCOUNT_NAME AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE; do
+            [ -n "$(printenv "$name")" ] || missing="$missing $name"
+          done
+          if [ -z "$missing" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          elif [ "$CHANNEL" = stable ]; then
+            echo "::error::Stable releases need signed Windows builds, and the release environment lacks:$missing."
+            exit 1
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "No Windows targets: the release environment lacks$missing." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Download
+        if: steps.credentials.outputs.available == 'true'
+        uses: ./.github/release/download
+        with:
+          pattern: build-windows-*
+          digests: build-windows-x86_64=${{ needs.build.outputs.windows-x64-digest }} build-windows-aarch64=${{ needs.build.outputs.windows-arm64-digest }}
+      - name: Gather the executables
+        if: steps.credentials.outputs.available == 'true'
+        run: |
+          temp=$(cygpath -u "$RUNNER_TEMP")
+          mkdir -p "$temp/work" && cp "$temp"/in/build-windows-*/*.exe "$temp"/in/build-windows-*/*.com "$temp/work/"
+      - &azure-login
+        name: Sign in to Azure
+        if: steps.credentials.outputs.available == 'true'
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+      - &azure-sign
+        name: Sign
+        if: steps.credentials.outputs.available == 'true'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2
+        with:
+          endpoint: ${{ env.AZURE_TRUSTED_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ env.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ env.AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE }}
+          files-folder: ${{ runner.temp }}\work
+          files-folder-filter: exe,com
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: Hex
+          description-url: https://github.com/anomalyco/hex
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: false
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
+          # Fetch the signing tools fresh: the Actions cache is shared with
+          # build jobs that run repository code, so a restored entry could be
+          # a poisoned module run here, in the release environment.
+          cache-dependencies: false
+      - &azure-verify
+        name: Check the signatures
+        if: steps.credentials.outputs.available == 'true'
+        shell: pwsh
+        run: .github/release/verify-authenticode.ps1 -Folders "$env:RUNNER_TEMP/work"
+      - id: upload
+        if: steps.credentials.outputs.available == 'true'
+        uses: ./.github/release/upload
+        with:
+          name: sign-windows
+          path: ${{ runner.temp }}/work
+
+  # Authenticode-signs the setup engine setup-engine extracted, so the
+  # installers job embeds a signed engine. Runs only when Windows is signed:
+  # without the Azure values nothing Windows is signed at all.
+  sign-windows-engine:
+    needs: [plan, sign-windows, setup-engine]
+    if: >-
+      ${{ !cancelled() && needs.sign-windows.result == 'success'
+      && needs.sign-windows.outputs.signed == 'true' && needs.setup-engine.result == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    env: *windows-sign-env
+    outputs:
+      digest: ${{ steps.upload.outputs.digest }}
+    steps:
+      - *checkout-release
+      - *azure-credentials
+      - name: Download
+        uses: ./.github/release/download
+        with:
+          pattern: windows-setup-engine
+          digests: windows-setup-engine=${{ needs.setup-engine.outputs.digest }}
+      - name: Gather the setup engine
+        run: |
+          temp=$(cygpath -u "$RUNNER_TEMP")
+          mkdir -p "$temp/work"
+          shopt -s nullglob
+          engines=("$temp"/in/windows-setup-engine/uninst-*.e32)
+          [ ${#engines[@]} -gt 0 ] || { echo "::error::No setup engine in windows-setup-engine."; exit 1; }
+          cp "${engines[@]}" "$temp/work/"
+      - *azure-login
+      # The same action and settings as *azure-sign, for the setup engine's
+      # extension: a YAML anchor cannot change one value of a shared step, and
+      # signing the installers must not touch the engine files they embed.
+      - name: Sign the setup engine
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2
+        with:
+          endpoint: ${{ env.AZURE_TRUSTED_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ env.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ env.AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE }}
+          files-folder: ${{ runner.temp }}\work
+          files-folder-filter: e32
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: Hex
+          description-url: https://github.com/anomalyco/hex
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: false
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
+          # Fetch the signing tools fresh: the Actions cache is shared with
+          # build jobs that run repository code, so a restored entry could be
+          # a poisoned module run here, in the release environment.
+          cache-dependencies: false
+      - name: Check the signatures
+        shell: pwsh
+        run: .github/release/verify-authenticode.ps1 -Folders "$env:RUNNER_TEMP/work" -Extensions .e32
+      - id: upload
+        uses: ./.github/release/upload
+        with:
+          name: sign-windows-engine
+          path: ${{ runner.temp }}/work
+
+  # Setup.exe around the signed executables (unsigned ones when Windows is not
+  # signed), embedding the signed setup engine, tested on native x64 and ARM64
+  # runners. Repository code: a build.
+  installers:
+    needs: [plan, build, sign-windows, sign-windows-engine]
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' && needs.sign-windows.result == 'success'
+      && (needs.sign-windows.outputs.signed != 'true' || needs.sign-windows-engine.result == 'success') }}
+    uses: ./.github/workflows/windows-installers.yml
+    with:
+      sha: ${{ github.sha }}
+      version: ${{ needs.plan.outputs.release-version }}
+      pattern: ${{ needs.sign-windows.outputs.signed == 'true' && 'sign-windows' || 'build-windows-*' }}
+      digests: ${{ needs.sign-windows.outputs.signed == 'true' && format('sign-windows={0}', needs.sign-windows.outputs.digest) || format('build-windows-x86_64={0} build-windows-aarch64={1}', needs.build.outputs.windows-x64-digest, needs.build.outputs.windows-arm64-digest) }}
+      signed-engine: ${{ needs.sign-windows.outputs.signed == 'true' }}
+      engine-artifact-name: ${{ needs.sign-windows.outputs.signed == 'true' && 'sign-windows-engine' || '' }}
+      engine-digest: ${{ needs.sign-windows-engine.outputs.digest }}
+      artifact-name: build-windows-installers
+
+  sign-windows-installers:
+    needs: [plan, sign-windows, installers]
+    if: ${{ !cancelled() && needs.installers.result == 'success' && needs.sign-windows.outputs.signed == 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    env: *windows-sign-env
+    outputs:
+      digest: ${{ steps.upload.outputs.digest }}
+    steps:
+      - *checkout-release
+      - *azure-credentials
+      - name: Download
+        uses: ./.github/release/download
+        with:
+          pattern: build-windows-installers
+          digests: build-windows-installers=${{ needs.installers.outputs.digest }}
+      - name: Gather the installers
+        run: |
+          temp=$(cygpath -u "$RUNNER_TEMP")
+          mkdir -p "$temp/work" && cp "$temp"/in/build-windows-installers/*.exe "$temp/work/"
+      - *azure-login
+      - *azure-sign
+      - *azure-verify
+      - id: upload
+        uses: ./.github/release/upload
+        with:
+          name: sign-windows-installers
+          path: ${{ runner.temp }}/work
+
+  # ---- Verify: repository code on the signed files; no secrets ----------------
+
+  # What a user's Mac and the in-app updater check, and a launch.
+  verify-macos:
+    needs: [plan, sign-macos]
+    if: ${{ !cancelled() && needs.sign-macos.result == 'success' && needs.sign-macos.outputs.signed == 'true' }}
+    runs-on: blacksmith-6vcpu-macos-26
+    timeout-minutes: 30
+    env:
+      HEX_VERSION: ${{ needs.plan.outputs.release-version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/release/download
+        with:
+          pattern: sign-macos
+          digests: sign-macos=${{ needs.sign-macos.outputs.digest }}
+      - name: Check the signed app and DMG
+        run: |
+          dmg="$RUNNER_TEMP/in/sign-macos/hex-$HEX_VERSION-macos-arm64.dmg"
+          zip="$RUNNER_TEMP/in/sign-macos/hex-$HEX_VERSION-macos-arm64.zip"
+          xcrun stapler validate "$dmg"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
+          check=$(mktemp -d)
+          hdiutil attach -quiet -nobrowse -readonly -mountpoint "$check/dmg" "$dmg"
+          /usr/bin/ditto -x -k "$zip" "$check/update"
+          build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$check/dmg/Hex.app/Contents/Info.plist")
+          scripts/validate-app.sh "$check/dmg/Hex.app" Hex.app "$HEX_VERSION" "$build"
+          scripts/validate-app.sh "$check/update/Hex.app" Hex.app "$HEX_VERSION" "$build"
+          xcrun stapler validate "$check/update/Hex.app"
+          # What the in-app updater requires before it swaps the bundle in.
+          codesign --verify --deep --strict -R="$(cat app/update-requirement.txt)" "$check/update/Hex.app"
+          spctl --assess --type execute --verbose=2 "$check/dmg/Hex.app"
+          diff -qr "$check/dmg/Hex.app" "$check/update/Hex.app"
+          scripts/smoke-macos-app.sh "$check/dmg/Hex.app"
+          hdiutil detach -quiet "$check/dmg"
+          codesign -dv "$check/update/Hex.app" 2>&1 | grep -E '^(Identifier|TeamIdentifier|Authority=Developer)' >> "$GITHUB_STEP_SUMMARY"
+
+  # ---- Publish: release environment; only .github/release/ is checked out ----
+
+  # The only job that publishes to the release service; its OIDC token is the
+  # credential. Publishes every signed platform (stable requires them all).
   publish:
-    needs: [build, verify, qualification]
+    needs: [plan, build, sign-macos, verify-macos, sign-windows, installers, sign-windows-installers, onboarding, check-linux, check-macos, check-windows]
+    if: >-
+      ${{ !cancelled() && needs.plan.outputs.channel != 'check'
+      && (needs.plan.outputs.channel != 'stable'
+          || (needs.onboarding.result == 'success' && needs.check-linux.result == 'success'
+              && needs.check-macos.result == 'success' && needs.check-windows.result == 'success'))
+      && needs.build.result == 'success' && needs.installers.result == 'success'
+      && needs.sign-windows.result == 'success'
+      && (needs.plan.outputs.channel == 'dev'
+          || (needs.sign-macos.result == 'success'
+              && (needs.verify-macos.result == 'success' || needs.sign-macos.outputs.signed != 'true')))
+      && (needs.sign-windows-installers.result == 'success' || needs.sign-windows.outputs.signed != 'true') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    env: &publish-env
+      RELEASE: ${{ needs.plan.outputs.service }}
+      HEX_VERSION: ${{ needs.plan.outputs.release-version }}
+      HEX_RELEASE_CHANNEL: ${{ needs.plan.outputs.release-channel }}
+    outputs:
+      linux-x64-url: ${{ steps.publish.outputs.linux-x64-url }}
+      linux-arm64-url: ${{ steps.publish.outputs.linux-arm64-url }}
+    steps:
+      - *checkout-release
+      - name: Download
+        uses: ./.github/release/download
+        with:
+          # A dev release goes out without macOS when its signing or
+          # verification fails (the run still fails, so it is seen); only a
+          # verified macOS build is ever published.
+          pattern: ${{ (needs.sign-macos.result == 'success' && needs.verify-macos.result == 'success') && '{build-linux-*,sign-macos,sign-windows,sign-windows-installers}' || '{build-linux-*,sign-windows,sign-windows-installers}' }}
+          digests: >-
+            build-linux-x86_64=${{ needs.build.outputs.linux-x64-digest }}
+            build-linux-aarch64=${{ needs.build.outputs.linux-arm64-digest }}
+            sign-macos=${{ needs.sign-macos.outputs.digest }}
+            sign-windows=${{ needs.sign-windows.outputs.digest }}
+            sign-windows-installers=${{ needs.sign-windows-installers.outputs.digest }}
+      - name: Gather the release files
+        run: bash .github/release/assemble.sh "$RUNNER_TEMP/in" "$RUNNER_TEMP/dist"
+      - *aws-credentials
+      - name: Sign the Linux executables
+        env: *aws-env
+        run: |
+          bash .github/release/with-secrets.sh HEX_RELEASE_SIGNING_KEY=hex/release/RELEASE_SIGNING_KEY \
+            -- bash .github/release/sign-linux.sh "$RUNNER_TEMP/dist"
+      - id: publish
+        name: Publish
+        env:
+          NOTES_URL: ${{ needs.plan.outputs.notes-url }}
+        run: |
+          bash .github/release/release-service.sh publish "$RUNNER_TEMP/dist" "$NOTES_URL"
+          for target in linux-x64 linux-arm64; do
+            echo "$target-url=${RELEASE%/release}$(jq -r --arg target "$target" '.release.targets[$target].url' "$RUNNER_TEMP/dist/manifest.json")" >> "$GITHUB_OUTPUT"
+          done
+          { echo '### Manifest'; echo '```json'; cat "$RUNNER_TEMP/dist/manifest.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Record the Nix flake and the Linux packages
+        # The flake builds this commit from source, and the .deb and .rpm are
+        # files of this release, so they serve the version now.
+        if: needs.plan.outputs.channel == 'stable'
+        run: |
+          for kind in nix deb-x64 deb-arm64 rpm-x64 rpm-arm64; do
+            bash .github/release/release-service.sh distribution "$kind" "$HEX_VERSION"
+          done
+
+  # Last, once every platform and the release service published: tags
+  # v<version> on the released commit and mirrors the files to its GitHub
+  # release, with the built-in token; a failed run leaves no tag. Tags trigger
+  # nothing. A check run pushes and deletes a throwaway v0.0.0-test-<run> tag
+  # to prove the token can tag.
+  github:
+    name: Tag and GitHub release
+    needs: [plan, build, publish, sign-macos, verify-macos, sign-windows, installers, sign-windows-installers]
+    if: >-
+      ${{ !cancelled() && (
+        (needs.plan.outputs.channel == 'stable' && needs.publish.result == 'success')
+        || (needs.plan.outputs.channel == 'check' && needs.installers.result == 'success'
+            && (needs.verify-macos.result == 'success' || needs.sign-macos.outputs.signed != 'true')) ) }}
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
+    env:
+      SHA: ${{ github.sha }}
+      HEX_VERSION: ${{ needs.plan.outputs.release-version }}
+      HEX_RELEASE_COMMIT: ${{ github.sha }}
+      HEX_RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+      HEX_RELEASE_SOURCE: ${{ github.workspace }}
+    steps:
+      # Credentials stay so the job can push the tag; it runs no repository
+      # code beyond .github/release/.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: |
+            /.github/release/
+            /docs/releases/
+          sparse-checkout-cone-mode: false
+      - name: Tag
+        env:
+          HEX_RELEASE_TAG_TEST: ${{ needs.plan.outputs.channel == 'check' && '1' || '' }}
+        run: bash .github/release/tag-release.sh
+      - name: Download
+        if: needs.plan.outputs.channel == 'stable'
+        uses: ./.github/release/download
+        with:
+          pattern: "{build-linux-*,sign-macos,sign-windows,sign-windows-installers}"
+          digests: >-
+            build-linux-x86_64=${{ needs.build.outputs.linux-x64-digest }}
+            build-linux-aarch64=${{ needs.build.outputs.linux-arm64-digest }}
+            sign-macos=${{ needs.sign-macos.outputs.digest }}
+            sign-windows=${{ needs.sign-windows.outputs.digest }}
+            sign-windows-installers=${{ needs.sign-windows-installers.outputs.digest }}
+      - name: Gather the release files
+        if: needs.plan.outputs.channel == 'stable'
+        run: bash .github/release/assemble.sh "$RUNNER_TEMP/in" "$RUNNER_TEMP/dist"
+      - name: GitHub release
+        if: needs.plan.outputs.channel == 'stable'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/release/publish-github-release.sh "$RUNNER_TEMP/dist"
+
+  # Builds and installs hex-bin from the published x64 file, without
+  # secrets; its PKGBUILD also names the published arm64 file.
+  aur-stage:
+    name: AUR package
+    needs: [plan, build, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.plan.outputs.channel == 'stable' }}
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    env:
+      HEX_VERSION: ${{ needs.plan.outputs.release-version }}
+      LINUX_X64_URL: ${{ needs.publish.outputs.linux-x64-url }}
+      LINUX_ARM64_URL: ${{ needs.publish.outputs.linux-arm64-url }}
+    outputs:
+      digest: ${{ steps.upload.outputs.digest }}
+    steps:
+      - name: Install tools
+        run: |
+          pacman -Syu --noconfirm --needed git
+          useradd --create-home builder
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/release/download
+        with:
+          pattern: build-linux-*
+          digests: >-
+            build-linux-x86_64=${{ needs.build.outputs.linux-x64-digest }}
+            build-linux-aarch64=${{ needs.build.outputs.linux-arm64-digest }}
+      - name: Stage and test hex-bin
+        run: |
+          x64="$RUNNER_TEMP/in/build-linux-x86_64/hex-$HEX_VERSION-linux-x64"
+          arm64="$RUNNER_TEMP/in/build-linux-aarch64/hex-$HEX_VERSION-linux-arm64"
+          # makepkg refuses root, so builder stages and builds in its own home from
+          # copies; the runner's files in the workspace and RUNNER_TEMP keep their owner.
+          src=/home/builder/src
+          stage=/home/builder/aur
+          mkdir "$src"
+          cp -R scripts packaging LICENSE "$x64" "$arm64" "$src/"
+          chown -R builder: "$src"
+          runuser -u builder -- "$src/scripts/release-aur.sh" stage "$HEX_VERSION" \
+            "$src/${x64##*/}" "$LINUX_X64_URL" "$src/${arm64##*/}" "$LINUX_ARM64_URL" "$stage"
+          runuser -u builder -- "$src/scripts/release-aur.sh" test "$stage"
+          pacman -U --noconfirm "$stage"/hex-bin-*.pkg.tar.zst
+          test "$(hex --version | awk 'NF { value=$NF } END { print value }')" = "$HEX_VERSION"
+          # The PKGBUILD's sources are the published files.
+          curl -fsS "$LINUX_X64_URL" | cmp - "$x64"
+          curl -fsS "$LINUX_ARM64_URL" | cmp - "$arm64"
+          mkdir -p "$RUNNER_TEMP/aur-out"
+          (cd "$stage" && cp PKGBUILD .SRCINFO anomaly.hex.desktop hex.service LICENSE hex-bin.install anomaly.hex-*.png "$RUNNER_TEMP/aur-out/")
+          { echo '### AUR PKGBUILD'; echo '```'; cat "$stage/PKGBUILD"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - id: upload
+        uses: ./.github/release/upload
+        with:
+          name: build-aur
+          path: ${{ runner.temp }}/aur-out
+
+  aur:
+    name: AUR
+    needs: [plan, aur-stage]
+    if: ${{ !cancelled() && needs.aur-stage.result == 'success' }}
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
       id-token: write
-      attestations: write
+    steps:
+      - *checkout-release
+      - uses: ./.github/release/download
+        with:
+          pattern: build-aur
+          digests: build-aur=${{ needs.aur-stage.outputs.digest }}
+      - *aws-credentials
+      - name: Push to the AUR
+        env: *aws-env
+        run: |
+          bash .github/release/with-secrets.sh AUR_SSH_PRIVATE_KEY=shared/AUR_SSH_KEY \
+            -- bash .github/release/push-aur.sh "$RUNNER_TEMP/in/build-aur"
+
+  # Tells AUR installs about the version only once the AUR serves it.
+  record-aur:
+    needs: [plan, aur]
+    if: ${{ !cancelled() && needs.aur.result == 'success' }}
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    env: *publish-env
+    steps:
+      - *checkout-release
+      - run: bash .github/release/release-service.sh distribution aur "$HEX_VERSION"
+
+  # Renders the cask from the published DMG and checks it with brew, without
+  # secrets.
+  homebrew-stage:
+    name: Homebrew cask
+    needs: [plan, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.plan.outputs.channel == 'stable' }}
+    runs-on: blacksmith-6vcpu-macos-15
+    env:
+      RELEASE: ${{ needs.plan.outputs.service }}
+      HEX_VERSION: ${{ needs.plan.outputs.release-version }}
+      RELEASE_CHANNEL: ${{ needs.plan.outputs.release-channel }}
+    outputs:
+      digest: ${{ steps.upload.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ needs.build.outputs.artifact_id }}
-          merge-multiple: true
-          path: ${{ runner.temp }}/candidate
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ needs.verify.outputs.proof_id }}
-          merge-multiple: true
-          path: ${{ runner.temp }}/proof
-      - name: Bind the successful runtime proof to this source and artifact
+      - name: Render the cask from the published DMG
         run: |
-          python3 scripts/release finalize --directory "$RUNNER_TEMP/candidate" \
-            --verification "$RUNNER_TEMP/proof/verification.json"
-      - id: provenance
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+          curl -fsS "$RELEASE/hex/desktop/$RELEASE_CHANNEL.json" -o "$RUNNER_TEMP/manifest.json"
+          version=$(jq -er .release.version "$RUNNER_TEMP/manifest.json")
+          test "$version" = "$HEX_VERSION"
+          dmg=$(jq -ec '.release.targets["macos-arm64-dmg"]' "$RUNNER_TEMP/manifest.json") || {
+            echo "::error::Hex $version has no macos-arm64-dmg build."
+            exit 1
+          }
+          url="${RELEASE%/release}$(printf '%s' "$dmg" | jq -r .url)"
+          sha256=$(printf '%s' "$dmg" | jq -r .sha256)
+          mkdir -p "$RUNNER_TEMP/cask"
+          scripts/release-homebrew.sh render "$version" "$url" "$sha256" "$RUNNER_TEMP/cask/hex.rb"
+          { echo '### Casks/hex.rb'; echo '```ruby'; cat "$RUNNER_TEMP/cask/hex.rb"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Check it with brew
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_FROM_API: "1"
+        run: |
+          brew tap anomalyco/tap
+          cp "$RUNNER_TEMP/cask/hex.rb" "$(brew --repo anomalyco/tap)/Casks/hex.rb"
+          # Homebrew 6 refuses to load casks from third-party taps until they
+          # are trusted; this runner trusts our own tap. Older Homebrew has no
+          # `brew trust` and no such check.
+          if brew trust --help > /dev/null 2>&1; then brew trust anomalyco/tap; fi
+          brew style --cask anomalyco/tap/hex
+          # Skipped audits: the DMG URL names its own SHA-256 rather than the
+          # version, so a pinned sha256 is right; and the token "hex" belongs to
+          # this tap's cask, not homebrew/core's unrelated hex formula.
+          brew audit --cask --strict --online \
+            --except=sha256_no_check_if_unversioned,token_conflicts anomalyco/tap/hex
+      - id: upload
+        uses: ./.github/release/upload
         with:
-          subject-checksums: ${{ runner.temp }}/candidate/SHA256SUMS
-          create-storage-record: false
-      - name: Stage, download, verify provenance, and publish the complete release
+          name: build-homebrew
+          path: ${{ runner.temp }}/cask
+
+  homebrew:
+    name: Homebrew
+    needs: [plan, homebrew-stage]
+    if: ${{ !cancelled() && needs.homebrew-stage.result == 'success' }}
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      HEX_VERSION: ${{ needs.plan.outputs.release-version }}
+    steps:
+      - *checkout-release
+      - uses: ./.github/release/download
+        with:
+          pattern: build-homebrew
+          digests: build-homebrew=${{ needs.homebrew-stage.outputs.digest }}
+      - *aws-credentials
+      - name: Push to anomalyco/homebrew-tap
+        env: *aws-env
+        run: |
+          bash .github/release/with-secrets.sh HOMEBREW_TAP_DEPLOY_KEY=shared/HOMEBREW_TAP_DEPLOY_KEY \
+            -- bash .github/release/push-homebrew.sh "$RUNNER_TEMP/in/build-homebrew/hex.rb" "$HEX_VERSION"
+
+  # Tells Homebrew installs about the version only once the tap serves it.
+  record-brew:
+    needs: [plan, homebrew]
+    if: ${{ !cancelled() && needs.homebrew.result == 'success' }}
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    env: *publish-env
+    steps:
+      - *checkout-release
+      - run: bash .github/release/release-service.sh distribution brew "$HEX_VERSION"
+
+  # ---- Dev notes: what each dev build changed ---------------------------------
+
+  # The PRs merged since the previous dev build, from their titles, without
+  # secrets (scripts/release-dev-notes.sh).
+  dev-notes-stage:
+    needs: plan
+    if: needs.plan.outputs.channel == 'dev'
+    runs-on: ubuntu-24.04
+    env:
+      HEX_VERSION: ${{ needs.plan.outputs.release-version }}
+      SHA: ${{ github.sha }}
+    outputs:
+      digest: ${{ steps.upload.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Write the notes
+        run: |
+          mkdir -p "$RUNNER_TEMP/notes"
+          bash scripts/release-dev-notes.sh "$HEX_VERSION" "$SHA" "$RUNNER_TEMP/notes/dev-notes.json"
+          { echo '### Dev notes'; jq -r '.builds[0].items[] | "- \(.title) (\(.url))"' "$RUNNER_TEMP/notes/dev-notes.json"; } >> "$GITHUB_STEP_SUMMARY"
+      - id: upload
+        uses: ./.github/release/upload
+        with:
+          name: build-dev-notes
+          path: ${{ runner.temp }}/notes
+
+  # Once the build is the dev channel's release, its notes replace
+  # dev-notes.json on the one-commit `dev-notes` branch, which
+  # https://anoma.ly/hex/files/dev-notes.json, https://anoma.ly/hex/dev, and
+  # the app's update item read. The job needs only the last commit's
+  # GITHUB_TOKEN, so it runs outside the release environment and holds no
+  # bucket credential.
+  dev-notes:
+    needs: [plan, publish, dev-notes-stage]
+    if: >-
+      ${{ !cancelled() && needs.plan.outputs.channel == 'dev'
+      && needs.publish.result == 'success' && needs.dev-notes-stage.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      HEX_VERSION: ${{ needs.plan.outputs.release-version }}
+      SHA: ${{ github.sha }}
+    steps:
+      - *checkout-release
+      - uses: ./.github/release/download
+        with:
+          pattern: build-dev-notes
+          digests: build-dev-notes=${{ needs.dev-notes-stage.outputs.digest }}
+      - name: Publish the notes
         env:
           GH_TOKEN: ${{ github.token }}
-          PROVENANCE_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
-        run: |
-          cp "$PROVENANCE_BUNDLE" "$RUNNER_TEMP/candidate/provenance.json"
-          python3 scripts/release publish --directory "$RUNNER_TEMP/candidate"
-      - name: Record the local macOS publication handoff (no signing credentials in CI)
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          import runpy
-          from pathlib import Path
-          tag = json.loads(Path(os.environ["RUNNER_TEMP"], "candidate", "release.json").read_text())["tag"]
-          team = runpy.run_path("scripts/package-macos")["EXPECTED_TEAM_ID"]
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-              summary.write(
-                  f"\n### macOS publication for {tag}\n\n"
-                  "This workflow published Linux assets only. Production Mac assets must be "
-                  "signed and notarized locally using the operator's login Keychain. "
-                  "No Mac production asset is claimed by native development qualification.\n\n"
-                  "Follow [the local publish runbook](https://github.com/misty-step/cantrip/blob/"
-                  f"{tag}/docs/INSTALLATION.md#publish-macos-assets-for-an-already-released-tag) "
-                  f"and run `python3 scripts/publish-macos --tag {tag} "
-                  f"--target aarch64-apple-darwin --team-id {team} "
-                  "--notary-profile cantrip-notary --output /path/to/new/mac-output` "
-                  "from a clean worktree at that tag.\n"
-              )
-          PY
-
-  website:
-    needs: publish
-    if: github.ref == 'refs/heads/master' && github.event_name == 'workflow_dispatch'
-    uses: ./.github/workflows/site.yml
-    with:
-      refresh-release-data: true
-    secrets:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: bash .github/release/publish-dev-notes.sh "$RUNNER_TEMP/in/build-dev-notes/dev-notes.json" "$HEX_VERSION" "$SHA"

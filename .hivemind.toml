@@ -1,0 +1,18 @@
+[land]
+branch = "dev"
+batch_max = 4
+verify = [
+  "cargo fmt --all --check",
+  "if [ \"$(uname -s)\" = Darwin ]; then pkgid=\"$(cargo pkgid)\" && cargo clippy --locked -p \"hex@${pkgid##*[#@]}\" -p scrawl-router -p scrawl-capture -p capture-core --all-targets --features onnx-benchmark -- -D warnings; else cargo clippy --locked --workspace --all-targets --features onnx-benchmark -- -D warnings; fi",
+  "cargo test --locked --workspace --lib",
+  "[ -d sdk/node_modules ] || (cd sdk && bun install --frozen-lockfile)",
+  "HEX_TEAM_ID=${HEX_TEAM_ID:-QC99C9JE59} HEX_CAPTURE=1 HEX_LOCAL_BUILD=1 scripts/build-app.sh",
+]
+
+[land.app]
+target = "/Applications/Hex.app"
+bundle = "target/app/Hex.app"
+id = "anomaly.hex"
+exe = "hex"
+wait_idle = 30
+stamp = "~/Library/Caches/hex-install/installed-rev"

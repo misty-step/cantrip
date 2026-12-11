@@ -1,90 +1,63 @@
 # Cantrip
 
-Dictation and meeting notes for **macOS and Linux**. Press one shortcut and
-speak; the text lands in the app you were using. Or start a meeting, and get a
-Markdown note with a summary, decisions, actions and a timestamped transcript.
-One shortcut, three modes, one vocabulary list, one API key.
+Voice-to-text dictation instrument by [Misty Step](https://mistystep.io), designed for engineering workflows across macOS and Linux.
 
-[Website](https://cantrip.mistystep.io) · [Intent](intent/overview.md) ·
-[Design](DESIGN.md) · [Architecture](ARCHITECTURE.md)
+Cantrip pairs Google **`gemini-transcribe-1`** (~690 ms STT with custom domain vocabulary) with OpenRouter zero-data-retention (**ZDR**) post-processing (**`Clean`** on `openai/gpt-6.1-terra`, **`Elevate`** on `thinkingmachines/inkling-2-small`), deterministic Stage-1 transcript cleanup, and automatic failover across providers.
 
-> **v2 status:** the dictation and meeting flows below have been verified on Linux X11
-> (see [ARCHITECTURE.md › Verification boundaries](ARCHITECTURE.md#verification-boundaries)).
-> The macOS build type-checks and its helpers are tested, but it has not yet run
-> on a Mac. Published releases and the website's install guide still describe v1.
+## Pipeline & Failover
 
-## Use
-
-- **Dictate.** Hold `Ctrl+Alt+Space` (`⌃⌥Space` on macOS) to talk and let go,
-  or tap it to start and tap again to stop. Escape discards the take.
-- **Modes.** `Raw` (exactly what was heard), `Clean` (fixes punctuation,
-  fillers, stutters, misheard vocabulary and self-corrections) and `Elevated`
-  (crisp prose). Turn **Post-Processing** off and no text reaches a language
-  model.
-- **Delivery.** Text goes into the field you started in, or is copied, with
-  the reason shown, when focus moved or the field can't be reached. Cantrip
-  never types into whatever happens to be focused.
-- **Meetings.** `Start meeting` records your microphone (`You`) and the
-  system's audio (`Others`). The note is written under
-  `cantrip-meeting/YYYY/MM/` in your Meeting folder, which Cantrip only ever
-  adds files to.
-- **Recovery.** A failed or undelivered take keeps its audio until you choose
-  Retry or Discard in the menu.
-
-Speech goes to OpenRouter (`microsoft/mai-transcribe-2`, `openai/gpt-6-luna`)
-with `provider.data_collection: "deny"`. Without a key or network, Cantrip
-transcribes on-device with NVIDIA Parakeet TDT 0.6B v3 (int8 ONNX, in-process)
-from `~/Library/Application Support/cantrip/models/parakeet-tdt-0.6b-v3-int8`
-(macOS) or `~/.local/share/cantrip/models/…` (Linux; `$CANTRIP_MODELS_DIR`
-overrides). The model is fetched once and verified by SHA-256
-(`cantrip models pull`). Audio never leaves the machine. Otherwise it
-refuses and keeps the recording.
-
-Controls of the running app: `cantrip status [--json]`, `show-popover`,
-`toggle`, `copy-last`, `retranscribe-last`, `dismiss-hud`, `hud-demo`,
-`snapshot-ui <dir>` (PNGs of Cantrip's own windows), `quit`. Local speech
-check: `cantrip transcribe <wav> [--clipboard] [--json]`.
-
-## Build and run from source
-
-Linux (Debian/Ubuntu package names):
-
-```sh
-sudo apt install build-essential pkg-config libdbus-1-dev pipewire-bin
-cargo build --release
-./target/release/cantrip            # tray app; `cantrip popover` opens the menu
-cp contrib/linux/cantrip.desktop ~/.local/share/applications/   # launcher entry
+```
+Capture (Shortcut · Mic)
+  └─> Transcribe (gemini-transcribe-1 ─failover─> OpenRouter Audio ─opt─> Local GGUF)
+        └─> Post-process (Stage-1 deterministic ─> Clean / Elevate ─failover─> secondary LLM ─> Stage-1)
+              └─> Deliver & History (preserves failed audio for one-click retry)
 ```
 
-On sessions without a tray (stock GNOME), the launcher entry opens the menu.
-On native Wayland you can bind `cantrip toggle` as a compositor shortcut.
+- Every OpenRouter request enforces `"provider": { "data_collection": "deny" }`.
+- Post-processing validates outputs with strict mangle guards (no preamble/fences, preserves digits, guards Clean length/truncation) and recovers deterministically to Stage-1 on any error.
+- Settings live cleanly in `~/.config/cantrip/config.toml` (with `CANTRIP_CONFIG` override), while runtime app data stays isolated under `<Application Support>/cantrip/` (macOS bundle ID `io.mistystep.cantrip`).
 
-macOS 15+: `cargo build --release` on a Mac. App bundling, signing and
-notarization for v2 are not done yet.
+## Quick Start
 
-## Check
+### 1. API Keys
 
-```sh
-./scripts/check            # fmt, clippy (Linux + macOS type-check), all tests
-DISPLAY=:0 cargo test -p cantrip -- --ignored --test-threads=1   # live desktop tests
-cantrip e2e dictate <wav> --mode clean    # one real take over a recorded clip
-```
+Never commit secrets to git or config files. Cantrip resolves keys from:
 
-The [audio-tape safety model](specs/cantrip_tape.qnt) specifies the capture and
-recovery guarantees in Intent. The Rust app does not yet implement those guarantees.
+- **Gemini:** `GEMINI_API_KEY`, macOS Keychain service `cantrip-gemini-api-key`, `~/.config/cantrip/gemini-key`, or `secret-get gemini-api-key`.
+- **OpenRouter:** `OPENROUTER_API_KEY`, macOS Keychain service `cantrip-openrouter-api-key`, `~/.config/openrouter-lane/key-mistystep`, `~/.config/cantrip/openrouter-key`, or `secret-get openrouter-mistystep`.
+
+### 2. Initialize Config
 
 ```sh
-npx --yes @informalsystems/quint typecheck specs/cantrip_tape.qnt
-npx --yes @informalsystems/quint test specs/cantrip_tape.qnt
-npx --yes @informalsystems/quint run --max-samples=10000 --invariant=inv_safety specs/cantrip_tape.qnt
-npx --yes @informalsystems/quint verify --max-steps=8 --invariant=inv_safety specs/cantrip_tape.qnt
+cantrip cantrip config --init
+# Edits ~/.config/cantrip/config.toml
 ```
 
-## History
+### 3. Build & Install
 
-v1 (the local-first Parakeet dictation app, through 0.1.15) is preserved in
-git history. [SPEC.md](SPEC.md), `docs/` and
-`docs/decisions/` describe v1. Where they disagree with v2,
-[Intent](intent/overview.md) defines the product.
+**macOS (builds, signs if Developer ID is present, installs `/Applications/Cantrip.app` + `~/.local/bin/cantrip`):**
 
-MIT licensed.
+```sh
+./scripts/install-cantrip.sh
+```
+
+**Linux (Ubuntu/Debian/Arch/Omarchy Wayland & X11):**
+
+```sh
+CANTRIP_BUILD=1 cargo build --locked --release --bin hex
+# Or trigger `.github/workflows/build-cantrip.yml` to build in the cloud
+```
+
+### 4. CLI
+
+```sh
+cantrip status --json
+cantrip cantrip transcribe sample.wav --postproc
+cantrip cantrip postproc --mode clean "um deploy v2 dot 4 to 12 nodes"
+```
+
+## License & Attribution
+
+Cantrip is released under the **[MIT License](LICENSE)**.
+
+Cantrip is an independent fork originally derived from **[Hex](https://github.com/anomalyco/hex)** by **Christopher Langton** and **Anomaly**, and renders its native UI and HUD using **[Rune](https://github.com/anomalyco/rune)**. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for all compiled dependency and asset notices.
