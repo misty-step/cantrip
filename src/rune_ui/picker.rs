@@ -10,6 +10,7 @@
 //! ready. Downloaded models other than the active one can be deleted after a
 //! confirmation.
 
+mod cantrip;
 mod compare;
 mod facts;
 mod list;
@@ -112,6 +113,9 @@ pub(super) struct Picker {
     pub(super) details: super::model_details::DetailsState,
     /// The installed model in use when the picker opened, listed first; fixed until the picker closes.
     in_use_first: Option<TranscriptionModelId>,
+    /// Cantrip live builds show the Cloud + Failover sheet by default unless
+    /// the user explicitly clicks "Browse local models...".
+    pub(super) show_local_catalog: bool,
 }
 
 impl Picker {
@@ -158,6 +162,7 @@ pub(super) fn open(ui: &mut Ui) {
     ui.picker.supported_only = false;
     ui.picker.downloaded_only = false;
     ui.picker.view = View::Compare;
+    ui.picker.show_local_catalog = false;
     ui.picker.others_open = false;
     ui.picker.in_use_first = ui
         .picker
@@ -414,6 +419,7 @@ pub(super) fn on_close(ui: &mut Ui) {
     }
     ui.picker.language = None;
     ui.picker.in_use_first = None;
+    ui.picker.show_local_catalog = false;
     ui.picker.clear_deletion();
 }
 
@@ -599,6 +605,10 @@ fn compare_heading(ui: &Ui, p: Paint, language: &str, menus: &mut Vec<El>) -> El
 /// The picker's scrim and panel over the window ([`modal_sheet`]), then any
 /// open menu above the sheet.
 pub(super) fn modal(ui: &Ui, p: Paint) -> Vec<El> {
+    #[cfg(not(test))]
+    if !ui.picker.show_local_catalog {
+        return cantrip::modal(ui, p);
+    }
     let c = &p.k.c;
     let language = language(ui).to_owned();
     let mut menus = Vec::new();
@@ -678,7 +688,13 @@ pub(super) fn modal(ui: &Ui, p: Paint) -> Vec<El> {
                         .variant(IconButtonVariant::Ghost)
                         .control_size(ControlSize::Regular)
                         .label(tr("Back"))
-                        .on_press(|ui: &mut Ui| show(ui, View::Compare))
+                        .on_press(|ui: &mut Ui| {
+                            if ui.picker.show_local_catalog {
+                                ui.picker.show_local_catalog = false;
+                            } else {
+                                show(ui, View::Compare);
+                            }
+                        })
                         .build(p.k)
                         .key("picker-back")
                         .rotate(std::f32::consts::PI),

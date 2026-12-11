@@ -170,6 +170,16 @@ enum OutputJob {
         target: TranscriptionTarget,
         result: Box<Result<CompletedTranscript, String>>,
     },
+    Failed {
+        ticket: OutputTicket,
+        job_id: DictationJobId,
+        control: Arc<JobControl>,
+        target: TranscriptionTarget,
+        error: String,
+        application: Option<String>,
+        timings: JobTimings,
+        recording: Option<crate::history::Recording>,
+    },
     /// Paste Last's text alone. Every macOS build pastes the newest item
     /// through [`Self::Recent`] now, so only a build without `hex_capture`
     /// and the output-order tests still make one.
@@ -187,7 +197,7 @@ impl OutputJob {
             Self::Skipped { sequence } => *sequence,
             #[cfg(hex_capture)]
             Self::Recent { ticket, .. } => ticket.sequence(),
-            Self::Completed { ticket, .. } => ticket.sequence(),
+            Self::Completed { ticket, .. } | Self::Failed { ticket, .. } => ticket.sequence(),
             Self::Paste { ticket, .. } => ticket.sequence(),
         }
     }
@@ -197,7 +207,7 @@ impl OutputJob {
             Self::PreparePaste | Self::Skipped { .. } => {}
             #[cfg(hex_capture)]
             Self::Recent { ticket, .. } => ticket.disarm(),
-            Self::Completed { ticket, .. } => ticket.disarm(),
+            Self::Completed { ticket, .. } | Self::Failed { ticket, .. } => ticket.disarm(),
             Self::Paste { ticket, .. } => ticket.disarm(),
         }
     }
@@ -489,8 +499,10 @@ impl DictationWorker {
         // and only when one of them is on. Their own work (History's keep,
         // the WAV encode and its file) runs once inference is dispatched:
         // nothing a person waits on sits between the release and the model.
-        let keep_recording =
-            !matches!(target, TranscriptionTarget::Service) && crate::labs::keep_recordings();
+        let cantrip_keep = crate::cantrip::config::Config::load_for_runtime_hook()
+            .is_some_and(|c| c.recording.keep_audio);
+        let keep_recording = !matches!(target, TranscriptionTarget::Service)
+            && (crate::labs::keep_recordings() || cantrip_keep);
         let retain_audio = crate::dictation::diagnostics::enabled();
         let copied = (keep_recording || retain_audio).then(|| samples.clone());
         let prepare_ms = submitted_at.elapsed().as_millis();
@@ -965,11 +977,11 @@ fn run_inference_worker(
                     break;
                 }
             }
-            result => {
+            Ok(text) => {
                 let application = job.context.application;
                 let bundle_name = job.context.bundle_name;
                 let recording = job.recording;
-                let result = result.map(|text| CompletedTranscript {
+                let result = Ok(CompletedTranscript {
                     raw: text.clone(),
                     text,
                     nothing: false,
@@ -987,6 +999,23 @@ fn run_inference_worker(
                         control: job.control,
                         target,
                         result: Box::new(result),
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+            Err(error) => {
+                if output
+                    .send(OutputJob::Failed {
+                        ticket: job.ticket,
+                        job_id: job.job_id,
+                        control: job.control,
+                        target,
+                        error,
+                        application: job.context.application,
+                        timings,
+                        recording: job.recording,
                     })
                     .is_err()
                 {
@@ -1132,6 +1161,49 @@ fn finish_output(
                 target,
                 result,
                 processing,
+            }
+        }
+        OutputJob::Failed {
+            ticket,
+            job_id,
+            control,
+            target,
+            error,
+            application,
+            timings,
+            recording,
+        } => {
+            let humanized = crate::desktop::activity::failure_explanation(&error);
+            if let Some(history) = history
+                && !target.is_print()
+                && (recording.is_some() || cfg!(not(test)))
+                && let Some(kind) = target.history_kind(false)
+            {
+                let draft = crate::history::HistoryDraft {
+                    kind,
+                    raw_text: String::new(),
+                    final_text: String::new(),
+                    application,
+                    processing: None,
+                    audio_ms: timings.audio_ms,
+                    inference_ms: timings.inference_ms as u64,
+                    total_ms: timings.total_started.elapsed().as_millis() as u64,
+                    recording,
+                    model: crate::history::dictation_model(),
+                };
+                if let Err(err) = history.record_failed(draft, humanized.clone()) {
+                    tracing::warn!(%err, "could not record failed dictation in history");
+                }
+            }
+            if target.is_print() {
+                control.answer_print(crate::control::PrintedTranscript::Failed(error.clone()));
+            }
+            ticket.settle();
+            WorkerEvent::Completed {
+                job_id,
+                target,
+                result: Err(error),
+                processing: None,
             }
         }
         OutputJob::Paste { ticket, kind } => {

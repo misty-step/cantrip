@@ -4,6 +4,7 @@
 //! - Deterministic Stage-1 cleanup + OpenRouter post-processing with mangle guard
 
 pub mod config;
+pub mod health;
 pub mod postproc;
 pub mod secrets;
 pub mod stage1;

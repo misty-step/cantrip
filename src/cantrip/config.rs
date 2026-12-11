@@ -59,7 +59,29 @@ pub struct TranscriptionConfig {
     pub openrouter_model: String,
     pub language: String,
     pub timeout_ms: u64,
+    #[serde(default = "default_true")]
+    pub fallback_openrouter: bool,
     pub fallback_local: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_clean_fallback_model() -> String {
+    "thinkingmachines/inkling-2-small".to_owned()
+}
+
+fn default_elevate_effort() -> String {
+    "minimal".to_owned()
+}
+
+fn default_elevate_providers() -> Vec<String> {
+    vec![
+        "Fireworks".to_owned(),
+        "Cloudflare".to_owned(),
+        "DeepInfra".to_owned(),
+    ]
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -74,6 +96,12 @@ pub struct PostProcessingConfig {
     pub elevate_model: String,
     pub elevate_reasoning_effort: String,
     pub elevate_provider_order: Vec<String>,
+    #[serde(default = "default_clean_fallback_model")]
+    pub fallback_model: String,
+    #[serde(default = "default_elevate_effort")]
+    pub fallback_reasoning_effort: String,
+    #[serde(default = "default_elevate_providers")]
+    pub fallback_provider_order: Vec<String>,
     pub timeout_ms: u64,
     pub min_words: usize,
     pub prompt_override: String,
@@ -107,7 +135,8 @@ impl Default for TranscriptionConfig {
             model: "gemini-transcribe-1".to_owned(),
             openrouter_model: "google/gemini-3.8-flash".to_owned(),
             language: "en-US".to_owned(),
-            timeout_ms: 30_000,
+            timeout_ms: 12_000,
+            fallback_openrouter: true,
             fallback_local: false,
         }
     }
@@ -124,11 +153,10 @@ impl Default for PostProcessingConfig {
             provider_order: Vec::new(),
             elevate_model: "thinkingmachines/inkling-2-small".to_owned(),
             elevate_reasoning_effort: "minimal".to_owned(),
-            elevate_provider_order: vec![
-                "Fireworks".to_owned(),
-                "Cloudflare".to_owned(),
-                "DeepInfra".to_owned(),
-            ],
+            elevate_provider_order: default_elevate_providers(),
+            fallback_model: default_clean_fallback_model(),
+            fallback_reasoning_effort: default_elevate_effort(),
+            fallback_provider_order: default_elevate_providers(),
             timeout_ms: 6_000,
             min_words: 3,
             prompt_override: String::new(),
@@ -152,6 +180,29 @@ impl PostProcessingConfig {
                 &self.provider_order,
             )
         }
+    }
+
+    /// Returns a secondary `(model, reasoning_effort, provider_order)` to try when the primary
+    /// LLM fails, times out, or trips the mangle guard, ensuring it differs from `effective_target()`.
+    pub fn effective_fallback_target(&self) -> Option<(&str, &str, &[String])> {
+        let (primary_model, _, _) = self.effective_target();
+        let configured = self.fallback_model.trim();
+        if !configured.is_empty() && configured != primary_model {
+            return Some((
+                configured,
+                self.fallback_reasoning_effort.trim(),
+                &self.fallback_provider_order,
+            ));
+        }
+        let clean_model = self.model.trim();
+        if !clean_model.is_empty() && clean_model != primary_model {
+            return Some((
+                clean_model,
+                self.reasoning_effort.trim(),
+                &self.provider_order,
+            ));
+        }
+        None
     }
 }
 
@@ -331,13 +382,50 @@ pub fn set_postproc_mode(path: &Path, mode: PostProcMode) -> Result<Config> {
         PostProcMode::Elevate => "elevate",
         PostProcMode::Raw => "raw",
     };
+    let mode_literal = format!("\"{mode_str}\"");
+    mutate_toml_file(
+        path,
+        |cfg| cfg.post_processing.mode = mode,
+        "post_processing",
+        &[("mode", &mode_literal)],
+    )
+}
 
+/// Updates `[transcription].fallback_openrouter` and `[transcription].fallback_local`
+/// inside `path` in-place while preserving comments, sections, and custom keys.
+pub fn set_transcription_fallback(
+    path: &Path,
+    fallback_openrouter: bool,
+    fallback_local: bool,
+) -> Result<Config> {
+    let or_str = if fallback_openrouter { "true" } else { "false" };
+    let local_str = if fallback_local { "true" } else { "false" };
+    mutate_toml_file(
+        path,
+        |cfg| {
+            cfg.transcription.fallback_openrouter = fallback_openrouter;
+            cfg.transcription.fallback_local = fallback_local;
+        },
+        "transcription",
+        &[
+            ("fallback_openrouter", or_str),
+            ("fallback_local", local_str),
+        ],
+    )
+}
+
+fn mutate_toml_file(
+    path: &Path,
+    init_default: impl FnOnce(&mut Config),
+    section_name: &str,
+    updates: &[(&str, &str)],
+) -> Result<Config> {
     if !path.exists() {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
         let mut cfg = Config::default();
-        cfg.post_processing.mode = mode;
+        init_default(&mut cfg);
         let rendered = render_default_toml(&cfg)?;
         let tmp = path.with_extension("toml.tmp");
         fs::write(&tmp, rendered)?;
@@ -348,7 +436,10 @@ pub fn set_postproc_mode(path: &Path, mode: PostProcMode) -> Result<Config> {
 
     let raw = fs::read_to_string(path)
         .wrap_err_with(|| format!("failed to read cantrip config at {}", path.display()))?;
-    let updated = rewrite_postproc_mode_toml(&raw, mode_str);
+    let mut updated = raw;
+    for (key, value_literal) in updates {
+        updated = upsert_toml_key(&updated, section_name, key, value_literal);
+    }
     let parsed: Config = toml::from_str(&updated).wrap_err_with(|| {
         format!(
             "failed to validate updated cantrip config at {}",
@@ -362,25 +453,25 @@ pub fn set_postproc_mode(path: &Path, mode: PostProcMode) -> Result<Config> {
     Ok(parsed)
 }
 
-fn rewrite_postproc_mode_toml(raw: &str, mode_str: &str) -> String {
+fn upsert_toml_key(raw: &str, section_name: &str, key: &str, value_literal: &str) -> String {
     let trailing_nl = raw.ends_with('\n');
     let mut lines: Vec<String> = raw.lines().map(str::to_owned).collect();
     let mut section_header_idx: Option<usize> = None;
-    let mut in_postproc = false;
+    let mut in_section = false;
     let mut replaced = false;
 
     for (idx, line) in lines.iter_mut().enumerate() {
         let trimmed = line.trim();
         if trimmed.starts_with('[') && !trimmed.starts_with("[[") && trimmed.ends_with(']') {
             let section = trimmed.trim_matches(['[', ']']).trim();
-            in_postproc = section == "post_processing";
-            if in_postproc && section_header_idx.is_none() {
+            in_section = section == section_name;
+            if in_section && section_header_idx.is_none() {
                 section_header_idx = Some(idx);
             }
             continue;
         }
-        if in_postproc && is_mode_assignment(trimmed) {
-            *line = format!("mode = \"{mode_str}\"");
+        if in_section && is_key_assignment(trimmed, key) {
+            *line = format!("{key} = {value_literal}");
             replaced = true;
             break;
         }
@@ -388,13 +479,13 @@ fn rewrite_postproc_mode_toml(raw: &str, mode_str: &str) -> String {
 
     if !replaced {
         if let Some(header_idx) = section_header_idx {
-            lines.insert(header_idx + 1, format!("mode = \"{mode_str}\""));
+            lines.insert(header_idx + 1, format!("{key} = {value_literal}"));
         } else {
             if !lines.is_empty() && !lines.last().is_some_and(|l| l.is_empty()) {
                 lines.push(String::new());
             }
-            lines.push("[post_processing]".to_owned());
-            lines.push(format!("mode = \"{mode_str}\""));
+            lines.push(format!("[{section_name}]"));
+            lines.push(format!("{key} = {value_literal}"));
         }
     }
 
@@ -405,8 +496,8 @@ fn rewrite_postproc_mode_toml(raw: &str, mode_str: &str) -> String {
     out
 }
 
-fn is_mode_assignment(trimmed: &str) -> bool {
-    let Some(rest) = trimmed.strip_prefix("mode") else {
+fn is_key_assignment(trimmed: &str, key: &str) -> bool {
+    let Some(rest) = trimmed.strip_prefix(key) else {
         return false;
     };
     rest.trim_start().starts_with('=')
@@ -535,6 +626,8 @@ mod tests {
         assert_eq!(parsed, cfg);
         assert_eq!(parsed.transcription.provider, TranscriptionProvider::Gemini);
         assert_eq!(parsed.transcription.model, "gemini-transcribe-1");
+        assert!(parsed.transcription.fallback_openrouter);
+        assert!(!parsed.transcription.fallback_local);
         assert_eq!(parsed.post_processing.model, "openai/gpt-6.1-terra");
         assert_eq!(parsed.post_processing.reasoning_effort, "none");
         assert!(parsed.post_processing.provider_order.is_empty());
@@ -572,6 +665,38 @@ mod tests {
                 expected_providers.as_slice()
             )
         );
+        assert_eq!(
+            cfg.post_processing.effective_fallback_target(),
+            Some(("openai/gpt-6.1-terra", "none", &[][..]))
+        );
+        cfg.post_processing.mode = PostProcMode::Clean;
+        assert_eq!(
+            cfg.post_processing.effective_fallback_target(),
+            Some((
+                "thinkingmachines/inkling-2-small",
+                "minimal",
+                expected_providers.as_slice()
+            ))
+        );
+    }
+
+    #[test]
+    fn set_transcription_fallback_updates_in_place() {
+        let dir = std::env::temp_dir().join(format!("cantrip-cfg-fb-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        let initial = "[transcription]\nprovider = \"gemini\"\nmodel = \"gemini-transcribe-1\"\n";
+        fs::write(&path, initial).unwrap();
+
+        let cfg = set_transcription_fallback(&path, false, true).unwrap();
+        assert!(!cfg.transcription.fallback_openrouter);
+        assert!(cfg.transcription.fallback_local);
+
+        let cfg2 = set_transcription_fallback(&path, true, false).unwrap();
+        assert!(cfg2.transcription.fallback_openrouter);
+        assert!(!cfg2.transcription.fallback_local);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

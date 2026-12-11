@@ -19,6 +19,7 @@ use crate::desktop::tray_menu::ModelMenuEntry;
 use crate::transcription::models::{MODELS, TranscriptionModelId};
 use crate::transcription::preparation::PreparationStatus;
 
+mod cantrip;
 mod dictate;
 mod vocabulary_menu;
 
@@ -66,6 +67,8 @@ pub enum StatusItemAction {
     /// Pause Hex, or Resume Hex while shortcuts are suspended (Labs › Pause
     /// from menu bar).
     TogglePause,
+    /// Switch Cantrip's `[post_processing].mode` in `~/.config/cantrip/config.toml`.
+    SetPostProcMode(crate::cantrip::config::PostProcMode),
     /// Start or stop an annotation (Annotate on and Scrawl.app not owning it).
     ToggleAnnotate,
     /// Copy chapter `n` of the recording meeting (Labs).
@@ -124,6 +127,15 @@ objc2::define_class!(
             }
         }
 
+        #[unsafe(method(selectPostProcMode:))]
+        fn select_post_proc_mode(&self, sender: &NSMenuItem) {
+            let mode = cantrip::mode_from_tag(sender.tag());
+            let _ = self
+                .ivars()
+                .actions
+                .try_send(StatusItemAction::SetPostProcMode(mode));
+        }
+
         #[unsafe(method(cancelModelPreparation:))]
         fn cancel_model_preparation(&self, _sender: &AnyObject) {
             let _ = self.ivars().actions.try_send(StatusItemAction::CancelModelPreparation);
@@ -172,6 +184,7 @@ objc2::define_class!(
             update_pause();
             update_software(&crate::macos_rune::update_status());
             refresh_annotate();
+            refresh_postproc();
             dictate::refresh();
         }
 
@@ -618,6 +631,7 @@ struct StatusItemController {
     dictate: Retained<NSMenuItem>,
     dictate_title: RefCell<String>,
     annotate: Retained<NSMenuItem>,
+    #[cfg_attr(not(test), allow(dead_code))]
     annotate_state: RefCell<(Option<bool>, String, Option<KeyEquivalent>)>,
     paste_last: Retained<NSMenuItem>,
     paste_last_key: RefCell<Option<KeyEquivalent>>,
@@ -641,6 +655,7 @@ struct StatusItemController {
     vocabulary: Retained<NSMenuItem>,
     vocabulary_menu: Retained<NSMenu>,
     update: Option<Retained<NSMenuItem>>,
+    #[cfg_attr(not(test), allow(dead_code))]
     update_title: RefCell<String>,
     _menu: Retained<NSMenu>,
     target: Retained<StatusItemTarget>,
@@ -649,6 +664,7 @@ struct StatusItemController {
     model_preparing: Retained<NSMenuItem>,
     model_cancel: Retained<NSMenuItem>,
     model_error: Retained<NSMenuItem>,
+    postproc_items: Vec<Retained<NSMenuItem>>,
     /// Items whose titles change only with the interface language, retitled
     /// as the menu opens.
     fixed: Vec<FixedTitle>,
@@ -718,6 +734,8 @@ pub fn install() -> Result<Receiver<StatusItemAction>> {
     let model_error = add_item(&models, &target, &switch_failed(), sel!(openModels:), mtm);
     model_error.setHidden(true);
     let manage = add_item(&models, &target, &manage_models(), sel!(openModels:), mtm);
+    let (postproc_submenu, postproc_items) =
+        cantrip::build_postproc_submenu(&target, mtm, sel!(selectPostProcMode:));
     let mut fixed: Vec<FixedTitle> = vec![
         (model_empty.clone(), Box::new(no_models)),
         (model_cancel.clone(), Box::new(cancel_switch)),
@@ -757,7 +775,13 @@ pub fn install() -> Result<Receiver<StatusItemAction>> {
             item.setKeyEquivalentModifierMask(NSEventModifierFlags::Command);
         }
         item.setHidden(row.starts_hidden());
-        menu.addItem(&item);
+        #[cfg(not(test))]
+        cantrip::attach_row_hooks(row, &item, &menu, &postproc_submenu, mtm);
+        #[cfg(test)]
+        {
+            let _ = &postproc_submenu;
+            menu.addItem(&item);
+        }
         if row == Row::UpcomingSlot {
             // Its place in the section: the refresh fills that row's link.
             item.setTag(upcoming_slots.len() as isize);
@@ -852,6 +876,7 @@ pub fn install() -> Result<Receiver<StatusItemAction>> {
             model_preparing,
             model_cancel,
             model_error,
+            postproc_items,
             fixed,
         });
     });
@@ -1095,6 +1120,7 @@ fn annotate_title(recording: bool) -> String {
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Debug, Eq, PartialEq)]
 struct AnnotateMenu {
     shown: bool,
@@ -1102,6 +1128,7 @@ struct AnnotateMenu {
     key: Option<KeyEquivalent>,
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn annotate_menu(settings: &AppSettings, scrawl_running: bool, recording: bool) -> AnnotateMenu {
     #[cfg(hex_capture)]
     let shown = !crate::policy::Policy::current().locks(crate::policy::Lock::Annotate)
@@ -1351,31 +1378,43 @@ fn apply_key_equivalent(item: &NSMenuItem, key: Option<&KeyEquivalent>) {
 /// Shows Annotate (or Stop Annotating while recording) with its shortcut
 /// while Annotate is on and Scrawl.app is not owning it.
 pub fn update_annotate(settings: &AppSettings) {
-    #[cfg(hex_capture)]
-    let (scrawl_running, recording) = (
-        crate::capture_host::scrawl_running(),
-        crate::capture_host::snapshot().recording.is_some(),
-    );
-    #[cfg(not(hex_capture))]
-    let (scrawl_running, recording) = (false, false);
-    let menu = annotate_menu(settings, scrawl_running, recording);
-    STATUS_ITEM.with(|c| {
-        let c = c.borrow();
-        let Some(c) = c.as_ref() else { return };
-        let mut state = c.annotate_state.borrow_mut();
-        if state.0 != Some(menu.shown) {
-            c.annotate.setHidden(!menu.shown);
-            state.0 = Some(menu.shown);
-        }
-        if state.1 != menu.title {
-            c.annotate.setTitle(&NSString::from_str(&menu.title));
-            state.1 = menu.title;
-        }
-        if state.2 != menu.key {
-            apply_key_equivalent(&c.annotate, menu.key.as_ref());
-            state.2 = menu.key;
-        }
-    });
+    #[cfg(not(test))]
+    {
+        let _ = settings;
+        STATUS_ITEM.with(|c| {
+            if let Some(c) = c.borrow().as_ref() {
+                cantrip::hide_cantrip_unused(c);
+            }
+        });
+    }
+    #[cfg(test)]
+    {
+        #[cfg(hex_capture)]
+        let (scrawl_running, recording) = (
+            crate::capture_host::scrawl_running(),
+            crate::capture_host::snapshot().recording.is_some(),
+        );
+        #[cfg(not(hex_capture))]
+        let (scrawl_running, recording) = (false, false);
+        let menu = annotate_menu(settings, scrawl_running, recording);
+        STATUS_ITEM.with(|c| {
+            let c = c.borrow();
+            let Some(c) = c.as_ref() else { return };
+            let mut state = c.annotate_state.borrow_mut();
+            if state.0 != Some(menu.shown) {
+                c.annotate.setHidden(!menu.shown);
+                state.0 = Some(menu.shown);
+            }
+            if state.1 != menu.title {
+                c.annotate.setTitle(&NSString::from_str(&menu.title));
+                state.1 = menu.title;
+            }
+            if state.2 != menu.key {
+                apply_key_equivalent(&c.annotate, menu.key.as_ref());
+                state.2 = menu.key;
+            }
+        });
+    }
 }
 
 fn refresh_annotate() {
@@ -1383,6 +1422,14 @@ fn refresh_annotate() {
         update_annotate(&published.settings);
         update_paste_last(&published.settings);
     }
+}
+
+fn refresh_postproc() {
+    STATUS_ITEM.with(|c| {
+        if let Some(c) = c.borrow().as_ref() {
+            cantrip::refresh_postproc_checks(c);
+        }
+    });
 }
 
 /// Shows the saved Paste Last binding beside Paste Last Dictation, or
@@ -1402,19 +1449,31 @@ pub fn update_paste_last(settings: &AppSettings) {
 /// Retitles the update item after the updater's status, so an update ready
 /// or available stays reachable from the menu bar.
 pub fn update_software(status: &crate::desktop::host::DesktopUpdateStatus) {
-    let title = update_title(status);
-    STATUS_ITEM.with(|controller| {
-        let controller = controller.borrow();
-        let Some(controller) = controller.as_ref() else {
-            return;
-        };
-        if let Some(item) = &controller.update
-            && *controller.update_title.borrow() != title
-        {
-            item.setTitle(&NSString::from_str(&title));
-            controller.update_title.replace(title);
-        }
-    });
+    #[cfg(not(test))]
+    {
+        let _ = status;
+        STATUS_ITEM.with(|c| {
+            if let Some(c) = c.borrow().as_ref() {
+                cantrip::hide_cantrip_update(c);
+            }
+        });
+    }
+    #[cfg(test)]
+    {
+        let title = update_title(status);
+        STATUS_ITEM.with(|controller| {
+            let controller = controller.borrow();
+            let Some(controller) = controller.as_ref() else {
+                return;
+            };
+            if let Some(item) = &controller.update
+                && *controller.update_title.borrow() != title
+            {
+                item.setTitle(&NSString::from_str(&title));
+                controller.update_title.replace(title);
+            }
+        });
+    }
 }
 
 /// Mirrors the meeting recorder into the menu bar so an active recording

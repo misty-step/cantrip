@@ -30,7 +30,9 @@ use crate::desktop::login_item::LoginItemStatus;
 use crate::desktop::onboarding::PermissionKind;
 use crate::transcription::models as transcription_models;
 
-pub(in crate::rune_ui) mod chinese;
+#[cfg_attr(test, allow(dead_code))]
+mod cantrip;
+pub(super) mod chinese;
 #[cfg_attr(not(test), allow(dead_code))]
 mod model_switch;
 mod page;
@@ -47,6 +49,7 @@ pub(super) use self::shortcuts::shortcut_rows;
 // ---------------------------------------------------------------------------
 // The basics
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn speech_model_and_vocab_rows(ui: &Ui, p: Paint) -> Vec<CardRow> {
     let model = transcription_models::definition(ui.settings.transcription.model);
     let mut rows = Vec::<CardRow>::new();
@@ -153,38 +156,6 @@ fn speech_model_and_vocab_rows(ui: &Ui, p: Paint) -> Vec<CardRow> {
         .into(),
     );
     rows
-}
-
-/// Streamlined Section 1 for Cantrip: Shortcut + Hold/Toggle, Speech model,
-/// Language, Vocabulary, Microphone, and Launch at login.
-#[cfg_attr(test, allow(dead_code))]
-pub(super) fn cantrip_basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
-    let mut rows = Vec::<CardRow>::new();
-    if ui.records_shortcuts() {
-        rows.extend(shortcut_rows(
-            ui,
-            p,
-            "dictation-shortcut",
-            &KEYBOARD,
-            tr("Shortcut"),
-            ShortcutTarget::Dictation,
-            None,
-        ));
-        rows.push(super::shortcut_mode::row(ui, p).into());
-        if ui.settings.shortcut_mode == crate::dictation::ShortcutMode::Toggle {
-            let (_, cancel) = page::cancel_rows(ui, p);
-            rows.extend(cancel);
-        }
-        if let Some(row) = configure_shortcuts_row(ui, p) {
-            rows.push(row.into());
-        }
-    }
-    rows.push(language_row(ui, p, layer).into());
-    rows.extend(chinese::rows(ui, p, layer));
-    rows.extend(speech_model_and_vocab_rows(ui, p));
-    rows.extend(microphone_rows(ui, p, layer));
-    rows.extend(launch_at_login_rows(ui, p));
-    (!rows.is_empty()).then(|| card(p, "basics", rows))
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
@@ -299,7 +270,7 @@ pub(super) fn missing_model(ui: &Ui) -> Option<crate::desktop::onboarding::Model
 
 /// The desktop's own dialog for the shortcuts its portal bound, where the
 /// user changes a trigger the desktop kept from an earlier binding.
-fn configure_shortcuts_row(ui: &Ui, p: Paint) -> Option<El> {
+pub(super) fn configure_shortcuts_row(ui: &Ui, p: Paint) -> Option<El> {
     ui.view
         .as_ref()
         .is_some_and(|view| view.listener.shortcuts_configurable)
@@ -385,7 +356,7 @@ fn pause_browser_rows(ui: &Ui, p: Paint) -> Vec<El> {
 
 /// The dictation language, always offered above Speech model so any language
 /// is one pick away even while a single-language model runs.
-fn language_row(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
+pub(super) fn language_row(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
     let selection = &ui.settings.transcription;
     let codes = super::picker::language_choices(ui);
     let labels: Vec<&'static str> = codes
@@ -423,7 +394,7 @@ fn language_row(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
 
 /// The microphone with the input it resolves to, why another input stands
 /// in, and the listing's error while its menu is open.
-fn microphone_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
+pub(super) fn microphone_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
     let settings = &ui.settings;
     let listed = ui.microphones.as_ref().ok();
     let default_name = listed.and_then(|devices| devices.system_default.as_deref());
@@ -722,7 +693,7 @@ pub(super) fn poll_level(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
 /// Launch at login, driven by the OS's login item: macOS's `SMAppService`
 /// (which may need approval), Windows's `Run` key, or Linux's XDG autostart
 /// entry.
-fn launch_at_login_rows(ui: &Ui, p: Paint) -> Vec<CardRow> {
+pub(super) fn launch_at_login_rows(ui: &Ui, p: Paint) -> Vec<CardRow> {
     if !ui.platform.caps.launch_at_login {
         return Vec::new();
     }

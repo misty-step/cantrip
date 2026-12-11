@@ -24,6 +24,7 @@ use crate::transcription::models::TranscriptionModelId;
 
 mod actions;
 mod audio;
+mod cantrip;
 mod heatmap;
 mod selection;
 mod stats;
@@ -342,6 +343,7 @@ impl HistoryPane {
                     language: None,
                     text_ms: None,
                     versions: Vec::new(),
+                    error: None,
                 }
             };
         let mut rewritten = entry(
@@ -561,15 +563,7 @@ pub(super) fn clear(ui: &mut Ui) {
 /// The models Transcribe again can use: every available one that is
 /// installed for the language it would run in.
 fn installed_models(ui: &Ui) -> Vec<(TranscriptionModelId, std::borrow::Cow<'static, str>)> {
-    crate::transcription::models::all_models()
-        .into_iter()
-        .filter(|model| model.available())
-        .filter(|model| {
-            let selection = ui.settings.transcription_for_model(model.id);
-            crate::transcription::models::is_installed(model, &selection.language)
-        })
-        .map(|model| (model.id, model.name.clone()))
-        .collect()
+    cantrip::installed_models_cloud_first(ui)
 }
 
 /// The languages Transcribe again offers for `model`: Auto when it detects
@@ -807,14 +801,7 @@ pub(super) fn pane(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> (Vec<El>, El) {
             let mut selected_above = false;
             while let Some((index, (entry, selected))) = rows.next() {
                 let id = entry.id;
-                let mut meta = tr(entry.kind.label()).to_string();
-                if entry.cancelled {
-                    meta.push_str(" · ");
-                    meta.push_str(tr("Cancelled"));
-                } else if let Some(application) = &entry.application {
-                    meta.push_str(" · ");
-                    meta.push_str(application);
-                }
+                let (title, meta, meta_ink) = entry_list_fields(entry, p);
                 let primary = pane.selected == Some(id);
                 let selected_below = rows.peek().is_some_and(|(_, (_, selected))| *selected);
                 list = list.child(
@@ -822,9 +809,9 @@ pub(super) fn pane(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> (Vec<El>, El) {
                         p,
                         Item {
                             key: format!("history-entry{id}"),
-                            title: entry.final_text.replace('\n', " "),
+                            title,
                             meta,
-                            meta_ink: entry.cancelled.then(|| p.faint()),
+                            meta_ink,
                             time: event_age(entry.timestamp_ms),
                             hover: vec![copy_action(ui, p, id, true)],
                             selected,
@@ -925,6 +912,13 @@ fn copy_action(ui: &Ui, p: Paint, id: u64, in_row: bool) -> El {
     }
 }
 
+pub(super) fn entry_list_fields(
+    entry: &HistoryEntry,
+    p: Paint,
+) -> (String, String, Option<rune::Color>) {
+    cantrip::entry_list_fields(entry, p)
+}
+
 /// Nothing retained, or nothing matching: what History keeps and for how
 /// long.
 fn empty(ui: &Ui, p: Paint) -> Option<El> {
@@ -1013,10 +1007,17 @@ fn detail(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
         facts.push((tr("Application"), application.clone(), None));
     }
     if let Some(processing) = &entry.processing {
-        let mut summary = format!("{} · {} ms", processing.profile, processing.latency_ms);
-        if let Some(fallback) = &processing.fallback {
-            summary.push_str(&format!(" · {}", tr_fill("fell back: {}", fallback)));
-        }
+        let model_part = processing
+            .model
+            .as_deref()
+            .map(crate::cantrip::health::short_model_name);
+        let summary = match model_part {
+            Some(model) => format!(
+                "{} · {} · {} ms",
+                processing.profile, model, processing.latency_ms
+            ),
+            None => format!("{} · {} ms", processing.profile, processing.latency_ms),
+        };
         facts.push((tr("Processing"), summary, None));
     }
     if let Some(model) = model_label(entry.model.as_deref(), entry.language.as_deref()) {
@@ -1026,35 +1027,11 @@ fn detail(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
     // Labs › History actions: the same entry, cleaned beside its original.
     let changed = entry.raw_text.trim() != entry.final_text.trim();
     let comparing = crate::labs::history_actions() && changed && pane.compare == Some(id);
-    let mut body = col().key("detail-body").gap(20.0);
-    if comparing {
-        body = body.child(actions::compare(p, entry));
-    } else {
-        body = body.child(
-            text(entry.final_text.clone())
-                .key("final")
-                .font(p.k.ty.body)
-                .color(p.text())
-                .wrap(),
-        );
-    }
-    if changed && !comparing {
-        body = body.child(
-            col()
-                .key("raw")
-                .gap(6.0)
-                .child(section_label(p, "label", tr("Raw transcript")))
-                .child(
-                    text(entry.raw_text.clone())
-                        .key("value")
-                        .font(p.k.ty.body)
-                        .color(p.muted())
-                        .wrap(),
-                ),
-        );
-    }
+    let mut body = cantrip::append_detail_body(entry, p, comparing);
     body = body.child(ld::facts(p, facts));
-    if ui.settings.labs.keep_recordings && entry.has_recording() {
+    if entry.has_recording()
+        && (ui.settings.labs.keep_recordings || entry.error.is_some() || cfg!(not(test)))
+    {
         body = body.child(again_section(ui, p, id, layer));
     }
     if ui.settings.labs.keep_recordings && !entry.versions.is_empty() {

@@ -22,6 +22,7 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 export MACOSX_DEPLOYMENT_TARGET=15.0
 export CANTRIP_BUILD=1
 export HEX_LOCAL_BUILD=1
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}"
 commit_sha=$(git -C "$root" rev-parse --short=7 HEAD 2>/dev/null || echo "dev")
 
 identity=${CANTRIP_CODESIGN_IDENTITY:-}
@@ -55,7 +56,7 @@ sign() {
 }
 
 SCRAWL_HELPER_PLIST="$root/packaging/macos/scrawl-helper-Info.plist" \
-  cargo build --locked --release \
+  nice -n 15 cargo build --locked --release \
     --config "env.CANTRIP_BUILD='1'" \
     --config "env.HEX_LOCAL_BUILD='1'" \
     --config "env.HEX_COMMIT='$commit_sha'" \

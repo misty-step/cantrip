@@ -172,6 +172,9 @@ pub struct HistoryEntry {
     /// Earlier transcripts, newest first ([`versions`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub versions: Vec<HistoryVersion>,
+    /// Failure explanation when a dictation failed before output delivery.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 fn is_zero(value: &u64) -> bool {
@@ -203,10 +206,11 @@ impl HistoryEntry {
             || matches_field(&self.final_text)
             || self.application.as_deref().is_some_and(&mut matches_field)
             || self.model.as_deref().is_some_and(&mut matches_field)
-            || self
-                .processing
-                .as_ref()
-                .is_some_and(|processing| matches_field(&processing.profile))
+            || self.processing.as_ref().is_some_and(|processing| {
+                matches_field(&processing.profile)
+                    || processing.model.as_deref().is_some_and(&mut matches_field)
+            })
+            || self.error.as_deref().is_some_and(&mut matches_field)
     }
 }
 
@@ -494,7 +498,17 @@ impl HistoryStore {
     /// Record one successful result. Returns the stable entry ID, or `None`
     /// while retention is off.
     pub fn record(&mut self, draft: HistoryDraft, now_ms: u64) -> io::Result<Option<u64>> {
-        self.record_result(draft, now_ms, false)
+        self.record_entry(draft, now_ms, false, None)
+    }
+
+    /// Record one failed dictation attempt (optionally retaining its saved audio for retry).
+    pub fn record_failed(
+        &mut self,
+        draft: HistoryDraft,
+        error: String,
+        now_ms: u64,
+    ) -> io::Result<Option<u64>> {
+        self.record_entry(draft, now_ms, false, Some(error))
     }
 
     fn record_result(
@@ -502,6 +516,16 @@ impl HistoryStore {
         draft: HistoryDraft,
         now_ms: u64,
         cancelled: bool,
+    ) -> io::Result<Option<u64>> {
+        self.record_entry(draft, now_ms, cancelled, None)
+    }
+
+    fn record_entry(
+        &mut self,
+        draft: HistoryDraft,
+        now_ms: u64,
+        cancelled: bool,
+        error: Option<String>,
     ) -> io::Result<Option<u64>> {
         if self.retention.is_off() {
             return Ok(None);
@@ -511,7 +535,7 @@ impl HistoryStore {
         // The rollup's first write seeds itself from what History still
         // retains, so enabling Labs › Dictation stats doesn't make the
         // dialog's totals drop. The new entry is added after, exactly once.
-        let yearly = crate::labs::history_stats();
+        let yearly = crate::labs::history_stats() && error.is_none();
         let seed =
             (yearly && !self.defer_saves && !self.usage.exists()).then(|| self.usage_seed(now_ms));
         if yearly && self.defer_saves {
@@ -557,6 +581,7 @@ impl HistoryStore {
             language: None,
             text_ms: None,
             versions: Vec::new(),
+            error: error.map(|err| truncated(&err, MAX_FALLBACK_BYTES)),
         });
         self.prune(now_ms);
         self.save_record()?;
@@ -850,6 +875,7 @@ impl HistoryStore {
                 entry.kind,
                 HistoryKind::Dictation | HistoryKind::Raw | HistoryKind::Send
             )
+            || entry.error.is_some()
             || entry.final_text.trim().is_empty()
         {
             return PasteReuse::None;
@@ -2090,5 +2116,30 @@ mod tests {
         let truncated = truncated(&text, MAX_TEXT_BYTES);
         assert!(truncated.len() <= MAX_TEXT_BYTES);
         assert!(text.starts_with(&truncated));
+    }
+
+    #[test]
+    fn failed_entries_roundtrip_and_are_excluded_from_paste_reuse() {
+        let path = temp_path("failed-entry");
+        let mut store = HistoryStore::open(path.clone(), HistoryRetention::Week, 1_000);
+        let id = store
+            .record_failed(recorded(""), "Gemini transcription timed out".into(), 2_000)
+            .unwrap()
+            .unwrap();
+        let saved = store.entry(id).unwrap();
+        assert_eq!(
+            saved.error.as_deref(),
+            Some("Gemini transcription timed out")
+        );
+        assert!(saved.has_recording());
+        assert_eq!(store.paste_reuse(saved, 2_500), PasteReuse::None);
+        assert!(store.recent(5, 2_500).is_empty());
+        assert_eq!(store.search("timed out", 2_500).len(), 1);
+
+        let reopened = HistoryStore::open(path, HistoryRetention::Week, 3_000);
+        assert_eq!(
+            reopened.entry(id).and_then(|e| e.error.as_deref()),
+            Some("Gemini transcription timed out")
+        );
     }
 }

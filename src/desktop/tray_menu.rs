@@ -26,19 +26,33 @@ pub(crate) fn model_menu_entries(
     preparing: bool,
     installed: impl Fn(&ModelDefinition, &str) -> bool,
 ) -> Vec<ModelMenuEntry> {
-    all_models()
+    #[allow(unused_mut)]
+    let mut entries: Vec<(u8, ModelMenuEntry)> = all_models()
         .into_iter()
         .filter(|model| model.available())
         .filter_map(|model| {
             let selection = settings.transcription_for_model(model.id);
-            installed(&model, &selection.language).then(|| ModelMenuEntry {
-                model: model.id,
-                title: format!("{} · {}", model.name, language_name(&selection.language)),
-                selected: model.id == settings.transcription.model,
-                enabled: !preparing && model.id != settings.transcription.model,
+            installed(&model, &selection.language).then(|| {
+                let rank = match model.id {
+                    TranscriptionModelId::GeminiTranscribe1 => 0,
+                    TranscriptionModelId::OpenRouterAudio => 1,
+                    _ => 2,
+                };
+                (
+                    rank,
+                    ModelMenuEntry {
+                        model: model.id,
+                        title: format!("{} · {}", model.name, language_name(&selection.language)),
+                        selected: model.id == settings.transcription.model,
+                        enabled: !preparing && model.id != settings.transcription.model,
+                    },
+                )
             })
         })
-        .collect()
+        .collect();
+    #[cfg(not(test))]
+    entries.sort_by_key(|(rank, _)| *rank);
+    entries.into_iter().map(|(_, entry)| entry).collect()
 }
 
 #[cfg(not(target_os = "macos"))]

@@ -12,6 +12,7 @@
 mod activity;
 mod agent_card;
 mod calls;
+mod cantrip_theme;
 #[cfg(hex_capture)]
 pub(crate) mod capture_capsule;
 mod compositor;

@@ -40,6 +40,15 @@ pub fn encode_wav_16k_mono(samples: &[f32]) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Result of a Cantrip transcription call, including any provider failover.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TranscribeOutcome {
+    pub text: String,
+    pub provider: TranscriptionProvider,
+    pub model: String,
+    pub fallback_reason: Option<String>,
+}
+
 /// Transcribes 16 kHz mono audio samples using the configured cloud provider.
 pub fn transcribe_samples(
     samples: &[f32],
@@ -47,19 +56,92 @@ pub fn transcribe_samples(
     config: &Config,
     provider_override: Option<TranscriptionProvider>,
 ) -> Result<String> {
+    transcribe_samples_with_fallback(samples, language, config, provider_override)
+        .map(|outcome| outcome.text)
+}
+
+/// Transcribes 16 kHz mono audio samples with automatic cloud failover
+/// (`Gemini` → `Openrouter` when `config.transcription.fallback_openrouter` is enabled).
+pub fn transcribe_samples_with_fallback(
+    samples: &[f32],
+    language: Option<&str>,
+    config: &Config,
+    provider_override: Option<TranscriptionProvider>,
+) -> Result<TranscribeOutcome> {
     if samples.is_empty() {
-        return Ok(String::new());
+        let primary = provider_override.unwrap_or(config.transcription.provider);
+        return Ok(TranscribeOutcome {
+            text: String::new(),
+            provider: primary,
+            model: model_name_for_provider(config, primary),
+            fallback_reason: None,
+        });
     }
     let wav = encode_wav_16k_mono(samples)?;
-    let provider = provider_override.unwrap_or(config.transcription.provider);
+    let primary = provider_override.unwrap_or(config.transcription.provider);
+    match transcribe_wav_for_provider(&wav, language, config, primary) {
+        Ok(text) => Ok(TranscribeOutcome {
+            text,
+            provider: primary,
+            model: model_name_for_provider(config, primary),
+            fallback_reason: None,
+        }),
+        Err(primary_err)
+            if primary == TranscriptionProvider::Gemini
+                && config.transcription.fallback_openrouter =>
+        {
+            let short_primary = super::health::humanize_cloud_error(&primary_err.to_string())
+                .unwrap_or_else(|| primary_err.to_string());
+            tracing::warn!(error = %primary_err, "Gemini Transcribe failed; failing over to OpenRouter Audio");
+            match transcribe_wav_for_provider(
+                &wav,
+                language,
+                config,
+                TranscriptionProvider::Openrouter,
+            ) {
+                Ok(text) => Ok(TranscribeOutcome {
+                    text,
+                    provider: TranscriptionProvider::Openrouter,
+                    model: config.transcription.openrouter_model.trim().to_owned(),
+                    fallback_reason: Some(short_primary),
+                }),
+                Err(fallback_err) => {
+                    let short_fb = super::health::humanize_cloud_error(&fallback_err.to_string())
+                        .unwrap_or_else(|| fallback_err.to_string());
+                    Err(eyre!(
+                        "Cloud transcription failed (Gemini: {short_primary}; OpenRouter: {short_fb})"
+                    ))
+                }
+            }
+        }
+        Err(err) => Err(err),
+    }
+}
+
+fn model_name_for_provider(config: &Config, provider: TranscriptionProvider) -> String {
+    match provider {
+        TranscriptionProvider::Gemini => config.transcription.model.trim().to_owned(),
+        TranscriptionProvider::Openrouter => {
+            config.transcription.openrouter_model.trim().to_owned()
+        }
+        TranscriptionProvider::Local => "local".to_owned(),
+    }
+}
+
+fn transcribe_wav_for_provider(
+    wav: &[u8],
+    language: Option<&str>,
+    config: &Config,
+    provider: TranscriptionProvider,
+) -> Result<String> {
     match provider {
         TranscriptionProvider::Gemini => {
             let api_key = secrets::gemini_api_key()?;
-            transcribe_gemini_wav(&wav, language, config, api_key.as_str())
+            transcribe_gemini_wav(wav, language, config, api_key.as_str())
         }
         TranscriptionProvider::Openrouter => {
             let api_key = secrets::openrouter_api_key()?;
-            transcribe_openrouter_wav(&wav, language, config, api_key.as_str())
+            transcribe_openrouter_wav(wav, language, config, api_key.as_str())
         }
         TranscriptionProvider::Local => {
             bail!("local transcription provider requested on cloud transcription path")

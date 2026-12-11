@@ -348,9 +348,7 @@ fn summaries_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
             },
         ];
         #[cfg(not(test))]
-        if chosen != MeetingSummaries::OpenCode {
-            options.retain(|opt| opt.choice != MeetingSummaries::OpenCode);
-        }
+        options.retain(|opt| opt.choice != MeetingSummaries::OpenCode);
         let menu = Menu::Pick("meeting-summaries");
         let labels: Vec<&str> = options.iter().map(|option| label(option.choice)).collect();
         let trigger = rune_kit::Select::new("meeting-summaries-control", &labels)

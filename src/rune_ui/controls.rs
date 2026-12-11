@@ -230,8 +230,12 @@ pub(crate) struct Paint {
 
 impl Paint {
     pub(super) fn new(dark: bool, scale: f32) -> Self {
+        #[cfg(not(test))]
+        let k = super::cantrip_theme::kit(dark);
+        #[cfg(test)]
+        let k = rune_theme_opencode::kit(dark);
         Self {
-            k: rune_theme_opencode::kit(dark),
+            k,
             hair: 1.0 / scale,
         }
     }

@@ -45,22 +45,57 @@ pub fn try_dictation_hook(
         (None, Some(win)) => Some(format!("Window: {win}")),
         (None, None) => None,
     };
+    let mode_label = match cfg.post_processing.mode {
+        PostProcMode::Clean => "Clean",
+        PostProcMode::Elevate => "Elevate",
+        PostProcMode::Raw => "Raw",
+    };
     let outcome = process(corrected, ctx_label.as_deref(), &cfg);
+    if let Some(reason) = &outcome.fallback_reason {
+        let notice = if outcome.used_llm {
+            let short = outcome
+                .model
+                .as_deref()
+                .map(super::health::short_model_name)
+                .unwrap_or("fallback");
+            format!("Post-proc fallback → {short}")
+        } else {
+            "Post-proc fell back to Stage-1".to_owned()
+        };
+        super::health::record_fallback("Post-processing", notice.clone(), reason.clone());
+        #[cfg(not(test))]
+        crate::rune_ui::live_text::show_notice(notice, Duration::from_millis(3500));
+    }
+
+    let stt_fallback = super::health::take_last_stt_fallback();
+    let fallback = match (outcome.fallback_reason, stt_fallback) {
+        (Some(pp), Some((stt_model, stt_reason))) => Some(format!(
+            "{pp}; STT fell back to {} ({stt_reason})",
+            super::health::short_model_name(&stt_model)
+        )),
+        (Some(pp), None) => Some(pp),
+        (None, Some((stt_model, stt_reason))) => Some(format!(
+            "STT fell back to {} ({stt_reason})",
+            super::health::short_model_name(&stt_model)
+        )),
+        (None, None) => None,
+    };
+
     Some(crate::dictation::processor::Processed {
         text: outcome.text,
         nothing: false,
         observation: Some(crate::dictation::processor::ProcessingObservation {
-            profile: "Cantrip".into(),
+            profile: mode_label.into(),
             latency_ms: outcome.latency_ms as u64,
             model: outcome.model,
-            fallback: outcome.fallback_reason,
+            fallback,
         }),
         transformations: transformations.to_vec(),
     })
 }
 
 /// Runs Stage-1 deterministic cleanup and, when enabled, OpenRouter post-processing
-/// with automatic fallback to Stage-1 on timeout, API error, or mangle detection.
+/// with cross-model fallback and automatic Stage-1 recovery on error or mangle detection.
 pub fn process(text: &str, context_label: Option<&str>, config: &Config) -> PostProcOutcome {
     let started = Instant::now();
     let stage1_out = stage1::clean(
@@ -93,39 +128,112 @@ pub fn process(text: &str, context_label: Option<&str>, config: &Config) -> Post
         };
     }
 
-    let (target_model, _, _) = config.post_processing.effective_target();
-    let model = target_model.to_owned();
-    match call_openrouter(&stage1_out, context_label, config) {
-        Ok(candidate) => {
-            match validate_llm_output(&stage1_out, &candidate, config.post_processing.mode) {
-                Ok(accepted) => PostProcOutcome {
-                    text: accepted,
-                    used_llm: true,
-                    model: Some(model),
-                    latency_ms: started.elapsed().as_millis(),
-                    fallback_reason: None,
-                },
-                Err(reason) => {
-                    tracing::warn!(%model, %reason, "cantrip post-processing guard rejected output; keeping stage1");
-                    PostProcOutcome {
-                        text: stage1_out,
-                        used_llm: false,
-                        model: Some(model),
-                        latency_ms: started.elapsed().as_millis(),
-                        fallback_reason: Some(reason),
+    let (primary_model, primary_effort, primary_providers) =
+        config.post_processing.effective_target();
+    let fallback_target = config.post_processing.effective_fallback_target();
+    let timeout_ms = config.post_processing.timeout_ms.max(1_000);
+    let system_prompt = build_system_prompt(config);
+
+    let mut outcome = run_with_fallback(
+        &stage1_out,
+        config.post_processing.mode,
+        (primary_model, primary_effort, primary_providers),
+        fallback_target,
+        |target| {
+            call_openrouter_target(
+                &system_prompt,
+                &stage1_out,
+                context_label,
+                target.0,
+                target.1,
+                target.2,
+                target.3,
+            )
+        },
+        timeout_ms,
+    );
+    outcome.latency_ms = started.elapsed().as_millis();
+    outcome
+}
+
+fn run_with_fallback<'a>(
+    stage1_out: &str,
+    mode: PostProcMode,
+    primary: (&'a str, &'a str, &'a [String]),
+    fallback: Option<(&'a str, &'a str, &'a [String])>,
+    mut invoke: impl FnMut((&str, &str, &[String], u64)) -> Result<String>,
+    timeout_ms: u64,
+) -> PostProcOutcome {
+    type TargetCall<'b> = (&'b str, &'b str, &'b [String], u64);
+    let primary_model = primary.0;
+    let try_target = |invoke: &mut dyn FnMut(TargetCall<'_>) -> Result<String>,
+                      target: TargetCall<'_>|
+     -> std::result::Result<String, String> {
+        match invoke(target) {
+            Ok(candidate) => validate_llm_output(stage1_out, &candidate, mode),
+            Err(error) => Err(format!("{error:#}")),
+        }
+    };
+
+    match try_target(
+        &mut invoke,
+        (primary_model, primary.1, primary.2, timeout_ms),
+    ) {
+        Ok(accepted) => PostProcOutcome {
+            text: accepted,
+            used_llm: true,
+            model: Some(primary_model.to_owned()),
+            latency_ms: 0,
+            fallback_reason: None,
+        },
+        Err(primary_err) => {
+            tracing::warn!(
+                model = %primary_model,
+                reason = %primary_err,
+                "cantrip primary post-processing failed"
+            );
+            if let Some((fb_model, fb_effort, fb_providers)) = fallback {
+                let fb_timeout = timeout_ms.min(5_000);
+                let short_fb = super::health::short_model_name(fb_model);
+                match try_target(&mut invoke, (fb_model, fb_effort, fb_providers, fb_timeout)) {
+                    Ok(accepted) => {
+                        tracing::info!(
+                            primary = %primary_model,
+                            fallback = %fb_model,
+                            "cantrip post-processing recovered via fallback model"
+                        );
+                        return PostProcOutcome {
+                            text: accepted,
+                            used_llm: true,
+                            model: Some(fb_model.to_owned()),
+                            latency_ms: 0,
+                            fallback_reason: Some(format!("{primary_err}; used {short_fb}")),
+                        };
+                    }
+                    Err(fb_err) => {
+                        tracing::warn!(
+                            fallback = %fb_model,
+                            reason = %fb_err,
+                            "cantrip fallback post-processing failed; keeping stage1"
+                        );
+                        return PostProcOutcome {
+                            text: stage1_out.to_owned(),
+                            used_llm: false,
+                            model: Some(primary_model.to_owned()),
+                            latency_ms: 0,
+                            fallback_reason: Some(format!(
+                                "{primary_err}; {short_fb} failed ({fb_err})"
+                            )),
+                        };
                     }
                 }
             }
-        }
-        Err(error) => {
-            let reason = format!("{error:#}");
-            tracing::warn!(%model, %reason, "cantrip post-processing failed; keeping stage1");
             PostProcOutcome {
-                text: stage1_out,
+                text: stage1_out.to_owned(),
                 used_llm: false,
-                model: Some(model),
-                latency_ms: started.elapsed().as_millis(),
-                fallback_reason: Some(reason),
+                model: Some(primary_model.to_owned()),
+                latency_ms: 0,
+                fallback_reason: Some(primary_err),
             }
         }
     }
@@ -150,12 +258,32 @@ fn build_system_prompt(config: &Config) -> String {
     }
 }
 
+#[allow(dead_code)]
 pub fn build_openrouter_payload(
     stage1_text: &str,
     context_label: Option<&str>,
     config: &Config,
 ) -> serde_json::Value {
     let (model, effort, provider_order) = config.post_processing.effective_target();
+    let system_prompt = build_system_prompt(config);
+    build_openrouter_payload_for_target(
+        &system_prompt,
+        stage1_text,
+        context_label,
+        model,
+        effort,
+        provider_order,
+    )
+}
+
+fn build_openrouter_payload_for_target(
+    system_prompt: &str,
+    stage1_text: &str,
+    context_label: Option<&str>,
+    model: &str,
+    effort: &str,
+    provider_order: &[String],
+) -> serde_json::Value {
     let user_content = match context_label.map(str::trim).filter(|s| !s.is_empty()) {
         Some(ctx) => format!("{ctx}\n\n{stage1_text}"),
         None => stage1_text.to_owned(),
@@ -171,7 +299,7 @@ pub fn build_openrouter_payload(
         "max_tokens": 1200,
         "provider": provider,
         "messages": [
-            { "role": "system", "content": build_system_prompt(config) },
+            { "role": "system", "content": system_prompt },
             { "role": "user", "content": user_content }
         ]
     });
@@ -181,21 +309,31 @@ pub fn build_openrouter_payload(
     payload
 }
 
-fn call_openrouter(
+fn call_openrouter_target(
+    system_prompt: &str,
     stage1_text: &str,
     context_label: Option<&str>,
-    config: &Config,
+    model: &str,
+    effort: &str,
+    provider_order: &[String],
+    timeout_ms: u64,
 ) -> Result<String> {
-    let (model, _, _) = config.post_processing.effective_target();
     if model.is_empty() {
         bail!("cantrip config [post_processing].model is empty");
     }
     let api_key = secrets::openrouter_api_key()?;
-    let timeout = Duration::from_millis(config.post_processing.timeout_ms.max(1_000));
+    let timeout = Duration::from_millis(timeout_ms.max(1_000));
     let agent = crate::net::agent(OPENROUTER_CHAT_URL, |b| {
         b.timeout_global(Some(timeout)).http_status_as_error(false)
     });
-    let payload = build_openrouter_payload(stage1_text, context_label, config);
+    let payload = build_openrouter_payload_for_target(
+        system_prompt,
+        stage1_text,
+        context_label,
+        model,
+        effort,
+        provider_order,
+    );
 
     let payload_bytes = serde_json::to_vec(&payload)?;
     let mut resp = agent
@@ -350,5 +488,70 @@ mod tests {
         );
         assert_eq!(elev_payload["provider"]["allow_fallbacks"], true);
         assert_eq!(elev_payload["reasoning"]["effort"], "minimal");
+    }
+
+    #[test]
+    fn postproc_recovers_via_secondary_llm_and_falls_back_to_stage1() {
+        let providers = vec!["Fireworks".to_owned()];
+        let recovered = run_with_fallback(
+            "deploy 3 nodes today",
+            PostProcMode::Clean,
+            ("openai/gpt-6.1-terra", "none", &[]),
+            Some(("thinkingmachines/inkling-2-small", "minimal", &providers)),
+            |(model, _, _, _)| {
+                if model == "openai/gpt-6.1-terra" {
+                    Err(eyre!("HTTP 503 upstream overloaded"))
+                } else {
+                    Ok("Deploy 3 nodes today.".to_owned())
+                }
+            },
+            6_000,
+        );
+        assert!(recovered.used_llm);
+        assert_eq!(recovered.text, "Deploy 3 nodes today.");
+        assert_eq!(
+            recovered.model.as_deref(),
+            Some("thinkingmachines/inkling-2-small")
+        );
+        assert!(
+            recovered
+                .fallback_reason
+                .as_deref()
+                .is_some_and(|r| r.contains("used inkling-2-small"))
+        );
+
+        let guard_recovered = run_with_fallback(
+            "deploy 3 nodes today",
+            PostProcMode::Clean,
+            ("openai/gpt-6.1-terra", "none", &[]),
+            Some(("thinkingmachines/inkling-2-small", "minimal", &providers)),
+            |(model, _, _, _)| {
+                if model == "openai/gpt-6.1-terra" {
+                    Ok("Here is your cleaned text: Deploy nodes today.".to_owned())
+                } else {
+                    Ok("Deploy 3 nodes today.".to_owned())
+                }
+            },
+            6_000,
+        );
+        assert!(guard_recovered.used_llm);
+        assert_eq!(guard_recovered.text, "Deploy 3 nodes today.");
+
+        let stage1_fallback = run_with_fallback(
+            "deploy 3 nodes today",
+            PostProcMode::Clean,
+            ("openai/gpt-6.1-terra", "none", &[]),
+            Some(("thinkingmachines/inkling-2-small", "minimal", &providers)),
+            |_| Err(eyre!("operation timed out")),
+            6_000,
+        );
+        assert!(!stage1_fallback.used_llm);
+        assert_eq!(stage1_fallback.text, "deploy 3 nodes today");
+        assert!(
+            stage1_fallback
+                .fallback_reason
+                .as_deref()
+                .is_some_and(|r| r.contains("inkling-2-small failed"))
+        );
     }
 }

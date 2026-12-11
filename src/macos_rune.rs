@@ -1247,6 +1247,13 @@ impl Pump {
                 crate::suppression::secure_input::refresh();
                 crate::macos_rune::status_item::update_pause();
             }
+            StatusItemAction::SetPostProcMode(mode) => {
+                if let Some(path) = crate::cantrip::config::Config::path()
+                    && let Err(error) = crate::cantrip::config::set_postproc_mode(&path, mode)
+                {
+                    tracing::warn!(error = %format!("{error:#}"), "could not switch post-processing mode");
+                }
+            }
             StatusItemAction::Quit => {
                 self.runtime_cancel();
                 self.window.quit();

@@ -1,25 +1,13 @@
 //! General's basics, then every other setting under its own section.
 use super::*;
 use crate::rune_ui::controls::section;
+#[cfg(test)]
 use crate::rune_ui::{platform_settings as os, scroll_body};
 
 pub(in crate::rune_ui) fn pane(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
     #[cfg(not(test))]
     {
-        let mut content = controls::page("content")
-            .children(os::permissions_section(ui, p))
-            .children(os::error_section(ui, p));
-        if ui.platform.caps.listener_control {
-            content = content.child(s::listener_card(ui, p).1);
-        }
-        if !ui.records_shortcuts() {
-            content = content.child(s::desktop_commands(ui, p));
-        }
-        content = content
-            .children(cantrip_basics(ui, p, layer))
-            .child(cantrip_postproc_section(ui, p, layer))
-            .child(cantrip_essentials_section(ui, p, layer));
-        scroll_body(p.k, "scroll", content)
+        super::cantrip::pane(ui, p, layer)
     }
     #[cfg(test)]
     {
@@ -52,9 +40,11 @@ pub(in crate::rune_ui) fn pane(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 #[cfg_attr(test, allow(dead_code))]
-fn cantrip_postproc_section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
+pub(super) fn cantrip_postproc_section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
     use crate::cantrip::config::{Config as CantripConfig, PostProcMode, PostProcProvider};
+    use crate::cantrip::health::short_model_name;
     let cfg = CantripConfig::load_cached_for_ui();
     let mode =
         if !cfg.post_processing.enabled || cfg.post_processing.provider == PostProcProvider::None {
@@ -68,13 +58,38 @@ fn cantrip_postproc_section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
         PostProcMode::Raw => 2,
     };
     let (target_model, _, provider_order) = cfg.post_processing.effective_target();
+    let fb_model = cfg
+        .post_processing
+        .effective_fallback_target()
+        .map(|(m, _, _)| short_model_name(m));
     let mode_detail = match mode {
         PostProcMode::Raw => "Stage-1 deterministic cleanup only (no LLM)".to_owned(),
-        PostProcMode::Clean => format!("{target_model} · OpenRouter ZDR"),
-        PostProcMode::Elevate => match provider_order.first() {
-            Some(first) => format!("{target_model} ({first}) · OpenRouter ZDR"),
-            None => format!("{target_model} · OpenRouter ZDR"),
+        PostProcMode::Clean => match fb_model {
+            Some(fb) => format!(
+                "{} -> {fb} -> Stage-1 · OpenRouter ZDR",
+                short_model_name(target_model)
+            ),
+            None => format!(
+                "{} -> Stage-1 · OpenRouter ZDR",
+                short_model_name(target_model)
+            ),
         },
+        PostProcMode::Elevate => {
+            let via = provider_order
+                .first()
+                .map(|s| format!(" ({s})"))
+                .unwrap_or_default();
+            match fb_model {
+                Some(fb) => format!(
+                    "{}{via} -> {fb} -> Stage-1 · OpenRouter ZDR",
+                    short_model_name(target_model)
+                ),
+                None => format!(
+                    "{}{via} -> Stage-1 · OpenRouter ZDR",
+                    short_model_name(target_model)
+                ),
+            }
+        }
     };
     let mode_control = pick_select(
         ui,
@@ -149,6 +164,7 @@ fn cantrip_postproc_section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
     section(p, "cantrip-postproc", "Post-processing", rows)
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 #[cfg_attr(test, allow(dead_code))]
 fn cantrip_essentials_section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
     let mut rows = Vec::<CardRow>::new();
@@ -181,7 +197,7 @@ fn cantrip_essentials_section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
     section(p, "cantrip-essentials", "Shortcuts & App", rows)
 }
 
-fn history_retention_row(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
+pub(super) fn history_retention_row(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
     use crate::history::HistoryRetention;
     use crate::rune_ui::history;
     let saved = ui.settings.history_retention;
@@ -211,7 +227,7 @@ fn history_retention_row(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
     )
 }
 
-fn history_clear_row(ui: &Ui, p: Paint) -> El {
+pub(super) fn history_clear_row(ui: &Ui, p: Paint) -> El {
     use crate::rune_ui::history;
     let (title, confirm) = history::clear_labels(ui);
     let control = if ui.history.clear_armed {

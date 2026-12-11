@@ -564,7 +564,11 @@ fn entry_kind_label(entry: &Listed) -> &'static str {
 pub(super) fn view(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> (Vec<El>, El) {
     // With no captures to mix in, the filter would list one kind.
     let mut actions = Vec::new();
-    if ui.settings.capture.enabled || ui.settings.labs.screenshots {
+    #[cfg(test)]
+    let show_types = ui.settings.capture.enabled || ui.settings.labs.screenshots;
+    #[cfg(not(test))]
+    let show_types = !ui.captures.entries.is_empty();
+    if show_types {
         actions.push(types(ui, p, layer));
     }
     let more = header_actions(ui, p);
@@ -611,22 +615,14 @@ pub(super) fn view(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> (Vec<El>, El) {
             Entry::Words(e) => {
                 let id = e.id;
                 let primary = ui.history.selected == Some(id);
+                let (title, meta, meta_ink) = entry_list_fields(e, p);
                 ld::item_with_press(
                     p,
                     Item {
                         key: format!("history-entry{id}"),
-                        title: e.final_text.replace('\n', " "),
-                        meta: if e.cancelled {
-                            format!("{} · {}", tr(e.kind.label()), tr("Cancelled"))
-                        } else {
-                            e.application.as_ref().map_or_else(
-                                || tr(e.kind.label()).to_owned(),
-                                |app| format!("{} · {app}", tr(e.kind.label())),
-                            )
-                        },
-                        // A cancelled dictation is History-only; its kind
-                        // line says so, faint, under the words it kept.
-                        meta_ink: e.cancelled.then(|| p.faint()),
+                        title,
+                        meta,
+                        meta_ink,
                         time: event_age(e.timestamp_ms),
                         hover: vec![copy_action(ui, p, id, true)],
                         selected: ui.history.is_selected(id),

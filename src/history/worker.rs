@@ -230,6 +230,11 @@ impl History {
         self.synced().record(draft, now_ms())
     }
 
+    /// Records a failed dictation attempt (with optional saved audio) in memory for retry.
+    pub fn record_failed(&self, draft: HistoryDraft, error: String) -> io::Result<Option<u64>> {
+        self.synced().record_failed(draft, error, now_ms())
+    }
+
     /// Labs › YOLO mode: entry `id` was a send whose Return never went.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn mark_unsent(&self, id: u64) {

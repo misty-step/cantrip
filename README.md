@@ -1,142 +1,63 @@
-# Hex
+# Cantrip
 
-<a href="https://opencode.ai"><picture><source media="(prefers-color-scheme: dark)" srcset="https://opencode.ai/brand/badges/opencode-built-with-g-dark-20.svg"><img alt="Built with OpenCode" src="https://opencode.ai/brand/badges/opencode-built-with-g-light-20.svg" height="20" /></picture></a>
+Voice-to-text dictation instrument by [Misty Step](https://mistystep.io), designed for engineering workflows across macOS and Linux.
 
-Hex is local voice dictation for Mac, Windows and Linux. Hold a key, speak, and
-it pastes.
+Cantrip pairs Google **`gemini-transcribe-1`** (~690 ms STT with custom domain vocabulary) with OpenRouter zero-data-retention (**ZDR**) post-processing (**`Clean`** on `openai/gpt-6.1-terra`, **`Elevate`** on `thinkingmachines/inkling-2-small`), deterministic Stage-1 transcript cleanup, and automatic failover across providers.
 
-## How it works
+## Pipeline & Failover
 
-- hold the shortcut, speak, then let go
-- Hex transcribes on your device and pastes into whatever app you're in
-- the first run downloads a speech model; after that nothing leaves your machine
-- experimental features live in Labs, at the bottom of the sidebar
+```
+Capture (Shortcut · Mic)
+  └─> Transcribe (gemini-transcribe-1 ─failover─> OpenRouter Audio ─opt─> Local GGUF)
+        └─> Post-process (Stage-1 deterministic ─> Clean / Elevate ─failover─> secondary LLM ─> Stage-1)
+              └─> Deliver & History (preserves failed audio for one-click retry)
+```
 
-## What it does
+- Every OpenRouter request enforces `"provider": { "data_collection": "deny" }`.
+- Post-processing validates outputs with strict mangle guards (no preamble/fences, preserves digits, guards Clean length/truncation) and recovers deterministically to Stage-1 on any error.
+- Settings live cleanly in `~/.config/cantrip/config.toml` (with `CANTRIP_CONFIG` override), while runtime app data stays isolated under `<Application Support>/cantrip/` (macOS bundle ID `io.mistystep.cantrip`).
 
-- hold the shortcut to dictate, or set Shortcut mode to Tap to start and stop
-  with a press
-- the text lands at the cursor in whatever app you're in
-- Option-Shift-V pastes the last dictation again (Ctrl-Alt-V on Windows and Linux)
-- History keeps your dictations, searchable, for 7 days by default
-- Output runs every dictation through steps you choose (word replacements,
-  built-in cleanups, your own scripts, an optional OpenCode rewrite), with
-  different steps per app or website
-- Vocabulary is one list of names Hex should know; Whisper and Qwen3-ASR read
-  it while transcribing, Parakeet models read it with Labs › Vocabulary help
-  on, and the OpenCode rewrite uses it
-- Annotate records the screen while you draw and talk, on macOS, Linux and
-  Windows (GNOME Wayland needs Labs › Annotate on GNOME)
-- an authenticated local API and the [TypeScript SDK](sdk/typescript/README.md)
-  transcribe with the same model, for your own tools
-- Meetings records a call and writes the transcript on macOS, Windows and Linux (off by default)
+## Quick Start
 
-Output and History:
+### 1. API Keys
 
-<img src="docs/images/output.png" width="600" alt="Hex output: the steps every dictation runs, a Try box, and different steps per app">
+Never commit secrets to git or config files. Cantrip resolves keys from:
 
-<img src="docs/images/history.png" width="600" alt="Hex history: past dictations, a search field, and one entry's raw transcript, app, processing and model">
+- **Gemini:** `GEMINI_API_KEY`, macOS Keychain service `cantrip-gemini-api-key`, `~/.config/cantrip/gemini-key`, or `secret-get gemini-api-key`.
+- **OpenRouter:** `OPENROUTER_API_KEY`, macOS Keychain service `cantrip-openrouter-api-key`, `~/.config/openrouter-lane/key-mistystep`, `~/.config/cantrip/openrouter-key`, or `secret-get openrouter-mistystep`.
 
-## Speech models
-
-Hex downloads one model the first time it runs and transcribes with it on your
-machine from then on. On an English system that's Parakeet Unified English: it
-writes while you talk, so the text is ready when you let go. Other languages
-start with the model recommended for them. That model also serves meetings and
-`hex transcribe`.
-
-Settings' picker offers more, among others:
-
-- Parakeet v3: 25 European languages, and it hears which one you speak
-- Cohere Transcribe 2: the fewest wrong words, in 14 languages, with auto-detect and word timing
-- Whisper large-v3-turbo: almost any language, and it reads your vocabulary
-- Qwen3-ASR 0.6B: Chinese and 29 more, and it reads your vocabulary
-- Nemotron 3.5 ASR: writes while you talk, in 27 languages
-- Granite Speech 5.0: IBM's model, seven languages, with punctuation
-- one-language models: ivrit.ai Whisper for Hebrew, GigaAM v3 for Russian,
-  NB-Whisper for Norwegian, KB-Whisper for Swedish, QwenCleo-ASR for Egyptian
-  Arabic
-- more English models: Parakeet v2 and Underdog Bark 3.0
-
-Add a GGUF model of your own with "Add model file…" in the picker.
-
-## Downloads
-
-Stable is the current release. Dev is the newest build of `dev` and updates
-itself from the dev channel. The [changelog](https://anoma.ly/hex/changelog)
-says what each release changed.
-
-| Platform | Stable | Dev |
-| --- | --- | --- |
-| macOS (Apple silicon) | [DMG](https://anoma.ly/hex/download/macos-arm64-dmg) | [DMG](https://anoma.ly/hex/download/dev/macos-arm64-dmg) |
-| Windows x64 | [Installer](https://anoma.ly/hex/download/windows-x64-setup) | [Installer](https://anoma.ly/hex/download/dev/windows-x64-setup) |
-| Windows ARM64 | [Installer](https://anoma.ly/hex/download/windows-arm64-setup) | [Installer](https://anoma.ly/hex/download/dev/windows-arm64-setup) |
-| Linux x86_64 | [Executable](https://anoma.ly/hex/download/linux-x64) | [Executable](https://anoma.ly/hex/download/dev/linux-x64) |
-| Linux x86_64 (Debian, Ubuntu) | [.deb](https://anoma.ly/hex/download/linux-x64-deb) | [.deb](https://anoma.ly/hex/download/dev/linux-x64-deb) |
-| Linux x86_64 (Fedora, openSUSE) | [.rpm](https://anoma.ly/hex/download/linux-x64-rpm) | [.rpm](https://anoma.ly/hex/download/dev/linux-x64-rpm) |
-| Linux ARM64 | [Executable](https://anoma.ly/hex/download/linux-arm64) | [Executable](https://anoma.ly/hex/download/dev/linux-arm64) |
-| Linux ARM64 (Debian, Ubuntu) | [.deb](https://anoma.ly/hex/download/linux-arm64-deb) | [.deb](https://anoma.ly/hex/download/dev/linux-arm64-deb) |
-| Linux ARM64 (Fedora, openSUSE) | [.rpm](https://anoma.ly/hex/download/linux-arm64-rpm) | [.rpm](https://anoma.ly/hex/download/dev/linux-arm64-rpm) |
-
-Or install with:
-
-- Homebrew: `brew install --cask anomalyco/tap/hex`
-- AUR: `yay -S hex-bin`
-- install script (Linux): `curl -fsSL https://anoma.ly/hex/install-linux.sh | sh`
-- Nix (Linux): `nix profile add github:anomalyco/hex`
-
-## Command line
-
-`hex transcribe meeting.m4a` prints a recording's transcript, whether or not
-the app is running. It reads WAV, AIFF, CAF, FLAC, MP3, AAC, Ogg, WebM, MKV, and
-MP4/M4A/MOV, including a video's soundtrack. The same `hex` controls the
-running app (`hex status`, `hex dictation`, `hex settings`); see
-[`docs/cli.md`](docs/cli.md).
-
-On macOS the CLI is inside the app. Homebrew links it for you; otherwise link
-it somewhere on your `PATH` that you own:
+### 2. Initialize Config
 
 ```sh
-ln -s /Applications/Hex.app/Contents/MacOS/hex ~/.local/bin/hex
+cantrip cantrip config --init
+# Edits ~/.config/cantrip/config.toml
 ```
 
-Linux and Windows installs put `hex` on your `PATH`.
+### 3. Build & Install
 
-## MCP server
+**macOS (builds, signs if Developer ID is present, installs `/Applications/Cantrip.app` + `~/.local/bin/cantrip`):**
 
-Hex includes a built-in local Model Context Protocol (MCP) server. `hex mcp`
-speaks MCP over stdio and serves the meetings Hex recorded on this machine,
-read-only. It runs against Hex's local data without launching the app, needs no
-API key, and sends no audio or text anywhere. Its tools are:
-
-- `list_meetings`: recorded meetings, newest first
-- `search_transcripts`: stemmed, fuzzy, BM25-ranked search over transcripts and notes
-- `get_transcript`: a meeting as You/Them turns, optionally one time range or speaker
-- `get_meeting_notes`: the stored title and summary, when there is one
-- `get_chapters`: the topics a meeting moved through, when it has chapters
-
-Each meeting is also a `hex-meeting://<meeting_id>` resource holding its
-metadata, notes, and transcript as Markdown. Point an MCP client at it:
-
-```json
-{
-  "mcpServers": {
-    "hex": { "command": "hex", "args": ["mcp"] }
-  }
-}
+```sh
+./scripts/install-cantrip.sh
 ```
 
-The tools share their queries with `hex meetings`; see
-[`docs/transcript-cli.md`](docs/transcript-cli.md) and
-[anoma.ly/hex/mcp](https://anoma.ly/hex/mcp).
+**Linux (Ubuntu/Debian/Arch/Omarchy Wayland & X11):**
 
-More docs are in [`docs/`](docs/README.md).
+```sh
+CANTRIP_BUILD=1 cargo build --locked --release --bin hex
+# Or trigger `.github/workflows/build-cantrip.yml` to build in the cloud
+```
 
-## Contributing
+### 4. CLI
 
-We don't take pull requests. [Open an issue](https://github.com/anomalyco/hex/issues/new/choose)
-describing the bug or idea, and our agents usually turn it around fast.
-Diagnoses, redacted logs, or diff snippets are welcome in the issue; if your
-analysis shapes the fix, we credit you in the pull request that lands it.
+```sh
+cantrip status --json
+cantrip cantrip transcribe sample.wav --postproc
+cantrip cantrip postproc --mode clean "um deploy v2 dot 4 to 12 nodes"
+```
 
-MIT licensed.
+## License & Attribution
+
+Cantrip is released under the **[MIT License](LICENSE)**.
+
+Cantrip is an independent fork originally derived from **[Hex](https://github.com/anomalyco/hex)** by **Christopher Langton** and **Anomaly**, and renders its native UI and HUD using **[Rune](https://github.com/anomalyco/rune)**. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for all compiled dependency and asset notices.

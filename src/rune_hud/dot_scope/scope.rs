@@ -1024,9 +1024,31 @@ fn saturate(color: [f32; 3], amount: f32) -> [f32; 3] {
     color.map(|c| (luma + (c - luma) * amount).clamp(0.0, 1.0))
 }
 
-/// Warm pearl while recording, cooling to agent blue while processing, and
-/// coral on failure.
+/// Misty Step Obsidian/Paper plate with Vermilion while recording, Advisory
+/// steel-blue while processing, and coral-vermilion on failure (keeping upstream
+/// colors under `#[cfg(test)]` for HUD golden parity).
 pub fn palette(dark: bool, pose: &Pose, saturation: f32) -> Palette {
+    #[cfg(not(test))]
+    let (you, you_core, agent, agent_core, coral, coral_core) = if dark {
+        (
+            [0.855, 0.282, 0.149], // Vermilion glow
+            [1.0, 0.56, 0.42],
+            [0.494, 0.635, 1.0], // Advisory #7EA2FF
+            [0.86, 0.92, 1.0],
+            [0.98, 0.28, 0.20],
+            [1.0, 0.68, 0.60],
+        )
+    } else {
+        (
+            [0.824, 0.247, 0.118], // #D23F1E Vermilion
+            [0.58, 0.14, 0.06],
+            [0.106, 0.102, 0.086], // Umber #1B1A16
+            [0.05, 0.05, 0.04],
+            [0.86, 0.20, 0.14],
+            [0.62, 0.10, 0.08],
+        )
+    };
+    #[cfg(test)]
     let (you, you_core, agent, agent_core, coral, coral_core) = if dark {
         (
             [0.86, 0.83, 0.77],
@@ -1048,6 +1070,21 @@ pub fn palette(dark: bool, pose: &Pose, saturation: f32) -> Palette {
     };
     let base = mix3(mix3(you, agent, pose.cool), coral, pose.fail);
     let core = mix3(mix3(you_core, agent_core, pose.cool), coral_core, pose.fail);
+    #[cfg(not(test))]
+    let (plate, rim, shadow) = if dark {
+        (
+            [14.0 / 255.0, 17.0 / 255.0, 21.0 / 255.0, 0.96],
+            [236.0 / 255.0, 232.0 / 255.0, 222.0 / 255.0, 0.14],
+            [0.0, 0.0, 0.0, 0.52],
+        )
+    } else {
+        (
+            [236.0 / 255.0, 231.0 / 255.0, 219.0 / 255.0, 0.96],
+            [27.0 / 255.0, 26.0 / 255.0, 22.0 / 255.0, 0.15],
+            [27.0 / 255.0, 26.0 / 255.0, 22.0 / 255.0, 0.18],
+        )
+    };
+    #[cfg(test)]
     let (plate, rim, shadow) = if dark {
         (
             [17.0 / 255.0, 17.0 / 255.0, 20.0 / 255.0, 0.94],

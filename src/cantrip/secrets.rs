@@ -73,6 +73,67 @@ pub fn openrouter_api_key() -> Result<Zeroizing<String>> {
     Ok(resolved)
 }
 
+/// Fast UI-safe readiness check for the Google Gemini key.
+/// Never invokes `op read`; checks env, in-memory cache, config files, and (once) macOS Keychain.
+pub fn has_gemini_key_fast() -> bool {
+    if non_empty_env("GEMINI_API_KEY").is_some() {
+        return true;
+    }
+    let cache = GEMINI_KEY_CACHE.get_or_init(|| Mutex::new(None));
+    if cache.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+        return true;
+    }
+    if let Some(home) = crate::app_paths::home_dir() {
+        for rel in [".config/cantrip/gemini-key", ".config/gemini/api-key"] {
+            if read_trimmed_file(home.join(rel)).is_some() {
+                return true;
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    for service in [
+        "cantrip-gemini-api-key",
+        "gemini-api-key",
+        "google-ai-api-key",
+    ] {
+        if let Some(val) = keychain_secret(service) {
+            *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some(val);
+            return true;
+        }
+    }
+    false
+}
+
+/// Fast UI-safe readiness check for the OpenRouter key.
+/// Never invokes `op read`; checks env, in-memory cache, config files, and (once) macOS Keychain.
+pub fn has_openrouter_key_fast() -> bool {
+    if non_empty_env("OPENROUTER_API_KEY").is_some() {
+        return true;
+    }
+    let cache = OPENROUTER_KEY_CACHE.get_or_init(|| Mutex::new(None));
+    if cache.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+        return true;
+    }
+    if let Some(home) = crate::app_paths::home_dir() {
+        for rel in [
+            ".config/openrouter-lane/key-mistystep",
+            ".config/cantrip/openrouter-key",
+        ] {
+            if read_trimmed_file(home.join(rel)).is_some() {
+                return true;
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    for service in ["cantrip-openrouter-api-key", "hex-openrouter-api-key"] {
+        if let Some(val) = keychain_secret(service) {
+            *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some(val);
+            return true;
+        }
+    }
+    false
+}
+
 fn resolve_openrouter_non_env() -> Result<Zeroizing<String>> {
     #[cfg(target_os = "macos")]
     for service in ["cantrip-openrouter-api-key", "hex-openrouter-api-key"] {

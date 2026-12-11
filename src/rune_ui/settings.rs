@@ -23,8 +23,9 @@ use crate::transcription::models::{self as transcription_models, ModelPreparatio
 
 mod grants;
 
+use self::grants::on_gnome;
+pub(in crate::rune_ui) use self::grants::portal_grant;
 pub(super) use self::grants::{gnome_clash_note, granted};
-use self::grants::{on_gnome, portal_grant};
 
 static CHECK: &rune::Icon = &rune_theme_opencode::icons::CHECK_SMALL;
 
@@ -597,6 +598,7 @@ pub(super) fn error_notes(p: Paint, error: &str) -> [El; 2] {
     ]
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn listener_card(ui: &Ui, p: Paint) -> (String, El) {
     let running = ui.running();
     let status = match &ui.view {

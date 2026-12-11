@@ -222,6 +222,7 @@ mod tests {
         assert_eq!(picked.len(), 1);
         assert!(!picked[0].cancelled);
         assert_eq!(picked[0].preview, "entry 99");
+        drop(history);
         std::fs::remove_dir_all(root).unwrap();
     }
 }
