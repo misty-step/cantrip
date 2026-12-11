@@ -68,6 +68,10 @@ pub struct PostProcessingConfig {
     pub model: String,
     pub mode: PostProcMode,
     pub reasoning_effort: String,
+    pub provider_order: Vec<String>,
+    pub elevate_model: String,
+    pub elevate_reasoning_effort: String,
+    pub elevate_provider_order: Vec<String>,
     pub timeout_ms: u64,
     pub min_words: usize,
     pub prompt_override: String,
@@ -112,12 +116,39 @@ impl Default for PostProcessingConfig {
         Self {
             enabled: true,
             provider: PostProcProvider::Openrouter,
-            model: "openai/gpt-5.6-luna".to_owned(),
+            model: "openai/gpt-6.1-terra".to_owned(),
             mode: PostProcMode::Clean,
-            reasoning_effort: "minimal".to_owned(),
+            reasoning_effort: "none".to_owned(),
+            provider_order: Vec::new(),
+            elevate_model: "thinkingmachines/inkling-2-small".to_owned(),
+            elevate_reasoning_effort: "minimal".to_owned(),
+            elevate_provider_order: vec![
+                "Fireworks".to_owned(),
+                "Cloudflare".to_owned(),
+                "DeepInfra".to_owned(),
+            ],
             timeout_ms: 6_000,
             min_words: 3,
             prompt_override: String::new(),
+        }
+    }
+}
+
+impl PostProcessingConfig {
+    /// Returns `(model, reasoning_effort, provider_order)` for the active mode.
+    pub fn effective_target(&self) -> (&str, &str, &[String]) {
+        if self.mode == PostProcMode::Elevate && !self.elevate_model.trim().is_empty() {
+            (
+                self.elevate_model.trim(),
+                self.elevate_reasoning_effort.trim(),
+                &self.elevate_provider_order,
+            )
+        } else {
+            (
+                self.model.trim(),
+                self.reasoning_effort.trim(),
+                &self.provider_order,
+            )
         }
     }
 }
@@ -331,8 +362,43 @@ mod tests {
         assert_eq!(parsed, cfg);
         assert_eq!(parsed.transcription.provider, TranscriptionProvider::Gemini);
         assert_eq!(parsed.transcription.model, "gemini-transcribe-1");
+        assert_eq!(parsed.post_processing.model, "openai/gpt-6.1-terra");
+        assert_eq!(parsed.post_processing.reasoning_effort, "none");
+        assert!(parsed.post_processing.provider_order.is_empty());
+        assert_eq!(
+            parsed.post_processing.elevate_model,
+            "thinkingmachines/inkling-2-small"
+        );
+        assert_eq!(parsed.post_processing.elevate_reasoning_effort, "minimal");
+        assert_eq!(
+            parsed.post_processing.elevate_provider_order,
+            vec!["Fireworks", "Cloudflare", "DeepInfra"]
+        );
         assert!(parsed.recording.keep_audio);
         assert_eq!(parsed.recording.history_retention, "forever");
+    }
+
+    #[test]
+    fn effective_target_switches_between_clean_and_elevate() {
+        let mut cfg = Config::default();
+        assert_eq!(
+            cfg.post_processing.effective_target(),
+            ("openai/gpt-6.1-terra", "none", &[][..])
+        );
+        cfg.post_processing.mode = PostProcMode::Elevate;
+        let expected_providers = vec![
+            "Fireworks".to_owned(),
+            "Cloudflare".to_owned(),
+            "DeepInfra".to_owned(),
+        ];
+        assert_eq!(
+            cfg.post_processing.effective_target(),
+            (
+                "thinkingmachines/inkling-2-small",
+                "minimal",
+                expected_providers.as_slice()
+            )
+        );
     }
 
     #[test]

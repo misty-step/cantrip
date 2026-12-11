@@ -278,7 +278,9 @@ fn open_arguments(
         Some(bundle) => arguments.push(bundle.into()),
         None => arguments.extend([
             "-b".into(),
-            if test_build {
+            if crate::app_paths::is_cantrip_build() {
+                "io.mistystep.cantrip"
+            } else if test_build {
                 "anomaly.hex.test"
             } else {
                 "anomaly.hex"

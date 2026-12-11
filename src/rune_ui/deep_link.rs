@@ -13,9 +13,11 @@ use super::{Pane, Ui};
 /// Longer links are ignored: they come from outside Hex.
 const MAX_LINK: usize = 2048;
 
-/// The scheme this build registers: a test build's never opens the real Hex.
+/// The scheme this build registers: a Cantrip or test build's never opens the real Hex.
 pub(crate) fn scheme() -> &'static str {
-    if crate::app_paths::is_macos_test_build() {
+    if crate::app_paths::is_cantrip_build() {
+        "cantrip"
+    } else if crate::app_paths::is_macos_test_build() {
         "hex-test"
     } else {
         "hex"

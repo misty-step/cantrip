@@ -93,7 +93,8 @@ pub fn process(text: &str, context_label: Option<&str>, config: &Config) -> Post
         };
     }
 
-    let model = config.post_processing.model.trim().to_owned();
+    let (target_model, _, _) = config.post_processing.effective_target();
+    let model = target_model.to_owned();
     match call_openrouter(&stage1_out, context_label, config) {
         Ok(candidate) => {
             match validate_llm_output(&stage1_out, &candidate, config.post_processing.mode) {
@@ -154,22 +155,26 @@ pub fn build_openrouter_payload(
     context_label: Option<&str>,
     config: &Config,
 ) -> serde_json::Value {
-    let model = config.post_processing.model.trim();
+    let (model, effort, provider_order) = config.post_processing.effective_target();
     let user_content = match context_label.map(str::trim).filter(|s| !s.is_empty()) {
         Some(ctx) => format!("{ctx}\n\n{stage1_text}"),
         None => stage1_text.to_owned(),
     };
+    let mut provider = serde_json::json!({ "data_collection": "deny" });
+    if !provider_order.is_empty() {
+        provider["order"] = serde_json::json!(provider_order);
+        provider["allow_fallbacks"] = serde_json::json!(true);
+    }
     let mut payload = serde_json::json!({
         "model": model,
         "temperature": 0.1,
         "max_tokens": 1200,
-        "provider": { "data_collection": "deny" },
+        "provider": provider,
         "messages": [
             { "role": "system", "content": build_system_prompt(config) },
             { "role": "user", "content": user_content }
         ]
     });
-    let effort = config.post_processing.reasoning_effort.trim();
     if !effort.is_empty() && effort != "default" {
         payload["reasoning"] = serde_json::json!({ "effort": effort });
     }
@@ -181,7 +186,7 @@ fn call_openrouter(
     context_label: Option<&str>,
     config: &Config,
 ) -> Result<String> {
-    let model = config.post_processing.model.trim();
+    let (model, _, _) = config.post_processing.effective_target();
     if model.is_empty() {
         bail!("cantrip config [post_processing].model is empty");
     }
@@ -262,7 +267,7 @@ pub fn validate_llm_output(
         }
         let in_words = stage1.split_whitespace().count();
         let out_words = trimmed.split_whitespace().count();
-        if in_words >= 6 && out_words * 100 < in_words * 55 {
+        if in_words >= 6 && out_words * 100 < in_words * 55 && out_len * 100 < in_len * 45 {
             return Err("clean mode truncated transcript (>45% word loss)".into());
         }
     }
@@ -302,6 +307,15 @@ mod tests {
         );
         assert_eq!(
             validate_llm_output(
+                "the config file is at slash home slash phaedrus slash dot config slash can trip slash config dot toml",
+                "The config file is at /home/phaedrus/.config/cantrip/config.toml.",
+                PostProcMode::Clean
+            )
+            .unwrap(),
+            "The config file is at /home/phaedrus/.config/cantrip/config.toml."
+        );
+        assert_eq!(
+            validate_llm_output(
                 "deploy 3 nodes today",
                 "Deploy 3 nodes today.",
                 PostProcMode::Clean
@@ -312,16 +326,29 @@ mod tests {
     }
 
     #[test]
-    fn payload_includes_data_collection_deny() {
-        let cfg = Config::default();
-        let payload = build_openrouter_payload("hello world test", Some("App: Rex"), &cfg);
-        assert_eq!(payload["provider"]["data_collection"], "deny");
-        assert_eq!(payload["reasoning"]["effort"], "minimal");
+    fn payload_includes_data_collection_deny_and_mode_targets() {
+        let mut cfg = Config::default();
+        let clean_payload = build_openrouter_payload("hello world test", Some("App: Rex"), &cfg);
+        assert_eq!(clean_payload["model"], "openai/gpt-6.1-terra");
+        assert_eq!(clean_payload["provider"]["data_collection"], "deny");
+        assert!(clean_payload["provider"].get("order").is_none());
+        assert_eq!(clean_payload["reasoning"]["effort"], "none");
         assert!(
-            payload["messages"][1]["content"]
+            clean_payload["messages"][1]["content"]
                 .as_str()
                 .unwrap()
                 .contains("App: Rex")
         );
+
+        cfg.post_processing.mode = PostProcMode::Elevate;
+        let elev_payload = build_openrouter_payload("hello world test", None, &cfg);
+        assert_eq!(elev_payload["model"], "thinkingmachines/inkling-2-small");
+        assert_eq!(elev_payload["provider"]["data_collection"], "deny");
+        assert_eq!(
+            elev_payload["provider"]["order"],
+            serde_json::json!(["Fireworks", "Cloudflare", "DeepInfra"])
+        );
+        assert_eq!(elev_payload["provider"]["allow_fallbacks"], true);
+        assert_eq!(elev_payload["reasoning"]["effort"], "minimal");
     }
 }

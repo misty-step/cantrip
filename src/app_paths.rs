@@ -18,10 +18,19 @@ pub fn is_macos_test_build() -> bool {
     cfg!(target_os = "macos") && option_env!("HEX_TEST_BUILD") == Some("1")
 }
 
-/// The name menus show, so a test build running beside Hex reads as itself.
+/// Whether this is a Cantrip macOS build (`CANTRIP_BUILD=1`), keeping its
+/// bundle ID, app support folder, meetings folder, and URL scheme isolated
+/// from stock Hex.
+pub fn is_cantrip_build() -> bool {
+    cfg!(target_os = "macos") && option_env!("CANTRIP_BUILD") == Some("1")
+}
+
+/// The name menus show, so a Cantrip or test build running beside Hex reads as itself.
 #[cfg(target_os = "macos")]
 pub fn app_name() -> &'static str {
-    if is_macos_test_build() {
+    if is_cantrip_build() {
+        "Cantrip"
+    } else if is_macos_test_build() {
         "Hex Test"
     } else {
         "Hex"
@@ -34,7 +43,9 @@ pub fn support_dir() -> Result<PathBuf> {
     }
     let data =
         dirs::data_dir().ok_or_else(|| eyre!("application data directory is unavailable"))?;
-    let folder = if is_macos_test_build() {
+    let folder = if is_cantrip_build() {
+        "cantrip"
+    } else if is_macos_test_build() {
         "hex-test"
     } else {
         "hex"
@@ -206,9 +217,12 @@ pub fn personal_commands_workspace() -> Result<PathBuf> {
     user_config_dir()
 }
 
-/// The per-user config folder holding `hex.config.ts` on every OS: `~/.config/hex`, or `~/.config/hex-test` for `Hex Test.app`.
+/// The per-user config folder holding `hex.config.ts` on every OS: `~/.config/hex`, `~/.config/cantrip` for `Cantrip.app`, or `~/.config/hex-test` for `Hex Test.app`.
 fn user_config_dir() -> Result<PathBuf> {
     let home = home_dir().ok_or_else(|| eyre!("home directory is unavailable"))?;
+    if is_cantrip_build() {
+        return Ok(home.join(".config").join("cantrip"));
+    }
     Ok(user_config_dir_in(&home, is_macos_test_build()))
 }
 
