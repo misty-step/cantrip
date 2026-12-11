@@ -4,15 +4,29 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
 
 use color_eyre::eyre::{Result, eyre};
 use zeroize::Zeroizing;
+
+static GEMINI_KEY_CACHE: OnceLock<Mutex<Option<Zeroizing<String>>>> = OnceLock::new();
+static OPENROUTER_KEY_CACHE: OnceLock<Mutex<Option<Zeroizing<String>>>> = OnceLock::new();
 
 /// Resolves the Google Gemini API key without logging or persisting its value.
 pub fn gemini_api_key() -> Result<Zeroizing<String>> {
     if let Some(val) = non_empty_env("GEMINI_API_KEY") {
         return Ok(val);
     }
+    let cache = GEMINI_KEY_CACHE.get_or_init(|| Mutex::new(None));
+    if let Some(cached) = cache.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return Ok(cached.clone());
+    }
+    let resolved = resolve_gemini_non_env()?;
+    *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some(resolved.clone());
+    Ok(resolved)
+}
+
+fn resolve_gemini_non_env() -> Result<Zeroizing<String>> {
     #[cfg(target_os = "macos")]
     for service in [
         "cantrip-gemini-api-key",
@@ -22,6 +36,12 @@ pub fn gemini_api_key() -> Result<Zeroizing<String>> {
         if let Some(val) = keychain_secret(service) {
             return Ok(val);
         }
+    }
+    if let Some(val) = op_read(
+        "op://Agents/Cantrip Gemini Transcribe/credential",
+        Some("my.1password.com"),
+    ) {
+        return Ok(val);
     }
     if let Some(val) = secret_get("gemini-api-key") {
         return Ok(val);
@@ -44,6 +64,16 @@ pub fn openrouter_api_key() -> Result<Zeroizing<String>> {
     if let Some(val) = non_empty_env("OPENROUTER_API_KEY") {
         return Ok(val);
     }
+    let cache = OPENROUTER_KEY_CACHE.get_or_init(|| Mutex::new(None));
+    if let Some(cached) = cache.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return Ok(cached.clone());
+    }
+    let resolved = resolve_openrouter_non_env()?;
+    *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some(resolved.clone());
+    Ok(resolved)
+}
+
+fn resolve_openrouter_non_env() -> Result<Zeroizing<String>> {
     #[cfg(target_os = "macos")]
     for service in ["cantrip-openrouter-api-key", "hex-openrouter-api-key"] {
         if let Some(val) = keychain_secret(service) {
@@ -87,6 +117,21 @@ fn keychain_secret(service: &str) -> Option<Zeroizing<String>> {
         .args(["find-generic-password", "-s", service, "-w"])
         .output()
         .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let val = String::from_utf8(output.stdout).ok()?;
+    let trimmed = val.trim();
+    (!trimmed.is_empty()).then(|| Zeroizing::new(trimmed.to_owned()))
+}
+
+fn op_read(reference: &str, account: Option<&str>) -> Option<Zeroizing<String>> {
+    let mut cmd = crate::desktop::background_process::command("op");
+    cmd.arg("read").arg(reference);
+    if let Some(acct) = account {
+        cmd.arg("--account").arg(acct);
+    }
+    let output = cmd.output().ok()?;
     if !output.status.success() {
         return None;
     }

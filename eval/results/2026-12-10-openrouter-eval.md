@@ -20,4 +20,4 @@
 | `google/gemini-3.8-flash` | 1.17% | 0.22% | 2049 | $0.00164 |
 | `google/gemini-4-hydrogen` | 1.17% | 0.22% | 2353 | $0.01036 |
 | `openai/gpt-audio-mini` | 11.31% | 5.97% | 1286 | $0.00081 |
-| `gemini-transcribe-1` (direct) | skipped: GEMINI_API_KEY unset | - | - | - |
+| `gemini-transcribe-1 (direct)` | 2.23% | 1.18% | 689 | direct |

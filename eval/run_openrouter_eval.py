@@ -96,6 +96,19 @@ def load_gemini_key() -> str | None:
     env_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if env_key:
         return env_key
+    for service in ("cantrip-gemini-api-key", "gemini-api-key", "google-ai-api-key"):
+        try:
+            res = subprocess.run(
+                ["/usr/bin/security", "find-generic-password", "-s", service, "-w"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=True,
+            )
+            if res.stdout.strip():
+                return res.stdout.strip()
+        except Exception:
+            pass
     key_file = Path.home() / ".config/cantrip/gemini-key"
     if key_file.exists():
         val = key_file.read_text().strip()
@@ -406,6 +419,43 @@ def run_postproc_eval(api_key: str, pricing: dict) -> dict:
     return {"total_clean_cases": len(clean_suite), "total_elevate_cases": len(elevate_cases), "models": results}
 
 
+def run_gemini_direct_eval(gemini_key: str) -> dict:
+    manifest = json.loads((ROOT / "samples/eval/manifest.json").read_text())
+    clips = manifest["clips"]
+    print("[audio] Evaluating direct gemini-transcribe-1...", flush=True)
+    wers, cers, lats = [], [], []
+    clip_rows = []
+    for clip in clips:
+        wav_bytes = (ROOT / clip["file"]).read_bytes()
+        try:
+            out, dt_ms = post_gemini_transcribe(
+                gemini_key, wav_bytes, ["Shimerdas", "Antonia", "Ambrosch", "Raystoke"]
+            )
+            wer, cer = word_cer(clip["ref"], out)
+            wers.append(wer)
+            cers.append(cer)
+            lats.append(dt_ms)
+            clip_rows.append(
+                {
+                    "id": clip["id"],
+                    "wer": round(wer, 4),
+                    "cer": round(cer, 4),
+                    "ms": round(dt_ms, 1),
+                    "hyp": out,
+                }
+            )
+        except Exception as exc:
+            clip_rows.append({"id": clip["id"], "error": str(exc)})
+    return {
+        "model": "gemini-transcribe-1 (direct)",
+        "status": "ran",
+        "mean_wer": round(statistics.mean(wers), 4) if wers else None,
+        "mean_cer": round(statistics.mean(cers), 4) if cers else None,
+        "p50_ms": round(statistics.median(lats), 1) if lats else None,
+        "clips": clip_rows,
+    }
+
+
 def run_audio_eval(api_key: str, gemini_key: str | None, pricing: dict) -> dict:
     manifest = json.loads((ROOT / "samples/eval/manifest.json").read_text())
     clips = manifest["clips"]
@@ -457,30 +507,11 @@ def run_audio_eval(api_key: str, gemini_key: str | None, pricing: dict) -> dict:
             }
         )
 
-    gemini_direct = {"model": "gemini-transcribe-1 (direct)", "status": "skipped: GEMINI_API_KEY unset"}
-    if gemini_key:
-        print("[audio] Evaluating direct gemini-transcribe-1...", flush=True)
-        wers, cers, lats = [], [], []
-        clip_rows = []
-        for clip in clips:
-            wav_bytes = (ROOT / clip["file"]).read_bytes()
-            try:
-                out, dt_ms = post_gemini_transcribe(gemini_key, wav_bytes, ["Shimerdas", "Antonia", "Ambrosch", "Raystoke"])
-                wer, cer = word_cer(clip["ref"], out)
-                wers.append(wer)
-                cers.append(cer)
-                lats.append(dt_ms)
-                clip_rows.append({"id": clip["id"], "wer": round(wer, 4), "cer": round(cer, 4), "ms": round(dt_ms, 1), "hyp": out})
-            except Exception as exc:
-                clip_rows.append({"id": clip["id"], "error": str(exc)})
-        gemini_direct = {
-            "model": "gemini-transcribe-1 (direct)",
-            "status": "ran",
-            "mean_wer": round(statistics.mean(wers), 4) if wers else None,
-            "mean_cer": round(statistics.mean(cers), 4) if cers else None,
-            "p50_ms": round(statistics.median(lats), 1) if lats else None,
-            "clips": clip_rows,
-        }
+    gemini_direct = (
+        run_gemini_direct_eval(gemini_key)
+        if gemini_key
+        else {"model": "gemini-transcribe-1 (direct)", "status": "skipped: GEMINI_API_KEY unset"}
+    )
 
     return {"openrouter_audio": results, "gemini_direct": gemini_direct}
 
@@ -531,21 +562,31 @@ def render_markdown(postproc: dict, audio: dict) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--gemini-direct", action="store_true", help="Run direct gemini-transcribe-1 arm if GEMINI_API_KEY is available")
+    parser.add_argument("--gemini-only", action="store_true", help="Benchmark direct gemini-transcribe-1 only and merge into existing eval results")
     parser.add_argument("--skip-audio", action="store_true")
     parser.add_argument("--skip-postproc", action="store_true")
     args = parser.parse_args()
-
-    api_key = load_openrouter_key()
-    gemini_key = load_gemini_key() if args.gemini_direct or os.environ.get("GEMINI_API_KEY") else None
-    pricing = fetch_pricing()
-
-    postproc = run_postproc_eval(api_key, pricing) if not args.skip_postproc else {"models": []}
-    audio = run_audio_eval(api_key, gemini_key, pricing) if not args.skip_audio else {"openrouter_audio": [], "gemini_direct": {"status": "skipped"}}
 
     out_dir = ROOT / "eval/results"
     out_dir.mkdir(parents=True, exist_ok=True)
     json_path = out_dir / "2026-12-10-openrouter-eval.json"
     md_path = out_dir / "2026-12-10-openrouter-eval.md"
+
+    if args.gemini_only:
+        gemini_key = load_gemini_key()
+        if not gemini_key:
+            raise RuntimeError("No Gemini API key found in env, Keychain, or ~/.config/cantrip/gemini-key")
+        existing = json.loads(json_path.read_text()) if json_path.exists() else {"postproc": {"models": []}, "audio": {"openrouter_audio": []}}
+        existing.setdefault("audio", {})["gemini_direct"] = run_gemini_direct_eval(gemini_key)
+        postproc = existing.get("postproc", {"models": []})
+        audio = existing["audio"]
+    else:
+        api_key = load_openrouter_key()
+        gemini_key = load_gemini_key() if args.gemini_direct or os.environ.get("GEMINI_API_KEY") else None
+        pricing = fetch_pricing()
+        postproc = run_postproc_eval(api_key, pricing) if not args.skip_postproc else {"models": []}
+        audio = run_audio_eval(api_key, gemini_key, pricing) if not args.skip_audio else {"openrouter_audio": [], "gemini_direct": {"status": "skipped"}}
+
     json_path.write_text(json.dumps({"postproc": postproc, "audio": audio}, indent=2))
     md = render_markdown(postproc, audio)
     md_path.write_text(md)

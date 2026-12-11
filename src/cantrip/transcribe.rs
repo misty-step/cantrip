@@ -203,7 +203,9 @@ pub fn transcribe_gemini_wav(
     }
     let timeout = Duration::from_millis(config.transcription.timeout_ms.max(5_000));
     let url = format!("{GEMINI_API_BASE}/v1beta/models/{model}:generateContent");
-    let agent = crate::net::agent(&url, |b| b.timeout_global(Some(timeout)));
+    let agent = crate::net::agent(&url, |b| {
+        b.timeout_global(Some(timeout)).http_status_as_error(false)
+    });
 
     let (payload_json, uploaded_name) = if wav.len() <= GEMINI_INLINE_LIMIT_BYTES {
         (
@@ -229,19 +231,21 @@ pub fn transcribe_gemini_wav(
         best_effort_delete_gemini_file(&agent, &name, api_key);
     }
 
-    let mut resp = match response {
-        Ok(resp) => resp,
-        Err(ureq::Error::StatusCode(code)) => {
-            bail!("Gemini Transcribe HTTP {code} from {model}");
-        }
-        Err(error) => {
-            return Err(eyre!("Gemini Transcribe request failed: {error}"));
-        }
-    };
+    let mut resp =
+        response.map_err(|err| eyre!("Gemini Transcribe request failed ({model}): {err}"))?;
+    let status = resp.status().as_u16();
     let body = resp
         .body_mut()
         .read_to_string()
         .wrap_err("failed to read Gemini Transcribe response")?;
+    if status >= 400 {
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&body)
+            && let Some(msg) = val.pointer("/error/message").and_then(|v| v.as_str())
+        {
+            bail!("Gemini Transcribe error ({model}, HTTP {status}): {msg}");
+        }
+        bail!("Gemini Transcribe HTTP {status} ({model}): {body}");
+    }
     parse_gemini_response(&body)
 }
 

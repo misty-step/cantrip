@@ -1357,7 +1357,47 @@
     ],
     "gemini_direct": {
       "model": "gemini-transcribe-1 (direct)",
-      "status": "skipped: GEMINI_API_KEY unset"
+      "status": "ran",
+      "mean_wer": 0.0223,
+      "mean_cer": 0.0118,
+      "p50_ms": 689.2,
+      "clips": [
+        {
+          "id": "jfk",
+          "wer": 0.0,
+          "cer": 0.0,
+          "ms": 689.2,
+          "hyp": "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
+        },
+        {
+          "id": "librispeech-clean",
+          "wer": 0.0,
+          "cer": 0.0,
+          "ms": 620.7,
+          "hyp": "He was in a fevered state of mind, owing to the blight his wife's action threatened to cast upon his entire future."
+        },
+        {
+          "id": "librispeech-spelling",
+          "wer": 0.0,
+          "cer": 0.0,
+          "ms": 690.5,
+          "hyp": "One day when I rode over to the Shimerdas, I found Antonia starting off on foot for Russian Peter's house to borrow a spade Ambrosch needed."
+        },
+        {
+          "id": "librispeech-other",
+          "wer": 0.04,
+          "cer": 0.0154,
+          "ms": 702.8,
+          "hyp": "He laughed, but it was a curious kind of laugh, full of vexation, injured amour propre, as the French call a love of our own dignity, of which Archibald Raystroke, in the full flush of his young belief in his importance as a British officer, had a pretty good stock."
+        },
+        {
+          "id": "commonvoice-37021060",
+          "wer": 0.0714,
+          "cer": 0.0435,
+          "ms": 577.9,
+          "hyp": "More recent popular titles include Prime Suspect, Forsyte Saga, Sherlock and Downton Abbey."
+        }
+      ]
     }
   }
 }
