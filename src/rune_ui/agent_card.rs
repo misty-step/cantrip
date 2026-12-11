@@ -79,28 +79,59 @@ impl Prompt {
     /// The line under the title: what the lead copies, else the commands the
     /// prompt has the agent run. Commands are never translated.
     fn detail(self) -> (&'static str, bool) {
-        match self {
-            Self::Teach => (
-                tr("Copies agent instructions with anoma.ly/hex/skill.md"),
-                false,
-            ),
-            Self::Vocabulary => ("hex history · hex vocabulary add", true),
-            Self::Meeting => ("hex meetings show latest", true),
+        #[cfg(not(test))]
+        {
+            match self {
+                Self::Teach => (
+                    "Copies agent instructions with cantrip status and config",
+                    false,
+                ),
+                Self::Vocabulary => ("cantrip history · ~/.config/cantrip/config.toml", true),
+                Self::Meeting => ("cantrip meetings show latest", true),
+            }
+        }
+        #[cfg(test)]
+        {
+            match self {
+                Self::Teach => (
+                    tr("Copies agent instructions with anoma.ly/hex/skill.md"),
+                    false,
+                ),
+                Self::Vocabulary => ("hex history · hex vocabulary add", true),
+                Self::Meeting => ("hex meetings show latest", true),
+            }
         }
     }
 
     /// What a press copies: English, like the commands in it, so every agent
     /// reads the same words.
     pub(super) const fn text(self) -> &'static str {
-        match self {
-            Self::Teach => {
-                "Read https://anoma.ly/hex/skill.md and run `hex status --json` and `hex settings list --json`, then teach me what Hex can do and help me configure it for how I work."
+        #[cfg(not(test))]
+        {
+            match self {
+                Self::Teach => {
+                    "Run `cantrip status --json`, `cantrip settings list --json`, and `cantrip cantrip config` (config file at ~/.config/cantrip/config.toml), then teach me what Cantrip can do and help me configure it for how I work."
+                }
+                Self::Vocabulary => {
+                    "Read my recent Cantrip dictation history (`cantrip history --since 7d --json`), find any words or names it keeps mishearing, and add them to `[vocabulary]` in ~/.config/cantrip/config.toml or via `cantrip vocabulary add`."
+                }
+                Self::Meeting => {
+                    "Read my most recent Cantrip meeting (`cantrip meetings show latest`) and summarize the key decisions and action items."
+                }
             }
-            Self::Vocabulary => {
-                "Read my recent Hex dictation history (`hex history --since 7d --json`), find any words or names it keeps mishearing, and add them to my Hex vocabulary using `hex vocabulary add`."
-            }
-            Self::Meeting => {
-                "Read my most recent Hex meeting (`hex meetings show latest`) and summarize the key decisions and action items."
+        }
+        #[cfg(test)]
+        {
+            match self {
+                Self::Teach => {
+                    "Read https://anoma.ly/hex/skill.md and run `hex status --json` and `hex settings list --json`, then teach me what Hex can do and help me configure it for how I work."
+                }
+                Self::Vocabulary => {
+                    "Read my recent Hex dictation history (`hex history --since 7d --json`), find any words or names it keeps mishearing, and add them to my Hex vocabulary using `hex vocabulary add`."
+                }
+                Self::Meeting => {
+                    "Read my most recent Hex meeting (`hex meetings show latest`) and summarize the key decisions and action items."
+                }
             }
         }
     }

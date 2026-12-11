@@ -1,7 +1,7 @@
 //! The onboarding options, each composed from the kit's pieces on the
 //! full-window page.
 
-use crate::desktop::i18n::tr;
+use crate::desktop::i18n::{brand, tr};
 use rune::{Beat, El, Sequence, Transition, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, glyphs};
 
@@ -195,9 +195,9 @@ fn pill_flow(p: Paint, s: &Onboard) -> Vec<El> {
             }))
             .child(mic_line(p, parked && s.can_hear(), s.listening_peak()));
     let words = if s.can_hear() {
-        "Hold a key and talk. Hex types it wherever your cursor is."
+        brand("Hold a key and talk. Hex types it wherever your cursor is.")
     } else {
-        "Hex starts listening once the speech model has downloaded."
+        brand("Hex starts listening once the speech model has downloaded.")
     };
     let (key, title, lead) = match s.step() {
         Step::Pick | Step::Started => ("intro", "Talk instead of typing", words),
@@ -205,7 +205,7 @@ fn pill_flow(p: Paint, s: &Onboard) -> Vec<El> {
         Step::Heard | Step::Done => (
             "heard",
             "That's it",
-            "Hex pastes wherever your cursor is, in any app.",
+            brand("Hex pastes wherever your cursor is, in any app."),
         ),
         _ => ("turn", "Your turn", "Answer Jay with your voice."),
     };
@@ -248,7 +248,7 @@ fn fill_flow(p: Paint, s: &Onboard) -> Vec<El> {
                     p,
                     "intro",
                     "Talk instead of typing",
-                    "Hold a key and talk. Hex types it wherever your cursor is.",
+                    brand("Hold a key and talk. Hex types it wherever your cursor is."),
                 ))
                 .child(action(language_pick(p, Onboard::pick))),
         ];
@@ -389,7 +389,7 @@ fn shout_flow(p: Paint, s: &Onboard) -> Vec<El> {
             p,
             "intro",
             "Say something",
-            "Hold a key and talk. Hex types it wherever your cursor is.",
+            brand("Hold a key and talk. Hex types it wherever your cursor is."),
         ),
         Step::Parked if !s.can_hear() => heading(
             p,
@@ -401,7 +401,7 @@ fn shout_flow(p: Paint, s: &Onboard) -> Vec<El> {
             p,
             "heard",
             "That's it",
-            "Hex pastes wherever your cursor is, in any app.",
+            brand("Hex pastes wherever your cursor is, in any app."),
         ),
         _ => heading(p, "turn", "Say anything", "It doesn't have to be good."),
     };

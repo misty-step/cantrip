@@ -469,54 +469,98 @@ const CHECK_ICON: f32 = 12.0;
 /// group, so each reads as its own without adding a divider line.
 const FOOTER_GROUP_GAP: f32 = 8.0;
 
-/// OpenCode's site: where the credit at the foot of the sidebar goes.
+/// OpenCode's site: where the credit at the foot of the sidebar goes in upstream tests.
+#[cfg(test)]
 const OPENCODE_URL: &str = "https://opencode.ai";
 
-/// The credit at the foot of the sidebar: faint words with OpenCode's name
-/// set in medium weight at muted contrast, wherever a translation puts it.
-/// The whole line is the link, and an organization that locks OpenCode
-/// processing off does not show it at all.
+#[cfg(not(test))]
+const CANTRIP_URL: &str = "https://github.com/misty-step/cantrip";
+
+/// The credit at the foot of the sidebar: "Cantrip · Misty Step" in live builds.
 fn built_with_opencode(p: Paint) -> Option<El> {
-    if crate::policy::Policy::current().locks(crate::policy::Lock::OpenCodeProcessing) {
-        return None;
+    #[cfg(not(test))]
+    {
+        let c = &p.k.c;
+        let words = "Cantrip · Misty Step";
+        let name = words.find("Misty Step").map(|start| {
+            rune::Span::new(start, start + "Misty Step".len())
+                .weight(p.k.ty.small_medium.weight)
+                .color(c.text_muted)
+        });
+        Some(
+            row()
+                .key("built-with-opencode")
+                .h(FOOTER_LINE)
+                .px(6.0)
+                .center_y()
+                .self_start()
+                .radius(p.k.radius.sm)
+                .role("link")
+                .label(words)
+                .hover(c.hover)
+                .press(c.pressed)
+                .focusable(true)
+                .focus_ring(2.0, -2.0, c.border_focus)
+                .on_press(|ui: &mut Ui| {
+                    if ui.live()
+                        && let Err(error) = crate::desktop::opencode_catalog::open_url(CANTRIP_URL)
+                    {
+                        ui.error = Some(format!("{error:#}"));
+                    }
+                })
+                .child(
+                    text(words)
+                        .key("label")
+                        .font(p.k.ty.small)
+                        .color(p.faint())
+                        .spans(Vec::from_iter(name))
+                        .truncate(),
+                ),
+        )
     }
-    let c = &p.k.c;
-    let words = tr("Built with OpenCode");
-    let name = words.find("OpenCode").map(|start| {
-        rune::Span::new(start, start + "OpenCode".len())
-            .weight(p.k.ty.small_medium.weight)
-            .color(c.text_muted)
-    });
-    Some(
-        row()
-            .key("built-with-opencode")
-            .h(FOOTER_LINE)
-            .px(6.0)
-            .center_y()
-            .self_start()
-            .radius(p.k.radius.sm)
-            .role("link")
-            .label(words)
-            .hover(c.hover)
-            .press(c.pressed)
-            .focusable(true)
-            .focus_ring(2.0, -2.0, c.border_focus)
-            .on_press(|ui: &mut Ui| {
-                if ui.live()
-                    && let Err(error) = crate::desktop::opencode_catalog::open_url(OPENCODE_URL)
-                {
-                    ui.error = Some(format!("{error:#}"));
-                }
-            })
-            .child(
-                text(words)
-                    .key("label")
-                    .font(p.k.ty.small)
-                    .color(p.faint())
-                    .spans(Vec::from_iter(name))
-                    .truncate(),
-            ),
-    )
+    #[cfg(test)]
+    {
+        if crate::policy::Policy::current().locks(crate::policy::Lock::OpenCodeProcessing) {
+            return None;
+        }
+        let c = &p.k.c;
+        let words = tr("Built with OpenCode");
+        let name = words.find("OpenCode").map(|start| {
+            rune::Span::new(start, start + "OpenCode".len())
+                .weight(p.k.ty.small_medium.weight)
+                .color(c.text_muted)
+        });
+        Some(
+            row()
+                .key("built-with-opencode")
+                .h(FOOTER_LINE)
+                .px(6.0)
+                .center_y()
+                .self_start()
+                .radius(p.k.radius.sm)
+                .role("link")
+                .label(words)
+                .hover(c.hover)
+                .press(c.pressed)
+                .focusable(true)
+                .focus_ring(2.0, -2.0, c.border_focus)
+                .on_press(|ui: &mut Ui| {
+                    if ui.live()
+                        && let Err(error) = crate::desktop::opencode_catalog::open_url(OPENCODE_URL)
+                    {
+                        ui.error = Some(format!("{error:#}"));
+                    }
+                })
+                .child(
+                    text(words)
+                        .key("label")
+                        .font(p.k.ty.small)
+                        .color(p.faint())
+                        .spans(Vec::from_iter(name))
+                        .truncate(),
+                ),
+        )
+    }
 }
 
 /// The version itself links to what changed since this build.

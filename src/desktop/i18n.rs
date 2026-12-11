@@ -356,28 +356,114 @@ fn locale_from_env(lc_all: Option<&str>, lc_messages: Option<&str>, lang: Option
         .to_owned()
 }
 
+/// Rewrites Hex product names and URLs to Cantrip at runtime.
+pub(crate) fn rebrand_for_cantrip(input: &str) -> String {
+    let mut out = input
+        .replace("anoma.ly/hex", "github.com/misty-step/cantrip")
+        .replace("Hex.app", "Cantrip.app")
+        .replace("Hex Microphone", "Cantrip Microphone")
+        .replace("Hex's", "Cantrip's")
+        .replace("Hex’s", "Cantrip’s")
+        .replace("`hex ", "`cantrip ")
+        .replace("`hex`", "`cantrip`");
+
+    if !out.contains("Hex") {
+        return out;
+    }
+
+    let bytes = out.as_bytes();
+    let mut replaced = String::with_capacity(out.len() + 16);
+    let mut i = 0;
+    while i < bytes.len() {
+        if out[i..].starts_with("Hex") {
+            let prev_ok = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+            let after = i + 3;
+            let next_ok = after >= bytes.len() || !bytes[after].is_ascii_alphanumeric();
+            if prev_ok && next_ok {
+                replaced.push_str("Cantrip");
+                i = after;
+                continue;
+            }
+        }
+        let ch = out[i..].chars().next().expect("valid utf-8 boundary");
+        replaced.push(ch);
+        i += ch.len_utf8();
+    }
+    out = replaced;
+    out
+}
+
+#[cfg(not(test))]
+fn cantrip_intern(key: &str, rebranded: String) -> &'static str {
+    use std::sync::RwLock;
+
+    static CACHE: OnceLock<RwLock<HashMap<String, &'static str>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+    if let Ok(guard) = cache.read()
+        && let Some(&cached) = guard.get(key)
+    {
+        return cached;
+    }
+    if let Ok(mut guard) = cache.write() {
+        if let Some(&cached) = guard.get(key) {
+            return cached;
+        }
+        let leaked: &'static str = Box::leak(rebranded.into_boxed_str());
+        guard.insert(key.to_owned(), leaked);
+        return leaked;
+    }
+    Box::leak(rebranded.into_boxed_str())
+}
+
+/// Rebrands an English literal (`Hex` -> `Cantrip`) at runtime without
+/// requiring multi-language table entries.
+pub(crate) fn brand(text: &'static str) -> &'static str {
+    #[cfg(not(test))]
+    {
+        let rebranded = rebrand_for_cantrip(text);
+        if rebranded == text {
+            text
+        } else {
+            cantrip_intern(text, rebranded)
+        }
+    }
+    #[cfg(test)]
+    text
+}
+
 /// Translate one UI string. Returns the input unchanged for English or for
 /// strings missing from the table, so dynamic values pass through safely.
 pub(crate) fn tr(english: &str) -> &str {
     let column = current();
-    if column == ENGLISH {
-        return english;
-    }
-    if column == TRADITIONAL_CHINESE_COLUMN {
-        return match traditional_chinese::table().get(english) {
+    let resolved = if column == ENGLISH {
+        english
+    } else if column == TRADITIONAL_CHINESE_COLUMN {
+        match traditional_chinese::table().get(english) {
             Some(text) => text.as_str(),
             None => english,
+        }
+    } else {
+        let table = match column {
+            PORTUGUESE_COLUMN => portuguese::table(),
+            FRENCH_COLUMN => french::table(),
+            RUSSIAN_COLUMN => russian::table(),
+            HUNGARIAN_COLUMN => hungarian::table(),
+            TURKISH_COLUMN => turkish::table(),
+            _ => &tables()[column as usize],
         };
-    }
-    let table = match column {
-        PORTUGUESE_COLUMN => portuguese::table(),
-        FRENCH_COLUMN => french::table(),
-        RUSSIAN_COLUMN => russian::table(),
-        HUNGARIAN_COLUMN => hungarian::table(),
-        TURKISH_COLUMN => turkish::table(),
-        _ => &tables()[column as usize],
+        table.get(english).copied().unwrap_or(english)
     };
-    table.get(english).copied().unwrap_or(english)
+    #[cfg(not(test))]
+    {
+        let rebranded = rebrand_for_cantrip(resolved);
+        if rebranded == resolved {
+            resolved
+        } else {
+            cantrip_intern(resolved, rebranded)
+        }
+    }
+    #[cfg(test)]
+    resolved
 }
 
 /// A menu label in the interface language: macOS's title case in English
@@ -385,13 +471,20 @@ pub(crate) fn tr(english: &str) -> &str {
 /// the title's trailing `…` kept.
 #[cfg(any(target_os = "macos", test))]
 pub(crate) fn menu_label(english_title: &str, translated: &str) -> String {
-    if current() == ENGLISH {
-        return english_title.into();
+    let out = if current() == ENGLISH {
+        english_title.into()
+    } else {
+        match english_title.strip_suffix('…') {
+            Some(_) if !translated.ends_with('…') => format!("{translated}…"),
+            _ => translated.into(),
+        }
+    };
+    #[cfg(not(test))]
+    {
+        rebrand_for_cantrip(&out)
     }
-    match english_title.strip_suffix('…') {
-        Some(_) if !translated.ends_with('…') => format!("{translated}…"),
-        _ => translated.into(),
-    }
+    #[cfg(test)]
+    out
 }
 
 /// Translate a `{}` template and substitute the dynamic value, keeping
@@ -1149,5 +1242,29 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn rebrand_for_cantrip_rewrites_product_names_without_touching_hex_words() {
+        assert_eq!(
+            super::rebrand_for_cantrip("Let Hex hear you"),
+            "Let Cantrip hear you"
+        );
+        assert_eq!(
+            super::rebrand_for_cantrip("Hex's settings and Hex’s window"),
+            "Cantrip's settings and Cantrip’s window"
+        );
+        assert_eq!(
+            super::rebrand_for_cantrip("Hex Microphone inside Hex.app"),
+            "Cantrip Microphone inside Cantrip.app"
+        );
+        assert_eq!(
+            super::rebrand_for_cantrip("run `hex status` or `hex` from anoma.ly/hex/skill.md"),
+            "run `cantrip status` or `cantrip` from github.com/misty-step/cantrip/skill.md"
+        );
+        assert_eq!(
+            super::rebrand_for_cantrip("hexadecimal 0xdeadbeef hexannotation"),
+            "hexadecimal 0xdeadbeef hexannotation"
+        );
     }
 }

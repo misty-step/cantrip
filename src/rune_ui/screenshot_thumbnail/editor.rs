@@ -1137,19 +1137,23 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>) {
     use rune::{
         DisplayTarget, KeyPolicy, OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec,
     };
-    let spec = OverlaySpec::new("Hex screenshot editor", (1440.0, 900.0), view::view)
-        .options(OverlayOptions {
-            placement: Some(OverlayPlacement::FullScreen),
-            display: DisplayTarget::UnderPointer,
-            exclude_from_capture: !crate::capture_host::own_windows_recorded(),
-            input: OverlayInput::Regions,
-            keys: KeyPolicy::OnDemand,
-            prewarm: cfg!(target_os = "macos"),
-            ..Default::default()
-        })
-        .release_gpu_when_hidden()
-        .on_key(on_key)
-        .poll(poll);
+    let spec = OverlaySpec::new(
+        crate::desktop::i18n::brand("Hex screenshot editor"),
+        (1440.0, 900.0),
+        view::view,
+    )
+    .options(OverlayOptions {
+        placement: Some(OverlayPlacement::FullScreen),
+        display: DisplayTarget::UnderPointer,
+        exclude_from_capture: !crate::capture_host::own_windows_recorded(),
+        input: OverlayInput::Regions,
+        keys: KeyPolicy::OnDemand,
+        prewarm: cfg!(target_os = "macos"),
+        ..Default::default()
+    })
+    .release_gpu_when_hidden()
+    .on_key(on_key)
+    .poll(poll);
     #[cfg(target_os = "macos")]
     let spec = spec.on_created(|created| {
         if let Some(window) = created.window_number {

@@ -67,28 +67,32 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>) {
         OverlaySpec,
     };
     // Installed at launch, hidden until a picker opens.
-    let spec = OverlaySpec::new("Hex Paste Last", (view::CARD_W, 560.0), panel)
-        .options(OverlayOptions {
-            placement: Some(OverlayPlacement::FullScreen),
-            input: OverlayInput::Regions,
-            keys: KeyPolicy::None,
-            display: DisplayTarget::UnderPointer,
-            level: OverlayLevel::AboveOverlays,
-            exclude_from_capture: {
-                #[cfg(hex_capture)]
-                {
-                    !crate::capture_host::own_windows_recorded()
-                }
-                #[cfg(not(hex_capture))]
-                {
-                    true
-                }
-            },
-            ..Default::default()
-        })
-        .release_gpu_when_hidden()
-        // A decoded picture wakes the picker to draw it.
-        .setup(|s: &mut Panel, waker| s.images = Some(rune::ImageCache::new(waker)));
+    let spec = OverlaySpec::new(
+        crate::desktop::i18n::brand("Hex Paste Last"),
+        (view::CARD_W, 560.0),
+        panel,
+    )
+    .options(OverlayOptions {
+        placement: Some(OverlayPlacement::FullScreen),
+        input: OverlayInput::Regions,
+        keys: KeyPolicy::None,
+        display: DisplayTarget::UnderPointer,
+        level: OverlayLevel::AboveOverlays,
+        exclude_from_capture: {
+            #[cfg(hex_capture)]
+            {
+                !crate::capture_host::own_windows_recorded()
+            }
+            #[cfg(not(hex_capture))]
+            {
+                true
+            }
+        },
+        ..Default::default()
+    })
+    .release_gpu_when_hidden()
+    // A decoded picture wakes the picker to draw it.
+    .setup(|s: &mut Panel, waker| s.images = Some(rune::ImageCache::new(waker)));
     let panel = app.overlay(spec, Panel::default());
     let _ = PASTE_PICKER.set(panel.clone());
     browse::install(Box::new(move |next| {

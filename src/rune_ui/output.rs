@@ -39,6 +39,7 @@ const RULE_STEPS: [&str; 8] = [
     "rule7-steps",
 ];
 /// The transformation API's docs, written for coding agents.
+#[cfg(test)]
 const TRANSFORMS_DOCS: &str = "https://anoma.ly/hex/docs/transforms";
 /// A step's number sits in a disc this wide, on the row text's edge.
 /// An app rule's icon, as wide as a step's number.
@@ -202,6 +203,7 @@ pub(super) fn preview(mode: &DictationMode, input: &str) -> String {
 pub(super) fn pane(ui: &Ui, p: Paint, reduced: bool, layer: &mut Vec<El>) -> El {
     let processing = &ui.settings.dictation_processing;
     let mut content = page("output-content")
+        .children(cantrip_pipeline_card(p))
         .children(trust_card(ui, p))
         .child(agent_card(ui, p, reduced));
     // Labs › Dictation style writes every dictation after the corrections
@@ -285,6 +287,52 @@ fn agent_card(ui: &Ui, p: Paint, reduced: bool) -> El {
                     .child(edit),
             ),
     )
+}
+
+fn cantrip_pipeline_card(p: Paint) -> Option<El> {
+    #[cfg(not(test))]
+    {
+        let cfg = crate::cantrip::config::Config::load_for_runtime_hook()?;
+        let mode_label = match cfg.post_processing.mode {
+            crate::cantrip::config::PostProcMode::Clean => "Clean",
+            crate::cantrip::config::PostProcMode::Elevate => "Elevate",
+            crate::cantrip::config::PostProcMode::Raw => "Raw",
+        };
+        let (target_model, _, _) = cfg.post_processing.effective_target();
+        let summary = if !cfg.post_processing.enabled
+            || cfg.post_processing.provider == crate::cantrip::config::PostProcProvider::None
+            || cfg.post_processing.mode == crate::cantrip::config::PostProcMode::Raw
+        {
+            format!("{mode_label} · Stage-1 only")
+        } else {
+            format!("{mode_label} · {target_model}")
+        };
+        let config_path = crate::cantrip::config::Config::path().map_or_else(
+            || "~/.config/cantrip/config.toml".into(),
+            |p| p.display().to_string(),
+        );
+        let detail = format!(
+            "Speech: {} · OpenRouter ZDR · {config_path}",
+            cfg.transcription.model
+        );
+        let open_config = Button::new("Open config.toml")
+            .variant(ButtonVariant::Neutral)
+            .on_press(open_settings_file)
+            .build_push(p.k)
+            .key("open-cantrip-config");
+        Some(raised(p, "cantrip-pipeline-card").child(setting_row(
+            p,
+            "cantrip-pipeline",
+            &format!("Cantrip post-processing · {summary}"),
+            Some(&detail),
+            open_config,
+        )))
+    }
+    #[cfg(test)]
+    {
+        let _ = p;
+        None
+    }
 }
 
 /// The trust prompt: the config can reach the network or run programs, and
@@ -818,6 +866,17 @@ fn open_settings_file(ui: &mut Ui) {
     if !ui.live() {
         return;
     }
+    #[cfg(not(test))]
+    if let Some(cantrip_path) = crate::cantrip::config::Config::path()
+        && cantrip_path.exists()
+    {
+        if let Err(error) =
+            crate::desktop::opencode_catalog::open_url(&cantrip_path.display().to_string())
+        {
+            ui.error = Some(format!("{error:#}"));
+        }
+        return;
+    }
     let opened = crate::app_settings::path()
         .and_then(|path| crate::desktop::opencode_catalog::open_url(&path.display().to_string()));
     if let Err(error) = opened {
@@ -858,58 +917,93 @@ fn fix_this(ui: &mut Ui, tx: &mut Tx) {
 /// agent can do it. With `fix`, a sentence and what Hex pastes for it,
 /// it ends asking for the right result.
 fn agent_prompt(fix: Option<(&str, &str)>) -> String {
-    let want = match fix {
-        Some((said, pasted)) => {
-            format!("When I say \"{said}\", Hex pastes \"{pasted}\". It should paste: ")
-        }
-        None => String::new(),
-    };
-    let path = crate::app_settings::path().map_or_else(
-        |_| "Hex's settings.json".into(),
-        |path| path.display().to_string(),
-    );
-    let builtins = crate::personal_commands::builtin_transformation_ids()
-        .map(|id| format!("\"{id}\""))
-        .collect::<Vec<_>>()
-        .join(", ");
-    format!(
-        "I use Hex for dictation. Change what it does to my words before it pastes them.\n\
-         \n\
-         The steps live in {path} under `dictation_processing`:\n\
-         - `default_mode` runs on every dictation, in this order: `replacements` (a \
-         list of {{\"matched_phrase\", \"output\"}}), then `post_processing` (an \
-         optional AI rewrite), then `transformations` (ids, in order).\n\
-         - `modes` are rules for some apps: each names `applications` (app names) or \
-         `browser_hosts` (sites). There, `default_mode`'s replacements run first, then \
-         the mode's own `replacements`, `post_processing`, and `transformations` \
-         instead of `default_mode`'s.\n\
-         \n\
-         `post_processing` rewrites the text with a model through OpenCode: \
-         {{\"enabled\": true, \"prompt\": \"<how to rewrite>\", \"model\": \
-         \"<provider/model>\", \"deadline_seconds\": 30}}. Leave `model` out and Hex \
-         picks a fast one you have connected; set it only if I ask for a particular \
-         model (`opencode2 models` lists them). \
-         If the rewrite fails or runs past the deadline, Hex pastes the text without it.\n\
-         \n\
-         Built-in transformations: {builtins}. Others are functions in ~/.config/hex/hex.config.ts \
-         (run `hex commands init` for its typings; the API, including fetch and \
-         node:child_process, is documented at {TRANSFORMS_DOCS}).\n\
-         \n\
-         Names Hex should know (people, products, projects) go in a vocabulary, not in \
-         replacements. Hex hears them better and the AI rewrite spells them right. The \
-         shared list covers every app: `hex vocabulary add <term> --sounds-like a,b` \
-         (and `list`, `remove`). A mode can add its own in `vocabulary`, a list of \
-         terms (\"Rune\") or {{\"term\", \"sounds_like\": [...]}} for words it's often \
-         heard as. Use replacements for fixed swaps and deletions, such as a word to an \
-         emoji or dropping \"um\".\n\
-         \n\
-         Read the current value with `hex settings get dictation_processing`, then \
-         change it with `hex settings set dictation_processing.default_mode '<json>'` \
-         (or `dictation_processing.modes`), which Hex applies at once. Don't edit the \
-         file while Hex runs.\n\
-         \n\
-         What I want: {want}"
-    )
+    #[cfg(not(test))]
+    {
+        let want = match fix {
+            Some((said, pasted)) => {
+                format!("When I say \"{said}\", Cantrip pastes \"{pasted}\". It should paste: ")
+            }
+            None => String::new(),
+        };
+        let config_path = crate::cantrip::config::Config::path().map_or_else(
+            || "~/.config/cantrip/config.toml".into(),
+            |path| path.display().to_string(),
+        );
+        let builtins = crate::personal_commands::builtin_transformation_ids()
+            .map(|id| format!("\"{id}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "I use Cantrip for voice dictation. Change how it cleans or transforms my words.\n\
+             \n\
+             Cantrip's speech, post-processing (`clean` / `elevate` / `raw`), glossary, and deterministic \
+             replacements live in `{config_path}` (inspect current config with `cantrip cantrip config`):\n\
+             - `[transcription]`: `provider` (`\"gemini\"` or `\"openrouter\"`), `model` (`gemini-transcribe-1`).\n\
+             - `[post_processing]`: `mode` (`\"clean\"`, `\"elevate\"`, or `\"raw\"`), `model` (Clean model), \
+             `elevate_model`, `provider_order`, `elevate_provider_order`, `reasoning_effort`, and `prompt_override`.\n\
+             - `[vocabulary]`: `terms` list and `[[vocabulary.replacements]]` exact phrase swaps (`from` -> `to`).\n\
+             \n\
+             Built-in transformations: {builtins}. Per-app rules and shortcuts can also be inspected via \
+             `cantrip settings list --json` and updated via `cantrip settings set`.\n\
+             \n\
+             What I want: {want}"
+        )
+    }
+    #[cfg(test)]
+    {
+        let want = match fix {
+            Some((said, pasted)) => {
+                format!("When I say \"{said}\", Hex pastes \"{pasted}\". It should paste: ")
+            }
+            None => String::new(),
+        };
+        let path = crate::app_settings::path().map_or_else(
+            |_| "Hex's settings.json".into(),
+            |path| path.display().to_string(),
+        );
+        let builtins = crate::personal_commands::builtin_transformation_ids()
+            .map(|id| format!("\"{id}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "I use Hex for dictation. Change what it does to my words before it pastes them.\n\
+             \n\
+             The steps live in {path} under `dictation_processing`:\n\
+             - `default_mode` runs on every dictation, in this order: `replacements` (a \
+             list of {{\"matched_phrase\", \"output\"}}), then `post_processing` (an \
+             optional AI rewrite), then `transformations` (ids, in order).\n\
+             - `modes` are rules for some apps: each names `applications` (app names) or \
+             `browser_hosts` (sites). There, `default_mode`'s replacements run first, then \
+             the mode's own `replacements`, `post_processing`, and `transformations` \
+             instead of `default_mode`'s.\n\
+             \n\
+             `post_processing` rewrites the text with a model through OpenCode: \
+             {{\"enabled\": true, \"prompt\": \"<how to rewrite>\", \"model\": \
+             \"<provider/model>\", \"deadline_seconds\": 30}}. Leave `model` out and Hex \
+             picks a fast one you have connected; set it only if I ask for a particular \
+             model (`opencode2 models` lists them). \
+             If the rewrite fails or runs past the deadline, Hex pastes the text without it.\n\
+             \n\
+             Built-in transformations: {builtins}. Others are functions in ~/.config/hex/hex.config.ts \
+             (run `hex commands init` for its typings; the API, including fetch and \
+             node:child_process, is documented at {TRANSFORMS_DOCS}).\n\
+             \n\
+             Names Hex should know (people, products, projects) go in a vocabulary, not in \
+             replacements. Hex hears them better and the AI rewrite spells them right. The \
+             shared list covers every app: `hex vocabulary add <term> --sounds-like a,b` \
+             (and `list`, `remove`). A mode can add its own in `vocabulary`, a list of \
+             terms (\"Rune\") or {{\"term\", \"sounds_like\": [...]}} for words it's often \
+             heard as. Use replacements for fixed swaps and deletions, such as a word to an \
+             emoji or dropping \"um\".\n\
+             \n\
+             Read the current value with `hex settings get dictation_processing`, then \
+             change it with `hex settings set dictation_processing.default_mode '<json>'` \
+             (or `dictation_processing.modes`), which Hex applies at once. Don't edit the \
+             file while Hex runs.\n\
+             \n\
+             What I want: {want}"
+        )
+    }
 }
 
 // ---------------------------------------------------------------------------

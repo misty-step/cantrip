@@ -24,8 +24,14 @@ mod vocabulary_menu;
 
 use vocabulary_menu::refresh_vocabulary;
 
+#[cfg(test)]
 const IDLE_ICON_PNG: &[u8] = include_bytes!("../../assets/icons/menubar-idle@2x.png");
+#[cfg(test)]
 const RECORDING_ICON_PNG: &[u8] = include_bytes!("../../assets/icons/menubar-recording@2x.png");
+const CANTRIP_IDLE_ICON_PNG: &[u8] =
+    include_bytes!("../../assets/icons/cantrip-menubar-idle@2x.png");
+const CANTRIP_RECORDING_ICON_PNG: &[u8] =
+    include_bytes!("../../assets/icons/cantrip-menubar-recording@2x.png");
 const STATUS_ICON_POINTS: f64 = 18.0;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -666,7 +672,8 @@ pub fn install() -> Result<Receiver<StatusItemAction>> {
         MainThreadMarker::new().ok_or_else(|| eyre!("status item requires the main thread"))?;
     let (actions, receiver) = sync_channel(8);
     let target = StatusItemTarget::new(actions, mtm);
-    let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str("Hex"));
+    let app_name = crate::app_paths::app_name();
+    let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(app_name));
     let meeting_sections_menu =
         NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str("Copy Section"));
     let recent_menu = NSMenu::initWithTitle(
@@ -777,8 +784,17 @@ pub fn install() -> Result<Receiver<StatusItemAction>> {
     let button = item
         .button(mtm)
         .ok_or_else(|| eyre!("status item button is unavailable"))?;
-    let symbol = status_bar_icon(IDLE_ICON_PNG, "Hex")?;
-    let recording_symbol = status_bar_icon(RECORDING_ICON_PNG, "Hex is recording a meeting")?;
+    #[cfg(not(test))]
+    let (idle_png, recording_png) = (CANTRIP_IDLE_ICON_PNG, CANTRIP_RECORDING_ICON_PNG);
+    #[cfg(test)]
+    let (idle_png, recording_png) = if crate::app_paths::is_cantrip_build() {
+        (CANTRIP_IDLE_ICON_PNG, CANTRIP_RECORDING_ICON_PNG)
+    } else {
+        (IDLE_ICON_PNG, RECORDING_ICON_PNG)
+    };
+    let symbol = status_bar_icon(idle_png, app_name)?;
+    let recording_desc = format!("{app_name} is recording a meeting");
+    let recording_symbol = status_bar_icon(recording_png, &recording_desc)?;
     button.setImage(Some(&symbol));
     button.setImagePosition(NSCellImagePosition::ImageLeading);
     // SAFETY: the target answers `menuNeedsUpdate:` and outlives the menu's
@@ -1822,6 +1838,8 @@ mod tests {
         for (png, description) in [
             (IDLE_ICON_PNG, "Hex"),
             (RECORDING_ICON_PNG, "Hex is recording a meeting"),
+            (CANTRIP_IDLE_ICON_PNG, "Cantrip"),
+            (CANTRIP_RECORDING_ICON_PNG, "Cantrip is recording a meeting"),
         ] {
             let icon = status_bar_icon(png, description).unwrap();
             assert!(icon.isTemplate());

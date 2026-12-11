@@ -83,29 +83,21 @@ plutil -replace CFBundleName -string "$app_name" "$bundle/Contents/Info.plist"
 plutil -replace CFBundleDisplayName -string "$app_name" "$bundle/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleURLTypes:0:CFBundleURLName $bundle_id" "$bundle/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleURLTypes:0:CFBundleURLSchemes:0 cantrip" "$bundle/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :UTExportedTypeDeclarations:0:UTTypeDescription Cantrip Annotation" "$bundle/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Delete :CFBundleIconName" "$bundle/Contents/Info.plist" 2>/dev/null || true
+plutil -replace CFBundleIconFile -string "AppIcon" "$bundle/Contents/Info.plist"
+plutil -replace NSMicrophoneUsageDescription -string "Cantrip uses your microphone for voice dictation." "$bundle/Contents/Info.plist"
+plutil -replace NSAccessibilityUsageDescription -string "Cantrip uses Accessibility to listen for your dictation shortcut and paste dictation into the active app." "$bundle/Contents/Info.plist"
+plutil -replace NSAppleEventsUsageDescription -string "Cantrip uses automation to identify the foreground app and pause supported media while you dictate." "$bundle/Contents/Info.plist"
+plutil -replace NSAudioCaptureUsageDescription -string "Cantrip records the other participants' audio only while you record a meeting, and keeps it on this Mac." "$bundle/Contents/Info.plist"
+plutil -replace NSCalendarsUsageDescription -string "Cantrip reads your calendar on this Mac to remind you before meetings and title their recordings." "$bundle/Contents/Info.plist"
+plutil -replace NSCalendarsFullAccessUsageDescription -string "Cantrip reads your calendar on this Mac to remind you before meetings and title their recordings." "$bundle/Contents/Info.plist"
 plutil -replace NSCameraUsageDescription -string "Cantrip mirrors and records a cabled iPhone's screen for a capture." "$bundle/Contents/Info.plist"
 
-if xcrun --find actool >/dev/null 2>&1; then
-  icon_output="$root/target/AppIcon.assets"
-  icon_info="$root/target/AppIcon-info.plist"
-  rm -rf "$icon_output"
-  mkdir -p "$icon_output"
-  xcrun actool "$root/app/AppIcon.icon" \
-    --compile "$icon_output" \
-    --platform macosx \
-    --minimum-deployment-target 15.0 \
-    --app-icon AppIcon \
-    --standalone-icon-behavior all \
-    --output-partial-info-plist "$icon_info" \
-    --output-format human-readable-text \
-    --warnings \
-    --notices >&2
-  cp "$icon_output/AppIcon.icns" "$icon_output/Assets.car" "$bundle/Contents/Resources/"
-elif [ -f "/Applications/Hex.app/Contents/Resources/AppIcon.icns" ] && [ -f "/Applications/Hex.app/Contents/Resources/Assets.car" ]; then
-  echo "actool unavailable (CommandLineTools); reusing AppIcon resources from /Applications/Hex.app" >&2
-  cp "/Applications/Hex.app/Contents/Resources/AppIcon.icns" "$bundle/Contents/Resources/"
-  cp "/Applications/Hex.app/Contents/Resources/Assets.car" "$bundle/Contents/Resources/"
+if [ ! -f "$root/assets/icons/cantrip-app.icns" ]; then
+  python3 "$root/scripts/generate-cantrip-icons.py" >&2
 fi
+cp "$root/assets/icons/cantrip-app.icns" "$bundle/Contents/Resources/AppIcon.icns"
 
 sign "$bundle/Contents/Library/HexMicrophone.driver"
 sign --identifier "$bundle_id.scrawl-helper" "$bundle/Contents/MacOS/scrawl-helper"

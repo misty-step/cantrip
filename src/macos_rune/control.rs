@@ -80,8 +80,10 @@ impl Pump {
                         if restart && !crate::desktop::onboarding::spawn_relaunch() {
                             return Err(ControlError::new(
                                 "unsupported",
-                                "only an installed Hex.app can restart itself; quit it and open \
-                                 it again",
+                                format!(
+                                    "only an installed {}.app can restart itself; quit it and open it again",
+                                    crate::app_paths::app_name()
+                                ),
                             ));
                         }
                         Ok(())
@@ -89,8 +91,14 @@ impl Pump {
                     let quitting = answer.is_ok();
                     let _ = reply.send(
                         match answer {
-                            Ok(()) if restart => ControlReply::done("Restarting Hex"),
-                            Ok(()) => ControlReply::done("Quitting Hex"),
+                            Ok(()) if restart => ControlReply::done(format!(
+                                "Restarting {}",
+                                crate::app_paths::app_name()
+                            )),
+                            Ok(()) => ControlReply::done(format!(
+                                "Quitting {}",
+                                crate::app_paths::app_name()
+                            )),
                             Err(error) => error.into(),
                         }
                         .into(),
@@ -282,7 +290,10 @@ impl Pump {
                 if capture.recording.is_some() || capture.pending_jobs > 0 {
                     return Some(ControlReply::error(
                         "busy",
-                        "Hex is dictating; try again once it finishes",
+                        format!(
+                            "{} is dictating; try again once it finishes",
+                            crate::app_paths::app_name()
+                        ),
                     ));
                 }
                 let plan = match other_model::planned(&settings) {
@@ -304,9 +315,10 @@ impl Pump {
                 }
                 match runtime.send(Request::SwapModel) {
                     Ok(()) => Some(ControlReply::done(format!(
-                        "Switching to {} · {}; Hex keeps the current model if it fails",
+                        "Switching to {} · {}; {} keeps the current model if it fails",
                         crate::transcription::models::definition(plan.to.model).name,
-                        crate::transcription::models::language_name(&plan.to.language)
+                        crate::transcription::models::language_name(&plan.to.language),
+                        crate::app_paths::app_name()
                     ))),
                     Err(error) => Some(ControlReply::error("unavailable", error.to_string())),
                 }
@@ -349,10 +361,19 @@ impl Pump {
                     ControlReply::error("unsupported", "updates are managed by your organization")
                 }
                 DesktopUpdateStatus::Unavailable | DesktopUpdateStatus::SourceBuild => {
-                    ControlReply::error("unavailable", "this Hex build doesn't update itself")
+                    ControlReply::error(
+                        "unavailable",
+                        format!(
+                            "this {} build doesn't update itself",
+                            crate::app_paths::app_name()
+                        ),
+                    )
                 }
                 _ => match crate::macos_rune::update_action(&DesktopAction::CheckForUpdates) {
-                    Ok(()) => ControlReply::done("Checking for updates; Hex shows what it finds"),
+                    Ok(()) => ControlReply::done(format!(
+                        "Checking for updates; {} shows what it finds",
+                        crate::app_paths::app_name()
+                    )),
                     Err(error) => ControlReply::error("unavailable", format!("{error:#}")),
                 },
             }),
@@ -437,8 +458,17 @@ impl Pump {
                 }
                 _ if now >= waiter.deadline => ControlReply::done(if waiter.stop {
                     "Asked the meeting to stop; `hex status` shows when it's transcribing"
+                        .to_owned()
                 } else {
-                    "Hex is starting the recording; `hex status` shows when it's recording"
+                    format!(
+                        "{} is starting the recording; `{} status` shows when it's recording",
+                        crate::app_paths::app_name(),
+                        if crate::app_paths::is_cantrip_build() {
+                            "cantrip"
+                        } else {
+                            "hex"
+                        }
+                    )
                 }),
                 _ => return true,
             };
@@ -703,12 +733,23 @@ fn listener_ready(runtime: &RuntimeHandle) -> Result<(), ControlError> {
     if let Some(failure) = listener.and_then(|listener| listener.warning.as_ref()) {
         return Err(ControlError::new(
             "listener-stopped",
-            format!("the listener stopped ({failure}); restart Hex"),
+            format!(
+                "the listener stopped ({failure}); restart {}",
+                crate::app_paths::app_name()
+            ),
         ));
     }
     Err(ControlError::new(
         "not-ready",
-        "Hex is waiting for setup (permissions or the dictation model); run `hex status`",
+        format!(
+            "{} is waiting for setup (permissions or the dictation model); run `{} status`",
+            crate::app_paths::app_name(),
+            if crate::app_paths::is_cantrip_build() {
+                "cantrip"
+            } else {
+                "hex"
+            }
+        ),
     ))
 }
 
@@ -793,7 +834,10 @@ fn launch_at_login(enabled: Option<bool>) -> Result<ControlReply, ControlError> 
     if !bundled {
         return Err(ControlError::new(
             "unsupported",
-            "only an installed Hex.app can launch at login",
+            format!(
+                "only an installed {}.app can launch at login",
+                crate::app_paths::app_name()
+            ),
         ));
     }
     let after = crate::desktop::login_item::set_now(Some(enabled)).map_err(|error| {
@@ -929,9 +973,15 @@ fn status(
     window: &rune::AppHandle<Ui>,
     meeting: MeetingReport,
 ) -> Result<ControlReply, ControlError> {
-    let published = runtime
-        .published()
-        .ok_or_else(|| ControlError::new("not-ready", "Hex is still starting; try again"))?;
+    let published = runtime.published().ok_or_else(|| {
+        ControlError::new(
+            "not-ready",
+            format!(
+                "{} is still starting; try again",
+                crate::app_paths::app_name()
+            ),
+        )
+    })?;
     // A stopped listener cannot say what it was doing.
     let snapshot = match &published.listener.warning {
         Some(failure) => Err(ControlError::new("listener-stopped", failure.clone())),
