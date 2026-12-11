@@ -141,7 +141,7 @@ fn build_system_prompt(config: &Config) -> String {
             PostProcMode::Raw => CLEAN_SYSTEM_PROMPT,
         }
     };
-    let vocab = config.deduplicated_vocabulary();
+    let vocab = config.effective_vocabulary();
     if vocab.is_empty() {
         base.to_owned()
     } else {

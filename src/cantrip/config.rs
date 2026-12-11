@@ -7,6 +7,8 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime};
 
 use color_eyre::eyre::{Result, WrapErr};
 use serde::{Deserialize, Serialize};
@@ -239,22 +241,193 @@ impl Config {
 
     /// Returns deduplicated vocabulary terms, capped at Gemini's 1,000-term limit.
     pub fn deduplicated_vocabulary(&self) -> Vec<String> {
-        let mut seen = HashSet::new();
-        let mut out = Vec::new();
-        for term in &self.vocabulary.terms {
-            let trimmed = term.trim();
-            if trimmed.is_empty() {
-                continue;
+        deduplicate_terms(self.vocabulary.terms.iter().map(String::as_str))
+    }
+
+    /// Returns `config.toml` vocabulary merged with any user-added entries in
+    /// Cantrip's UI Vocabulary sheet (`app_settings::load()`), capped at 1,000 terms.
+    pub fn effective_vocabulary(&self) -> Vec<String> {
+        #[cfg(not(test))]
+        if let Ok(settings) = crate::app_settings::AppSettings::load() {
+            return deduplicate_terms(
+                self.vocabulary
+                    .terms
+                    .iter()
+                    .map(String::as_str)
+                    .chain(settings.vocabulary.iter().map(|entry| entry.term.as_str())),
+            );
+        }
+        self.deduplicated_vocabulary()
+    }
+
+    /// Cached reader for Rune's 60fps UI loop: checks disk at most once per 500 ms.
+    pub fn load_cached_for_ui() -> Self {
+        load_cached_ui_impl()
+    }
+}
+
+struct UiConfigCache {
+    last_checked: Instant,
+    path: PathBuf,
+    mtime: Option<SystemTime>,
+    config: Config,
+}
+
+static UI_CONFIG_CACHE: OnceLock<Mutex<Option<UiConfigCache>>> = OnceLock::new();
+
+fn load_cached_ui_impl() -> Config {
+    let Some(path) = Config::path() else {
+        return Config::default();
+    };
+    let mutex = UI_CONFIG_CACHE.get_or_init(|| Mutex::new(None));
+    let mut guard = mutex.lock().unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
+    if let Some(cached) = guard.as_mut()
+        && cached.path == path
+        && now.duration_since(cached.last_checked) < Duration::from_millis(500)
+    {
+        return cached.config.clone();
+    }
+    let mtime = fs::metadata(&path).and_then(|m| m.modified()).ok();
+    if let Some(cached) = guard.as_mut()
+        && cached.path == path
+        && mtime.is_some()
+        && cached.mtime == mtime
+    {
+        cached.last_checked = now;
+        return cached.config.clone();
+    }
+    let config = if path.exists() {
+        Config::load_from(&path).unwrap_or_default()
+    } else {
+        Config::default()
+    };
+    *guard = Some(UiConfigCache {
+        last_checked: now,
+        path,
+        mtime,
+        config: config.clone(),
+    });
+    config
+}
+
+fn update_ui_cache(path: &Path, config: Config) {
+    let mutex = UI_CONFIG_CACHE.get_or_init(|| Mutex::new(None));
+    let mut guard = mutex.lock().unwrap_or_else(|e| e.into_inner());
+    let mtime = fs::metadata(path).and_then(|m| m.modified()).ok();
+    *guard = Some(UiConfigCache {
+        last_checked: Instant::now(),
+        path: path.to_path_buf(),
+        mtime,
+        config,
+    });
+}
+
+/// Updates `[post_processing].mode` inside `path` in-place while preserving
+/// existing comments, sections, and custom keys, then atomically renames it.
+pub fn set_postproc_mode(path: &Path, mode: PostProcMode) -> Result<Config> {
+    let mode_str = match mode {
+        PostProcMode::Clean => "clean",
+        PostProcMode::Elevate => "elevate",
+        PostProcMode::Raw => "raw",
+    };
+
+    if !path.exists() {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut cfg = Config::default();
+        cfg.post_processing.mode = mode;
+        let rendered = render_default_toml(&cfg)?;
+        let tmp = path.with_extension("toml.tmp");
+        fs::write(&tmp, rendered)?;
+        fs::rename(&tmp, path)?;
+        update_ui_cache(path, cfg.clone());
+        return Ok(cfg);
+    }
+
+    let raw = fs::read_to_string(path)
+        .wrap_err_with(|| format!("failed to read cantrip config at {}", path.display()))?;
+    let updated = rewrite_postproc_mode_toml(&raw, mode_str);
+    let parsed: Config = toml::from_str(&updated).wrap_err_with(|| {
+        format!(
+            "failed to validate updated cantrip config at {}",
+            path.display()
+        )
+    })?;
+    let tmp = path.with_extension("toml.tmp");
+    fs::write(&tmp, updated)?;
+    fs::rename(&tmp, path)?;
+    update_ui_cache(path, parsed.clone());
+    Ok(parsed)
+}
+
+fn rewrite_postproc_mode_toml(raw: &str, mode_str: &str) -> String {
+    let trailing_nl = raw.ends_with('\n');
+    let mut lines: Vec<String> = raw.lines().map(str::to_owned).collect();
+    let mut section_header_idx: Option<usize> = None;
+    let mut in_postproc = false;
+    let mut replaced = false;
+
+    for (idx, line) in lines.iter_mut().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && !trimmed.starts_with("[[") && trimmed.ends_with(']') {
+            let section = trimmed.trim_matches(['[', ']']).trim();
+            in_postproc = section == "post_processing";
+            if in_postproc && section_header_idx.is_none() {
+                section_header_idx = Some(idx);
             }
-            if seen.insert(trimmed.to_lowercase()) {
-                out.push(trimmed.to_owned());
-                if out.len() >= MAX_GEMINI_VOCAB_TERMS {
-                    break;
-                }
+            continue;
+        }
+        if in_postproc && is_mode_assignment(trimmed) {
+            *line = format!("mode = \"{mode_str}\"");
+            replaced = true;
+            break;
+        }
+    }
+
+    if !replaced {
+        if let Some(header_idx) = section_header_idx {
+            lines.insert(header_idx + 1, format!("mode = \"{mode_str}\""));
+        } else {
+            if !lines.is_empty() && !lines.last().is_some_and(|l| l.is_empty()) {
+                lines.push(String::new());
+            }
+            lines.push("[post_processing]".to_owned());
+            lines.push(format!("mode = \"{mode_str}\""));
+        }
+    }
+
+    let mut out = lines.join("\n");
+    if trailing_nl || !out.is_empty() {
+        out.push('\n');
+    }
+    out
+}
+
+fn is_mode_assignment(trimmed: &str) -> bool {
+    let Some(rest) = trimmed.strip_prefix("mode") else {
+        return false;
+    };
+    rest.trim_start().starts_with('=')
+}
+
+fn deduplicate_terms<'a>(terms: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for term in terms {
+        let trimmed = term.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if seen.insert(trimmed.to_lowercase()) {
+            out.push(trimmed.to_owned());
+            if out.len() >= MAX_GEMINI_VOCAB_TERMS {
+                break;
             }
         }
-        out
     }
+    out
 }
 
 pub fn render_default_toml(config: &Config) -> Result<String> {
@@ -408,5 +581,47 @@ mod tests {
         cfg.vocabulary.terms.push("term0".to_owned());
         let deduped = cfg.deduplicated_vocabulary();
         assert_eq!(deduped.len(), MAX_GEMINI_VOCAB_TERMS);
+    }
+
+    #[test]
+    fn set_postproc_mode_updates_in_place_and_preserves_comments_and_sections() {
+        let dir = std::env::temp_dir().join(format!("cantrip-cfg-mode-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        let initial = "\
+# Leading comment to preserve
+[transcription]
+provider = \"gemini\"
+model = \"gemini-transcribe-1\"
+
+[post_processing]
+enabled = true
+model = \"openai/gpt-6.1-terra\"
+mode = \"clean\"
+
+[vocabulary]
+terms = [\"Cantrip\"]
+
+[recording]
+keep_audio = true
+";
+        fs::write(&path, initial).unwrap();
+
+        let cfg = set_postproc_mode(&path, PostProcMode::Elevate).unwrap();
+        assert_eq!(cfg.post_processing.mode, PostProcMode::Elevate);
+        let after_elev = fs::read_to_string(&path).unwrap();
+        assert!(after_elev.contains("# Leading comment to preserve"));
+        assert!(after_elev.contains("mode = \"elevate\""));
+        assert!(after_elev.contains("[recording]"));
+
+        let cfg_raw = set_postproc_mode(&path, PostProcMode::Raw).unwrap();
+        assert_eq!(cfg_raw.post_processing.mode, PostProcMode::Raw);
+
+        let cfg_clean = set_postproc_mode(&path, PostProcMode::Clean).unwrap();
+        assert_eq!(cfg_clean.post_processing.mode, PostProcMode::Clean);
+        assert_eq!(cfg_clean.vocabulary.terms, vec!["Cantrip"]);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

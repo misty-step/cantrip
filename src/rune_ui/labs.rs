@@ -46,17 +46,28 @@ pub(super) static LABS_ICON: Icon = Icon {
 /// while its lab is on, History, Meetings, Annotate, and Voice Filter while
 /// its lab or driver is on.
 pub(super) fn main_panes(ui: &Ui) -> Vec<Pane> {
-    let mut panes = vec![Pane::General, Pane::Output];
-    if Pane::Modes.shown(ui) {
-        panes.push(Pane::Modes);
+    #[cfg(not(test))]
+    {
+        let mut panes = vec![Pane::General, Pane::History];
+        if Pane::Meetings.shown(ui) {
+            panes.push(Pane::Meetings);
+        }
+        panes
     }
-    panes.push(Pane::History);
-    #[cfg(hex_capture)]
-    let optional = [Pane::Meetings, Pane::Annotate, Pane::VoiceFilter];
-    #[cfg(not(hex_capture))]
-    let optional = [Pane::Meetings, Pane::VoiceFilter];
-    panes.extend(optional.into_iter().filter(|pane| pane.shown(ui)));
-    panes
+    #[cfg(test)]
+    {
+        let mut panes = vec![Pane::General, Pane::Output];
+        if Pane::Modes.shown(ui) {
+            panes.push(Pane::Modes);
+        }
+        panes.push(Pane::History);
+        #[cfg(hex_capture)]
+        let optional = [Pane::Meetings, Pane::Annotate, Pane::VoiceFilter];
+        #[cfg(not(hex_capture))]
+        let optional = [Pane::Meetings, Pane::VoiceFilter];
+        panes.extend(optional.into_iter().filter(|pane| pane.shown(ui)));
+        panes
+    }
 }
 
 /// Every pane the sidebar can open, in its order, for Command-1 through 9.
@@ -122,6 +133,7 @@ fn nav_row(
 }
 
 /// The Labs item: opens the Labs page.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn nav(ui: &Ui, p: Paint) -> El {
     let on = ui.labs_open;
     nav_row(

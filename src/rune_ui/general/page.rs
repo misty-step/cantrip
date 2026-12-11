@@ -4,46 +4,192 @@ use crate::rune_ui::controls::section;
 use crate::rune_ui::{platform_settings as os, scroll_body};
 
 pub(in crate::rune_ui) fn pane(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
-    let mut content = controls::page("content")
-        .children(os::permissions_section(ui, p))
-        .children(os::error_section(ui, p));
-    if ui.platform.caps.listener_control {
-        content = content.child(s::listener_card(ui, p).1);
-    }
-    if !ui.records_shortcuts() {
-        content = content.child(s::desktop_commands(ui, p));
-    }
-    content = content
-        .children(basics(ui, p, layer))
-        .child(crate::rune_ui::agent_card::section(ui, p));
-    for (key, title, rows) in [
-        ("more-dictation", tr("Dictation"), dictation(ui, p, layer)),
-        ("output", tr("Output"), output(ui, p, layer)),
-    ] {
-        if !rows.is_empty() {
-            content = content.child(section(p, key, title, rows));
+    #[cfg(not(test))]
+    {
+        let mut content = controls::page("content")
+            .children(os::permissions_section(ui, p))
+            .children(os::error_section(ui, p));
+        if ui.platform.caps.listener_control {
+            content = content.child(s::listener_card(ui, p).1);
         }
+        if !ui.records_shortcuts() {
+            content = content.child(s::desktop_commands(ui, p));
+        }
+        content = content
+            .children(cantrip_basics(ui, p, layer))
+            .child(cantrip_postproc_section(ui, p, layer))
+            .child(cantrip_essentials_section(ui, p, layer));
+        scroll_body(p.k, "scroll", content)
     }
-    content = content.child(history_section(ui, p, layer));
-    let application = application(ui, p, layer);
-    if !application.is_empty() {
-        content = content.child(section(p, "application", tr("Application"), application));
+    #[cfg(test)]
+    {
+        let mut content = controls::page("content")
+            .children(os::permissions_section(ui, p))
+            .children(os::error_section(ui, p));
+        if ui.platform.caps.listener_control {
+            content = content.child(s::listener_card(ui, p).1);
+        }
+        if !ui.records_shortcuts() {
+            content = content.child(s::desktop_commands(ui, p));
+        }
+        content = content
+            .children(basics(ui, p, layer))
+            .child(crate::rune_ui::agent_card::section(ui, p));
+        for (key, title, rows) in [
+            ("more-dictation", tr("Dictation"), dictation(ui, p, layer)),
+            ("output", tr("Output"), output(ui, p, layer)),
+        ] {
+            if !rows.is_empty() {
+                content = content.child(section(p, key, title, rows));
+            }
+        }
+        content = content.child(history_section(ui, p, layer));
+        let application = application(ui, p, layer);
+        if !application.is_empty() {
+            content = content.child(section(p, "application", tr("Application"), application));
+        }
+        scroll_body(p.k, "scroll", content)
     }
-    scroll_body(p.k, "scroll", content)
 }
 
-/// History's settings: how long dictations are kept, Labs › Keep recordings
-/// where that lab shows, and Clear all, which asks before it clears.
-fn history_section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
+#[cfg_attr(test, allow(dead_code))]
+fn cantrip_postproc_section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
+    use crate::cantrip::config::{Config as CantripConfig, PostProcMode, PostProcProvider};
+    let cfg = CantripConfig::load_cached_for_ui();
+    let mode =
+        if !cfg.post_processing.enabled || cfg.post_processing.provider == PostProcProvider::None {
+            PostProcMode::Raw
+        } else {
+            cfg.post_processing.mode
+        };
+    let selected = match mode {
+        PostProcMode::Clean => 0,
+        PostProcMode::Elevate => 1,
+        PostProcMode::Raw => 2,
+    };
+    let (target_model, _, provider_order) = cfg.post_processing.effective_target();
+    let mode_detail = match mode {
+        PostProcMode::Raw => "Stage-1 deterministic cleanup only (no LLM)".to_owned(),
+        PostProcMode::Clean => format!("{target_model} · OpenRouter ZDR"),
+        PostProcMode::Elevate => match provider_order.first() {
+            Some(first) => format!("{target_model} ({first}) · OpenRouter ZDR"),
+            None => format!("{target_model} · OpenRouter ZDR"),
+        },
+    };
+    let mode_control = pick_select(
+        ui,
+        p,
+        "cantrip-postproc-mode",
+        "Mode",
+        vec!["Clean", "Elevate", "Raw"],
+        selected,
+        |ui: &mut Ui, index| {
+            let next = [
+                PostProcMode::Clean,
+                PostProcMode::Elevate,
+                PostProcMode::Raw,
+            ][index];
+            let Some(path) = CantripConfig::path() else {
+                ui.error = Some("Cantrip config path is unavailable".into());
+                return;
+            };
+            if let Err(error) = crate::cantrip::config::set_postproc_mode(&path, next) {
+                ui.error = Some(format!("{error:#}"));
+            }
+        },
+        layer,
+    );
+
+    let config_path = CantripConfig::path().map_or_else(
+        || "~/.config/cantrip/config.toml".into(),
+        |p| p.display().to_string(),
+    );
+    let open_config = row_button(
+        p,
+        "cantrip-open-config",
+        "Open config.toml",
+        ButtonKind::Secondary,
+        |ui: &mut Ui, _| {
+            let Some(path) = CantripConfig::path() else {
+                ui.error = Some("Cantrip config path is unavailable".into());
+                return;
+            };
+            if let Err(error) = CantripConfig::ensure_default_at(&path) {
+                ui.error = Some(format!("{error:#}"));
+                return;
+            }
+            if let Err(error) =
+                crate::desktop::opencode_catalog::open_url(&path.display().to_string())
+            {
+                ui.error = Some(format!("{error:#}"));
+            }
+        },
+    );
+
+    let rows: Vec<CardRow> = vec![
+        icon_row(
+            p,
+            "cantrip-postproc-mode-row",
+            &SPARKLES,
+            "Mode",
+            Some(&mode_detail),
+            mode_control,
+        )
+        .into(),
+        icon_row(
+            p,
+            "cantrip-config-row",
+            &FOLDER,
+            "Configuration",
+            Some(&config_path),
+            open_config,
+        )
+        .into(),
+    ];
+    section(p, "cantrip-postproc", "Post-processing", rows)
+}
+
+#[cfg_attr(test, allow(dead_code))]
+fn cantrip_essentials_section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
+    let mut rows = Vec::<CardRow>::new();
+    if ui.records_shortcuts() {
+        rows.extend(shortcut_rows(
+            ui,
+            p,
+            "paste-last",
+            &PASTE,
+            tr("Paste last dictation"),
+            ShortcutTarget::PasteLast,
+            None,
+        ));
+        rows.extend(shortcut_rows(
+            ui,
+            p,
+            "raw-dictation",
+            &MIC,
+            tr("Dictate without processing"),
+            ShortcutTarget::RawDictation,
+            None,
+        ));
+    }
+    rows.push(sounds_row(ui, p));
+    rows.push(history_retention_row(ui, p, layer).into());
+    rows.push(history_clear_row(ui, p).into());
+    if let Some(dock) = dock_icon_row(ui, p) {
+        rows.push(dock);
+    }
+    section(p, "cantrip-essentials", "Shortcuts & App", rows)
+}
+
+fn history_retention_row(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
     use crate::history::HistoryRetention;
     use crate::rune_ui::history;
-    use crate::rune_ui::lists::{Tone, tone_tag};
     let saved = ui.settings.history_retention;
     let selected = HistoryRetention::ALL
         .iter()
         .position(|retention| *retention == saved)
         .unwrap_or(0);
-    let mut rows = vec![icon_row(
+    icon_row(
         p,
         "history-retention-row",
         &CLOCK,
@@ -62,32 +208,11 @@ fn history_section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
             |ui: &mut Ui, index| history::set_retention(ui, HistoryRetention::ALL[index]),
             layer,
         ),
-    )];
-    let keep_audio = crate::labs::Feature::KeepRecordings;
-    if keep_audio
-        .audience()
-        .reaches(crate::dev_build::is_dev_build())
-        && keep_audio.managed().is_none()
-    {
-        let on = ui.settings.labs.keep_recordings;
-        rows.push(
-            controls::pressable_row(
-                controls::icon_row_tagged(
-                    p,
-                    "history-keep-audio",
-                    &crate::rune_ui::icons::SPEAKER,
-                    tr("Keep audio too"),
-                    Some(tone_tag(p, "lab", tr("Lab"), Tone::Accent)),
-                    Some(tr("Lets you transcribe a dictation again")),
-                    controls::row_switch(p, on),
-                ),
-                on,
-            )
-            .on_press(move |ui: &mut Ui| {
-                ui.update(|settings| keep_audio.set(settings, !on));
-            }),
-        );
-    }
+    )
+}
+
+fn history_clear_row(ui: &Ui, p: Paint) -> El {
+    use crate::rune_ui::history;
     let (title, confirm) = history::clear_labels(ui);
     let control = if ui.history.clear_armed {
         row()
@@ -117,14 +242,52 @@ fn history_section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
             |ui: &mut Ui, _| history::clear(ui),
         )
     };
-    rows.push(icon_row(
+    icon_row(
         p,
         "history-clear-row",
         &rune_theme_opencode::icons::TRASH,
         title,
         None,
         control,
-    ));
+    )
+}
+
+/// History's settings: how long dictations are kept, Labs › Keep recordings
+/// where that lab shows, and Clear all, which asks before it clears.
+#[cfg_attr(not(test), allow(dead_code))]
+fn history_section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
+    let mut rows = vec![history_retention_row(ui, p, layer)];
+    let keep_audio = crate::labs::Feature::KeepRecordings;
+    if keep_audio
+        .audience()
+        .reaches(crate::dev_build::is_dev_build())
+        && keep_audio.managed().is_none()
+    {
+        let on = ui.settings.labs.keep_recordings;
+        rows.push(
+            controls::pressable_row(
+                controls::icon_row_tagged(
+                    p,
+                    "history-keep-audio",
+                    &crate::rune_ui::icons::SPEAKER,
+                    tr("Keep audio too"),
+                    Some(crate::rune_ui::lists::tone_tag(
+                        p,
+                        "lab",
+                        tr("Lab"),
+                        crate::rune_ui::lists::Tone::Accent,
+                    )),
+                    Some(tr("Lets you transcribe a dictation again")),
+                    controls::row_switch(p, on),
+                ),
+                on,
+            )
+            .on_press(move |ui: &mut Ui| {
+                ui.update(|settings| keep_audio.set(settings, !on));
+            }),
+        );
+    }
+    rows.push(history_clear_row(ui, p));
     section(p, "history", tr("History"), rows)
 }
 

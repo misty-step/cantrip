@@ -31,12 +31,14 @@ use crate::desktop::onboarding::PermissionKind;
 use crate::transcription::models as transcription_models;
 
 pub(in crate::rune_ui) mod chinese;
+#[cfg_attr(not(test), allow(dead_code))]
 mod model_switch;
 mod page;
 mod shortcuts;
 
 /// Labs › More dictation shortcuts (macOS): General's extra shortcut rows.
 #[cfg(target_os = "macos")]
+#[cfg_attr(not(test), allow(dead_code))]
 mod extra_shortcuts;
 
 pub(super) use self::page::pane;
@@ -45,86 +47,9 @@ pub(super) use self::shortcuts::shortcut_rows;
 // ---------------------------------------------------------------------------
 // The basics
 
-pub(super) fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
+fn speech_model_and_vocab_rows(ui: &Ui, p: Paint) -> Vec<CardRow> {
     let model = transcription_models::definition(ui.settings.transcription.model);
     let mut rows = Vec::<CardRow>::new();
-    if ui.records_shortcuts() {
-        rows.extend(shortcut_rows(
-            ui,
-            p,
-            "dictation-shortcut",
-            &KEYBOARD,
-            tr("Shortcut"),
-            ShortcutTarget::Dictation,
-            None,
-        ));
-        rows.push(super::shortcut_mode::row(ui, p).into());
-        // Toggle has a cancel shortcut; the other modes have one only while
-        // Labs › Cancel in any mode is on.
-        if ui.settings.shortcut_mode == crate::dictation::ShortcutMode::Toggle
-            || ui.settings.cancel_in_any_mode()
-        {
-            let (_, cancel) = page::cancel_rows(ui, p);
-            rows.extend(cancel);
-        }
-        // Labs › Second dictation shortcut: another key that dictates like
-        // the one above, such as on an external keyboard.
-        if crate::labs::Feature::SecondDictationShortcut.on(&ui.settings) {
-            rows.extend(shortcut_rows(
-                ui,
-                p,
-                "second-dictation-shortcut",
-                &KEYBOARD,
-                tr("Second dictation shortcut"),
-                ShortcutTarget::SecondDictation,
-                Some(tr("Dictates like the shortcut above")),
-            ));
-        }
-        // Labs › Model switch shortcut: one key that swaps dictation to the
-        // other speech model and language, and back.
-        if crate::labs::Feature::ModelSwitchShortcut.on(&ui.settings) {
-            rows.extend(model_switch::rows(ui, p, layer));
-        }
-        // Labs › More dictation shortcuts (macOS): up to four more keys that
-        // each dictate like the one above, each with its own shortcut mode.
-        #[cfg(target_os = "macos")]
-        if crate::labs::Feature::MoreDictationShortcuts.on(&ui.settings) {
-            rows.extend(extra_shortcuts::rows(ui, p, layer));
-        }
-        // Labs › Terminal paste shortcut (Windows, Linux): another key that
-        // dictates like the one above and always pastes with Ctrl+Shift+V.
-        #[cfg(any(target_os = "windows", target_os = "linux"))]
-        if crate::labs::Feature::TerminalPasteShortcut.on(&ui.settings) {
-            rows.extend(shortcut_rows(
-                ui,
-                p,
-                "terminal-paste-shortcut",
-                &KEYBOARD,
-                tr("Terminal paste shortcut"),
-                ShortcutTarget::TerminalPaste,
-                Some(tr("Dictates like the shortcut above")),
-            ));
-        }
-        // Annotate's shortcut beside dictation's on Linux, where the desktop
-        // lists both and a lone F9 is otherwise easy to miss (#723).
-        #[cfg(all(target_os = "linux", hex_capture))]
-        if ui.platform.scrawl.is_some() && ui.settings.capture.enabled {
-            rows.extend(shortcut_rows(
-                ui,
-                p,
-                "annotate-shortcut",
-                &super::sidebar::SCRAWL_ICON,
-                tr("Annotate"),
-                ShortcutTarget::Capture,
-                None,
-            ));
-        }
-        if let Some(row) = configure_shortcuts_row(ui, p) {
-            rows.push(row.into());
-        }
-    }
-    rows.push(language_row(ui, p, layer).into());
-    rows.extend(chinese::rows(ui, p, layer));
     let picker_button = value_button(
         p,
         "transcription-control",
@@ -227,6 +152,122 @@ pub(super) fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
         )
         .into(),
     );
+    rows
+}
+
+/// Streamlined Section 1 for Cantrip: Shortcut + Hold/Toggle, Speech model,
+/// Language, Vocabulary, Microphone, and Launch at login.
+#[cfg_attr(test, allow(dead_code))]
+pub(super) fn cantrip_basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
+    let mut rows = Vec::<CardRow>::new();
+    if ui.records_shortcuts() {
+        rows.extend(shortcut_rows(
+            ui,
+            p,
+            "dictation-shortcut",
+            &KEYBOARD,
+            tr("Shortcut"),
+            ShortcutTarget::Dictation,
+            None,
+        ));
+        rows.push(super::shortcut_mode::row(ui, p).into());
+        if ui.settings.shortcut_mode == crate::dictation::ShortcutMode::Toggle {
+            let (_, cancel) = page::cancel_rows(ui, p);
+            rows.extend(cancel);
+        }
+        if let Some(row) = configure_shortcuts_row(ui, p) {
+            rows.push(row.into());
+        }
+    }
+    rows.push(language_row(ui, p, layer).into());
+    rows.extend(chinese::rows(ui, p, layer));
+    rows.extend(speech_model_and_vocab_rows(ui, p));
+    rows.extend(microphone_rows(ui, p, layer));
+    rows.extend(launch_at_login_rows(ui, p));
+    (!rows.is_empty()).then(|| card(p, "basics", rows))
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub(super) fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
+    let mut rows = Vec::<CardRow>::new();
+    if ui.records_shortcuts() {
+        rows.extend(shortcut_rows(
+            ui,
+            p,
+            "dictation-shortcut",
+            &KEYBOARD,
+            tr("Shortcut"),
+            ShortcutTarget::Dictation,
+            None,
+        ));
+        rows.push(super::shortcut_mode::row(ui, p).into());
+        // Toggle has a cancel shortcut; the other modes have one only while
+        // Labs › Cancel in any mode is on.
+        if ui.settings.shortcut_mode == crate::dictation::ShortcutMode::Toggle
+            || ui.settings.cancel_in_any_mode()
+        {
+            let (_, cancel) = page::cancel_rows(ui, p);
+            rows.extend(cancel);
+        }
+        // Labs › Second dictation shortcut: another key that dictates like
+        // the one above, such as on an external keyboard.
+        if crate::labs::Feature::SecondDictationShortcut.on(&ui.settings) {
+            rows.extend(shortcut_rows(
+                ui,
+                p,
+                "second-dictation-shortcut",
+                &KEYBOARD,
+                tr("Second dictation shortcut"),
+                ShortcutTarget::SecondDictation,
+                Some(tr("Dictates like the shortcut above")),
+            ));
+        }
+        // Labs › Model switch shortcut: one key that swaps dictation to the
+        // other speech model and language, and back.
+        if crate::labs::Feature::ModelSwitchShortcut.on(&ui.settings) {
+            rows.extend(model_switch::rows(ui, p, layer));
+        }
+        // Labs › More dictation shortcuts (macOS): up to four more keys that
+        // each dictate like the one above, each with its own shortcut mode.
+        #[cfg(target_os = "macos")]
+        if crate::labs::Feature::MoreDictationShortcuts.on(&ui.settings) {
+            rows.extend(extra_shortcuts::rows(ui, p, layer));
+        }
+        // Labs › Terminal paste shortcut (Windows, Linux): another key that
+        // dictates like the one above and always pastes with Ctrl+Shift+V.
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        if crate::labs::Feature::TerminalPasteShortcut.on(&ui.settings) {
+            rows.extend(shortcut_rows(
+                ui,
+                p,
+                "terminal-paste-shortcut",
+                &KEYBOARD,
+                tr("Terminal paste shortcut"),
+                ShortcutTarget::TerminalPaste,
+                Some(tr("Dictates like the shortcut above")),
+            ));
+        }
+        // Annotate's shortcut beside dictation's on Linux, where the desktop
+        // lists both and a lone F9 is otherwise easy to miss (#723).
+        #[cfg(all(target_os = "linux", hex_capture))]
+        if ui.platform.scrawl.is_some() && ui.settings.capture.enabled {
+            rows.extend(shortcut_rows(
+                ui,
+                p,
+                "annotate-shortcut",
+                &super::sidebar::SCRAWL_ICON,
+                tr("Annotate"),
+                ShortcutTarget::Capture,
+                None,
+            ));
+        }
+        if let Some(row) = configure_shortcuts_row(ui, p) {
+            rows.push(row.into());
+        }
+    }
+    rows.push(language_row(ui, p, layer).into());
+    rows.extend(chinese::rows(ui, p, layer));
+    rows.extend(speech_model_and_vocab_rows(ui, p));
     rows.extend(microphone_rows(ui, p, layer));
     let (_, row) = microphone_release_row(ui, p);
     rows.push(row);
@@ -283,6 +324,7 @@ fn configure_shortcuts_row(ui: &Ui, p: Paint) -> Option<El> {
 /// Whether the microphone closes between dictations, beside the microphone
 /// picker: one switch, no confirmation, and a line saying what it means
 /// (issues 61 and #870's copy). The default keeps it ready.
+#[cfg_attr(not(test), allow(dead_code))]
 fn microphone_release_row(ui: &Ui, p: Paint) -> (&'static str, CardRow) {
     let release = ui.settings.release_microphone_while_idle;
     let description = if release {
@@ -311,6 +353,7 @@ fn microphone_release_row(ui: &Ui, p: Paint) -> (&'static str, CardRow) {
 /// Labs › Also pause the browser's permission, under Pause media on macOS:
 /// Hex hears the browser through System Audio Recording, asked for here,
 /// never while you dictate.
+#[cfg_attr(not(test), allow(dead_code))]
 fn pause_browser_rows(ui: &Ui, p: Paint) -> Vec<El> {
     let on = ui.settings.pause_browser_media;
     let mut rows = Vec::new();
@@ -730,6 +773,7 @@ fn launch_at_login_rows(ui: &Ui, p: Paint) -> Vec<CardRow> {
 // Advanced
 
 /// How the shortcut triggers and the microphone's idle release.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn dictation(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
     use super::platform_settings::{SIDES, picked_side, side_binding};
     let settings = &ui.settings;
@@ -835,6 +879,7 @@ pub(super) fn dictation(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> 
 
 /// Paste last, what happens to other audio while dictating, the HUD, and
 /// terminal paste (Linux and Windows).
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn output(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
     let settings = &ui.settings;
     let mut rows = Vec::<CardRow>::new();
@@ -964,8 +1009,63 @@ fn clipboard_note_shown(ui: &Ui) -> bool {
         && !crate::labs::Feature::GnomeClipboardRestore.on(&ui.settings)
 }
 
+pub(super) fn sounds_row(ui: &Ui, p: Paint) -> CardRow {
+    let settings = &ui.settings;
+    let sounds = if settings.sound_effects {
+        format!(
+            "{} · {:.0}%",
+            tr(settings
+                .sound_theme
+                .playing(crate::labs::Feature::RiseAndFallSounds.on(settings))
+                .name()),
+            s::sound_volume(settings) * 100.0
+        )
+    } else {
+        tr("Off").to_owned()
+    };
+    icon_row(
+        p,
+        "sound-set",
+        &VOLUME,
+        tr("Sounds"),
+        None,
+        value_button(
+            p,
+            "sound-set-control",
+            tr("Sounds"),
+            &sounds,
+            &rune_theme_opencode::icons::CHEVRON_RIGHT,
+            super::sound_sets::open,
+        ),
+    )
+    .into()
+}
+
+pub(super) fn dock_icon_row(ui: &Ui, p: Paint) -> Option<CardRow> {
+    if !ui.platform.caps.dock_icon {
+        return None;
+    }
+    let settings = &ui.settings;
+    Some(
+        icon_toggle_row(
+            p,
+            "dock-icon",
+            &DOCK,
+            tr("Show Dock icon"),
+            None,
+            settings.show_dock_icon,
+            |ui: &mut Ui| {
+                let show = !ui.settings.show_dock_icon;
+                ui.update(|settings| settings.show_dock_icon = show);
+            },
+        )
+        .into(),
+    )
+}
+
 /// Enable on launch (Linux and Windows), the Dock icon, sounds, the
 /// interface language, and the update channel.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn application(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
     let settings = &ui.settings;
     let mut rows = Vec::<CardRow>::new();
@@ -986,53 +1086,10 @@ pub(super) fn application(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow
             .into(),
         );
     }
-    if ui.platform.caps.dock_icon {
-        rows.push(
-            icon_toggle_row(
-                p,
-                "dock-icon",
-                &DOCK,
-                tr("Show Dock icon"),
-                None,
-                settings.show_dock_icon,
-                |ui: &mut Ui| {
-                    let show = !ui.settings.show_dock_icon;
-                    ui.update(|settings| settings.show_dock_icon = show);
-                },
-            )
-            .into(),
-        );
+    if let Some(dock) = dock_icon_row(ui, p) {
+        rows.push(dock);
     }
-    let sounds = if settings.sound_effects {
-        format!(
-            "{} · {:.0}%",
-            tr(settings
-                .sound_theme
-                .playing(crate::labs::Feature::RiseAndFallSounds.on(settings))
-                .name()),
-            s::sound_volume(settings) * 100.0
-        )
-    } else {
-        tr("Off").to_owned()
-    };
-    rows.push(
-        icon_row(
-            p,
-            "sound-set",
-            &VOLUME,
-            tr("Sounds"),
-            None,
-            value_button(
-                p,
-                "sound-set-control",
-                tr("Sounds"),
-                &sounds,
-                &rune_theme_opencode::icons::CHEVRON_RIGHT,
-                super::sound_sets::open,
-            ),
-        )
-        .into(),
-    );
+    rows.push(sounds_row(ui, p));
     let languages = crate::desktop::i18n::language_menu_order();
     rows.push(pick_row(
         ui,
@@ -1095,6 +1152,7 @@ pub(super) fn application(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow
 
 /// Left, Either, or Right for a modifier-only shortcut (macOS); sides that
 /// would collide with another shortcut are left out.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn side_row(
     ui: &Ui,
     p: Paint,

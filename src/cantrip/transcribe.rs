@@ -135,7 +135,7 @@ fn build_gemini_inline_payload<'a>(
     config: &'a Config,
 ) -> GeminiGenerateRequest<'a> {
     let vocab = config
-        .deduplicated_vocabulary()
+        .effective_vocabulary()
         .into_iter()
         .take(MAX_GEMINI_VOCAB_TERMS)
         .collect();
@@ -166,7 +166,7 @@ fn build_gemini_file_payload<'a>(
     config: &'a Config,
 ) -> GeminiGenerateRequest<'a> {
     let vocab = config
-        .deduplicated_vocabulary()
+        .effective_vocabulary()
         .into_iter()
         .take(MAX_GEMINI_VOCAB_TERMS)
         .collect();
@@ -345,7 +345,7 @@ pub fn build_openrouter_audio_payload(
     config: &Config,
 ) -> serde_json::Value {
     let model = config.transcription.openrouter_model.trim();
-    let vocab = config.deduplicated_vocabulary();
+    let vocab = config.effective_vocabulary();
     let lang = language
         .map(str::trim)
         .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("auto"))

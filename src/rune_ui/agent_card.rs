@@ -426,6 +426,7 @@ pub(super) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
 
 /// The section: its label with the install or the status on its line, then
 /// the card of prompts.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn section(ui: &Ui, p: Paint) -> El {
     let state = &ui.agent_card;
     let prompts = col()

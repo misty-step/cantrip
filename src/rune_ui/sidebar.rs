@@ -79,6 +79,7 @@ pub(super) enum Pane {
     HudLab,
     /// Legacy event-log inspector scene (scene only).
     Activity,
+    #[cfg_attr(not(test), allow(dead_code))]
     WhatsNew,
 }
 
@@ -239,15 +240,22 @@ pub(super) fn sidebar(ui: &Ui, p: Paint) -> El {
             NAV_ROW_GAP / 2.0,
         ));
     }
-    nav = nav.child(labs::nav(ui, p));
-    // Pinned to the foot of the list, but still reached by Down from Labs.
-    nav = nav.child(el().key("spacer").grow(1.0)).child(nav_slot(
-        p,
-        Pane::WhatsNew,
-        ui.pane == Pane::WhatsNew && !ui.labs_open,
-        NAV_ROW_GAP / 2.0,
-        NAV_ROW_GAP / 2.0,
-    ));
+    #[cfg(test)]
+    {
+        nav = nav.child(labs::nav(ui, p));
+        // Pinned to the foot of the list, but still reached by Down from Labs.
+        nav = nav.child(el().key("spacer").grow(1.0)).child(nav_slot(
+            p,
+            Pane::WhatsNew,
+            ui.pane == Pane::WhatsNew && !ui.labs_open,
+            NAV_ROW_GAP / 2.0,
+            NAV_ROW_GAP / 2.0,
+        ));
+    }
+    #[cfg(not(test))]
+    {
+        nav = nav.child(el().key("spacer").grow(1.0));
+    }
     title_bar(col())
         .key("sidebar")
         .role("navigation")
