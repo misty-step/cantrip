@@ -3,8 +3,9 @@ name: Build Cantrip
 on:
   push:
     branches:
-      - fork/hex-cantrip
+      - master
       - main
+      - fork/hex-cantrip
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
