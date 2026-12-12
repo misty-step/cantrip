@@ -4,7 +4,7 @@
 
 [Website](https://cantrip.mistystep.io/) · [Desktop setup](docs/cantrip-desktop.md) · [Recovery](#long-dictation-and-recovery) · [Releases](docs/cantrip-releases.md) · [iOS plan](docs/cantrip-ios-plan.md) · [Documentation](docs/README.md)
 
-![A vermilion sun over the dithered Cantrip mountain range](site/cantrip/horizon.png)
+![A four-point spark surrounded by waves of orange and violet light](site/cantrip/horizon.png)
 
 ## Which version should I use?
 
@@ -17,7 +17,7 @@ This checkout contains the next desktop version. [Release v0.1.15](https://githu
 | Windows x64 and ARM64 | The repository includes upstream Windows code. No verified Cantrip build or installer is available. |
 | [iPhone](docs/cantrip-ios-plan.md) | Planned. The first goal is a standalone recorder with recovery and explicit sharing, followed by an optional keyboard. |
 
-[Watch the recording indicator](https://cantrip.mistystep.io/cantrip-hud.mp4) follow a voice, gather into an orbit during transcription and form a figure eight during cleanup.
+[Watch the recording indicator](https://cantrip.mistystep.io/#demo) follow a voice and change its rhythm through transcription, cleanup and WAV delivery.
 
 <details>
 <summary>See the desktop app and a recovered take</summary>

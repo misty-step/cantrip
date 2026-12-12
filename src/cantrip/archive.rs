@@ -35,7 +35,7 @@ pub(crate) fn warn(error: &io::Error) {
         "Check free space and folder permissions. Save a copy from History.",
     );
     #[cfg(not(test))]
-    crate::rune_ui::live_text::show_notice(
+    crate::rune_ui::live_text::show_warning(
         "Archive write failed. Check disk space.".into(),
         std::time::Duration::from_secs(8),
     );

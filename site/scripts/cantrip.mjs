@@ -3,6 +3,8 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFi
 import { execFileSync } from "node:child_process"
 import { strict as assert } from "node:assert"
 
+import { layout } from "./layout.mjs"
+
 const root = new URL("../../", import.meta.url)
 const out = new URL("dist/cantrip-site/", root)
 const production = process.argv.includes("--production")
@@ -14,7 +16,7 @@ if (production) {
 const release = "cantrip-site@" + revision
 const environment = production ? "production" : "preview"
 mkdirSync(new URL("evals/", out), { recursive: true })
-const assets = ["mark.svg", "horizon.png", "style.css", "_redirects", "_headers", "evals/latest.json"]
+const assets = ["mark.svg", "horizon.png", "page.mjs", "strands.mjs", "listening.png", "style.css", "_redirects", "_headers", "evals/latest.json"]
 for (const file of assets) {
   copyFileSync(new URL("site/cantrip/" + file, root), new URL(file, out))
 }
@@ -26,7 +28,13 @@ const pages = ["index.html", "releases.html", "compare.html"]
 for (const file of pages) {
   const html = readFileSync(new URL("site/cantrip/" + file, root), "utf8")
     .replace("</head>", `  <meta name="cantrip-site-release" content="${release}">\n</head>`)
-  writeFileSync(new URL(file, out), html)
+  const page = layout(html, file)
+  assert(!/href="[^"]*\.mp4"/.test(page))
+  if (file !== "releases.html") {
+    assert(/<video [^>]*playsinline controls[^>]*src="cantrip-hud.mp4"/.test(page))
+    assert(page.includes('poster="listening.png"'))
+  }
+  writeFileSync(new URL(file, out), page)
 }
 for (const scene of ["settings", "cloud-picker", "history-fallback"]) {
   const theme = scene === "cloud-picker" ? "light" : "dark"

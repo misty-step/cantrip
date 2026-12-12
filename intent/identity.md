@@ -13,3 +13,5 @@ The website and installed app share one mark. It must remain recognizable withou
 ## Verification
 
 Install on a clean machine and upgrade over an existing Cantrip installation containing a saved take. Exercise login launch, Quit, relaunch, permission renewal and command discovery. Confirm the other app's process, shortcut, preferences, credentials and data remain untouched. Inspect all user-visible names and update targets.
+
+The public site shows the listening spark in context. A visitor can play the native recording sequence in place, understand the four possible outputs and find the current build instructions or previous packages. Watching the example never asks for a microphone, leaves the page or starts a download.
