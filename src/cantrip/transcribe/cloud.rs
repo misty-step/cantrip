@@ -8,7 +8,7 @@ pub(in crate::cantrip) const BATCH: usize = 3;
 /// The live text plate is only installed by the desktop. Keep any newer
 /// failure visible when the next stage starts, especially an archive error.
 #[cfg(not(test))]
-pub(in crate::cantrip) fn progress(stage: &str, done: usize, total: usize) {
+pub(in crate::cantrip) fn progress(stage: &'static str, done: usize, total: usize) {
     use crate::cantrip::{checkpoints, health};
     if total < 2
         || checkpoints::current().is_none()
@@ -20,12 +20,7 @@ pub(in crate::cantrip) fn progress(stage: &str, done: usize, total: usize) {
     }
     let first = done + 1;
     let last = (done + BATCH).min(total);
-    let notice = if first == last {
-        format!("{stage} · Part {first} of {total}")
-    } else {
-        format!("{stage} · Parts {first}–{last} of {total}")
-    };
-    crate::rune_ui::live_text::show_notice(notice, std::time::Duration::from_secs(3));
+    crate::rune_ui::live_text::show_progress(stage, first, last, total);
 }
 
 /// Keep at most one small batch in flight and join in input order, even

@@ -88,11 +88,26 @@ impl Painter {
             },
             count: None,
         };
-        let mut entries = vec![entry(1)];
-        let mut bindings = vec![wgpu::BindGroupEntry {
-            binding: 1,
-            resource: dots.as_entire_binding(),
-        }];
+        // Static coverage including the outline. The HUD never shapes text
+        // or updates a texture on the recording path.
+        use wgpu::util::DeviceExt;
+        let mask: &[u8; 16384] = include_bytes!("../../assets/icons/cantrip-readout.bin");
+        let captions = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Cantrip readout"),
+            contents: mask,
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let mut entries = vec![entry(1), entry(2)];
+        let mut bindings = vec![
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: dots.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: captions.as_entire_binding(),
+            },
+        ];
         if let Some(buffer) = &dot_uniforms {
             entries.push(entry(0));
             bindings.push(wgpu::BindGroupEntry {

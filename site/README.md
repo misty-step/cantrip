@@ -11,7 +11,8 @@ Open [the local preview](http://127.0.0.1:4321/). From `site/`, `bun run build:c
 
 - Edit [the landing page](cantrip/index.html) and [styles](cantrip/style.css). The guide uses three native desktop fixtures from `tests/golden/`. Click a step or use the arrow keys to switch the screenshot, then open the image to inspect it at full size.
 - Keep the [release index](cantrip/releases.html) at [`/releases`](https://cantrip.mistystep.io/releases). The studio catalog checks for a direct link to a published GitHub tag. Update each package and checksum link alongside its release notes.
-- Regenerate the original two-ink illustration shared with the repository README using `node site/scripts/horizon.mjs`. Commit the resulting [horizon](cantrip/horizon.png) when the drawing changes.
+- Regenerate the still frame of the animated voice illustration shared with the repository README using `node site/scripts/strands.mjs`. Commit the resulting [horizon](cantrip/horizon.png) when the drawing changes.
+- The [shared layout](scripts/layout.mjs) embeds the native recording demo on the home and comparison pages. Regenerate its poster with `ffmpeg -ss 0.45 -i design/cantrip-gallery/cantrip-hud.mp4 -frames:v 1 -y site/cantrip/listening.png`. Check the chapter times against the recording before replacing it. The print can be paused and starts still under reduced motion.
 - The build verifies internal links, local assets and referenced documentation. Check the desktop and phone layouts, keyboard focus, platform disclosures and versioned downloads before publication.
 
 ## Cantrip deployment

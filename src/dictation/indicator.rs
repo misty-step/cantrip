@@ -295,13 +295,13 @@ pub struct DotFrame {
     pub readout: Readout,
     pub work_seconds: u64,
     pub caption_alpha: f32,
-    /// How far the listening strands have curled into a working shape.
+    /// How far the listening strands have changed into the working texture.
     pub work_mix: f32,
     pub saving: bool,
     /// Time from the start of this take, continuous across stage changes.
     /// A negative time requests a stationary composition.
     pub flow_seconds: f32,
-    /// How far the transcription orbit has opened into the editing weave.
+    /// How far the transcription strands have shifted to editing bands.
     pub edit_mix: f32,
     pub pose: Pose,
     pub tuning: Tuning,
@@ -645,7 +645,7 @@ impl IndicatorModel {
     }
 
     /// Keep both the stage and its shape when hidden. Successful delivery
-    /// gathers the last visible strands, even for a very quick job.
+    /// fades the last visible strands, even for a very quick job.
     fn advance_readout(&mut self, now: Instant, dt: f32, reduce: bool) {
         match self.state {
             HudState::Recording {
@@ -745,7 +745,7 @@ impl IndicatorModel {
         let visible = !matches!(self.state, HudState::Hidden);
         self.advance_readout(now, dt, reduce);
         // The monotonic clock in the readout continues under Reduce Motion.
-        // Only the carrier and orbit are held still.
+        // Only the streams and spark are held still.
         self.flow_seconds = if reduce {
             -1.
         } else {

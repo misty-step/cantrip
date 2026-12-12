@@ -33,13 +33,22 @@ const PAD: f32 = (SIZE.1 - PLATE_H) / 2.0;
 /// How long a failure notice stays beside the HUD.
 const FAILURE_VISIBLE: Duration = Duration::from_secs(6);
 
+enum Notice {
+    Warning(String),
+    Info(String),
+    Progress {
+        stage: &'static str,
+        first: usize,
+        last: usize,
+        total: usize,
+    },
+}
+
 #[derive(Default)]
 pub(crate) struct Plate {
     stable: String,
     tentative: String,
-    /// Why the last dictation failed, shown instead of the live words while
-    /// it lasts.
-    failure: Option<String>,
+    notice: Option<Notice>,
     /// Whether live words are being published (a recording is showing text).
     live: bool,
     /// Whether the overlay is on screen. Every change happens in an overlay
@@ -60,12 +69,12 @@ impl Plate {
         self.live = false;
     }
 
-    fn show_failure(&mut self, message: String) {
-        self.failure = Some(message);
+    fn show_notice(&mut self, message: Notice) {
+        self.notice = Some(message);
     }
 
-    fn take_failure(&mut self) -> bool {
-        self.failure.take().is_some()
+    fn take_notice(&mut self) -> bool {
+        self.notice.take().is_some()
     }
 
     fn mark_shown(&mut self, shown: bool) {
@@ -74,41 +83,33 @@ impl Plate {
 
     /// Nothing live or failed remains to justify the plate.
     fn should_hide(&self) -> bool {
-        !self.live && self.failure.is_none()
+        !self.live && self.notice.is_none()
     }
 }
 
-/// A failure notice's message and deadline, kept apart from the drawn plate
-/// so a timer thread can dismiss it without the live text's state.
+/// Keep the timer independent of the words on the overlay.
 #[derive(Default)]
-struct FailureNotice {
-    message: Option<String>,
+struct NoticeTimer {
     expires_at: Option<Instant>,
 }
 
-impl FailureNotice {
-    /// Replaces any notice with `message` until `visible` from `now`;
-    /// returns the new deadline.
-    fn show(&mut self, message: String, now: Instant, visible: Duration) -> Instant {
-        self.message = Some(message);
+impl NoticeTimer {
+    fn show(&mut self, now: Instant, visible: Duration) -> Instant {
         let deadline = now + visible;
         self.expires_at = Some(deadline);
         deadline
     }
 
-    /// A new capture dismisses the notice at once; whether one was showing.
     fn capture_started(&mut self) -> bool {
-        self.expires_at = None;
-        self.message.take().is_some()
+        self.expires_at.take().is_some()
     }
 
-    /// Dismisses a notice whose own deadline is due; whether it was showing.
     fn expire(&mut self, deadline: Instant, now: Instant) -> bool {
         if self.expires_at != Some(deadline) || now < deadline {
             return false;
         }
         self.expires_at = None;
-        self.message.take().is_some()
+        true
     }
 }
 
@@ -172,16 +173,13 @@ static WORDS: AtomicBool = AtomicBool::new(false);
 static PLACE: OnceLock<Place> = OnceLock::new();
 
 /// The current failure notice, which a timer thread dismisses.
-static NOTICE: Mutex<FailureNotice> = Mutex::new(FailureNotice {
-    message: None,
-    expires_at: None,
-});
+static NOTICE: Mutex<NoticeTimer> = Mutex::new(NoticeTimer { expires_at: None });
 
 /// The timer thread's queue: each newer notice's deadline supersedes the
 /// one before it.
 static TIMER: OnceLock<Sender<Instant>> = OnceLock::new();
 
-fn notice() -> std::sync::MutexGuard<'static, FailureNotice> {
+fn notice() -> std::sync::MutexGuard<'static, NoticeTimer> {
     NOTICE.lock().unwrap_or_else(|error| error.into_inner())
 }
 
@@ -234,7 +232,7 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>, place: Place) {
             // this is a no-op, and skipping it keeps a dictation that never
             // showed text off the update queue.
             let words = WORDS.swap(false, Ordering::AcqRel);
-            let notice_up = notice().message.is_some();
+            let notice_up = notice().expires_at.is_some();
             if !words && !notice_up {
                 return;
             }
@@ -257,7 +255,7 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>, place: Place) {
         overlay.update(move |plate, tx| {
             plate.set_words(stable, tentative);
             tx.instant();
-            if plate.failure.is_none() && !plate.shown {
+            if plate.notice.is_none() && !plate.shown {
                 // Placed and shown after the new words, so it appears
                 // where it belongs with them already drawn.
                 place().apply(&handle);
@@ -273,25 +271,41 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>, place: Place) {
 /// capture starts.
 pub(crate) fn show_failure(message: &str) {
     let message = crate::desktop::activity::failure_explanation(message);
-    show_for(&message, FAILURE_VISIBLE);
+    show_warning(message.to_owned(), FAILURE_VISIBLE);
 }
 
 /// Shows `message` on the same plate for `visible`, so a first cancel press
 /// says the next one discards the dictation.
 pub(crate) fn show_notice(message: String, visible: Duration) {
-    show_for(&message, visible);
+    show_for(Notice::Info(message), visible);
 }
 
-fn show_for(message: &str, visible: Duration) {
+pub(crate) fn show_warning(message: String, visible: Duration) {
+    show_for(Notice::Warning(message), visible);
+}
+
+#[cfg(not(test))]
+pub(crate) fn show_progress(stage: &'static str, first: usize, last: usize, total: usize) {
+    show_for(
+        Notice::Progress {
+            stage,
+            first,
+            last,
+            total,
+        },
+        Duration::from_secs(3),
+    );
+}
+
+fn show_for(message: Notice, visible: Duration) {
     let (Some(overlay), Some(place)) = (LIVE.get(), PLACE.get().copied()) else {
         return;
     };
-    let message = message.to_owned();
-    let deadline = notice().show(message.clone(), Instant::now(), visible);
+    let deadline = notice().show(Instant::now(), visible);
     schedule(deadline);
     let handle = overlay.clone();
     overlay.update(move |plate, tx| {
-        plate.show_failure(message);
+        plate.show_notice(message);
         tx.instant();
         if !plate.shown {
             place().apply(&handle);
@@ -323,10 +337,10 @@ fn dismiss_notice() {
     let handle = overlay.clone();
     overlay.update(move |plate, tx| {
         // A failure that arrived after this dismissal keeps its notice.
-        if notice().message.is_some() {
+        if notice().expires_at.is_some() {
             return;
         }
-        if plate.take_failure() {
+        if plate.take_notice() {
             tx.instant();
         }
         if plate.should_hide() && plate.shown {
@@ -380,10 +394,10 @@ fn hide_expired(deadline: Instant) {
     let handle = overlay.clone();
     overlay.update(move |plate, tx| {
         // A failure that arrived after this deadline keeps its notice.
-        if notice().message.is_some() {
+        if notice().expires_at.is_some() {
             return;
         }
-        if plate.take_failure() {
+        if plate.take_notice() {
             tx.instant();
         }
         if plate.should_hide() && plate.shown {
@@ -436,6 +450,82 @@ fn plate(p: &Paint, line: El) -> El {
         .child(line)
 }
 
+fn notice_line(notice: &Notice, dark: bool, hair: f32) -> El {
+    let c = &super::cantrip_theme::paper(dark).c;
+    let font = rune::TextStyle::new(13., 550.).lh(18.);
+    let line = row()
+        .key("plate")
+        .h(PLATE_H)
+        .max_w(SIZE.0 - 8.)
+        .center_y()
+        .gap(8.)
+        .px(12.)
+        .radius(8.)
+        .fill(c.bg_base)
+        .border(hair, c.border_muted);
+    match notice {
+        Notice::Progress {
+            stage,
+            first,
+            last,
+            total,
+        } => {
+            let count = if first == last {
+                format!("{last} / {total}")
+            } else {
+                format!("{first}–{last} / {total}")
+            };
+            // Sample the actual batch range. Completed parts stay inked,
+            // the active batch is taller, untouched parts stay faint.
+            let steps = (*total).min(12);
+            let meter = row().center_y().gap(2.).children((0..steps).map(|i| {
+                let done = (i + 1) * total <= (first - 1) * steps;
+                let active = !done && i * total < last * steps;
+                rune::el()
+                    .w(3.)
+                    .h(if active { 12. } else { 6. })
+                    .radius(1.)
+                    .fill(if active {
+                        c.bg_accent
+                    } else if done {
+                        c.text_base
+                    } else {
+                        c.border_base
+                    })
+            }));
+            line.child(
+                text(crate::desktop::i18n::tr(stage))
+                    .key("progress")
+                    .font(font)
+                    .color(c.text_base),
+            )
+            .child(meter)
+            .child(text(count).key("count").font(font).color(c.text_muted))
+        }
+        Notice::Warning(message) | Notice::Info(message) => {
+            let (key, mark) = if matches!(notice, Notice::Warning(_)) {
+                (
+                    "failure",
+                    rune::icon(&rune_theme_opencode::icons::WARNING_BOLD, 16.).color(c.icon_accent),
+                )
+            } else {
+                (
+                    "info",
+                    rune::icon(&super::icons::SPARKLES_OUTLINE, 16.).color(c.icon_muted),
+                )
+            };
+            line.child(mark).child(
+                text(message.clone())
+                    .key(key)
+                    .truncate()
+                    .shrink()
+                    .font(font)
+                    .color(c.text_base),
+            )
+        }
+    }
+}
+
 fn view(plate_state: &Plate, cx: &mut Cx<Plate>) -> El {
     let p = Paint::new(cx.system_dark(), cx.env().scale);
     let root = row()
@@ -445,13 +535,8 @@ fn view(plate_state: &Plate, cx: &mut Cx<Plate>) -> El {
         .center()
         .px(4.0)
         .hover_motion_within(Anim::INSTANT, Anim::INSTANT);
-    if let Some(failure) = &plate_state.failure {
-        let line = text(failure.clone())
-            .key("failure")
-            .truncate()
-            .font(p.k.ty.ui)
-            .color(p.danger());
-        return root.child(plate(&p, line));
+    if let Some(notice) = &plate_state.notice {
+        return root.child(notice_line(notice, cx.system_dark(), p.hair));
     }
     if plate_state.stable.trim().is_empty() && plate_state.tentative.trim().is_empty() {
         return root;
@@ -506,28 +591,21 @@ mod tests {
     #[test]
     fn a_failure_notice_lasts_six_seconds() {
         let start = Instant::now();
-        let mut notice = FailureNotice::default();
-        let deadline = notice.show(
-            "No microphone is available. Connect a microphone.".into(),
-            start,
-            FAILURE_VISIBLE,
-        );
-        assert_eq!(
-            notice.message.as_deref(),
-            Some("No microphone is available. Connect a microphone.")
-        );
+        let mut notice = NoticeTimer::default();
+        let deadline = notice.show(start, FAILURE_VISIBLE);
+        assert_eq!(notice.expires_at, Some(deadline));
         assert!(!notice.expire(deadline, start + FAILURE_VISIBLE - Duration::from_millis(1)));
         assert!(notice.expire(deadline, start + FAILURE_VISIBLE));
-        assert_eq!(notice.message, None);
+        assert_eq!(notice.expires_at, None);
     }
 
     #[test]
     fn a_new_capture_dismisses_a_failure_notice_at_once() {
         let start = Instant::now();
-        let mut notice = FailureNotice::default();
-        let deadline = notice.show("Could not open microphone".into(), start, FAILURE_VISIBLE);
+        let mut notice = NoticeTimer::default();
+        let deadline = notice.show(start, FAILURE_VISIBLE);
         assert!(notice.capture_started());
-        assert_eq!(notice.message, None);
+        assert_eq!(notice.expires_at, None);
         assert!(!notice.capture_started());
         assert!(
             !notice.expire(deadline, start + FAILURE_VISIBLE),
@@ -538,17 +616,13 @@ mod tests {
     #[test]
     fn only_a_notices_own_deadline_dismisses_it() {
         let start = Instant::now();
-        let mut notice = FailureNotice::default();
-        let older = notice.show("first".into(), start, FAILURE_VISIBLE);
-        let newer = notice.show(
-            "second".into(),
-            start + Duration::from_secs(1),
-            FAILURE_VISIBLE,
-        );
+        let mut notice = NoticeTimer::default();
+        let older = notice.show(start, FAILURE_VISIBLE);
+        let newer = notice.show(start + Duration::from_secs(1), FAILURE_VISIBLE);
         assert!(!notice.expire(older, start + FAILURE_VISIBLE));
-        assert_eq!(notice.message.as_deref(), Some("second"));
+        assert_eq!(notice.expires_at, Some(newer));
         assert!(notice.expire(newer, start + Duration::from_secs(1) + FAILURE_VISIBLE));
-        assert_eq!(notice.message, None);
+        assert_eq!(notice.expires_at, None);
     }
 
     fn runtime(stable: &str, tentative: &str, dark: bool) -> Runtime<Plate> {
@@ -671,14 +745,14 @@ mod tests {
         // plate, but the failure queued behind it brings the plate back.
         plate.words_ended();
         assert!(plate.should_hide());
-        plate.show_failure("No microphone is available.".into());
+        plate.show_notice(Notice::Warning("No microphone is available.".into()));
         assert!(!plate.should_hide());
         assert_eq!(plate.stable, "old words", "the old words stay for the fade");
 
         // Once the notice is up, a later words end cannot hide it.
         plate.words_ended();
         assert!(!plate.should_hide());
-        assert!(plate.take_failure());
+        assert!(plate.take_notice());
         assert!(plate.should_hide());
         plate.mark_shown(false);
     }
@@ -689,7 +763,9 @@ mod tests {
             Plate {
                 stable: SHORT.into(),
                 tentative: " and then".into(),
-                failure: Some("No microphone is available. Connect a microphone.".into()),
+                notice: Some(Notice::Warning(
+                    "No microphone is available. Connect a microphone.".into(),
+                )),
                 ..Plate::default()
             },
             false,
@@ -716,6 +792,46 @@ mod tests {
         assert!(!blank("so", ""));
     }
 
+    fn example(name: &str, stable: &str, tentative: &str, dark: bool) -> Runtime<Plate> {
+        let notice = match name {
+            "progress" => Notice::Progress {
+                stage: "Transcribing",
+                first: 4,
+                last: 6,
+                total: 12,
+            },
+            "last" => Notice::Progress {
+                stage: "Processing",
+                first: 19,
+                last: 19,
+                total: 19,
+            },
+            "failure" => {
+                Notice::Warning("No microphone is available. Connect a microphone.".into())
+            }
+            "info" => Notice::Info(
+                "Audio file copied. Paste it into an app that accepts WAV files.".into(),
+            ),
+            _ => return runtime(stable, tentative, dark),
+        };
+        runtime_plate(
+            Plate {
+                notice: Some(notice),
+                ..Plate::default()
+            },
+            dark,
+        )
+    }
+
+    #[test]
+    fn progress_is_never_a_failure() {
+        for name in ["progress", "last", "info"] {
+            let rt = example(name, "", "", false);
+            assert!(rect(&rt, "failure").is_none());
+            assert!(rect(&rt, if name == "info" { "info" } else { "count" }).is_some());
+        }
+    }
+
     /// Renders the plate to `HEX_LIVE_TEXT_SNAPS/live-text-*.png` in both
     /// appearances, to look at.
     #[test]
@@ -724,13 +840,17 @@ mod tests {
         let folder = std::path::PathBuf::from(std::env::var("HEX_LIVE_TEXT_SNAPS").unwrap());
         let gpu = rune::render::Gpu::try_new(rune::render::Gpu::instance(), None).unwrap();
         for (name, stable, tentative) in [
+            ("progress", "", ""),
+            ("last", "", ""),
+            ("failure", "", ""),
+            ("info", "", ""),
             ("short", SHORT, ""),
             ("long", LONG, ""),
             ("tentative", SHORT, " is to finish"),
             ("rtl", HEBREW, " והיום"),
         ] {
             for dark in [false, true] {
-                let mut rt = runtime(stable, tentative, dark);
+                let mut rt = example(name, stable, tentative, dark);
                 let (w, h) = ((SIZE.0 * 2.0) as u32, (SIZE.1 * 2.0) as u32);
                 let mut renderer = crate::rune_ui::offscreen::renderer(&gpu.device);
                 let target = crate::rune_ui::offscreen::target(&gpu.device, w, h);
