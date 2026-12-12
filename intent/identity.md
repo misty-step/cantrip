@@ -8,6 +8,8 @@ A person can upgrade in place with the listener stopped safely, restart, find th
 
 The public comparison credits Hex and helps a speaker choose between the two projects. Explain practical differences in defaults, recovery, model choice and interface, including privacy and storage costs. Distinguish current source from published downloads.
 
+The website and installed app share one mark. It must remain recognizable without a color cue at menu bar size and distinguish meeting recording from idle.
+
 ## Verification
 
 Install on a clean machine and upgrade over an existing Cantrip installation containing a saved take. Exercise login launch, Quit, relaunch, permission renewal and command discovery. Confirm the other app's process, shortcut, preferences, credentials and data remain untouched. Inspect all user-visible names and update targets.

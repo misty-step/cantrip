@@ -58,6 +58,14 @@ sign() {
   fi
 }
 
+# The menu templates are compiled into the executable. Refresh before Cargo.
+for icon in cantrip-app.icns cantrip-menubar-{idle,recording}@2x.png; do
+  if [[ ! -f "$root/assets/icons/$icon" || "$root/site/cantrip/mark.svg" -nt "$root/assets/icons/$icon" ]]; then
+    swift "$root/scripts/generate-cantrip-icons.swift" >&2
+    break
+  fi
+done
+
 SCRAWL_HELPER_PLIST="$root/packaging/macos/scrawl-helper-Info.plist" \
   nice -n 15 cargo build --locked --release --bin cantrip \
     --config "env.CANTRIP_BUILD='1'" \
@@ -98,9 +106,6 @@ plutil -replace NSCalendarsUsageDescription -string "Cantrip reads your calendar
 plutil -replace NSCalendarsFullAccessUsageDescription -string "Cantrip reads your calendar on this Mac to remind you before meetings and title their recordings." "$bundle/Contents/Info.plist"
 plutil -replace NSCameraUsageDescription -string "Cantrip mirrors and records a cabled iPhone's screen for a capture." "$bundle/Contents/Info.plist"
 
-if [ ! -f "$root/assets/icons/cantrip-app.icns" ]; then
-  python3 "$root/scripts/generate-cantrip-icons.py" >&2
-fi
 cp "$root/assets/icons/cantrip-app.icns" "$bundle/Contents/Resources/AppIcon.icns"
 
 sign "$bundle/Contents/Library/HexMicrophone.driver"

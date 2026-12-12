@@ -2,6 +2,12 @@
 
 An instrument beside a terminal. The window should feel quiet at rest and unmistakably alive when the microphone is open. The characteristic image is a stepped mountain horizon under a vermilion sun. Render its light with a repeatable ordered halftone, like a two-ink print. Keep the text side clear. Preserve sharp dots at native and high pixel density. Use the motif sparingly in the overview and empty states. Reading a long transcript must be as comfortable as reading plain text.
 
+## Mark
+
+Use the same stepped ivory C and four-point vermilion spark on the website, favicon and Mac app tile. At 18 points the menu bar keeps the silhouette in a transparent system template. A solid dot replaces the spark during meeting recording. The website SVG is the master drawing.
+
+Regenerate the app tile and menu templates from [the master mark](site/cantrip/mark.svg) with `swift scripts/generate-cantrip-icons.swift` on macOS.
+
 ## Composition
 
 Use the Paper Radio layout in [dark](tests/golden/rune-cantrip-settings-dark.png) and [light](tests/golden/rune-cantrip-settings-light.png) appearances. A bold Cantrip wordmark shares the masthead with General, History and Meetings. Underline the selected label in vermilion. Leave 12 points of horizontal breathing room inside the hover surface on both sides of each destination and More settings. Keep the same bounds for hover, press and keyboard focus. Align the horizontal rules, artwork and controls with the same outer margins. At 860 × 560 the shortcut, both model selectors and the backup status still fit in a working setup. Allow vertical scrolling for extra controls and alerts.
