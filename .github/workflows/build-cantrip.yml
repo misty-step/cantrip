@@ -61,7 +61,7 @@ jobs:
       - run: cargo test --locked --bin hex cantrip::
       - name: Build release binary
         run: cargo build --locked --release --bin hex --config "env.CANTRIP_BUILD='1'"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449a92b088673f517bd99 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: cantrip-linux-x86_64
           path: target/release/hex
@@ -94,7 +94,7 @@ jobs:
             cargo build --locked --release \
               --config "env.CANTRIP_BUILD='1'" \
               --config "env.HEX_COMMIT='$commit_sha'"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449a92b088673f517bd99 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: cantrip-macos-arm64
           path: |
