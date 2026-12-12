@@ -21,10 +21,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: cantrip-build-${{ github.ref }}-${{ github.run_id }}
-  cancel-in-progress: true
-
 jobs:
   linux-x64:
     name: Linux (x86_64)

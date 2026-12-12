@@ -6,8 +6,7 @@ default-run = "cantrip"
 license = "MIT"
 repository = "https://github.com/misty-step/cantrip"
 
-# The inherited package name and legacy target remain available to upstream
-# tooling and the pinned CI jobs. Installers ship only the Cantrip binary.
+# Keep the legacy target for upstream tooling. Cantrip builds use `cantrip`.
 [[bin]]
 name = "cantrip"
 path = "src/cantrip_main.rs"

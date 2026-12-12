@@ -191,10 +191,7 @@ fn write_tape(dir: &Path, rx: Receiver<Message>) -> io::Result<()> {
         .parent()
         .ok_or_else(|| io::Error::other("Missing archive root"))?;
     app_paths::create_private_dir(parent)?;
-    let mut builder = fs::DirBuilder::new();
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(dir)?;
+    app_paths::create_new_private_dir(dir)?;
     durable::sync_directory(parent)?;
     let mut options = OpenOptions::new();
     options.create_new(true).write(true);
