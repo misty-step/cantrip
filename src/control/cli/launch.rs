@@ -14,22 +14,23 @@ fn observed_start(
     use crate::local_api::Discovered;
     match found {
         Ok(Discovered::Absent) => None,
-        Ok(Discovered::Live(_)) if launched => Some(ControlReply::done("Started Hex")),
-        Ok(Discovered::Live(_)) => Some(ControlReply::unchanged("Hex is already running")),
+        Ok(Discovered::Live(_)) if launched => Some(ControlReply::done("Started Cantrip")),
+        Ok(Discovered::Live(_)) => Some(ControlReply::unchanged("Cantrip is already running")),
         Err(error) => Some(ControlReply::error("failed", error.to_string())),
     }
 }
 
-/// How long `hex start` keeps watching for a Hex to answer after a launch
+/// How long `cantrip start` keeps watching for a Cantrip to answer after a launch
 /// that can't become one has exited.
 #[cfg(not(target_os = "macos"))]
 const START_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// What `hex start` says when Hex runs but hasn't answered yet.
+/// What `cantrip start` says when Cantrip runs but hasn't answered yet.
 #[cfg(not(target_os = "macos"))]
-const STILL_STARTING: &str = "Started Hex; it isn't answering yet (it may be loading its model)";
+const STILL_STARTING: &str =
+    "Started Cantrip; it isn't answering yet (it may be loading its model)";
 
-/// `hex start` on macOS: `open`s the Hex.app this `hex` belongs to, then
+/// `cantrip start` on macOS: `open`s the Cantrip.app this `cantrip` belongs to, then
 /// waits until it answers.
 #[cfg(target_os = "macos")]
 pub(super) fn start(output: Output) -> u8 {
@@ -50,7 +51,7 @@ pub(super) fn start(output: Output) -> u8 {
         Ok(status) if status.success() => {}
         Ok(_) | Err(_) => {
             return print(
-                ControlReply::error("failed", "couldn't open Hex.app; is it installed?"),
+                ControlReply::error("failed", "couldn't open Cantrip.app; is it installed?"),
                 output,
             );
         }
@@ -63,20 +64,20 @@ pub(super) fn start(output: Output) -> u8 {
         std::thread::sleep(Duration::from_millis(200));
     }
     print(
-        ControlReply::done("Opened Hex; it isn't answering yet (setup may be waiting)"),
+        ControlReply::done("Opened Cantrip; it isn't answering yet (setup may be waiting)"),
         output,
     )
 }
 
-/// `hex start` on Linux and Windows: a detached `hex app --hidden`, which
-/// forwards to the running Hex, starts its systemd unit, or becomes Hex,
+/// `cantrip start` on Linux and Windows: a detached `cantrip app --hidden`, which
+/// forwards to the running Cantrip, starts its systemd unit, or becomes Cantrip,
 /// then waits until it answers.
 #[cfg(not(target_os = "macos"))]
 pub(super) fn start(output: Output) -> u8 {
     print(start_reply(), output)
 }
 
-/// After a restart's quit on Linux and Windows: waits for the old Hex to
+/// After a restart's quit on Linux and Windows: waits for the old Cantrip to
 /// go, then starts the new one. A Linux unit restarts by itself.
 #[cfg(not(target_os = "macos"))]
 pub(super) fn reopen_after_restart(old: Option<crate::local_api::ExitWatch>) -> ControlReply {
@@ -84,7 +85,7 @@ pub(super) fn reopen_after_restart(old: Option<crate::local_api::ExitWatch>) -> 
 
     #[cfg(target_os = "linux")]
     if crate::linux::service::supervised() {
-        return ControlReply::done("Restarting Hex");
+        return ControlReply::done("Restarting Cantrip");
     }
     // The watch was taken while the old Hex still ran, before it got the
     // quit, so it can only be about that process. The local API was the wrong
@@ -105,7 +106,7 @@ pub(super) fn reopen_after_restart(old: Option<crate::local_api::ExitWatch>) -> 
     if !gone {
         return ControlReply::error(
             "failed",
-            "Hex is still finishing its work; run `hex start` once it quits",
+            "Cantrip is still finishing its work; run `cantrip start` once it quits",
         );
     }
     start_reply()
@@ -124,7 +125,9 @@ fn start_reply() -> ControlReply {
     }
     let executable = match std::env::current_exe() {
         Ok(executable) => executable,
-        Err(error) => return ControlReply::error("failed", format!("couldn't find hex: {error}")),
+        Err(error) => {
+            return ControlReply::error("failed", format!("couldn't find cantrip: {error}"));
+        }
     };
     let mut command = std::process::Command::new(executable);
     command
@@ -151,7 +154,7 @@ fn start_reply() -> ControlReply {
     let mut child = match spawned {
         Ok(child) => child,
         Err(error) => {
-            return ControlReply::error("failed", format!("couldn't start Hex: {error}"));
+            return ControlReply::error("failed", format!("couldn't start Cantrip: {error}"));
         }
     };
     let started = Instant::now();
@@ -192,13 +195,13 @@ fn start_reply() -> ControlReply {
         // instance; a failed one never became Hex at all.
         Some(status) if status.success() => ControlReply::error(
             "failed",
-            "Hex started and exited right away; another Hex is probably still shutting \
-             down, so run `hex start` again",
+            "Cantrip started and exited right away; another Cantrip is probably still shutting \
+             down, so run `cantrip start` again",
         ),
         Some(status) => ControlReply::error(
             "failed",
             format!(
-                "Hex exited right away ({status}); see process.log, then run `hex start` again"
+                "Cantrip exited right away ({status}); see process.log, then run `cantrip start` again"
             ),
         ),
         None => ControlReply::done(STILL_STARTING),
@@ -206,12 +209,12 @@ fn start_reply() -> ControlReply {
 }
 
 /// Windows hands a child every inheritable handle its parent holds, not only
-/// the standard ones it was given. This `hex`'s standard handles are
+/// the standard ones it was given. This `cantrip`'s standard handles are
 /// inheritable when a shell started `hex.exe` with a pipe, or are the
 /// inheritable copies `hex.com` gives it (`hex.com` keeps its own originals
-/// from crossing over). Left so, the resident Hex would hold the caller's
+/// from crossing over). Left so, the resident Cantrip would hold the caller's
 /// pipe open for as long as it runs, and a shell, `| head`, or `timeout`
-/// reading it would wait for Hex to quit. Hex gets NUL for all three, so
+/// reading it would wait for Cantrip to quit. Cantrip gets NUL for all three, so
 /// none of them is needed past this process.
 #[cfg(target_os = "windows")]
 fn keep_standard_handles_from_hex() {
@@ -233,9 +236,9 @@ fn keep_standard_handles_from_hex() {
     }
 }
 
-/// Spawns Hex outside the caller's job, so a terminal or `timeout` that ends
-/// its job when it closes doesn't take the resident Hex with it. A job that
-/// forbids breaking away refuses the spawn; Hex then starts inside it.
+/// Spawns Cantrip outside the caller's job, so a terminal or `timeout` that ends
+/// its job when it closes doesn't take the resident Cantrip with it. A job that
+/// forbids breaking away refuses the spawn; Cantrip then starts inside it.
 #[cfg(target_os = "windows")]
 fn spawn_outside_job(command: &mut std::process::Command) -> std::io::Result<std::process::Child> {
     use std::os::windows::process::CommandExt;
@@ -255,7 +258,7 @@ fn spawn_outside_job(command: &mut std::process::Command) -> std::io::Result<std
     }
 }
 
-/// Whether a `hex app` that exited successfully can still become the Hex the
+/// Whether a `cantrip app` that exited successfully can still become the Cantrip the
 /// caller waited for: on Linux it forwards to the systemd unit (a 2.3.1
 /// install replaces that process instead, so it never returns), and on
 /// Windows a 2.3.1 install starts the managed copy in the background and
@@ -265,8 +268,8 @@ fn forwards_to_hex(status: std::process::ExitStatus, legacy_handoff: bool) -> bo
     status.success() && (cfg!(target_os = "linux") || legacy_handoff)
 }
 
-/// `open` arguments for `hex start`: the caller's `HEX_*` environment, then
-/// the Hex.app this `hex` belongs to, or the installed app by bundle id.
+/// `open` arguments for `cantrip start`: the caller's `HEX_*` environment, then
+/// the Cantrip.app this `cantrip` belongs to, or the installed app by bundle id.
 #[cfg(target_os = "macos")]
 fn open_arguments(
     bundle: Option<&std::path::Path>,
@@ -278,20 +281,13 @@ fn open_arguments(
         Some(bundle) => arguments.push(bundle.into()),
         None => arguments.extend([
             "-b".into(),
-            if crate::app_paths::is_cantrip_build() {
-                "io.mistystep.cantrip"
-            } else if test_build {
-                "anomaly.hex.test"
-            } else {
-                "anomaly.hex"
-            }
-            .into(),
+            crate::desktop::onboarding::default_mac_bundle_id(test_build.then_some("1")).into(),
         ]),
     }
     arguments
 }
 
-/// The Hex.app this `hex` belongs to, when it runs from (or links into) one.
+/// The Cantrip.app this `cantrip` belongs to, when it runs from (or links into) one.
 #[cfg(target_os = "macos")]
 fn installed_bundle() -> Option<std::path::PathBuf> {
     let executable = std::fs::canonicalize(std::env::current_exe().ok()?).ok()?;
@@ -311,6 +307,8 @@ mod tests {
         let vars = || {
             [
                 ("HOME", "/Users/alex"),
+                ("CANTRIP_CONFIG", "/tmp/test.toml"),
+                ("CANTRIP_SECRET", "must not pass through open"),
                 ("HEX_RETAIN_DICTATION_AUDIO", "1"),
                 ("HEX_ENABLE_LLM", "1"),
             ]
@@ -324,18 +322,20 @@ mod tests {
         };
         let env = [
             "--env",
+            "CANTRIP_CONFIG=/tmp/test.toml",
+            "--env",
             "HEX_ENABLE_LLM=1",
             "--env",
             "HEX_RETAIN_DICTATION_AUDIO=1",
         ];
-        let bundle = std::path::Path::new("/Applications/Hex.app");
+        let bundle = std::path::Path::new("/Applications/Cantrip.app");
         assert_eq!(
             strings(open_arguments(Some(bundle), false, vars())),
-            [&env[..], &["/Applications/Hex.app"]].concat()
+            [&env[..], &["/Applications/Cantrip.app"]].concat()
         );
         assert_eq!(
             strings(open_arguments(None, false, vars())),
-            [&env[..], &["-b", "anomaly.hex"]].concat()
+            [&env[..], &["-b", "io.mistystep.cantrip"]].concat()
         );
         assert_eq!(
             strings(open_arguments(None, true, [])),
@@ -353,8 +353,8 @@ mod discovery_tests {
     fn start_only_launches_for_absent_discovery() {
         assert!(observed_start(Ok(Discovered::Absent), false).is_none());
         for reason in [
-            "the running Hex speaks another local API version; update Hex or quit it",
-            "the running Hex's local API token is malformed; restart Hex",
+            "the running Cantrip speaks another local API version; update Cantrip or quit it",
+            "the running Cantrip's local API token is malformed; restart Cantrip",
             "couldn't read discovery file",
         ] {
             for launched in [false, true] {

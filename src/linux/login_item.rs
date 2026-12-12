@@ -1,5 +1,5 @@
 //! Launch at login on Linux: the XDG autostart entry
-//! `~/.config/autostart/anomaly.hex.desktop`, named for Hex's app id, the
+//! `~/.config/autostart/io.mistystep.cantrip.desktop`, named for Hex's app id, the
 //! same managed file the installer writes. Hex only replaces or removes an entry that carries its
 //! `X-Hex-Managed=true` mark; the file on disk is the only state.
 
@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use color_eyre::eyre::{Result, WrapErr, bail, eyre};
 
-const MANAGED_MARK: &str = "X-Hex-Managed=true";
+const MANAGED_MARK: &str = "X-Cantrip-Managed=true";
 
 fn autostart_dir() -> Result<PathBuf> {
     let config = dirs::config_dir().ok_or_else(|| eyre!("the config directory is unavailable"))?;
@@ -20,7 +20,7 @@ fn entry_path() -> Result<PathBuf> {
     Ok(autostart_dir()?.join(format!("{}.desktop", crate::linux::portal::APP_ID)))
 }
 
-/// Renames Hex's managed `hex.desktop` autostart entry, the name before
+/// Renames Hex's managed `cantrip.desktop` autostart entry, the name before
 /// #579, to the app id's, unless an entry already has the new name, then
 /// keeps Hex's managed entry current: its icon (#652), and its command when
 /// the program it starts is gone, as after a downloaded binary moved or a
@@ -50,7 +50,7 @@ fn refresh_in(directory: &Path, launcher: &Path) -> Result<()> {
         && program(&current).is_none_or(|program| superseded(&program, launcher))
         && launcher.is_file()
     {
-        tracing::info!(entry = %entry.display(), "pointed Launch at login at this Hex");
+        tracing::info!(entry = %entry.display(), "pointed Launch at login at this Cantrip");
         self::entry(launcher)
     } else {
         crate::linux::portal::with_icon(&current)
@@ -104,7 +104,7 @@ pub(crate) fn program(entry: &str) -> Option<PathBuf> {
 }
 
 fn move_legacy_entry_in(directory: &Path) -> Result<()> {
-    let legacy = directory.join("hex.desktop");
+    let legacy = directory.join("cantrip.desktop");
     match fs::symlink_metadata(&legacy) {
         Ok(metadata) if metadata.is_file() => {}
         Ok(_) => return Ok(()),
@@ -128,7 +128,7 @@ fn move_legacy_entry_in(directory: &Path) -> Result<()> {
 }
 
 /// Whether the desktop starts Hex at login: its autostart entry, or a user
-/// target that wants `hex.service`, as the Home Manager module's `autostart`
+/// target that wants `cantrip.service`, as the Home Manager module's `autostart`
 /// or `systemctl --user enable hex.service` sets up (#1164).
 pub fn is_enabled() -> Result<bool> {
     if service_enabled() {
@@ -157,9 +157,9 @@ pub fn set_enabled(enabled: bool) -> Result<()> {
             return Ok(());
         }
         bail!(
-            "Hex starts at login through its systemd user service (hex.service); \
-             turn it off where it was enabled, such as programs.hex.autostart in \
-             Home Manager or `systemctl --user disable hex.service`"
+            "Cantrip starts at login through its systemd user service (cantrip.service); \
+             turn it off where it was enabled, such as programs.cantrip.autostart in \
+             Home Manager or `systemctl --user disable cantrip.service`"
         );
     }
     let path = entry_path()?;
@@ -168,7 +168,7 @@ pub fn set_enabled(enabled: bool) -> Result<()> {
         && !ours(entry)
     {
         bail!(
-            "{} is not Hex's; edit or remove it yourself",
+            "{} is not Cantrip's; edit or remove it yourself",
             path.display()
         );
     }
@@ -216,7 +216,7 @@ pub fn announce_background() {
     }
 }
 
-/// Whether a user target in `~/.config/systemd/user` wants `hex.service`:
+/// Whether a user target in `~/.config/systemd/user` wants `cantrip.service`:
 /// the link `systemctl --user enable` and Home Manager's `WantedBy` leave.
 fn service_enabled() -> bool {
     dirs::config_dir()
@@ -232,7 +232,7 @@ fn service_enabled_in(units: &Path) -> bool {
             .file_name()
             .to_str()
             .is_some_and(|name| name.ends_with(".wants"))
-            && fs::symlink_metadata(entry.path().join("hex.service")).is_ok()
+            && fs::symlink_metadata(entry.path().join("cantrip.service")).is_ok()
     })
 }
 
@@ -269,7 +269,7 @@ fn ours(entry: &str) -> bool {
 /// The executable the entry starts: a managed install's `current/hex`,
 /// which outlives the version directory this process runs from.
 pub(crate) fn launcher() -> Result<PathBuf> {
-    let executable = std::env::current_exe().wrap_err("could not locate the Hex executable")?;
+    let executable = std::env::current_exe().wrap_err("could not locate the Cantrip executable")?;
     // Linux names a running binary that was removed or replaced "… (deleted)".
     let executable = match executable
         .to_str()
@@ -278,7 +278,9 @@ pub(crate) fn launcher() -> Result<PathBuf> {
         Some(path) if !executable.is_file() => PathBuf::from(path),
         _ => executable,
     };
-    let current = crate::app_paths::support_dir()?.join("current").join("hex");
+    let current = crate::app_paths::support_dir()?
+        .join("current")
+        .join("cantrip");
     let managed = executable
         .parent()
         .and_then(Path::parent)
@@ -379,7 +381,7 @@ fn runs_hex(shim: &Path, home: &Path) -> bool {
         .stdout
         .take()
         .is_some_and(|mut stdout| std::io::Read::read_to_string(&mut stdout, &mut output).is_ok())
-        && output.contains("Local, observable voice")
+        && output.contains("Cantrip voice dictation")
 }
 
 /// Whether an entry that starts `program` should start `launcher` instead:
@@ -404,8 +406,8 @@ fn entry(executable: &Path) -> String {
     format!(
         "[Desktop Entry]\n\
          Type=Application\n\
-         Name=Hex\n\
-         Comment=Local voice dictation\n\
+         Name=Cantrip\n\
+         Comment=Voice dictation\n\
          Exec={} start\n\
          Icon={}\n\
          Terminal=false\n\
@@ -437,42 +439,46 @@ mod tests {
 
     #[test]
     fn the_entry_starts_hex_with_a_quoted_path() {
-        let entry = entry(Path::new("/home/a b/100%/hex$"));
-        assert!(entry.contains("Exec=\"/home/a b/100%%/hex\\\\$\" start\n"));
-        assert!(entry.contains("X-Hex-Managed=true\n"));
+        let entry = entry(Path::new("/home/a b/100%/cantrip$"));
+        assert!(entry.contains("Exec=\"/home/a b/100%%/cantrip\\\\$\" start\n"));
+        assert!(entry.contains("X-Cantrip-Managed=true\n"));
         assert!(starts(&entry));
     }
 
     #[test]
     fn a_version_managers_shim_outlives_the_version() {
-        let root = std::env::temp_dir().join(format!("hex-login-shim-{}", std::process::id()));
-        let executable = root.join("mise/installs/hex/3.1.1/hex");
+        let root = std::env::temp_dir().join(format!("cantrip-login-shim-{}", std::process::id()));
+        let executable = root.join("mise/installs/cantrip/3.1.1/cantrip");
         fs::create_dir_all(executable.parent().unwrap()).unwrap();
         fs::write(&executable, "").unwrap();
         assert_eq!(shim_path(&executable, &root), None);
         fs::create_dir_all(root.join("mise/shims")).unwrap();
-        fs::write(root.join("mise/shims/hex"), "").unwrap();
+        fs::write(root.join("mise/shims/cantrip"), "").unwrap();
         assert_eq!(
             shim_path(&executable, &root),
-            Some(root.join("mise/shims/hex"))
+            Some(root.join("mise/shims/cantrip"))
         );
-        assert_eq!(shim_path(Path::new("/usr/bin/hex"), &root), None);
+        assert_eq!(shim_path(Path::new("/usr/bin/cantrip"), &root), None);
         // Outside the home directory a shim is nobody's to trust.
         assert_eq!(shim_path(&executable, Path::new("/home/nobody")), None);
         // The entry's program reads back through both levels of escaping.
-        let odd = Path::new("/tmp/my $dir/100%/a\"b\\c/hex");
+        let odd = Path::new("/tmp/my $dir/100%/a\"b\\c/cantrip");
         assert_eq!(program(&entry(odd)).as_deref(), Some(odd));
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn a_symlinked_entry_is_never_hexs() {
-        let root = std::env::temp_dir().join(format!("hex-login-link-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("cantrip-login-link-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         let target = root.join("target.desktop");
-        fs::write(&target, "[Desktop Entry]\nX-XDP-Autostart=anomaly.hex\n").unwrap();
+        fs::write(
+            &target,
+            "[Desktop Entry]\nX-XDP-Autostart=io.mistystep.cantrip\n",
+        )
+        .unwrap();
         assert!(ours(&read(&target).unwrap().unwrap()));
-        let link = root.join("anomaly.hex.desktop");
+        let link = root.join("io.mistystep.cantrip.desktop");
         std::os::unix::fs::symlink(&target, &link).unwrap();
         assert!(!ours(&read(&link).unwrap().unwrap()));
         assert_eq!(read(&root.join("missing.desktop")).unwrap(), None);
@@ -485,13 +491,13 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let directory = std::env::temp_dir().join(format!("hex-autostart-{unique}"));
+        let directory = std::env::temp_dir().join(format!("cantrip-autostart-{unique}"));
         fs::create_dir_all(&directory).unwrap();
-        let legacy = directory.join("hex.desktop");
-        let entry = directory.join("anomaly.hex.desktop");
+        let legacy = directory.join("cantrip.desktop");
+        let entry = directory.join("io.mistystep.cantrip.desktop");
         fs::write(
             &legacy,
-            "[Desktop Entry]\nExec=hex start\nX-Hex-Managed=true\n",
+            "[Desktop Entry]\nExec=cantrip start\nX-Cantrip-Managed=true\n",
         )
         .unwrap();
         move_legacy_entry_in(&directory).unwrap();
@@ -507,14 +513,14 @@ mod tests {
         fs::remove_file(&legacy).unwrap();
         fs::write(
             &entry,
-            "[Desktop Entry]\nIcon=audio-input-microphone\nX-Hex-Managed=true\n",
+            "[Desktop Entry]\nIcon=audio-input-microphone\nX-Cantrip-Managed=true\n",
         )
         .unwrap();
         refresh_in(&directory, Path::new("/bin/sh")).unwrap();
         assert!(
             fs::read_to_string(&entry)
                 .unwrap()
-                .contains("\nIcon=anomaly.hex\n")
+                .contains("\nIcon=io.mistystep.cantrip\n")
         );
         fs::remove_dir_all(directory).unwrap();
     }
@@ -522,20 +528,20 @@ mod tests {
     #[test]
     fn an_entry_whose_program_is_gone_starts_this_hex() {
         assert_eq!(
-            program(&entry(Path::new("/home/a b/100%/hex$"))),
-            Some(PathBuf::from("/home/a b/100%/hex$"))
+            program(&entry(Path::new("/home/a b/100%/cantrip$"))),
+            Some(PathBuf::from("/home/a b/100%/cantrip$"))
         );
         let unique = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let directory = std::env::temp_dir().join(format!("hex-autostart-refresh-{unique}"));
+        let directory = std::env::temp_dir().join(format!("cantrip-autostart-refresh-{unique}"));
         fs::create_dir_all(&directory).unwrap();
-        let launcher = directory.join("hex");
+        let launcher = directory.join("cantrip");
         fs::write(&launcher, "").unwrap();
-        let path = directory.join("anomaly.hex.desktop");
+        let path = directory.join("io.mistystep.cantrip.desktop");
         // A downloaded binary that has since moved.
-        fs::write(&path, entry(&directory.join("Downloads/hex"))).unwrap();
+        fs::write(&path, entry(&directory.join("Downloads/cantrip"))).unwrap();
         refresh_in(&directory, &launcher).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), entry(&launcher));
         // Turned off in the desktop's settings: left off.
@@ -552,15 +558,16 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let units = std::env::temp_dir().join(format!("hex-login-units-{unique}"));
+        let units = std::env::temp_dir().join(format!("cantrip-login-units-{unique}"));
         assert!(!service_enabled_in(&units));
         fs::create_dir_all(&units).unwrap();
-        fs::write(units.join("hex.service"), "[Unit]\n").unwrap();
+        fs::write(units.join("cantrip.service"), "[Unit]\n").unwrap();
         assert!(!service_enabled_in(&units));
         let wants = units.join("graphical-session.target.wants");
         fs::create_dir_all(&wants).unwrap();
         assert!(!service_enabled_in(&units));
-        std::os::unix::fs::symlink(units.join("hex.service"), wants.join("hex.service")).unwrap();
+        std::os::unix::fs::symlink(units.join("cantrip.service"), wants.join("cantrip.service"))
+            .unwrap();
         assert!(service_enabled_in(&units));
         fs::remove_dir_all(units).unwrap();
     }

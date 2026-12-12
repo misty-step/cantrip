@@ -146,7 +146,7 @@ pub(crate) fn prompt_accessibility_trust() -> bool {
 }
 
 /// The running `.app` bundle's `CFBundleIdentifier`, or the build's default
-/// Hex identifier (`anomaly.hex` / `anomaly.hex.test`) outside a bundle.
+/// Cantrip identifier (`io.mistystep.cantrip`) outside a bundle.
 pub(crate) fn running_bundle_id() -> String {
     let mut buf = [0u8; 256];
     let len = unsafe { hex_running_app_bundle_id(buf.as_mut_ptr(), buf.len()) };
@@ -211,6 +211,9 @@ pub(crate) fn clear_legacy_entries_async(kind: PermissionKind) {
     static ACCESSIBILITY_CLEARED: AtomicBool = AtomicBool::new(false);
     static SCREEN_AUDIO_CLEARED: AtomicBool = AtomicBool::new(false);
 
+    if crate::app_paths::is_cantrip_build() {
+        return;
+    }
     let services = legacy_tcc_services(kind);
     if services.is_empty() || !tccutil_allowed() {
         return;
@@ -246,7 +249,11 @@ pub(crate) fn reset_and_reopen_async(
     done: impl FnOnce(PermissionKind) + Send + 'static,
 ) {
     let own_services = own_tcc_services(kind);
-    let legacy_services = legacy_tcc_services(kind);
+    let legacy_services = if crate::app_paths::is_cantrip_build() {
+        &[][..]
+    } else {
+        legacy_tcc_services(kind)
+    };
     if own_services.is_empty() {
         done(kind);
         return;

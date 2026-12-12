@@ -32,15 +32,15 @@ const SHORTCUTS: &str = "org.freedesktop.portal.GlobalShortcuts";
 const REQUEST: &str = "org.freedesktop.portal.Request";
 const SESSION: &str = "org.freedesktop.portal.Session";
 /// Hex's Linux app id: the portal names host apps by their desktop entry,
-/// `anomaly.hex.desktop`, and Hex's windows report it as their Wayland
+/// `io.mistystep.cantrip.desktop`, and Hex's windows report it as their Wayland
 /// app_id and X11 WM_CLASS. GNOME's shortcuts provider before 51 rejects ids
 /// that are not reverse-DNS (#579), so this matches the macOS bundle
 /// identifier.
-pub(crate) const APP_ID: &str = "anomaly.hex";
+pub(crate) const APP_ID: &str = "io.mistystep.cantrip";
 /// The app id and entry name before #579.
-const LEGACY_APP_ID: &str = "hex";
-const LEGACY_ENTRY: &str = "hex.desktop";
-const MANAGED_MARK: &str = "X-Hex-Managed=true";
+const LEGACY_APP_ID: &str = "cantrip";
+const LEGACY_ENTRY: &str = "cantrip.desktop";
+const MANAGED_MARK: &str = "X-Cantrip-Managed=true";
 const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 /// A request can wait for the user to approve a desktop dialog.
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -179,7 +179,7 @@ pub(crate) struct PortalBus {
     /// The portal interface this bus serves and its version.
     interface: &'static str,
     pub(crate) version: u32,
-    /// The portal knows Hex as `anomaly.hex` (xdg-desktop-portal 1.20 and
+    /// The portal knows Hex as `io.mistystep.cantrip` (xdg-desktop-portal 1.20 and
     /// newer register host apps); older ones may not know Hex's app id.
     pub(crate) registered: bool,
 }
@@ -216,7 +216,7 @@ impl PortalBus {
     pub(crate) fn open(interface: &'static str, stop: &AtomicBool) -> Result<Option<Self>> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
-            .thread_name("hex-portal")
+            .thread_name("cantrip-portal")
             .enable_all()
             .build()
             .wrap_err("could not start the portal runtime")?;
@@ -288,17 +288,17 @@ impl PortalBus {
             &(APP_ID, HashMap::<&str, Variant<'_>>::new()),
         ) {
             if !unknown(&error) {
-                // The portal finds the app id through anomaly.hex.desktop and the caller's
+                // The portal finds the app id through io.mistystep.cantrip.desktop and the caller's
                 // /proc entry, which setgid wrappers such as newgrp make unreadable.
                 let fix = match written {
                     Some(entry) => format!(
-                        "Hex wrote {}; restart xdg-desktop-portal (systemctl --user restart xdg-desktop-portal) so it reads it",
+                        "Cantrip wrote {}; restart xdg-desktop-portal (systemctl --user restart xdg-desktop-portal) so it reads it",
                         entry.display()
                     ),
-                    None => "run Hex without setuid or setgid wrappers such as newgrp".into(),
+                    None => "run Cantrip without setuid or setgid wrappers such as newgrp".into(),
                 };
                 return Err(eyre!(
-                    "the desktop portal could not identify Hex ({error}); {fix}"
+                    "the desktop portal could not identify Cantrip ({error}); {fix}"
                 ));
             }
         } else {
@@ -360,7 +360,7 @@ impl PortalBus {
 
     pub(crate) fn token(&mut self) -> String {
         self.next_token += 1;
-        format!("hex{}_{}", std::process::id(), self.next_token)
+        format!("cantrip{}_{}", std::process::id(), self.next_token)
     }
 
     /// Calls a portal method that answers through a Request's Response signal.
@@ -531,7 +531,7 @@ pub(crate) fn tidy_desktop_entries() -> Result<()> {
 }
 
 /// The portal identifies a host app by a desktop entry named for its id,
-/// `anomaly.hex.desktop`, which installs ship: see [`DesktopEntries::ensure`].
+/// `io.mistystep.cantrip.desktop`, which installs ship: see [`DesktopEntries::ensure`].
 /// What Hex's launcher entry starts: the same stable path as Launch at
 /// login, so a version manager's upgrade doesn't strand it (#810).
 fn executable() -> Result<String> {
@@ -539,7 +539,7 @@ fn executable() -> Result<String> {
     executable
         .to_str()
         .map(str::to_owned)
-        .ok_or_else(|| eyre!("Hex's executable path is not UTF-8"))
+        .ok_or_else(|| eyre!("Cantrip's executable path is not UTF-8"))
 }
 
 fn ensure_desktop_entry() -> Result<Option<PathBuf>> {
@@ -612,8 +612,8 @@ impl DesktopEntries {
         self.system.iter().any(|dir| dir.join(name).exists())
     }
 
-    /// Moves Hex's own managed `hex.desktop` (the name before #579) to
-    /// `anomaly.hex.desktop`, keeping its Exec lines, unless the user put an
+    /// Moves Hex's own managed `cantrip.desktop` (the name before #579) to
+    /// `io.mistystep.cantrip.desktop`, keeping its Exec lines, unless the user put an
     /// entry of their own there; then removes a hidden fallback that would
     /// shadow a package's entry of the same id, or names Hex's icon in an
     /// entry Hex wrote with the generic one (#652). Returns the entry it wrote.
@@ -635,7 +635,7 @@ impl DesktopEntries {
             }
             std::fs::remove_file(&legacy)
                 .wrap_err_with(|| format!("could not remove {}", legacy.display()))?;
-            tracing::info!(entry = %entry.display(), "moved Hex's desktop entry to its app id");
+            tracing::info!(entry = %entry.display(), "moved Cantrip's desktop entry to its app id");
             return Ok(replace.then_some(entry));
         }
         if let Entry::File(current) = &current
@@ -645,14 +645,14 @@ impl DesktopEntries {
         {
             std::fs::remove_file(&entry)
                 .wrap_err_with(|| format!("could not remove {}", entry.display()))?;
-            tracing::info!(entry = %entry.display(), "removed Hex's fallback desktop entry");
+            tracing::info!(entry = %entry.display(), "removed Cantrip's fallback desktop entry");
         } else if let Entry::File(current) = &current
             && managed(current)
             && with_icon(current) != *current
         {
             write_entry(&self.applications, &entry, &with_icon(current))
                 .wrap_err_with(|| format!("could not write {}", entry.display()))?;
-            tracing::info!(entry = %entry.display(), "named Hex's icon in its desktop entry");
+            tracing::info!(entry = %entry.display(), "named Cantrip's icon in its desktop entry");
         }
         Ok(None)
     }
@@ -678,7 +678,7 @@ impl DesktopEntries {
         if !program.is_file() && self.shipped(&format!("{APP_ID}.desktop")) {
             std::fs::remove_file(&entry)
                 .wrap_err_with(|| format!("could not remove {}", entry.display()))?;
-            tracing::info!(entry = %entry.display(), "removed Hex's stranded desktop entry");
+            tracing::info!(entry = %entry.display(), "removed Cantrip's stranded desktop entry");
             return Ok(());
         }
         let repointed = desktop_entry(executable, no_display(&current));
@@ -687,14 +687,14 @@ impl DesktopEntries {
         }
         write_entry(&self.applications, &entry, &repointed)
             .wrap_err_with(|| format!("could not write {}", entry.display()))?;
-        tracing::info!(entry = %entry.display(), "pointed Hex's desktop entry at this Hex");
+        tracing::info!(entry = %entry.display(), "pointed Cantrip's desktop entry at this Cantrip");
         Ok(())
     }
 
     /// After [`Self::tidy`], with no entry anywhere, writes a minimal one
     /// that runs `executable`, marked managed so an install may replace it,
     /// and hidden from launchers when an older package's or the user's own
-    /// `hex.desktop` already shows Hex. Returns the entry it wrote.
+    /// `cantrip.desktop` already shows Hex. Returns the entry it wrote.
     fn ensure(&self, executable: &str) -> Result<Option<PathBuf>> {
         let moved = self.tidy()?;
         self.repoint(executable)?;
@@ -752,7 +752,7 @@ fn write_entry(applications: &Path, entry: &Path, contents: &str) -> Result<()> 
     Ok(())
 }
 
-/// `entry` with every `Icon=` naming Hex's icon (`anomaly.hex` in hicolor).
+/// `entry` with every `Icon=` naming Hex's icon (`io.mistystep.cantrip` in hicolor).
 pub(crate) fn with_icon(entry: &str) -> String {
     let mut named = String::with_capacity(entry.len());
     for line in entry.lines() {
@@ -786,7 +786,7 @@ fn moved_entry(old: &str) -> String {
 /// `NoDisplay`, not `Hidden`: the portal refuses an app whose entry is Hidden.
 fn desktop_entry(executable: &str, hidden: bool) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=Hex\nComment=Local voice dictation\nExec={}\nIcon={APP_ID}\nTerminal=false\nCategories=Utility;Accessibility;\nStartupWMClass={APP_ID}\n{}{MANAGED_MARK}\n",
+        "[Desktop Entry]\nType=Application\nName=Cantrip\nComment=Voice dictation\nExec={}\nIcon={APP_ID}\nTerminal=false\nCategories=Utility;Accessibility;\nStartupWMClass={APP_ID}\n{}{MANAGED_MARK}\n",
         exec_argument(executable),
         if hidden { "NoDisplay=true\n" } else { "" }
     )
@@ -885,7 +885,7 @@ impl Portal {
         let stop = AtomicBool::new(false);
         let session = self.bus.create_session(&stop)?;
         self.bind_session(session, &[], &stop)?;
-        tracing::info!("cleared Hex's shortcuts from GNOME Settings");
+        tracing::info!("cleared Cantrip's shortcuts from GNOME Settings");
         Ok(())
     }
 
@@ -912,7 +912,7 @@ impl Portal {
                     "allActionsForComponent",
                     &(vec![component],),
                 )
-                .wrap_err("could not list Hex's old KDE shortcuts")
+                .wrap_err("could not list Cantrip's old KDE shortcuts")
         };
         let legacy = list(LEGACY_APP_ID)?;
         let current = list(APP_ID)?;
@@ -926,9 +926,15 @@ impl Portal {
                     "unregister",
                     &(component, action),
                 )
-                .wrap_err_with(|| format!("could not remove Hex's old KDE shortcut {action}"))?;
+                .wrap_err_with(|| {
+                    format!("could not remove Cantrip's old KDE shortcut {action}")
+                })?;
             if removed {
-                tracing::info!(component, action, "removed an old Hex shortcut from KDE");
+                tracing::info!(
+                    component,
+                    action,
+                    "removed an old Cantrip shortcut from KDE"
+                );
             }
         }
         // Shortcuts a bind left unapproved, which KDE keeps with no key: gone,
@@ -949,7 +955,7 @@ impl Portal {
                     "shortcutKeys",
                     &(vec![APP_ID, action.as_str()],),
                 )
-                .wrap_err_with(|| format!("could not read Hex's KDE shortcut {action}"))?;
+                .wrap_err_with(|| format!("could not read Cantrip's KDE shortcut {action}"))?;
             if keys.iter().any(|(keys,)| keys.iter().any(|key| *key != 0)) {
                 continue;
             }
@@ -962,11 +968,11 @@ impl Portal {
                     "unregister",
                     &(APP_ID, action.as_str()),
                 )
-                .wrap_err_with(|| format!("could not remove Hex's KDE shortcut {action}"))?;
+                .wrap_err_with(|| format!("could not remove Cantrip's KDE shortcut {action}"))?;
             if removed {
                 tracing::info!(
                     action,
-                    "removed a Hex shortcut KDE kept without a key after its dialog went unanswered; KDE asks again"
+                    "removed a Cantrip shortcut KDE kept without a key after its dialog went unanswered; KDE asks again"
                 );
             }
         }
@@ -1048,7 +1054,7 @@ mod kde_unapproved {
             .map(|shortcut| format!("{}\n", shortcut.id))
             .collect::<String>();
         if let Err(error) = std::fs::write(&path, ids) {
-            tracing::warn!(%error, "could not note Hex's unapproved KDE shortcuts");
+            tracing::warn!(%error, "could not note Cantrip's unapproved KDE shortcuts");
         }
     }
 
@@ -1067,7 +1073,7 @@ mod kde_unapproved {
 }
 
 /// The KDE actions to remove before binding: every action of the pre-#579
-/// `hex` component, then every action under `anomaly.hex` that `keep` doesn't
+/// `hex` component, then every action under `io.mistystep.cantrip` that `keep` doesn't
 /// name, the [`STALE_KDE_ACTIONS`] included. Each action is kglobalaccel's
 /// `[component, action, …]` id.
 fn superseded_kde_actions<'a>(
@@ -1094,10 +1100,10 @@ fn superseded_kde_actions<'a>(
 }
 
 /// What the log says when the session has no shortcuts portal at startup.
-pub(crate) const MISSING_SHORTCUTS_PORTAL: &str = "no GlobalShortcuts portal; dictation follows the hex commands, \
-which reach the service listener (`hex start`) but not a foreground `hex dictate`. \
+pub(crate) const MISSING_SHORTCUTS_PORTAL: &str = "no GlobalShortcuts portal; dictation follows the cantrip commands, \
+which reach the service listener (`cantrip start`) but not a foreground `cantrip dictate`. \
 If this desktop has one, xdg-desktop-portal may have started before the desktop session and picked the wrong \
-backend: restart it (systemctl --user restart xdg-desktop-portal) and Hex binds its shortcuts at its next check";
+backend: restart it (systemctl --user restart xdg-desktop-portal) and Cantrip binds its shortcuts at its next check";
 
 /// Looks for the shortcuts portal again from time to time, after 15 s and
 /// then doubling up to every 2 minutes. A portal started before the
@@ -1135,7 +1141,9 @@ impl PortalProbe {
         {
             match self.running.take().map(std::thread::JoinHandle::join) {
                 Some(Ok(Ok(Some(portal)))) => {
-                    tracing::info!("the GlobalShortcuts portal appeared; binding Hex's shortcuts");
+                    tracing::info!(
+                        "the GlobalShortcuts portal appeared; binding Cantrip's shortcuts"
+                    );
                     return Ok(Some(portal));
                 }
                 Some(Ok(Err(error))) if !self.warned => {
@@ -1153,7 +1161,7 @@ impl PortalProbe {
             let stop = self.stop.clone();
             self.running = Some(
                 std::thread::Builder::new()
-                    .name("hex-portal-probe".into())
+                    .name("cantrip-portal-probe".into())
                     .spawn(move || Portal::connect(&stop))
                     .wrap_err("could not start the shortcuts portal check")?,
             );
@@ -1165,7 +1173,7 @@ impl PortalProbe {
 const GNOME_SHORTCUTS: &str = "org.gnome.settings-daemon.global-shortcuts";
 
 /// Before #579 Hex registered with the portal as `hex`. GNOME Settings keeps
-/// that set listed beside `anomaly.hex`, and nothing can bind or clear it
+/// that set listed beside `io.mistystep.cantrip`, and nothing can bind or clear it
 /// through the portal again (GNOME 49 and later refuse the id), so Hex removes
 /// it from GNOME's own settings once (#575). Only on GNOME, only that entry.
 pub(crate) fn forget_legacy_gnome_shortcuts() -> Result<()> {
@@ -1199,7 +1207,7 @@ pub(crate) fn forget_legacy_gnome_shortcuts() -> Result<()> {
         "applications",
         &string_list_text(&kept),
     ])?;
-    tracing::info!("removed Hex's pre-#579 shortcuts from GNOME Settings");
+    tracing::info!("removed Cantrip's pre-#579 shortcuts from GNOME Settings");
     Ok(())
 }
 
@@ -1218,7 +1226,7 @@ pub(crate) fn desktop_takes_alt_space() -> bool {
 /// Whether the desktop assigns portal shortcuts their keys in its own
 /// configuration and describes no trigger in the portal's answer. Hyprland's
 /// portal returns an empty description for every shortcut, bound or not
-/// (`bind = …, global, anomaly.hex:…` in its config), so an empty one there
+/// (`bind = …, global, io.mistystep.cantrip:…` in its config), so an empty one there
 /// is no refusal.
 pub(crate) fn desktop_assigns_triggers() -> bool {
     desktop_is("Hyprland")
@@ -1296,25 +1304,28 @@ mod tests {
     #[test]
     fn a_loose_binary_gets_a_quoted_exec_line() {
         assert_eq!(
-            exec_argument("/home/a/Downloads/hex"),
-            "\"/home/a/Downloads/hex\""
+            exec_argument("/home/a/Downloads/cantrip"),
+            "\"/home/a/Downloads/cantrip\""
         );
         assert_eq!(
             exec_argument("/tmp/my $dir/100%/a\"b\\c"),
             r#""/tmp/my \\$dir/100%%/a\\"b\\\\c""#
         );
-        assert!(desktop_entry("/opt/hex", false).contains("\nExec=\"/opt/hex\"\n"));
-        assert!(!desktop_entry("/opt/hex", false).contains("NoDisplay"));
-        assert!(desktop_entry("/opt/hex", true).contains("\nNoDisplay=true\n"));
-        assert!(desktop_entry("/opt/hex", false).contains("\nStartupWMClass=anomaly.hex\n"));
+        assert!(desktop_entry("/opt/cantrip", false).contains("\nExec=\"/opt/cantrip\"\n"));
+        assert!(!desktop_entry("/opt/cantrip", false).contains("NoDisplay"));
+        assert!(desktop_entry("/opt/cantrip", true).contains("\nNoDisplay=true\n"));
+        assert!(
+            desktop_entry("/opt/cantrip", false)
+                .contains("\nStartupWMClass=io.mistystep.cantrip\n")
+        );
     }
 
     #[test]
     fn a_moved_entry_keeps_its_commands_and_names_the_window_class() {
-        let old = "[Desktop Entry]\nName=Hex\nExec=\"/home/a/.local/bin/hex\"\nStartupWMClass=hex\nX-Hex-Managed=true\n\n[Desktop Action quit]\nExec=\"/home/a/.local/bin/hex\" quit\n";
+        let old = "[Desktop Entry]\nName=Cantrip\nExec=\"/home/a/.local/bin/cantrip\"\nStartupWMClass=cantrip\nX-Cantrip-Managed=true\n\n[Desktop Action quit]\nExec=\"/home/a/.local/bin/cantrip\" quit\n";
         assert_eq!(
             moved_entry(old),
-            "[Desktop Entry]\nStartupWMClass=anomaly.hex\nName=Hex\nExec=\"/home/a/.local/bin/hex\"\nX-Hex-Managed=true\n\n[Desktop Action quit]\nExec=\"/home/a/.local/bin/hex\" quit\n"
+            "[Desktop Entry]\nStartupWMClass=io.mistystep.cantrip\nName=Cantrip\nExec=\"/home/a/.local/bin/cantrip\"\nX-Cantrip-Managed=true\n\n[Desktop Action quit]\nExec=\"/home/a/.local/bin/cantrip\" quit\n"
         );
     }
 
@@ -1323,7 +1334,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root = std::env::temp_dir().join(format!("hex-desktop-{name}-{unique}"));
+        let root = std::env::temp_dir().join(format!("cantrip-desktop-{name}-{unique}"));
         let applications = root.join("home/applications");
         let system = root.join("system/applications");
         std::fs::create_dir_all(&applications).unwrap();
@@ -1332,21 +1343,20 @@ mod tests {
         (root, entries)
     }
 
-    const OLD: &str =
-        "[Desktop Entry]\nName=Hex\nExec=\"/home/a/.local/bin/hex\"\nX-Hex-Managed=true\n";
+    const OLD: &str = "[Desktop Entry]\nName=Cantrip\nExec=\"/home/a/.local/bin/cantrip\"\nX-Cantrip-Managed=true\n";
 
     #[test]
     fn entries_hex_wrote_name_its_icon() {
         let (root, entries) = entries("icon");
         std::fs::write(
             entries.entry(),
-            "[Desktop Entry]\nIcon=audio-input-microphone\nX-Hex-Managed=true\n",
+            "[Desktop Entry]\nIcon=audio-input-microphone\nX-Cantrip-Managed=true\n",
         )
         .unwrap();
         entries.tidy().unwrap();
         let named = std::fs::read_to_string(entries.entry()).unwrap();
-        assert!(named.contains("\nIcon=anomaly.hex\n"), "{named}");
-        assert!(desktop_entry("/opt/hex", false).contains("\nIcon=anomaly.hex\n"));
+        assert!(named.contains("\nIcon=io.mistystep.cantrip\n"), "{named}");
+        assert!(desktop_entry("/opt/cantrip", false).contains("\nIcon=io.mistystep.cantrip\n"));
         // Someone else's entry keeps its icon.
         std::fs::write(entries.entry(), "[Desktop Entry]\nIcon=mine\n").unwrap();
         entries.tidy().unwrap();
@@ -1361,22 +1371,25 @@ mod tests {
     #[test]
     fn an_old_managed_entry_moves_to_the_app_id() {
         let (root, entries) = entries("move");
-        std::fs::write(entries.applications.join("hex.desktop"), OLD).unwrap();
-        assert_eq!(entries.ensure("/opt/hex").unwrap(), Some(entries.entry()));
-        assert!(!entries.applications.join("hex.desktop").exists());
+        std::fs::write(entries.applications.join("cantrip.desktop"), OLD).unwrap();
+        assert_eq!(
+            entries.ensure("/opt/cantrip").unwrap(),
+            Some(entries.entry())
+        );
+        assert!(!entries.applications.join("cantrip.desktop").exists());
         let moved = std::fs::read_to_string(entries.entry()).unwrap();
-        assert!(moved.contains("Exec=\"/home/a/.local/bin/hex\"\n"));
-        assert!(moved.contains("StartupWMClass=anomaly.hex\n"));
+        assert!(moved.contains("Exec=\"/home/a/.local/bin/cantrip\"\n"));
+        assert!(moved.contains("StartupWMClass=io.mistystep.cantrip\n"));
         std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn entries_hex_did_not_write_stay() {
         let (root, entries) = entries("unmanaged");
-        let user = entries.applications.join("hex.desktop");
+        let user = entries.applications.join("cantrip.desktop");
         std::fs::write(&user, "[Desktop Entry]\nName=Mine\n").unwrap();
         std::os::unix::fs::symlink(&user, entries.entry()).unwrap();
-        entries.ensure("/opt/hex").unwrap();
+        entries.ensure("/opt/cantrip").unwrap();
         assert!(user.exists());
         assert!(entries.entry().is_symlink());
         // A symlinked old entry is the user's too, even with Hex's mark.
@@ -1395,10 +1408,10 @@ mod tests {
     #[test]
     fn a_stranded_fallback_follows_hex() {
         let (root, entries) = entries("repoint");
-        let program = root.join("hex");
+        let program = root.join("cantrip");
         std::fs::write(&program, "").unwrap();
         let program = program.to_str().unwrap();
-        let target = root.join("new-hex");
+        let target = root.join("new-cantrip");
         std::fs::write(&target, "").unwrap();
         let target = target.to_str().unwrap();
         entries.ensure(program).unwrap();
@@ -1421,14 +1434,14 @@ mod tests {
         );
         // A package ships Hex's entry now: the stranded fallback goes.
         std::fs::write(
-            entries.system[0].join("anomaly.hex.desktop"),
+            entries.system[0].join("io.mistystep.cantrip.desktop"),
             "[Desktop Entry]\n",
         )
         .unwrap();
-        std::fs::write(root.join("new-hex"), "").unwrap();
+        std::fs::write(root.join("new-cantrip"), "").unwrap();
         entries.repoint(target).unwrap();
         assert!(!entries.entry().exists());
-        let users = "[Desktop Entry]\nExec=/gone/hex\n";
+        let users = "[Desktop Entry]\nExec=/gone/cantrip\n";
         std::fs::write(entries.entry(), users).unwrap();
         entries.repoint(target).unwrap();
         assert_eq!(std::fs::read_to_string(entries.entry()).unwrap(), users);
@@ -1440,13 +1453,16 @@ mod tests {
     #[test]
     fn the_fallback_is_written_once_and_only_when_nothing_provides_it() {
         let (root, fallback) = entries("once");
-        assert_eq!(fallback.ensure("/opt/hex").unwrap(), Some(fallback.entry()));
+        assert_eq!(
+            fallback.ensure("/opt/cantrip").unwrap(),
+            Some(fallback.entry())
+        );
         let written = std::fs::metadata(fallback.entry())
             .unwrap()
             .modified()
             .unwrap();
         std::thread::sleep(std::time::Duration::from_millis(20));
-        assert_eq!(fallback.ensure("/opt/hex").unwrap(), None);
+        assert_eq!(fallback.ensure("/opt/cantrip").unwrap(), None);
         assert_eq!(fallback.tidy().unwrap(), None);
         assert_eq!(
             std::fs::metadata(fallback.entry())
@@ -1458,11 +1474,11 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
         let (root, provided) = entries("provided");
         std::fs::write(
-            provided.system[0].join("anomaly.hex.desktop"),
+            provided.system[0].join("io.mistystep.cantrip.desktop"),
             "[Desktop Entry]\n",
         )
         .unwrap();
-        assert_eq!(provided.ensure("/opt/hex").unwrap(), None);
+        assert_eq!(provided.ensure("/opt/cantrip").unwrap(), None);
         assert!(!provided.entry().exists());
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -1473,20 +1489,23 @@ mod tests {
         // The user's own directory listed in XDG_DATA_DIRS is not a package.
         assert_eq!(entries.system.len(), 1);
         std::fs::write(
-            entries.applications.join("hex.desktop"),
+            entries.applications.join("cantrip.desktop"),
             "[Desktop Entry]\n",
         )
         .unwrap();
-        assert_eq!(entries.ensure("/opt/hex").unwrap(), Some(entries.entry()));
+        assert_eq!(
+            entries.ensure("/opt/cantrip").unwrap(),
+            Some(entries.entry())
+        );
         assert!(
             std::fs::read_to_string(entries.entry())
                 .unwrap()
                 .contains("NoDisplay=true")
         );
-        assert_eq!(entries.ensure("/opt/hex").unwrap(), None);
+        assert_eq!(entries.ensure("/opt/cantrip").unwrap(), None);
         assert!(entries.entry().exists());
         std::fs::write(
-            entries.system[0].join("anomaly.hex.desktop"),
+            entries.system[0].join("io.mistystep.cantrip.desktop"),
             "[Desktop Entry]\n",
         )
         .unwrap();
@@ -1525,14 +1544,14 @@ mod tests {
         std::thread::sleep(Duration::from_millis(20));
         signals
             .send(Signal::Session(
-                "hex-session".into(),
+                "cantrip-session".into(),
                 Event::Pressed("dictation".into()),
             ))
             .unwrap();
         let (events, disconnected, waited) = waiter.join().unwrap();
         assert!(!disconnected);
         assert_eq!(events.len(), 1);
-        assert_eq!(events[0].0, "hex-session");
+        assert_eq!(events[0].0, "cantrip-session");
         assert_eq!(events[0].1, Event::Pressed("dictation".into()));
         assert!(waited < Duration::from_secs(1));
     }
@@ -1558,11 +1577,11 @@ mod tests {
             vec![
                 component.to_string(),
                 action.to_string(),
-                "Hex".to_string(),
+                "Cantrip".to_string(),
                 action.to_string(),
             ]
         };
-        let legacy = vec![id("hex", "dictation")];
+        let legacy = vec![id("cantrip", "dictation")];
         let current = vec![
             id(APP_ID, "dictation-ALT-space"),
             id(APP_ID, "dictation-CTRL-ALT-space"),
@@ -1577,7 +1596,7 @@ mod tests {
         assert_eq!(
             removed,
             vec![
-                ("hex", "dictation"),
+                ("cantrip", "dictation"),
                 (APP_ID, "cancel"),
                 (APP_ID, "cancel-dictation"),
                 (APP_ID, "dictation-ALT-space"),

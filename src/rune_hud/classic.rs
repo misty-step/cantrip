@@ -237,7 +237,7 @@ impl ClassicModel {
                     self.handle(&DictationIndicatorEvent::DemoVoice, now, reduce);
                 }
             }
-            Some("Transcribing") => {
+            Some("Transcribing" | "Processing") => {
                 self.handle(&DictationIndicatorEvent::Started, now, reduce);
                 self.handle(
                     &DictationIndicatorEvent::Submitted { job_id: 0 },

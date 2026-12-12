@@ -8,7 +8,7 @@ use std::io::Write;
 use clap::Command;
 use clap_complete::Shell;
 
-/// `hex completions <shell>`: the script on stdout and nothing else.
+/// `cantrip completions <shell>`: the script on stdout and nothing else.
 pub(super) fn run(shell: Shell, mut top_level: Command) -> u8 {
     let script = script(shell, &mut top_level);
     let mut stdout = std::io::stdout().lock();
@@ -22,10 +22,10 @@ pub(super) fn run(shell: Shell, mut top_level: Command) -> u8 {
 }
 
 /// The completion script `shell` runs for `command`'s tree, whose binary is
-/// `hex`.
+/// `cantrip`.
 fn script(shell: Shell, command: &mut Command) -> Vec<u8> {
     let mut script = Vec::new();
-    clap_complete::generate(shell, command, "hex", &mut script);
+    clap_complete::generate(shell, command, "cantrip", &mut script);
     script
 }
 
@@ -34,11 +34,11 @@ mod tests {
     use super::*;
     use clap::{CommandFactory, Parser, Subcommand};
 
-    /// The shape every OS's top-level `Cli` has: a `hex` command whose
+    /// The shape every OS's top-level `Cli` has: a `cantrip` command whose
     /// subcommands are the flattened [`super::super::ControlCli`] beside that
     /// OS's own.
     #[derive(Parser)]
-    #[command(name = "hex")]
+    #[command(name = "cantrip")]
     struct Top {
         #[command(subcommand)]
         command: Option<TopCommand>,

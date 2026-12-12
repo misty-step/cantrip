@@ -13,6 +13,8 @@ use std::time::{Duration, Instant, SystemTime};
 use color_eyre::eyre::{Result, WrapErr};
 use serde::{Deserialize, Serialize};
 
+use super::catalog::{self, Provider};
+
 pub const ENV_CONFIG_PATH: &str = "CANTRIP_CONFIG";
 pub const MAX_GEMINI_VOCAB_TERMS: usize = 1_000;
 
@@ -58,9 +60,12 @@ pub struct TranscriptionConfig {
     pub model: String,
     pub openrouter_model: String,
     pub language: String,
+    /// Base allowance per attempt. The runtime adds a length-dependent budget.
     pub timeout_ms: u64,
     #[serde(default = "default_true")]
     pub fallback_openrouter: bool,
+    /// Legacy value retained solely for v1 speech checkpoint hashes. Local
+    /// recovery is unconditional, even for older files containing false.
     pub fallback_local: bool,
 }
 
@@ -88,9 +93,17 @@ fn default_elevate_providers() -> Vec<String> {
 #[serde(default)]
 pub struct PostProcessingConfig {
     pub enabled: bool,
+    /// Include foreground application and window title in cloud cleanup.
+    pub include_window_context: bool,
     pub provider: PostProcProvider,
     pub model: String,
     pub mode: PostProcMode,
+    /// Either a configured route or a model explicitly selected from discovery.
+    /// Empty follows the mode's own model, including subsequent TOML edits.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub clean_selection: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub elevate_selection: String,
     pub reasoning_effort: String,
     pub provider_order: Vec<String>,
     pub elevate_model: String,
@@ -102,6 +115,7 @@ pub struct PostProcessingConfig {
     pub fallback_reasoning_effort: String,
     #[serde(default = "default_elevate_providers")]
     pub fallback_provider_order: Vec<String>,
+    /// Base allowance per attempt. The runtime adds a length-dependent budget.
     pub timeout_ms: u64,
     pub min_words: usize,
     pub prompt_override: String,
@@ -137,7 +151,7 @@ impl Default for TranscriptionConfig {
             language: "en-US".to_owned(),
             timeout_ms: 12_000,
             fallback_openrouter: true,
-            fallback_local: false,
+            fallback_local: true,
         }
     }
 }
@@ -147,8 +161,11 @@ impl Default for PostProcessingConfig {
         Self {
             enabled: true,
             provider: PostProcProvider::Openrouter,
+            include_window_context: false,
             model: "openai/gpt-6.1-terra".to_owned(),
             mode: PostProcMode::Clean,
+            clean_selection: String::new(),
+            elevate_selection: String::new(),
             reasoning_effort: "none".to_owned(),
             provider_order: Vec::new(),
             elevate_model: "thinkingmachines/inkling-2-small".to_owned(),
@@ -157,7 +174,7 @@ impl Default for PostProcessingConfig {
             fallback_model: default_clean_fallback_model(),
             fallback_reasoning_effort: default_elevate_effort(),
             fallback_provider_order: default_elevate_providers(),
-            timeout_ms: 6_000,
+            timeout_ms: 12_000,
             min_words: 3,
             prompt_override: String::new(),
         }
@@ -165,44 +182,85 @@ impl Default for PostProcessingConfig {
 }
 
 impl PostProcessingConfig {
-    /// Returns `(model, reasoning_effort, provider_order)` for the active mode.
-    pub fn effective_target(&self) -> (&str, &str, &[String]) {
-        if self.mode == PostProcMode::Elevate && !self.elevate_model.trim().is_empty() {
-            (
-                self.elevate_model.trim(),
-                self.elevate_reasoning_effort.trim(),
-                &self.elevate_provider_order,
-            )
+    /// Preserve each model's provider order and effort when the person switches
+    /// models independently of the editing style.
+    fn routes(&self) -> [(&str, &str, &[String]); 3] {
+        let clean = (
+            self.model.trim(),
+            self.reasoning_effort.trim(),
+            self.provider_order.as_slice(),
+        );
+        let elevate = (
+            self.elevate_model.trim(),
+            self.elevate_reasoning_effort.trim(),
+            self.elevate_provider_order.as_slice(),
+        );
+        let backup = (
+            self.fallback_model.trim(),
+            self.fallback_reasoning_effort.trim(),
+            self.fallback_provider_order.as_slice(),
+        );
+        if self.mode == PostProcMode::Elevate && !elevate.0.is_empty() {
+            [elevate, clean, backup]
         } else {
-            (
-                self.model.trim(),
-                self.reasoning_effort.trim(),
-                &self.provider_order,
-            )
+            [clean, elevate, backup]
         }
     }
 
-    /// Returns a secondary `(model, reasoning_effort, provider_order)` to try when the primary
-    /// LLM fails, times out, or trips the mangle guard, ensuring it differs from `effective_target()`.
+    pub fn model_choices(&self) -> Vec<&str> {
+        let mut choices = Vec::new();
+        for name in self
+            .routes()
+            .map(|r| r.0)
+            .into_iter()
+            .chain([self.clean_selection.trim(), self.elevate_selection.trim()])
+        {
+            if !name.is_empty() && !choices.contains(&name) {
+                choices.push(name);
+            }
+        }
+        choices
+    }
+
+    pub fn effective_target(&self) -> (&str, &str, &[String]) {
+        let choice = match self.mode {
+            PostProcMode::Clean => self.clean_selection.trim(),
+            PostProcMode::Elevate => self.elevate_selection.trim(),
+            PostProcMode::Raw => "",
+        };
+        let routes = self.routes();
+        if choice.is_empty() {
+            return routes[0];
+        }
+        // Discovered models must not inherit another model's routing hints,
+        // provider restrictions or reasoning controls.
+        routes
+            .into_iter()
+            .find(|r| r.0 == choice)
+            .unwrap_or((choice, "", &[]))
+    }
+
     pub fn effective_fallback_target(&self) -> Option<(&str, &str, &[String])> {
-        let (primary_model, _, _) = self.effective_target();
-        let configured = self.fallback_model.trim();
-        if !configured.is_empty() && configured != primary_model {
-            return Some((
-                configured,
-                self.fallback_reasoning_effort.trim(),
-                &self.fallback_provider_order,
-            ));
+        let primary = self.effective_target().0;
+        if catalog::cleanup_provider(primary) == Provider::Gemini {
+            // The existing backup routes belong to OpenRouter. Switching to
+            // direct Gemini grants no permission to share the input with it.
+            return None;
         }
-        let clean_model = self.model.trim();
-        if !clean_model.is_empty() && clean_model != primary_model {
-            return Some((
-                clean_model,
-                self.reasoning_effort.trim(),
-                &self.provider_order,
-            ));
-        }
-        None
+        let routes = self.routes();
+        // If the backup became primary, the displaced model is available.
+        // Without a selection retain the existing fallback → Clean ordering.
+        let original = routes[0];
+        let clean = (
+            self.model.trim(),
+            self.reasoning_effort.trim(),
+            self.provider_order.as_slice(),
+        );
+        [routes[2], original, clean].into_iter().find(|candidate| {
+            !candidate.0.is_empty()
+                && candidate.0 != primary
+                && catalog::cleanup_provider(candidate.0) == Provider::OpenRouter
+        })
     }
 }
 
@@ -263,8 +321,8 @@ impl Config {
         }
         match Self::load_from(&path) {
             Ok(cfg) => Some(cfg),
-            Err(error) => {
-                tracing::warn!(path = %path.display(), %error, "failed to parse cantrip config");
+            Err(_) => {
+                tracing::warn!("Invalid Cantrip config. Check config.toml.");
                 None
             }
         }
@@ -286,7 +344,7 @@ impl Config {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::write(path, render_default_toml(&Self::default())?)?;
+        crate::durable::write_private(path, render_default_toml(&Self::default())?.as_bytes())?;
         Ok(true)
     }
 
@@ -326,9 +384,17 @@ struct UiConfigCache {
 
 static UI_CONFIG_CACHE: OnceLock<Mutex<Option<UiConfigCache>>> = OnceLock::new();
 
+fn inactive_config() -> Config {
+    // No explicit valid configuration means no runtime hook. Do not
+    // advertise enabled cloud cleanup in that state.
+    let mut cfg = Config::default();
+    cfg.post_processing.enabled = false;
+    cfg
+}
+
 fn load_cached_ui_impl() -> Config {
     let Some(path) = Config::path() else {
-        return Config::default();
+        return inactive_config();
     };
     let mutex = UI_CONFIG_CACHE.get_or_init(|| Mutex::new(None));
     let mut guard = mutex.lock().unwrap_or_else(|e| e.into_inner());
@@ -349,9 +415,13 @@ fn load_cached_ui_impl() -> Config {
         return cached.config.clone();
     }
     let config = if path.exists() {
-        Config::load_from(&path).unwrap_or_default()
+        Config::load_from(&path).unwrap_or_else(|_| {
+            let mut cfg = inactive_config();
+            cfg.recording.keep_audio = false;
+            cfg
+        })
     } else {
-        Config::default()
+        inactive_config()
     };
     *guard = Some(UiConfigCache {
         last_checked: now,
@@ -391,26 +461,104 @@ pub fn set_postproc_mode(path: &Path, mode: PostProcMode) -> Result<Config> {
     )
 }
 
-/// Updates `[transcription].fallback_openrouter` and `[transcription].fallback_local`
-/// inside `path` in-place while preserving comments, sections, and custom keys.
-pub fn set_transcription_fallback(
+/// Change only the active style's preference, keeping both configured
+/// primary profiles, the fallback and their provider-specific settings.
+pub fn set_postproc_model(path: &Path, mode: PostProcMode, model: &str) -> Result<Config> {
+    let raw = fs::read_to_string(path)?;
+    let mut config: Config = toml::from_str(&raw)?;
+    let pp = &mut config.post_processing;
+    if pp.mode != mode
+        || mode == PostProcMode::Raw
+        || !pp.enabled
+        || pp.provider == PostProcProvider::None
+        || (!pp.model_choices().contains(&model)
+            && !catalog::valid_id(catalog::cleanup_provider(model), catalog::display_id(model)))
+    {
+        color_eyre::eyre::bail!("Cleanup settings changed. Choose the model again.");
+    }
+    let selected = if pp.routes()[0].0 == model { "" } else { model };
+    let key = if mode == PostProcMode::Elevate {
+        pp.elevate_selection = selected.to_owned();
+        "elevate_selection"
+    } else {
+        pp.clean_selection = selected.to_owned();
+        "clean_selection"
+    };
+    save_model(path, &raw, config, "post_processing", key, selected)
+}
+
+/// Desktop provider choice stays in settings.json. Keep the other provider's
+/// speech model, optional fallback, and CLI provider preference intact.
+pub(crate) fn set_speech_model(path: &Path, model: &catalog::Model) -> Result<Config> {
+    if !catalog::valid_id(model.provider, &model.id) {
+        color_eyre::eyre::bail!("Invalid speech model");
+    }
+    let raw = match fs::read_to_string(path) {
+        Ok(raw) => Some(raw),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error.into()),
+    };
+    let mut config = if let Some(raw) = &raw {
+        toml::from_str::<Config>(raw)?
+    } else {
+        // A speech-only choice must not opt anyone into sending text to a
+        // second service. The person can enable cleanup separately.
+        let mut config = Config::default();
+        config.post_processing.mode = PostProcMode::Raw;
+        config
+    };
+    let key = match model.provider {
+        Provider::Gemini => {
+            config.transcription.model.clone_from(&model.id);
+            "model"
+        }
+        Provider::OpenRouter => {
+            config.transcription.openrouter_model.clone_from(&model.id);
+            "openrouter_model"
+        }
+    };
+    if let Some(raw) = raw {
+        return save_model(path, &raw, config, "transcription", key, &model.id);
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    if path.try_exists()? {
+        color_eyre::eyre::bail!("Speech settings changed. Choose the model again.");
+    }
+    crate::durable::write_private(path, render_default_toml(&config)?.as_bytes())?;
+    update_ui_cache(path, config.clone());
+    Ok(config)
+}
+
+fn save_model(
     path: &Path,
-    fallback_openrouter: bool,
-    fallback_local: bool,
+    raw: &str,
+    config: Config,
+    section: &str,
+    key: &str,
+    value: &str,
 ) -> Result<Config> {
+    let literal = toml::Value::String(value.to_owned()).to_string();
+    let updated = upsert_toml_key(raw, section, key, &literal);
+    // A multi-line prompt can contain text that resembles a TOML assignment.
+    // Validate the complete result before replacing anything on disk.
+    if toml::from_str::<Config>(&updated)? != config || fs::read_to_string(path)? != raw {
+        color_eyre::eyre::bail!("Cannot safely update the model. Check config.toml.");
+    }
+    crate::durable::write_private(path, updated.as_bytes())?;
+    update_ui_cache(path, config.clone());
+    Ok(config)
+}
+
+/// The extra cloud route remains optional. Local recovery always runs last.
+pub fn set_transcription_fallback(path: &Path, fallback_openrouter: bool) -> Result<Config> {
     let or_str = if fallback_openrouter { "true" } else { "false" };
-    let local_str = if fallback_local { "true" } else { "false" };
     mutate_toml_file(
         path,
-        |cfg| {
-            cfg.transcription.fallback_openrouter = fallback_openrouter;
-            cfg.transcription.fallback_local = fallback_local;
-        },
+        |cfg| cfg.transcription.fallback_openrouter = fallback_openrouter,
         "transcription",
-        &[
-            ("fallback_openrouter", or_str),
-            ("fallback_local", local_str),
-        ],
+        &[("fallback_openrouter", or_str)],
     )
 }
 
@@ -427,9 +575,7 @@ fn mutate_toml_file(
         let mut cfg = Config::default();
         init_default(&mut cfg);
         let rendered = render_default_toml(&cfg)?;
-        let tmp = path.with_extension("toml.tmp");
-        fs::write(&tmp, rendered)?;
-        fs::rename(&tmp, path)?;
+        crate::durable::write_private(path, rendered.as_bytes())?;
         update_ui_cache(path, cfg.clone());
         return Ok(cfg);
     }
@@ -446,9 +592,7 @@ fn mutate_toml_file(
             path.display()
         )
     })?;
-    let tmp = path.with_extension("toml.tmp");
-    fs::write(&tmp, updated)?;
-    fs::rename(&tmp, path)?;
+    crate::durable::write_private(path, updated.as_bytes())?;
     update_ui_cache(path, parsed.clone());
     Ok(parsed)
 }
@@ -522,9 +666,19 @@ fn deduplicate_terms<'a>(terms: impl IntoIterator<Item = &'a str>) -> Vec<String
 }
 
 pub fn render_default_toml(config: &Config) -> Result<String> {
-    let body = toml::to_string_pretty(config)?;
+    // Omit the retired field from new configs and CLI output. Preserve the
+    // value from old files in memory to verify checkpoints made before upgrade.
+    let mut document = toml::Value::try_from(config)?;
+    if let Some(table) = document
+        .get_mut("transcription")
+        .and_then(toml::Value::as_table_mut)
+    {
+        table.remove("fallback_local");
+    }
+    let body = toml::to_string_pretty(&document)?;
     Ok(format!(
-        "# Cantrip configuration (single source of truth)\n\
+        "# Cantrip configuration\n\
+         # timeout_ms is the base for each attempt. Audio and text length add time.\n\
          # Override path with {ENV_CONFIG_PATH}=/path/to/config.toml\n\n\
          {body}"
     ))
@@ -627,7 +781,8 @@ mod tests {
         assert_eq!(parsed.transcription.provider, TranscriptionProvider::Gemini);
         assert_eq!(parsed.transcription.model, "gemini-transcribe-1");
         assert!(parsed.transcription.fallback_openrouter);
-        assert!(!parsed.transcription.fallback_local);
+        assert!(parsed.transcription.fallback_local);
+        assert!(!toml_text.contains("fallback_local"));
         assert_eq!(parsed.post_processing.model, "openai/gpt-6.1-terra");
         assert_eq!(parsed.post_processing.reasoning_effort, "none");
         assert!(parsed.post_processing.provider_order.is_empty());
@@ -689,13 +844,13 @@ mod tests {
         let initial = "[transcription]\nprovider = \"gemini\"\nmodel = \"gemini-transcribe-1\"\n";
         fs::write(&path, initial).unwrap();
 
-        let cfg = set_transcription_fallback(&path, false, true).unwrap();
+        let cfg = set_transcription_fallback(&path, false).unwrap();
         assert!(!cfg.transcription.fallback_openrouter);
         assert!(cfg.transcription.fallback_local);
 
-        let cfg2 = set_transcription_fallback(&path, true, false).unwrap();
+        let cfg2 = set_transcription_fallback(&path, true).unwrap();
         assert!(cfg2.transcription.fallback_openrouter);
-        assert!(!cfg2.transcription.fallback_local);
+        assert!(cfg2.transcription.fallback_local);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -706,6 +861,95 @@ mod tests {
         cfg.vocabulary.terms.push("term0".to_owned());
         let deduped = cfg.deduplicated_vocabulary();
         assert_eq!(deduped.len(), MAX_GEMINI_VOCAB_TERMS);
+    }
+
+    #[test]
+    fn discovered_models_round_trip_without_sharing_or_changing_the_other_profile() {
+        let path =
+            std::env::temp_dir().join(format!("cantrip-catalog-{}.toml", std::process::id()));
+        let speech = catalog::Model {
+            provider: Provider::Gemini,
+            id: "gemini-3-flash".into(),
+            name: "Test".into(),
+        };
+        let cfg = set_speech_model(&path, &speech).unwrap();
+        assert_eq!(cfg.post_processing.mode, PostProcMode::Raw);
+        assert_eq!(cfg.transcription.model, speech.id);
+        set_transcription_fallback(&path, false).unwrap();
+        let second = catalog::Model {
+            provider: Provider::OpenRouter,
+            id: "test/audio".into(),
+            name: "Audio".into(),
+        };
+        let cfg = set_speech_model(&path, &second).unwrap();
+        assert!(!cfg.transcription.fallback_openrouter);
+        assert_eq!(cfg.transcription.openrouter_model, second.id);
+        assert_eq!(cfg.transcription.model, speech.id);
+
+        set_postproc_mode(&path, PostProcMode::Clean).unwrap();
+        let direct = speech.selection();
+        set_postproc_model(&path, PostProcMode::Clean, &direct).unwrap();
+        let cfg = Config::load_from(&path).unwrap();
+        assert_eq!(
+            cfg.post_processing.effective_target(),
+            (direct.as_str(), "", &[][..])
+        );
+        assert!(cfg.post_processing.effective_fallback_target().is_none());
+        set_postproc_mode(&path, PostProcMode::Elevate).unwrap();
+        let cfg = set_postproc_model(&path, PostProcMode::Elevate, "test/editor:free").unwrap();
+        assert_eq!(
+            cfg.post_processing.effective_target(),
+            ("test/editor:free", "", &[][..])
+        );
+        assert!(cfg.post_processing.effective_fallback_target().is_some());
+        assert_eq!(cfg.post_processing.clean_selection, direct);
+        assert!(set_postproc_model(&path, PostProcMode::Elevate, "gemini:invalid/path").is_err());
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn choosing_cleanup_model_preserves_profiles_and_rotates_the_backup() {
+        let path = std::env::temp_dir().join(format!("cantrip-model-{}.toml", std::process::id()));
+        let input = r#"[post_processing]
+# Keep custom routes
+model = "one/primary"
+elevate_model = "two/alternate"
+fallback_model = "three/backup"
+fallback_provider_order = ["third"]
+unknown_key = true
+"#;
+        fs::write(&path, input).unwrap();
+        let pp = set_postproc_model(&path, PostProcMode::Clean, "three/backup")
+            .unwrap()
+            .post_processing;
+        assert_eq!(pp.effective_target().0, "three/backup");
+        assert_eq!(pp.effective_target().2, &["third"]);
+        assert_eq!(pp.effective_fallback_target().unwrap().0, "one/primary");
+        let cfg = set_postproc_mode(&path, PostProcMode::Elevate).unwrap();
+        assert_eq!(cfg.post_processing.effective_target().0, "two/alternate");
+        let before = fs::read_to_string(&path).unwrap();
+        assert!(before.contains("# Keep custom routes"));
+        assert!(before.contains("unknown_key = true"));
+        assert!(set_postproc_model(&path, PostProcMode::Clean, "three/backup").is_err());
+        assert!(set_postproc_model(&path, PostProcMode::Elevate, "invalid id").is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+
+        let custom = r#"[post_processing]
+prompt_override = """
+clean_selection = "part of the prompt"
+"""
+"#;
+        fs::write(&path, custom).unwrap();
+        assert!(
+            set_postproc_model(
+                &path,
+                PostProcMode::Clean,
+                "thinkingmachines/inkling-2-small"
+            )
+            .is_err()
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), custom);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

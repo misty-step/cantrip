@@ -1025,10 +1025,9 @@ fn saturate(color: [f32; 3], amount: f32) -> [f32; 3] {
 }
 
 /// Misty Step Obsidian/Paper plate with Vermilion while recording, Advisory
-/// steel-blue while processing, and coral-vermilion on failure (keeping upstream
-/// colors under `#[cfg(test)]` for HUD golden parity).
+/// steel-blue while processing, and coral-vermilion on failure. Offscreen
+/// verification exercises the same colors as the live overlay.
 pub fn palette(dark: bool, pose: &Pose, saturation: f32) -> Palette {
-    #[cfg(not(test))]
     let (you, you_core, agent, agent_core, coral, coral_core) = if dark {
         (
             [0.855, 0.282, 0.149], // Vermilion glow
@@ -1048,29 +1047,8 @@ pub fn palette(dark: bool, pose: &Pose, saturation: f32) -> Palette {
             [0.62, 0.10, 0.08],
         )
     };
-    #[cfg(test)]
-    let (you, you_core, agent, agent_core, coral, coral_core) = if dark {
-        (
-            [0.86, 0.83, 0.77],
-            [0.98, 0.96, 0.92],
-            [0.70, 0.78, 0.90],
-            [0.92, 0.95, 1.0],
-            [1.0, 0.38, 0.31],
-            [1.0, 0.66, 0.6],
-        )
-    } else {
-        (
-            [0.62, 0.53, 0.40],
-            [0.47, 0.38, 0.26],
-            [0.40, 0.47, 0.58],
-            [0.24, 0.31, 0.43],
-            [0.9, 0.27, 0.21],
-            [0.7, 0.18, 0.13],
-        )
-    };
     let base = mix3(mix3(you, agent, pose.cool), coral, pose.fail);
     let core = mix3(mix3(you_core, agent_core, pose.cool), coral_core, pose.fail);
-    #[cfg(not(test))]
     let (plate, rim, shadow) = if dark {
         (
             [14.0 / 255.0, 17.0 / 255.0, 21.0 / 255.0, 0.96],
@@ -1082,20 +1060,6 @@ pub fn palette(dark: bool, pose: &Pose, saturation: f32) -> Palette {
             [236.0 / 255.0, 231.0 / 255.0, 219.0 / 255.0, 0.96],
             [27.0 / 255.0, 26.0 / 255.0, 22.0 / 255.0, 0.15],
             [27.0 / 255.0, 26.0 / 255.0, 22.0 / 255.0, 0.18],
-        )
-    };
-    #[cfg(test)]
-    let (plate, rim, shadow) = if dark {
-        (
-            [17.0 / 255.0, 17.0 / 255.0, 20.0 / 255.0, 0.94],
-            [1.0, 1.0, 1.0, 0.11],
-            [0.0, 0.0, 0.0, 0.5],
-        )
-    } else {
-        (
-            [252.0 / 255.0, 251.0 / 255.0, 249.0 / 255.0, 0.96],
-            [0.0, 0.0, 0.0, 0.09],
-            [20.0 / 255.0, 24.0 / 255.0, 40.0 / 255.0, 0.2],
         )
     };
     Palette {
@@ -1452,10 +1416,12 @@ mod tests {
     fn palette_cools_and_saturates() {
         let pose = Scope::new(fixed()).pose();
         let warm = palette(true, &pose, 1.0);
-        assert_eq!(warm.base, [0.86, 0.83, 0.77]);
+        assert_eq!(warm.base, [0.855, 0.282, 0.149]);
         let grey = palette(true, &pose, 0.0);
         assert!((grey.base[0] - grey.base[2]).abs() < 1e-6);
         let cool = palette(false, &Pose { cool: 1.0, ..pose }, 1.0);
-        assert_eq!(cool.base, [0.40, 0.47, 0.58]);
+        for (actual, expected) in cool.base.into_iter().zip([0.106, 0.102, 0.086]) {
+            assert!((actual - expected).abs() <= f32::EPSILON);
+        }
     }
 }

@@ -3,7 +3,7 @@
 //!
 //! History is a product record, deliberately separate from the diagnostic
 //! Activity event stream. Entries hold text and bounded metadata; audio is
-//! kept only while Labs › Keep recordings is on ([`recordings`]), as a file
+//! linked from the permanent archive or saved by Labs as a file
 //! per entry that follows the entry's retention plus its own byte cap. Labs ›
 //! Dictation stats keeps a separate daily rollup ([`usage`]) with counts but
 //! no text, so it can outlive the retention window. Every retention
@@ -41,7 +41,7 @@ pub use versions::{HistoryVersion, Transcript};
 
 const VERSION: u32 = 1;
 const MAX_ENTRIES: usize = 10_000;
-const MAX_TEXT_BYTES: usize = 16 * 1024;
+const MAX_TEXT_BYTES: usize = 1024 * 1024;
 const MAX_LABEL_BYTES: usize = 256;
 const MAX_FALLBACK_BYTES: usize = 1_024;
 const MAX_TOTAL_TEXT_BYTES: usize = 16 * 1024 * 1024;
@@ -54,9 +54,9 @@ pub const MAX_SEARCH_RESULTS: usize = 200;
 pub enum HistoryRetention {
     Off,
     Day,
-    #[default]
     Week,
     Month,
+    #[default]
     Forever,
 }
 
@@ -315,6 +315,8 @@ pub struct HistoryStore {
     entries: std::sync::Arc<Vec<HistoryEntry>>,
     next_id: u64,
     retention: HistoryRetention,
+    // A failed upgrade must not evict the very files it failed to archive.
+    archive_import_pending: bool,
     prune_pending: bool,
     prune_error_reported: bool,
     /// The file as this store last read or wrote it. Linux runs the
@@ -354,6 +356,7 @@ impl HistoryStore {
             entries: Default::default(),
             next_id: 1,
             retention,
+            archive_import_pending: false,
             prune_pending: false,
             prune_error_reported: false,
             file_state: None,
@@ -369,7 +372,7 @@ impl HistoryStore {
         std::sync::Arc::make_mut(&mut self.entries)
     }
 
-    fn load_from_disk(&mut self) {
+    fn load_from_disk(&mut self) -> bool {
         self.file_state = file_state(&self.path);
         match fs::read(&self.path) {
             Ok(bytes) => match serde_json::from_slice::<LoadedHistory>(&bytes) {
@@ -382,6 +385,7 @@ impl HistoryStore {
                     let shared = std::sync::Arc::new(loaded.entries);
                     self.disk_entries = std::sync::Arc::clone(&shared);
                     self.entries = shared;
+                    return true;
                 }
                 Ok(loaded) => {
                     tracing::warn!(version = loaded.version, "unsupported history version");
@@ -392,28 +396,48 @@ impl HistoryStore {
                     self.preserve_corrupt();
                 }
             },
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return true,
             Err(error) => {
                 tracing::warn!(%error, path = %self.path.display(), "could not read history");
             }
         }
+        false
     }
 
     /// Open the store, recover from unreadable content, and prune expired
     /// entries. A malformed file is preserved beside the store instead of
     /// being silently destroyed.
     pub fn open(path: PathBuf, retention: HistoryRetention, now_ms: u64) -> Self {
-        let mut store = Self::empty(path, retention);
-        store.load_from_disk();
+        let mut store = Self::load_retained(path, retention);
         store.expire(now_ms);
         store
+    }
+
+    fn load_retained(path: PathBuf, retention: HistoryRetention) -> Self {
+        let mut store = Self::empty(path, retention);
+        if store.load_from_disk()
+            && retention == HistoryRetention::Forever
+            && crate::cantrip::archive::enabled()
+        {
+            store.import_retained();
+        }
+        store
+    }
+
+    fn import_retained(&mut self) {
+        match crate::cantrip::archive::preserve_history(&self.path, &self.entries) {
+            Ok(()) => self.archive_import_pending = false,
+            Err(error) => {
+                self.archive_import_pending = true;
+                crate::cantrip::archive::warn(&error);
+            }
+        }
     }
 
     /// Open and prune in memory with deferred saves enabled so the background
     /// worker can expose loaded entries immediately before flushing any prune.
     pub(super) fn open_deferred(path: PathBuf, retention: HistoryRetention, now_ms: u64) -> Self {
-        let mut store = Self::empty(path, retention);
-        store.load_from_disk();
+        let mut store = Self::load_retained(path, retention);
         store.defer_saves = true;
         store.prune(now_ms);
         store
@@ -919,6 +943,10 @@ impl HistoryStore {
     }
 
     fn prune(&mut self, now_ms: u64) -> bool {
+        // Retry on next launch. An explicit retention change still applies.
+        if self.archive_import_pending && self.retention == HistoryRetention::Forever {
+            return false;
+        }
         let mut changed = false;
         if let Some(cutoff) = self.retention.cutoff(now_ms)
             && self.entries.iter().any(|entry| entry.timestamp_ms < cutoff)
@@ -1263,6 +1291,7 @@ mod tests {
         let mut store = HistoryStore::open(path.clone(), HistoryRetention::Week, 0);
         let id = store.record(recorded("befor"), 1_000).unwrap().unwrap();
         let fixed = |text: &str| Transcript {
+            processing: None,
             text: text.into(),
             model: None,
             language: None,
@@ -1648,6 +1677,56 @@ mod tests {
         let oversized = "x".repeat(MAX_TEXT_BYTES + 100);
         let id = store.record(draft(&oversized), 9_999_999).unwrap().unwrap();
         assert_eq!(store.entry(id).unwrap().final_text.len(), MAX_TEXT_BYTES);
+    }
+
+    #[test]
+    fn cantrip_import_defers_eviction_after_storage_failure() {
+        let path = temp_path("archive-unavailable");
+        let mut store = HistoryStore::open(path.clone(), HistoryRetention::Forever, 0);
+        let mut source = draft("safe");
+        source.recording = Some(Recording::from_samples(vec![0.25; 8_000]));
+        let id = store.record(source, 1_000).unwrap().unwrap();
+        let archive = path.with_file_name("archive");
+        fs::write(&archive, b"obstruction").unwrap();
+        store.import_retained();
+        store.recording_cap = 0;
+        assert!(!store.prune(2_000));
+        assert!(store.entry(id).unwrap().has_recording());
+        fs::remove_file(&archive).unwrap();
+        store.import_retained();
+        assert!(store.prune(2_000));
+        assert!(
+            archive
+                .join(format!("history-1000-{id}/audio.wav"))
+                .is_file()
+        );
+    }
+
+    #[test]
+    fn cantrip_import_survives_index_removal_and_is_idempotent() {
+        let path = temp_path("archive-import");
+        let mut store = HistoryStore::open(path.clone(), HistoryRetention::Forever, 0);
+        let mut source = draft("original");
+        source.recording = Some(Recording::from_samples(vec![0.25; 32_000]));
+        let id = store.record(source, 1_000).unwrap().unwrap();
+        let dir = path
+            .parent()
+            .unwrap()
+            .join(format!("archive/history-1000-{id}"));
+        crate::cantrip::archive::preserve_history(&path, &store.entries).unwrap();
+        store.clear().unwrap();
+        crate::cantrip::archive::preserve_history(&path, &[]).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("final.txt")).unwrap(),
+            "original"
+        );
+        assert_eq!(
+            hound::WavReader::open(dir.join("audio.wav"))
+                .unwrap()
+                .duration(),
+            32_000
+        );
+        assert!(dir.join("history.json").is_file());
     }
 
     #[test]

@@ -108,14 +108,14 @@ pub(crate) struct WindowsDesktopHost {
 }
 
 /// Names the event that marks the running Hex app in this login session.
-const APP_INSTANCE_EVENT: &str = r"Local\anomaly.hex.app";
+const APP_INSTANCE_EVENT: &str = r"Local\io.mistystep.cantrip.app";
 
 /// The data root `HEX_APPLICATION_SUPPORT_DIR` names, unless it is the
 /// default one, which keeps the default event.
 fn custom_root() -> Option<std::path::PathBuf> {
     let canonical = |path: std::path::PathBuf| path.canonicalize().unwrap_or(path);
-    let root = canonical(std::env::var_os("HEX_APPLICATION_SUPPORT_DIR")?.into());
-    let default = dirs::data_dir().map(|data| canonical(data.join("hex")));
+    let root = canonical(crate::app_paths::support_override()?.into());
+    let default = dirs::data_dir().map(|data| canonical(data.join("cantrip")));
     (default.as_ref() != Some(&root)).then_some(root)
 }
 
@@ -171,7 +171,7 @@ impl AppInstance {
         let event = unsafe { CreateEventW(std::ptr::null(), 0, 0, name.as_ptr()) };
         if event.is_null() {
             return Err(eyre!(
-                "could not create the Hex instance event: {}",
+                "could not create the Cantrip instance event: {}",
                 std::io::Error::last_os_error()
             ));
         }
@@ -180,7 +180,7 @@ impl AppInstance {
             return Ok(Some(Self(event)));
         }
         if !start_hidden {
-            tracing::info!("Hex is already running; showing its window");
+            tracing::info!("Cantrip is already running; showing its window");
             // SAFETY: `event` is a valid handle owned by this function. A
             // launched app may take the foreground; pass that right on so
             // the running app can activate its window.
@@ -192,7 +192,7 @@ impl AppInstance {
             // A hidden launch (`hex start`, `hex restart`, a login launch)
             // only yields, so nothing else records that it came and went:
             // say why here, or a lost relaunch leaves no trace at all.
-            tracing::info!("Hex is already running; this hidden launch exits");
+            tracing::info!("Cantrip is already running; this hidden launch exits");
         }
         // SAFETY: `event` is a valid handle owned by this function.
         unsafe { CloseHandle(event) };
@@ -217,7 +217,7 @@ impl AppInstance {
                 }
             });
         if let Err(error) = spawned {
-            tracing::warn!(%error, "relaunching Hex will not show the running window");
+            tracing::warn!(%error, "relaunching Cantrip will not show the running window");
         }
     }
 }
@@ -1159,7 +1159,7 @@ mod tests {
     fn an_isolated_data_root_has_its_own_instance_event() {
         assert_eq!(instance_event_name(None), APP_INSTANCE_EVENT);
         let isolated = instance_event_name(Some(std::path::Path::new(r"C:\bench\home\hex")));
-        assert!(isolated.starts_with(r"Local\anomaly.hex.app."));
+        assert!(isolated.starts_with(r"Local\io.mistystep.cantrip.app."));
         assert_eq!(isolated.len(), APP_INSTANCE_EVENT.len() + 17);
         assert_eq!(
             isolated,

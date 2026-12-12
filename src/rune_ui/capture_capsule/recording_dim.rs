@@ -195,7 +195,7 @@ impl RecordingDim {
         use rune::{OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec};
         let overlays = (0..DIM_WINDOWS)
             .map(|n| {
-                let spec = OverlaySpec::new("Hex recording dim", (1440.0, 900.0), view)
+                let spec = OverlaySpec::new("Cantrip recording dim", (1440.0, 900.0), view)
                     .options(OverlayOptions {
                         placement: Some(OverlayPlacement::FullScreen),
                         display: picker::DISPLAY,
@@ -211,7 +211,7 @@ impl RecordingDim {
                     .poll(poll)
                     .on_created(move |c| {
                         #[cfg(target_os = "windows")]
-                        crate::windows::full_screen::mark_overlay("Hex recording dim");
+                        crate::windows::full_screen::mark_overlay("Cantrip recording dim");
                         if let Some(window) = c.window_number {
                             crate::capture_host::exclude_window(
                                 crate::capture_host::OwnWindow::Dim(n),

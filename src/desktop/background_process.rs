@@ -3,6 +3,9 @@
 //! console program would otherwise open a terminal window of its own, and
 //! closing it would kill the child.
 
+mod tree;
+pub(crate) use tree::ProcessTree;
+
 use std::ffi::OsStr;
 use std::process::Command;
 

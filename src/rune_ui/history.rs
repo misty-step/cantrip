@@ -99,14 +99,17 @@ pub(super) struct Pending {
     pub(super) language: String,
 }
 
-/// One entry's recording transcribed again with another model.
+type RetryResult = Result<(String, Option<crate::history::HistoryProcessing>), String>;
+
+/// One entry's recording transcribed again or its original text cleaned again.
 pub(super) struct Again {
     pub(super) id: u64,
     /// The model's name.
     pub(super) model: String,
     /// The language chosen for the run; `None` when the model chose.
     pub(super) language: Option<String>,
-    worker: Option<Receiver<Result<String, String>>>,
+    worker: Option<Receiver<RetryResult>>,
+    processing: Option<crate::history::HistoryProcessing>,
     pub(super) result: Option<Result<String, String>>,
     pub(super) copied: bool,
 }
@@ -120,6 +123,7 @@ impl Again {
             model: model.into(),
             language: None,
             worker: None,
+            processing: None,
             result: Some(result),
             copied: false,
         }
@@ -283,7 +287,10 @@ impl HistoryPane {
             Some(Err(TryRecvError::Empty)) | None => return false,
         };
         again.worker = None;
-        again.result = Some(result);
+        again.result = Some(result.map(|(text, processing)| {
+            again.processing = processing;
+            text
+        }));
         true
     }
 
@@ -646,7 +653,11 @@ fn transcribe_again(
     let started = std::thread::Builder::new()
         .name("hex-transcribe-again".into())
         .spawn(move || {
-            let _ = sender.send(crate::history::recordings::retranscribe(&path, selection));
+            let result = crate::history::recordings::retranscribe(&path, selection).map(|text| {
+                crate::cantrip::archive::save_retry(id, &text, None);
+                (text, None)
+            });
+            let _ = sender.send(result);
             if let Some(waker) = &waker {
                 waker();
             }
@@ -657,6 +668,7 @@ fn transcribe_again(
         language: language
             .filter(|language| *language != crate::transcription::models::AUTO_LANGUAGE)
             .map(str::to_owned),
+        processing: None,
         worker: started.is_ok().then_some(receiver),
         result: started.err().map(|error| Err(error.to_string())),
         copied: false,
@@ -700,6 +712,7 @@ fn replace(ui: &mut Ui, id: u64) {
         .and_then(|again| match &again.result {
             Some(Ok(text)) => Some(Transcript {
                 text: text.clone(),
+                processing: again.processing.clone(),
                 model: Some(again.model.clone()),
                 language: again.language.clone(),
             }),
@@ -757,7 +770,8 @@ pub(super) fn poll(ui: &mut Ui) -> bool {
     let stats_on = ui.settings.labs.history_stats;
     let mut changed = ui.history.poll(
         visible,
-        ui.settings.labs.keep_recordings,
+        ui.settings.labs.keep_recordings
+            || (visible && ui.live() && crate::cantrip::archive::enabled()),
         stats_on,
         ui.settings.typing_wpm,
     );
@@ -980,14 +994,18 @@ fn detail(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
     let id = entry.id;
     // One number: from the end of speech to the paste, or the model's own
     // time when the whole wasn't measured.
-    let latency = format!(
-        "{} ms",
-        if entry.total_ms > 0 {
-            entry.total_ms
+    let elapsed = |ms: u64| {
+        if ui.cantrip_shell() && ms >= 1000 {
+            format!("{:.2} s", ms as f64 / 1_000.0)
         } else {
-            entry.inference_ms
+            format!("{ms} ms")
         }
-    );
+    };
+    let latency = elapsed(if entry.total_ms > 0 {
+        entry.total_ms
+    } else {
+        entry.inference_ms
+    });
     // The parts behind that number, for whoever rests the pointer on it.
     let mut timings = tr_named(
         "{audio} ms audio · {inference} ms inference",
@@ -1006,35 +1024,50 @@ fn detail(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
     if let Some(application) = &entry.application {
         facts.push((tr("Application"), application.clone(), None));
     }
+    if ui.cantrip_shell() && entry.audio_ms > 0 {
+        let secs = entry.audio_ms / 1000;
+        facts.push((
+            tr("Recording"),
+            format!("{}:{:02}", secs / 60, secs % 60),
+            None,
+        ));
+    }
     if let Some(processing) = &entry.processing {
-        let model_part = processing
-            .model
-            .as_deref()
-            .map(crate::cantrip::health::short_model_name);
-        let summary = match model_part {
+        let time = elapsed(processing.latency_ms);
+        let summary = match processing.model.as_deref() {
             Some(model) => format!(
-                "{} · {} · {} ms",
-                processing.profile, model, processing.latency_ms
+                "{} · {} · {time}",
+                processing.profile,
+                crate::cantrip::health::short_model_name(model)
             ),
-            None => format!("{} · {} ms", processing.profile, processing.latency_ms),
+            None if processing.profile == cantrip::CLEANUP => processing.profile.clone(),
+            None if matches!(processing.profile.as_str(), "Clean" | "Elevate")
+                && processing.fallback.is_some() =>
+            {
+                format!("{} · {time}", tr("Local cleanup"))
+            }
+            None => format!("{} · {time}", processing.profile),
         };
         facts.push((tr("Processing"), summary, None));
     }
-    if let Some(model) = model_label(entry.model.as_deref(), entry.language.as_deref()) {
+    if let Some(mut model) = model_label(entry.model.as_deref(), entry.language.as_deref()) {
+        if ui.cantrip_shell() && entry.inference_ms != 0 {
+            model.push_str(&format!(" · {}", elapsed(entry.inference_ms)));
+        }
         facts.push((tr("Speech model"), model, None));
     }
     facts.push((tr("Latency"), latency, Some(timings)));
     // Labs › History actions: the same entry, cleaned beside its original.
     let changed = entry.raw_text.trim() != entry.final_text.trim();
     let comparing = crate::labs::history_actions() && changed && pane.compare == Some(id);
-    let mut body = cantrip::append_detail_body(entry, p, comparing);
+    let mut body = cantrip::append_detail_body(ui, entry, p, comparing);
     body = body.child(ld::facts(p, facts));
     if entry.has_recording()
-        && (ui.settings.labs.keep_recordings || entry.error.is_some() || cfg!(not(test)))
+        && (ui.settings.labs.keep_recordings || entry.error.is_some() || ui.cantrip_shell())
     {
         body = body.child(again_section(ui, p, id, layer));
     }
-    if ui.settings.labs.keep_recordings && !entry.versions.is_empty() {
+    if (ui.settings.labs.keep_recordings || ui.cantrip_shell()) && !entry.versions.is_empty() {
         body = body.child(versions_section(ui, p, entry));
     }
     if crate::labs::history_actions() && !ui.settings.dictation_processing.modes.is_empty() {
@@ -1114,7 +1147,11 @@ fn detail(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
 /// Labs › Keep recordings: Transcribe again's menu of installed models, and
 /// the latest run for this entry with Copy and Replace.
 fn again_section(ui: &Ui, p: Paint, id: u64, layer: &mut Vec<El>) -> El {
-    let again = ui.history.again.as_ref().filter(|again| again.id == id);
+    let again = ui
+        .history
+        .again
+        .as_ref()
+        .filter(|again| again.id == id && again.model != cantrip::CLEANUP);
     let running = again.is_some_and(|again| again.worker.is_some());
     let labels: Vec<&str> = ui
         .history
@@ -1239,14 +1276,19 @@ fn again_section(ui: &Ui, p: Paint, id: u64, layer: &mut Vec<El>) -> El {
     {
         section = section.child(language_row(ui, p, pending, layer));
     }
+    again_result(section, again, id, p)
+}
+
+fn again_result(mut section: El, again: Option<&Again>, id: u64, p: Paint) -> El {
     match again.and_then(|again| again.result.as_ref().map(|result| (again, result))) {
         Some((again, Ok(found))) => {
+            let label = if again.model == cantrip::CLEANUP {
+                tr("Cleaned").to_owned()
+            } else {
+                tr_fill("Transcribed again with {}", &again.model)
+            };
             section = section
-                .child(section_label(
-                    p,
-                    "again-label",
-                    &tr_fill("Transcribed again with {}", &again.model),
-                ))
+                .child(section_label(p, "again-label", &label))
                 .child(
                     text(if found.is_empty() {
                         tr("No speech was found.").to_string()
@@ -1292,9 +1334,14 @@ fn again_section(ui: &Ui, p: Paint, id: u64, layer: &mut Vec<El>) -> El {
                 );
             }
         }
-        Some((_, Err(error))) => {
+        Some((again, Err(error))) => {
+            let message = if again.model == cantrip::CLEANUP {
+                format!("{} · {error}", tr("Failed"))
+            } else {
+                tr_fill("Could not transcribe again: {}", tr(error))
+            };
             section = section.child(
-                text(tr_fill("Could not transcribe again: {}", tr(error)))
+                text(message)
                     .key("again-error")
                     .font(super::controls::DESCRIPTION)
                     .color(p.muted())

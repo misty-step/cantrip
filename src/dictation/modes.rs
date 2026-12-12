@@ -70,6 +70,12 @@ impl ModeRuntime {
         let mut processed = self
             .profiles
             .process_cancellable(raw_text, language, context, cancelled, source);
+        if let Some(dir) = crate::cantrip::checkpoints::current()
+            && let Err(error) =
+                crate::durable::write_private(&dir.join("processed.txt"), processed.text.as_bytes())
+        {
+            crate::cantrip::archive::warn(&error);
+        }
         processed.apply_transformations(transformations, context, cancelled, source);
         processed
     }

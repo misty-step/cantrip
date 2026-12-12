@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="en" data-palette="dark">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cantrip · Night Signal</title>
+<style>
+html {
+  color-scheme: dark;
+  --base: #0d1123; --rail: #0a0e1d; --title: #ebefff; --detail: #a4afcd;
+  --ice: #9be1f8; --active: #1c2644; --focus: #bbc6ff; --line: #293350;
+  --hover: #151e39; --danger: #ffbe99; --correct: #9debd5; --notice: #171d32;
+  --mono: "SF Mono", "Menlo", "Cascadia Mono", monospace;
+  --left: clamp(215px, 26vw, 302px); --gutter: clamp(24px, 5vw, 90px);
+  font: 16px/1.4 system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color:var(--title); background: var(--base); -webkit-font-smoothing: antialiased;
+}
+html[data-palette="light"] {
+  color-scheme: light;
+  --base: #f6f8ff; --rail: #ecf0fc; --title: #172743; --detail: #4c5e83;
+  --ice: #12509b; --active: #d9e4ff; --focus: #4a51a8; --line: #ced7f0;
+  --hover: #e4ecff; --danger: #952d19; --correct: #087462; --notice: #e6edfe;
+}
+* { box-sizing: border-box }
+body,p,h1,h2,h3 { margin: 0 }
+[hidden] { display:none !important }
+button,select { font:inherit; color:inherit; cursor:pointer; background:transparent; border:none; padding:0; text-align:left; border-radius:0 }
+button { transition: background-color 160ms ease-out, color 160ms ease-out }
+button:focus-visible,select:focus-visible { outline:2px solid var(--ice); outline-offset:-2px }
+button:disabled { cursor:wait; opacity:.6 }
+svg { width:21px; height:21px; flex-shrink:0; fill:none; stroke:currentColor; stroke-width:1.55; stroke-linecap:round; stroke-linejoin:round }
+main { display:grid; min-height:100dvh; grid-template-columns:var(--left) minmax(0,1fr) }
+aside {
+  border-right:1px solid var(--line); background:var(--rail); padding:clamp(24px,5vh,56px) 16px 28px;
+  display:flex; flex-direction:column; gap:clamp(24px,6vh,60px)
+}
+header { padding:0 16px; display:grid; gap:8px }
+h1 { font-size:29px; letter-spacing:-1.3px; font-weight:590; line-height:1.1 }
+#activity { display:flex; gap:8px; align-items:center; font:13px var(--mono); font-variant-numeric:tabular-nums; color:var(--ice); min-height:19px }
+#activity::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor }
+#activity.attention { color:var(--danger) }
+nav { display:grid; gap:6px }
+nav button { min-height:68px; display:flex; gap:16px; align-items:center; padding:12px 16px; border-radius:8px; color:var(--detail); min-width:0 }
+nav button:hover, .option:hover, .sub:hover { background:var(--hover) }
+nav button[aria-current] { background:var(--active); color:var(--ice) }
+nav b { font-size:15px; font-weight:550; color:var(--title) }
+nav small { display:block; font-size:12px; font-weight:400; line-height:1.5; margin-top:2px; overflow-wrap:anywhere }
+nav .needed small { color:var(--danger) }
+aside footer { margin-top:auto; padding:0 16px; font-size:13px; color:var(--detail); display:grid; gap:10px; align-items:start }
+aside footer svg { width:17px; height:17px }
+aside footer button { display:flex; align-items:center; gap:10px; min-height:44px; font-size:14px; font-weight:500; color:var(--title) }
+aside footer button:hover { color:var(--ice) }
+article { min-width:0 }
+#cosmos { width:100%; height:clamp(168px,30vh,312px); display:block }
+#inspector { width:min(100%,960px); padding:clamp(16px,3vh,32px) var(--gutter) 32px; margin:0 auto }
+#heading { display:flex; gap:18px; align-items:center; justify-content:space-between; padding-bottom:18px }
+h2 { font-weight:520; font-size:clamp(25px,3vw,38px); line-height:1.15; letter-spacing:-.032em }
+h3 { margin-bottom:4px; font-size:17px; font-weight:570 }
+#counter { font:12px var(--mono); font-variant-numeric:tabular-nums; color:var(--detail); white-space:nowrap }
+#choices { display:grid; border-top:1px solid var(--line) }
+.option { padding:17px 12px; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:72px }
+.option strong,.sub strong { font-size:17px; font-weight:520; letter-spacing:-.022em }
+.option small { font-size:14px; color:var(--detail); display:block; margin-top:4px; line-height:1.45; text-wrap:pretty }
+.option[aria-pressed=true] strong { color:var(--ice) }
+.option i { border:1.5px solid var(--detail); height:18px; width:18px; border-radius:50%; flex:none; display:grid; place-items:center }
+.option[aria-pressed=true] i { border-color:var(--ice) }
+.option[aria-pressed=true] i::before { content:""; width:10px; height:10px; border-radius:50%; background:var(--ice) }
+.option .end,.sub select,.sub button { font-size:14px; color:var(--ice); font-weight:510 }
+.option .end { white-space:nowrap }
+.sub { display:flex; align-items:center; justify-content:space-between; min-height:58px; padding:6px 12px; gap:16px; color:var(--detail); font-size:14px }
+.sub select { min-height:44px; max-width:62%; text-align:right; cursor:pointer }
+.sub button { min-height:44px }
+#message { margin-bottom:20px; display:flex; align-items:center; gap:20px; justify-content:space-between; background:var(--notice); padding:14px 18px; border-radius:8px }
+#message b { font-size:15px; font-weight:550; color:var(--danger) }
+#message.ok b { color:var(--correct) }
+#message p { font-size:14px; color:var(--detail); margin-top:4px; text-wrap:pretty }
+#message button { font-size:14px; font-weight:560; min-height:44px; color:var(--rail); padding:0 16px; border-radius:6px; background:var(--ice); white-space:nowrap }
+#message button:hover { background:var(--focus) }
+#note { padding:20px 12px; color:var(--detail); font-size:14px; line-height:1.55; text-wrap:pretty }
+#sample { padding:16px 0; font-size:18px }
+#sample p { margin:6px 0 16px; font-weight:400; color:var(--detail) }
+#sound {
+  position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:flex-end;
+  background:rgb(2 6 20 / 66%); padding:0 0 clamp(20px,6vh,70px); color:#e5f8ff
+}
+#signal { width:min(100%,428px); height:124px; display:block; pointer-events:none }
+#finish { font:14px var(--mono); font-variant-numeric:tabular-nums; color:#e5f8ff; letter-spacing:.07em; min-height:44px; display:flex; align-items:center; gap:14px; padding:0 12px; text-shadow:0 1px 6px #040719 }
+#finish svg { width:12px; height:12px; fill:currentColor; stroke:none; color:#aeedff }
+#finish:hover { color:white }
+@media(min-width:641px) {
+  aside { align-self:start; position:sticky; top:0; height:100dvh; overflow:auto }
+  article:has(#message:not([hidden])) #cosmos { height:clamp(124px,18vh,200px) }
+}
+@media(max-width:810px){
+  html { --left:202px; --gutter:24px }
+  aside { padding:28px 10px 18px }
+  header,aside footer { padding:0 12px }
+  nav button { gap:12px; padding:12px }
+  nav small { font-size:11px }
+  #message { flex-wrap:wrap; gap:8px }
+  #message button { padding:0 10px }
+  #inspector { padding-top:16px }
+}
+@media(max-width:640px) {
+  main { display:block }
+  aside { padding:16px 12px 8px; border:0; gap:16px }
+  aside footer { display:none }
+  header { display:flex; justify-content:space-between; align-items:center; padding:0 6px }
+  h1 { font-size:23px }
+  #activity { font-size:12px }
+  nav { grid-template-columns:repeat(4,1fr); gap:2px }
+  nav button { flex-direction:column; align-items:center; justify-content:center; gap:4px; padding:8px 0; min-height:58px }
+  nav b { font-size:12px; font-weight:500 }
+  nav button[aria-current] b { color:var(--ice) }
+  nav small { display:none }
+  nav svg { width:18px; height:18px }
+  #cosmos { height:clamp(116px,18vh,180px) }
+  #inspector { padding:14px 18px 24px }
+  #heading { padding-bottom:14px }
+  .option { padding:14px 6px; min-height:68px }
+  .option strong { font-size:16px }
+  .option small, .sub { font-size:13px }
+  .sub { min-height:50px; padding:2px 6px }
+  #note { padding:12px 6px }
+  #message { padding:12px; margin-bottom:16px }
+  #message p { font-size:13px }
+  #message button { font-size:13px }
+}
+@media(prefers-reduced-motion:reduce) { button { transition:none } }
+</style>
+<body>
+<main>
+  <aside>
+    <header>
+      <h1>Cantrip</h1>
+      <div id="activity" role="status">Ready</div>
+    </header>
+    <nav aria-label="Settings">
+      <button data-view="speech" aria-current="page" data-primary-task>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-16v20m5-16v12m4-8v4"/></svg>
+        <span><b>Speech</b><small id="speechLabel"></small></span>
+      </button>
+      <button data-view="cleanup">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 20 4-1L21 5l-3-3L4 16zM14 6l3 3m4 11H10"/></svg>
+        <span><b>Cleanup</b><small id="cleanupLabel"></small></span>
+      </button>
+      <button data-view="input">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2M6 12h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2M8 15h8"/></svg>
+        <span><b>Capture</b><small id="inputLabel"></small></span>
+      </button>
+      <button data-view="providers">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="8" cy="14" r="5"/><path d="M11.6 10.4 20 2m-4 4 3 3m-6 0 2 2"/></svg>
+        <span><b>Providers</b><small id="providersLabel"></small></span>
+      </button>
+    </nav>
+    <footer>
+      <button data-view="history">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5v5h5M4 10a8 8 0 1 1 .5 6M12 8v4l3 2"/></svg>
+        History
+      </button>
+      <p>Audio and text stay in your local archive.</p>
+    </footer>
+  </aside>
+  <article>
+    <canvas id="cosmos" aria-hidden="true"></canvas>
+    <section id="inspector">
+      <div id="message" role="status" hidden><div><b id="issue"></b><p id="reason"></p></div><button id="fix"></button></div>
+      <div id="heading"><h2 id="panelTitle"></h2><span id="counter" aria-hidden="true"></span></div>
+      <div id="choices"></div>
+      <div id="note"></div>
+    </section>
+  </article>
+</main>
+<div id="sound" hidden>
+  <canvas id="signal" aria-hidden="true"></canvas>
+  <button id="finish" aria-label="Stop recording preview"><svg viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="1"/></svg><time>05:24</time></button>
+</div>
+<script>
+const byId=document.getElementById.bind(document)
+const doc=document.documentElement
+const rail=Array.from(document.querySelectorAll("[data-view]"))
+const selected={
+  speech:0,cleanup:1,input:0,microphone:"System default",activation:"Hold",language:"English",
+  editor:"GPT-6.1 Terra",providers:[true,true]
+}
+const models=[
+  ["Gemini Transcribe 1","Google · Cloud recognition"],
+  ["OpenRouter Audio","OpenRouter · Cloud recognition"],
+  ["Parakeet","Local recognition on this device"]
+]
+const editors=[
+  ["Raw","Keep the transcript without AI editing."],
+  ["Clean","Remove filler and tidy punctuation."],
+  ["Elevate","Reshape the wording for clarity."]
+]
+const shortcuts=[["Option","⌥"],["Control","⌃"],["Fn","Fn"],["None","Set up later"]]
+const titles={speech:"Speech model",cleanup:"Cleanup",input:"Dictation shortcut",providers:"Provider keys",history:"Last recording"}
+const names=["Gemini","OpenRouter"]
+let panel="speech",state,timer,spinning=false,raf,epoch
+function dependencies(){
+  const need=[]
+  if(selected.speech===0 && !selected.providers[0]) need.push(names[0])
+  if((selected.speech===1 || selected.cleanup!==0) && !selected.providers[1]) need.push(names[1])
+  return need
+}
+function showIssue(head,desc,action,click,ok=false){
+  byId("message").hidden=false
+  byId("message").classList.toggle("ok",ok)
+  byId("issue").textContent=head
+  byId("reason").textContent=desc
+  const button=byId("fix")
+  button.hidden=!action
+  button.textContent=action||""
+  button.disabled=spinning
+  button.onclick=click
+}
+function retry(){
+  spinning=true
+  refresh()
+  timer=setTimeout(()=>{spinning=false;state="review";refresh()},1250)
+}
+function refresh(){
+  const missing=dependencies(), noHotkey=selected.input===3
+  const needed=missing.length>0 || noHotkey
+  byId("activity").classList.toggle("attention",needed)
+  byId("activity").textContent=state==="recording"?"Recording":needed?"Setup needed":"Ready"
+  byId("speechLabel").textContent=models[selected.speech][0]
+  byId("cleanupLabel").textContent=editors[selected.cleanup][0]
+  byId("inputLabel").textContent=noHotkey?"Set a shortcut":selected.activation+" "+shortcuts[selected.input][1]
+  byId("providersLabel").textContent=missing.length?"Key needed":selected.providers.every(Boolean)?"2 keys saved":selected.providers.some(Boolean)?"1 key saved":"No keys saved"
+  byId("providersLabel").closest("button").classList.toggle("needed",missing.length>0)
+  byId("inputLabel").closest("button").classList.toggle("needed",noHotkey)
+  byId("message").hidden=true
+  if(noHotkey) showIssue("Choose a shortcut","Set a key to begin dictation.",panel!=="input"?"Choose key":null,()=>openView("input"))
+  else if(missing.length) showIssue(missing.join(" and ")+(missing.length===1?" key missing":" keys missing"),
+      missing.length>1?"Connect both services or choose Parakeet and Raw for local use.":missing[0]==="Gemini"?"Connect Gemini or switch to Parakeet.":"Connect OpenRouter or choose local processing.",
+      panel==="providers"?null:"Add keys",()=>openView("providers"))
+  else if(state==="recovery") showIssue("Original wording kept","Cleanup reformatted “one” as “1”. Audio and text are saved.",
+     spinning?"Retrying…":"Retry cleanup",retry)
+  else if(state==="review") showIssue("Cleanup ready","Compare the new version with your original.",panel==="history"?null:"Review",()=>openView("history"),true)
+}
+function pick(items){
+  const group=byId("choices")
+  items.forEach(([title,subtitle],i)=>{
+    const button=document.createElement("button")
+    button.className="option"
+    button.innerHTML='<span><strong>'+title+'</strong><small>'+subtitle+'</small></span><i aria-hidden="true"></i>'
+    button.setAttribute("aria-pressed",selected[panel]===i)
+    button.onclick=()=>{
+      selected[panel]=i
+      openView(panel)
+      byId("choices").children[i].focus({preventScroll:true})
+    }
+    group.append(button)
+  })
+}
+function select(label,key,choices){
+  const row=document.createElement("label")
+  row.className="sub"
+  row.textContent=label
+  const menu=document.createElement("select")
+  menu.setAttribute("aria-label",label)
+  choices.forEach(name=>menu.add(new Option(name,name)))
+  menu.value=selected[key]
+  menu.onchange=()=>{selected[key]=menu.value;refresh()}
+  row.append(menu)
+  byId("choices").append(row)
+}
+function openView(view){
+  panel=view
+  rail.forEach(b=>{
+    if(b.dataset.view===panel) b.setAttribute("aria-current","page")
+    else b.removeAttribute("aria-current")
+  })
+  byId("panelTitle").textContent=titles[view]
+  byId("counter").textContent=view==="history"?"02:14":"0"+(Object.keys(titles).indexOf(view)+1)+" / 04"
+  const group=byId("choices"),note=byId("note")
+  group.replaceChildren()
+  note.replaceChildren()
+  if(view==="speech"){
+    pick(models)
+    select("Language","language",["English","Automatic","French","Japanese","Spanish"])
+    note.textContent=selected.speech===2?"Speech stays on this device.":"Audio goes to "+["Google","OpenRouter"][selected.speech]+" for transcription."
+  }
+  if(view==="cleanup"){
+    pick(editors)
+    if(selected.cleanup) select("Model","editor",["GPT-6.1 Terra","Inkling 2 Small"])
+    note.textContent=selected.cleanup?"Text goes to OpenRouter for cleanup.":"Cloud cleanup is off."
+  }
+  if(view==="input"){
+    pick(shortcuts)
+    select("Activation","activation",["Hold","Double-tap"])
+    select("Microphone","microphone",["System default","Built-in microphone","USB microphone"])
+  }
+  if(view==="providers"){
+    names.forEach((name,i)=>{
+      const button=document.createElement("button")
+      button.className="option"
+      button.innerHTML="<span><strong>"+name+"</strong><small>"+(i?"Speech and cleanup":"Speech recognition")+"</small></span><span class='end'>"+(selected.providers[i]?"Remove key":"Use demo key")+"</span>"
+      button.onclick=()=>{
+        selected.providers[i]=!selected.providers[i]
+        openView(view)
+        byId("choices").children[i].focus({preventScroll:true})
+      }
+      group.append(button)
+    })
+    note.textContent="This preview uses sample keys. Saved keys show availability only."
+  }
+  if(view==="history"){
+    group.innerHTML='<div id="sample"><h3>Original</h3><p>use one pass for the new build</p>'+
+    (state==="review"?'<h3>Clean</h3><p>Use one pass for the new build.</p>':'')+'</div>'
+    note.textContent="Your original audio remains in the archive."
+  }
+  refresh()
+}
+rail.forEach(button=>button.onclick=()=>openView(button.dataset.view))
+// Let the comparison controls follow a preview that stops itself.
+if(parent!==window){
+  document.getElementById("finish").addEventListener("click",()=>parent.postMessage({previewStopped:true},"*"))
+  addEventListener("keydown",e=>{
+    if (e.ctrlKey||e.metaKey||e.altKey||e.target.isContentEditable||e.target.closest("select,input,textarea")) return
+    if(["1","2","3","r","R"].includes(e.key))parent.postMessage({previewKey:e.key},"*")
+  })
+}
+</script>
+<script>
+// The sky uses three spot colors and a jittered halftone screen.
+// The same chart is regenerated at the actual display pixel density.
+function seeded(s){
+  return ()=>{s=(Math.imul(1664525,s)+1013904223)>>>0;return s/4294967296}
+}
+function surface(id){
+  const canvas=byId(id), ratio=window.devicePixelRatio||1
+  const w=canvas.clientWidth,h=canvas.clientHeight
+  canvas.width=Math.round(w*ratio)
+  canvas.height=Math.round(h*ratio)
+  const g=canvas.getContext("2d")
+  g.scale(ratio,ratio)
+  return {w,h,g}
+}
+function spark(g,x,y,r,color){
+  g.fillStyle=color
+  g.beginPath()
+  g.moveTo(x-r,y)
+  g.quadraticCurveTo(x,y,x,y-r*1.28)
+  g.quadraticCurveTo(x,y,x+r,y)
+  g.quadraticCurveTo(x,y,x,y+r*1.28)
+  g.quadraticCurveTo(x,y,x-r,y)
+  g.fill()
+  g.beginPath();g.arc(x,y,Math.max(r*.2,.85),0,Math.PI*2);g.fill()
+}
+function sky(){
+  const {w,h,g}=surface("cosmos")
+  if(!w||!h) return
+  const dark=doc.dataset.palette==="dark",rand=seeded(812)
+  const colors=dark?["#213967","#5166ca","#9287fa","#91edff","#e6faff"]:["#d8e3ff","#abc1ff","#798adb","#5360be","#214c9c"]
+  const step=window.devicePixelRatio>1?1.5:2
+  const curve=x=>.78-.65*x-.055*Math.cos(x*6.5)+.05*Math.sin(x*13)
+  const limit=x=>Math.max(0,Math.min(1,x))
+  for(let a=0;a<w/step;a++){
+    const x=a*step/w,m=curve(x)
+    for(let b=0;b<h/step;b++){
+      const y=b*step/h
+      const location= y-m + .061*Math.sin(x*25+y*9)+.025*Math.sin(47*x+y*14)+.012*Math.cos(x*89-y*18)
+      const width=.085+.084*(1+Math.sin(x*6.1-1.2))
+      let gas=1.2*Math.exp(-Math.abs(location)/width)+.44*Math.exp(-Math.abs(location+.28)/.08)
+      const thread=location+.04*Math.sin(x*37)-.07
+      gas+=.32*Math.exp(-Math.abs(thread)/.03)
+      const density=gas*limit((1-y)*2.6)*(.52+.48*Math.sin(Math.PI*x))*.82
+      const threshold=(a%2 + b%2*2)*.126+rand()*.57
+      if(density<threshold) continue
+      const l=limit((gas-.15)*.6+rand()*.28-.06)
+      g.fillStyle=colors[Math.floor(l*3.65)]
+      g.globalAlpha=.32+rand()*.58
+      g.fillRect(a*step,b*step,step*.9,step*.9)
+    }
+  }
+  g.globalAlpha=1
+  for(let n=0;n<w*.73;n++){
+    const x=rand()*w,y=rand()*h
+    const size=rand()>.87?1.56:1
+    g.globalAlpha=(.32+rand()*.65)*limit((1-y/h)*4.2)
+    g.fillStyle=colors[4];g.fillRect(x,y,size,size)
+  }
+  const chart=[[.12,.57,4],[.25,.38,6],[.345,.52,3],[.432,.37,4],[.535,.49,8],[.665,.27,5],[.792,.41,4],[.865,.64,7],[.69,.67,3],[.605,.59,4]]
+  const routes=[[0,1,2,3,4,5,6,7,8,9,4],[3,5]]
+  g.strokeStyle=colors[4]
+  g.lineWidth=.85
+  g.globalAlpha=.62
+  for(const route of routes){
+    g.beginPath()
+    route.forEach((idx,i)=>{const [x,y]=chart[idx]; i?g.lineTo(x*w,y*h):g.moveTo(x*w,y*h)})
+    g.stroke()
+  }
+  g.globalAlpha=1
+  chart.forEach(([x,y,r],i)=>{
+    g.beginPath()
+    g.arc(x*w,y*h,r*.25,0,Math.PI*2)
+    g.fillStyle=colors[4];g.fill()
+    if(i===4 || i===1 || i===7){
+      g.globalAlpha=.38
+      g.beginPath();g.arc(x*w,y*h,r+6,0,2*Math.PI);g.stroke()
+      g.globalAlpha=1
+    }
+    spark(g,x*w,y*h,r,colors[4])
+  })
+  g.globalAlpha=.73
+  for(let i=0;i<13;i++)spark(g,rand()*w,rand()*.78*h,1+rand()*2.65,colors[4])
+}
+const reduced=matchMedia("(prefers-reduced-motion: reduce)")
+const flicker=seeded(3)
+const grains=Array.from({length:430},()=>[flicker()-.5,flicker()-.5,flicker(),flicker()])
+let beam
+function shimmer(time){
+  const {w,h,g}=beam
+  const ms=time-epoch
+  if(reduced.matches && ms>0){
+    updateTime(ms)
+    raf=requestAnimationFrame(shimmer)
+    return
+  }
+  const t=ms/1000+.75
+  g.clearRect(0,0,w,h)
+  const wave=(x)=>Math.cos(x*18-t*3.8)*.43+Math.sin(x*29+t*6.6)*.21+Math.sin(x*12+t*4.5)*.32
+  const reach=Math.max(20,w-64)
+  const center=h*.56
+  const power=.85+.3*Math.sin(5*t)+.16*Math.cos(7*t)
+  const amp=x=>Math.pow(Math.max(0,1-(2*x)**2),1.5)*power
+  const axis=x=>center+amp(x)*wave(x)*48
+  // A displaced cluster with no perimeter. Energy changes both its
+  // vertical spread and the spacing between the transients.
+  const haze=g.createRadialGradient(w*.5,center,4,w*.5,center,h*.46)
+  haze.addColorStop(0,"#295a9c88");haze.addColorStop(1,"#0a103300")
+  g.save()
+  g.translate(w*.5,0);g.scale(3,1);g.translate(-w*.5,0)
+  g.fillStyle=haze;g.fillRect(0,0,w,h);g.restore()
+  for(const [x,y,a,b] of grains){
+    const px=x*reach+w*.5
+    const py=axis(x)+y*(10+amp(x)*58)*(.7+.3*Math.cos(5*t+b*7))
+    g.globalAlpha=.2+.7*Math.pow(Math.sin(a*6.3+t*2),2)
+    g.fillStyle=b>.6?"#b8d6ff":"#6cabff"
+    const r=b>.82?2:1
+    g.fillRect(px,py,r,r)
+  }
+  g.globalAlpha=1;g.beginPath()
+  const nodes=[]
+  for(let n=0;n<14;n++){
+    const x=(n/13)-.5,px=w*.5+x*reach,py=axis(x)
+    n?g.lineTo(px,py):g.moveTo(px,py)
+    nodes.push([px,py])
+  }
+  g.strokeStyle="rgba(183,224,255,.78)";g.lineWidth=1;g.stroke()
+  nodes.forEach(([x,y],i)=>spark(g,x,y,2.4+4*Math.pow(Math.sin(i*2+t*4),4),"#edffff"))
+  updateTime(ms)
+  raf=requestAnimationFrame(shimmer)
+}
+function updateTime(ms){
+  const total=324+Math.floor(ms/1000)
+  document.querySelector("time").textContent=[Math.floor(total/60),total%60].map(n=>String(n).padStart(2,"0")).join(":")
+}
+function configure({scene,theme}){
+  if(theme==="light"||theme==="dark"){doc.dataset.palette=theme;sky()}
+  if(!["ready","missing","recovery","recording"].includes(scene)||scene===state) return
+  clearTimeout(timer)
+  cancelAnimationFrame(raf)
+  spinning=false
+  state=scene
+  const active=scene==="recording"
+  selected.providers=[scene!=="missing",scene!=="missing"]
+  if(scene==="missing"){selected.speech=0;selected.cleanup=1}
+  if(selected.input===3) selected.input=0
+  if(scene==="recovery") selected.cleanup=1
+  byId("sound").hidden=!active
+  document.querySelector("main").inert=active
+  scrollTo(0,0)
+  openView(scene==="recovery"?"cleanup":"speech")
+  if(active){
+    beam=surface("signal")
+    epoch=performance.now()
+    shimmer(epoch)
+  }
+}
+byId("finish").onclick=()=>configure({scene:"ready"})
+new ResizeObserver(sky).observe(byId("cosmos"))
+addEventListener("resize",()=>{
+  if(state==="recording"){
+    beam=surface("signal")
+    if(reduced.matches){ cancelAnimationFrame(raf); shimmer(epoch) }
+  }
+})
+addEventListener("message",event=>{if(event.source===window.parent && event.data) configure(event.data)})
+const options=new URL(location.href).searchParams
+configure({theme:options.get("theme")||"dark",scene:options.get("scene")||"ready"})
+// Let the comparison controls follow a preview that stops itself.
+if(parent!==window){
+  document.getElementById("finish").addEventListener("click",()=>parent.postMessage({previewStopped:true},"*"))
+  addEventListener("keydown",e=>{
+    if (e.ctrlKey||e.metaKey||e.altKey||e.target.isContentEditable||e.target.closest("select,input,textarea")) return
+    if(["1","2","3","r","R"].includes(e.key))parent.postMessage({previewKey:e.key},"*")
+  })
+}
+</script>
+</body>
+</html>

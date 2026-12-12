@@ -37,16 +37,16 @@ const DEFAULT_LANGUAGE: &str = "en";
 
 #[derive(Parser)]
 #[command(
-    name = "hex",
+    name = "cantrip",
     version = crate::VERSION,
     long_version = option_env!("HEX_LOCAL_LONG_VERSION"),
-    about = "Local Hex dictation for Windows",
-    long_about = "Local Hex dictation for Windows.\n\n\
+    about = "Cantrip voice dictation for Windows",
+    long_about = "Cantrip voice dictation for Windows.\n\n\
         Control commands (status, dictation, settings, model, window, …) drive the one running \
-        Hex over its owner-only pipe and never launch it, except `start` and `restart`. Every \
+        Cantrip over its owner-only pipe and never launch it, except `start` and `restart`. Every \
         one takes --json for a versioned reply (docs/cli.md). Exit codes: 0 done or nothing to \
-        change, 1 refused or failed, 2 usage, 3 Hex isn't running.",
-    after_help = "Run `hex <command> --help` for details, or `hex settings list` for every setting."
+        change, 1 refused or failed, 2 usage, 3 Cantrip isn't running.",
+    after_help = "Run `cantrip <command> --help` for details, or `cantrip settings list` for every setting."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -57,6 +57,12 @@ struct Cli {
 enum Command {
     #[command(flatten)]
     Control(crate::control::cli::ControlCli),
+    /// Cloud transcription, cleanup, and configuration.
+    #[command(name = "cloud", alias = "cantrip")]
+    Cloud {
+        #[command(subcommand)]
+        command: crate::cantrip::CantripCli,
+    },
     /// Open the native Windows application.
     App {
         /// Start the resident listener without showing the Settings window.
@@ -130,10 +136,10 @@ impl SelectionArgs {
     }
 }
 
-/// Loads DLLs only from System32 and Hex's own folder, never the current
+/// Loads DLLs only from System32 and Cantrip's own folder, never the current
 /// folder or PATH. Another app's incompatible `dxcompiler.dll` on PATH
-/// crashed Hex at its first shader compile (#587), and a DLL planted on PATH
-/// must not load into Hex. Hex's own imports loaded before this, except the
+/// crashed Cantrip at its first shader compile (#587), and a DLL planted on PATH
+/// must not load into Cantrip. Cantrip's own imports loaded before this, except the
 /// delay-loaded vulkan-1.dll (`vulkan`); Windows, the GPU drivers, and COM
 /// load theirs by full path.
 pub(crate) fn restrict_dll_search() -> std::io::Result<()> {
@@ -157,6 +163,9 @@ pub fn run(shutdown: &'static AtomicBool) -> Result<()> {
         hidden: false,
         rune_args: Vec::new(),
     });
+    if let Command::Cloud { command } = command {
+        return crate::cantrip::run_cli(command);
+    }
     // Control and read commands talk to the running Hex or read files: no
     // log, lock, or Hex of their own.
     if let Command::Control(command) = command {
@@ -244,7 +253,7 @@ pub fn run(shutdown: &'static AtomicBool) -> Result<()> {
             speed,
             selection,
         } => stream_bench(&wav, speed, &selection.resolve()?),
-        Command::Control(_) => unreachable!("handled before logging"),
+        Command::Cloud { .. } | Command::Control(_) => unreachable!("handled before logging"),
     }
 }
 
@@ -596,7 +605,7 @@ mod tests {
 
         for shell in [Shell::Bash, Shell::Zsh, Shell::Fish] {
             let mut script = Vec::new();
-            clap_complete::generate(shell, &mut Cli::command(), "hex", &mut script);
+            clap_complete::generate(shell, &mut Cli::command(), "cantrip", &mut script);
             let script = String::from_utf8(script).expect("a completion script is UTF-8");
             assert!(
                 script.contains("dictation"),

@@ -6,6 +6,7 @@
 /.local-corpus/
 /dist
 /.wrangler
+/.entire/logs/
 .wrangler/
 node_modules/
 __pycache__/

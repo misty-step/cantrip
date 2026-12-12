@@ -46,16 +46,8 @@ pub(super) static LABS_ICON: Icon = Icon {
 /// while its lab is on, History, Meetings, Annotate, and Voice Filter while
 /// its lab or driver is on.
 pub(super) fn main_panes(ui: &Ui) -> Vec<Pane> {
-    #[cfg(not(test))]
-    {
-        let mut panes = vec![Pane::General, Pane::History];
-        if Pane::Meetings.shown(ui) {
-            panes.push(Pane::Meetings);
-        }
-        panes
-    }
     #[cfg(test)]
-    {
+    if !ui.cantrip_shell() {
         let mut panes = vec![Pane::General, Pane::Output];
         if Pane::Modes.shown(ui) {
             panes.push(Pane::Modes);
@@ -66,8 +58,13 @@ pub(super) fn main_panes(ui: &Ui) -> Vec<Pane> {
         #[cfg(not(hex_capture))]
         let optional = [Pane::Meetings, Pane::VoiceFilter];
         panes.extend(optional.into_iter().filter(|pane| pane.shown(ui)));
-        panes
+        return panes;
     }
+    let mut panes = vec![Pane::General, Pane::History];
+    if Pane::Meetings.shown(ui) {
+        panes.push(Pane::Meetings);
+    }
+    panes
 }
 
 /// Every pane the sidebar can open, in its order, for Command-1 through 9.

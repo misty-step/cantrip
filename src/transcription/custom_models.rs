@@ -537,7 +537,10 @@ pub fn fallback() -> TranscriptionSelection {
     let recommended = super::models::recommended_selection(&language);
     let installed = |selection: &TranscriptionSelection| {
         let model = super::models::definition(selection.model);
-        model.available() && super::models::is_installed(&model, &selection.language)
+        // A missing local import never authorizes uploading microphone audio.
+        !matches!(model.runtime, ModelRuntime::Cloud(_))
+            && model.available()
+            && super::models::is_installed(&model, &selection.language)
     };
     if installed(&recommended) {
         return recommended;

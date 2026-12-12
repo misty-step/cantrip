@@ -4,13 +4,14 @@ use crate::rune_ui::controls::section;
 #[cfg(test)]
 use crate::rune_ui::{platform_settings as os, scroll_body};
 
-pub(in crate::rune_ui) fn pane(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
-    #[cfg(not(test))]
-    {
-        super::cantrip::pane(ui, p, layer)
-    }
+pub(in crate::rune_ui) fn pane(
+    ui: &Ui,
+    p: Paint,
+    sheet: crate::rune_ui::paper::Sheet,
+    layer: &mut Vec<El>,
+) -> El {
     #[cfg(test)]
-    {
+    if !ui.cantrip_shell() {
         let mut content = controls::page("content")
             .children(os::permissions_section(ui, p))
             .children(os::error_section(ui, p));
@@ -36,87 +37,20 @@ pub(in crate::rune_ui) fn pane(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
         if !application.is_empty() {
             content = content.child(section(p, "application", tr("Application"), application));
         }
-        scroll_body(p.k, "scroll", content)
+        return scroll_body(p.k, "scroll", content);
     }
+    super::cantrip::pane(ui, p, sheet, layer)
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
-#[cfg_attr(test, allow(dead_code))]
-pub(super) fn cantrip_postproc_section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
-    use crate::cantrip::config::{Config as CantripConfig, PostProcMode, PostProcProvider};
-    use crate::cantrip::health::short_model_name;
-    let cfg = CantripConfig::load_cached_for_ui();
-    let mode =
-        if !cfg.post_processing.enabled || cfg.post_processing.provider == PostProcProvider::None {
-            PostProcMode::Raw
-        } else {
-            cfg.post_processing.mode
-        };
-    let selected = match mode {
-        PostProcMode::Clean => 0,
-        PostProcMode::Elevate => 1,
-        PostProcMode::Raw => 2,
-    };
-    let (target_model, _, provider_order) = cfg.post_processing.effective_target();
-    let fb_model = cfg
-        .post_processing
-        .effective_fallback_target()
-        .map(|(m, _, _)| short_model_name(m));
-    let mode_detail = match mode {
-        PostProcMode::Raw => "Stage-1 deterministic cleanup only (no LLM)".to_owned(),
-        PostProcMode::Clean => match fb_model {
-            Some(fb) => format!(
-                "{} -> {fb} -> Stage-1 · OpenRouter ZDR",
-                short_model_name(target_model)
-            ),
-            None => format!(
-                "{} -> Stage-1 · OpenRouter ZDR",
-                short_model_name(target_model)
-            ),
-        },
-        PostProcMode::Elevate => {
-            let via = provider_order
-                .first()
-                .map(|s| format!(" ({s})"))
-                .unwrap_or_default();
-            match fb_model {
-                Some(fb) => format!(
-                    "{}{via} -> {fb} -> Stage-1 · OpenRouter ZDR",
-                    short_model_name(target_model)
-                ),
-                None => format!(
-                    "{}{via} -> Stage-1 · OpenRouter ZDR",
-                    short_model_name(target_model)
-                ),
-            }
-        }
-    };
-    let mode_control = pick_select(
-        ui,
-        p,
-        "cantrip-postproc-mode",
-        "Mode",
-        vec!["Clean", "Elevate", "Raw"],
-        selected,
-        |ui: &mut Ui, index| {
-            let next = [
-                PostProcMode::Clean,
-                PostProcMode::Elevate,
-                PostProcMode::Raw,
-            ][index];
-            let Some(path) = CantripConfig::path() else {
-                ui.error = Some("Cantrip config path is unavailable".into());
-                return;
-            };
-            if let Err(error) = crate::cantrip::config::set_postproc_mode(&path, next) {
-                ui.error = Some(format!("{error:#}"));
-            }
-        },
-        layer,
-    );
-
-    let config_path = CantripConfig::path().map_or_else(
-        || "~/.config/cantrip/config.toml".into(),
+pub(super) fn configuration_row(ui: &Ui, p: Paint) -> El {
+    use crate::cantrip::config::Config as CantripConfig;
+    let config_path = if ui.live() {
+        CantripConfig::path()
+    } else {
+        None
+    }
+    .map_or_else(
+        || "~/.config/cantrip/config.toml".to_owned(),
         |p| p.display().to_string(),
     );
     let open_config = row_button(
@@ -125,6 +59,9 @@ pub(super) fn cantrip_postproc_section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -
         "Open config.toml",
         ButtonKind::Secondary,
         |ui: &mut Ui, _| {
+            if !ui.live() {
+                return;
+            }
             let Some(path) = CantripConfig::path() else {
                 ui.error = Some("Cantrip config path is unavailable".into());
                 return;
@@ -141,60 +78,14 @@ pub(super) fn cantrip_postproc_section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -
         },
     );
 
-    let rows: Vec<CardRow> = vec![
-        icon_row(
-            p,
-            "cantrip-postproc-mode-row",
-            &SPARKLES,
-            "Mode",
-            Some(&mode_detail),
-            mode_control,
-        )
-        .into(),
-        icon_row(
-            p,
-            "cantrip-config-row",
-            &FOLDER,
-            "Configuration",
-            Some(&config_path),
-            open_config,
-        )
-        .into(),
-    ];
-    section(p, "cantrip-postproc", "Post-processing", rows)
-}
-
-#[cfg_attr(not(test), allow(dead_code))]
-#[cfg_attr(test, allow(dead_code))]
-fn cantrip_essentials_section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
-    let mut rows = Vec::<CardRow>::new();
-    if ui.records_shortcuts() {
-        rows.extend(shortcut_rows(
-            ui,
-            p,
-            "paste-last",
-            &PASTE,
-            tr("Paste last dictation"),
-            ShortcutTarget::PasteLast,
-            None,
-        ));
-        rows.extend(shortcut_rows(
-            ui,
-            p,
-            "raw-dictation",
-            &MIC,
-            tr("Dictate without processing"),
-            ShortcutTarget::RawDictation,
-            None,
-        ));
-    }
-    rows.push(sounds_row(ui, p));
-    rows.push(history_retention_row(ui, p, layer).into());
-    rows.push(history_clear_row(ui, p).into());
-    if let Some(dock) = dock_icon_row(ui, p) {
-        rows.push(dock);
-    }
-    section(p, "cantrip-essentials", "Shortcuts & App", rows)
+    icon_row(
+        p,
+        "cantrip-config-row",
+        &FOLDER,
+        tr("Configuration"),
+        Some(&config_path),
+        open_config,
+    )
 }
 
 pub(super) fn history_retention_row(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
@@ -209,7 +100,11 @@ pub(super) fn history_retention_row(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> E
         p,
         "history-retention-row",
         &CLOCK,
-        tr("Retention"),
+        if ui.cantrip_shell() {
+            tr("History retention")
+        } else {
+            tr("Retention")
+        },
         saved.is_off().then(|| tr("Keeps no new dictations")),
         pick_select(
             ui,

@@ -1,6 +1,14 @@
-//! Cloud transcription for Cantrip: native Google `gemini-transcribe-1` and OpenRouter audio.
+//! Cloud transcription for Cantrip: Gemini Transcribe, Gemini multimodal, and OpenRouter audio.
+
+pub(super) mod cloud;
+mod local;
+mod replay;
+pub(crate) use local::{LocalBackup, prepare_local_backup};
+pub(super) use replay::resume_audio;
+pub use replay::transcribe_file;
 
 use std::io::Cursor;
+use std::path::Path;
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -13,8 +21,10 @@ use super::secrets;
 
 const GEMINI_API_BASE: &str = "https://generativelanguage.googleapis.com";
 const OPENROUTER_CHAT_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
-/// Gemini unary `inline_data` stays safely under the ~20 MiB request ceiling.
-pub const GEMINI_INLINE_LIMIT_BYTES: usize = 18 * 1024 * 1024;
+/// Four minutes is ~9.8 MiB of base64 PCM. File uploads are unnecessary
+/// regardless of the total take length.
+const WINDOW_SAMPLES: usize = 4 * 60 * SAMPLE_RATE_HZ as usize;
+const MIN_TAIL: usize = 30 * SAMPLE_RATE_HZ as usize;
 const SAMPLE_RATE_HZ: u32 = 16_000;
 
 /// Encodes normalized 16 kHz mono f32 samples into 16-bit PCM WAV bytes.
@@ -41,7 +51,7 @@ pub fn encode_wav_16k_mono(samples: &[f32]) -> Result<Vec<u8>> {
 }
 
 /// Result of a Cantrip transcription call, including any provider failover.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, serde::Deserialize)]
 pub struct TranscribeOutcome {
     pub text: String,
     pub provider: TranscriptionProvider,
@@ -49,72 +59,252 @@ pub struct TranscribeOutcome {
     pub fallback_reason: Option<String>,
 }
 
-/// Transcribes 16 kHz mono audio samples using the configured cloud provider.
-pub fn transcribe_samples(
-    samples: &[f32],
-    language: Option<&str>,
-    config: &Config,
-    provider_override: Option<TranscriptionProvider>,
-) -> Result<String> {
-    transcribe_samples_with_fallback(samples, language, config, provider_override)
-        .map(|outcome| outcome.text)
+fn window_end(samples: &[f32]) -> usize {
+    if samples.len() <= WINDOW_SAMPLES {
+        return samples.len();
+    }
+    // Choose the same quiet point before and after a WAV round trip.
+    let end = WINDOW_SAMPLES.min(samples.len() - MIN_TAIL);
+    let search = 10 * SAMPLE_RATE_HZ as usize;
+    let start = end - search;
+    let pcm = samples[start..end]
+        .iter()
+        .map(|s| (s.clamp(-1., 1.) * 32767.).round())
+        .collect::<Vec<_>>();
+    start + crate::transcription::gguf_session::quiet_cut(&pcm, search)
 }
 
-/// Transcribes 16 kHz mono audio samples with automatic cloud failover
-/// (`Gemini` → `Openrouter` when `config.transcription.fallback_openrouter` is enabled).
-pub fn transcribe_samples_with_fallback(
+fn audio_timeout(wav: &[u8], config: &Config) -> Duration {
+    // One extra second per four seconds of PCM, for upload and generation.
+    let seconds = wav.len() as u64 / (2 * u64::from(SAMPLE_RATE_HZ));
+    Duration::from_millis(
+        config
+            .transcription
+            .timeout_ms
+            .max(12_000)
+            .saturating_add(seconds * 250),
+    )
+}
+
+/// HTTP workers hand rejected windows back to the owner. Keeping the
+/// checkpoint with the failed attempt lets local recovery use the exact
+/// same input fingerprint and preserves successful cloud windows.
+enum Attempt {
+    Complete(TranscribeOutcome),
+    Local {
+        checkpoint: Option<super::checkpoints::Window>,
+        reason: Option<String>,
+    },
+}
+
+impl Attempt {
+    fn complete(
+        self,
+        recognize: impl FnOnce() -> Result<(String, String)>,
+    ) -> Result<TranscribeOutcome> {
+        let (checkpoint, reason) = match self {
+            Self::Complete(result) => return Ok(result),
+            Self::Local { checkpoint, reason } => (checkpoint, reason),
+        };
+        let (text, model) = recognize().wrap_err_with(|| {
+            reason
+                .clone()
+                .unwrap_or_else(|| "Local speech recognition failed".into())
+        })?;
+        if text.trim().is_empty() {
+            bail!("Local speech recognition returned empty text");
+        }
+        let result = TranscribeOutcome {
+            text,
+            model,
+            provider: TranscriptionProvider::Local,
+            fallback_reason: reason,
+        };
+        if let Some(checkpoint) = checkpoint {
+            checkpoint.save(&result);
+        }
+        Ok(result)
+    }
+}
+
+pub(crate) fn transcribe_samples_with_fallback(
     samples: &[f32],
     language: Option<&str>,
     config: &Config,
     provider_override: Option<TranscriptionProvider>,
+    backup: &mut LocalBackup,
 ) -> Result<TranscribeOutcome> {
+    let dir = super::checkpoints::current();
+    let request = |index, window: &[f32], skip| {
+        transcribe_window(
+            window,
+            language,
+            config,
+            provider_override,
+            dir.as_deref(),
+            index,
+            skip,
+        )
+    };
+    let tag = language.unwrap_or(&config.transcription.language);
+    if samples.len() <= WINDOW_SAMPLES {
+        return request(0, samples, false)?.complete(|| backup.recognize(tag, samples));
+    }
+    let mut windows = Vec::new();
+    let mut remaining = samples;
+    while !remaining.is_empty() {
+        let (window, tail) = remaining.split_at(window_end(remaining));
+        windows.push(window);
+        remaining = tail;
+    }
+    join_windows(&windows, request, |window| backup.recognize(tag, window))
+}
+
+/// Only deliver a complete transcript. A missing window must surface as
+/// a failed take so History can retry and local fallback can use all audio.
+fn join_windows(
+    windows: &[&[f32]],
+    transcribe: impl Fn(usize, &[f32], bool) -> Result<Attempt> + Sync,
+    mut recognize: impl FnMut(&[f32]) -> Result<(String, String)>,
+) -> Result<TranscribeOutcome> {
+    let mut parts = Vec::with_capacity(windows.len());
+    let mut fallback = None;
+    let mut models = Vec::new();
+    let mut provider = None;
+    let mut skip_cloud = false;
+    for batch in windows.chunks(cloud::BATCH) {
+        #[cfg(not(test))]
+        cloud::progress("Transcribing", parts.len(), windows.len());
+        let attempts = cloud::in_order(batch, |offset, window| {
+            transcribe(parts.len() + offset, window, skip_cloud)
+        });
+        // A whole failed batch means a likely outage. Subsequent windows
+        // still read valid checkpoints before going straight to local.
+        skip_cloud |= attempts
+            .iter()
+            .all(|a| matches!(a, Ok(Attempt::Local { .. })));
+        for (attempt, window) in attempts.into_iter().zip(batch) {
+            let result = attempt.and_then(|attempt| attempt.complete(|| recognize(window)));
+            let index = parts.len() + 1;
+            let result = result.map_err(|error| {
+                eyre!("Audio window {index}/{} failed: {error:#}", windows.len())
+            })?;
+            if result.text.trim().is_empty() {
+                bail!("Audio window {index}/{} returned empty text", windows.len());
+            }
+            parts.push(result.text);
+            if !models.contains(&result.model) {
+                models.push(result.model);
+            }
+            if let Some(reason) = result.fallback_reason {
+                provider = Some(result.provider);
+                fallback.get_or_insert_with(|| {
+                    format!("Audio window {index}/{}: {reason}", windows.len())
+                });
+            }
+            provider.get_or_insert(result.provider);
+        }
+    }
+    Ok(TranscribeOutcome {
+        text: parts.join(" "),
+        provider: provider.ok_or_else(|| eyre!("Recording contains no audio"))?,
+        model: models.join(" + "),
+        fallback_reason: fallback,
+    })
+}
+
+fn transcribe_window(
+    samples: &[f32],
+    language: Option<&str>,
+    config: &Config,
+    provider_override: Option<TranscriptionProvider>,
+    dir: Option<&Path>,
+    index: usize,
+    skip_cloud: bool,
+) -> Result<Attempt> {
     if samples.is_empty() {
         let primary = provider_override.unwrap_or(config.transcription.provider);
-        return Ok(TranscribeOutcome {
+        return Ok(Attempt::Complete(TranscribeOutcome {
             text: String::new(),
             provider: primary,
             model: model_name_for_provider(config, primary),
             fallback_reason: None,
-        });
+        }));
     }
     let wav = encode_wav_16k_mono(samples)?;
     let primary = provider_override.unwrap_or(config.transcription.provider);
-    match transcribe_wav_for_provider(&wav, language, config, primary) {
-        Ok(text) => Ok(TranscribeOutcome {
-            text,
-            provider: primary,
-            model: model_name_for_provider(config, primary),
-            fallback_reason: None,
-        }),
-        Err(primary_err)
-            if primary == TranscriptionProvider::Gemini
-                && config.transcription.fallback_openrouter =>
-        {
-            let short_primary = super::health::humanize_cloud_error(&primary_err.to_string())
-                .unwrap_or_else(|| primary_err.to_string());
-            tracing::warn!(error = %primary_err, "Gemini Transcribe failed; failing over to OpenRouter Audio");
-            match transcribe_wav_for_provider(
-                &wav,
-                language,
-                config,
-                TranscriptionProvider::Openrouter,
-            ) {
-                Ok(text) => Ok(TranscribeOutcome {
-                    text,
-                    provider: TranscriptionProvider::Openrouter,
-                    model: config.transcription.openrouter_model.trim().to_owned(),
-                    fallback_reason: Some(short_primary),
-                }),
-                Err(fallback_err) => {
-                    let short_fb = super::health::humanize_cloud_error(&fallback_err.to_string())
-                        .unwrap_or_else(|| fallback_err.to_string());
-                    Err(eyre!(
-                        "Cloud transcription failed (Gemini: {short_primary}; OpenRouter: {short_fb})"
-                    ))
-                }
+    let checkpoint = dir.and_then(|dir| {
+        super::checkpoints::Window::new(
+            dir,
+            "speech",
+            index,
+            (
+                primary,
+                normalized_gemini_languages(language, &config.transcription.language),
+                &config.transcription,
+                config.effective_vocabulary(),
+            ),
+            &wav,
+        )
+    });
+    if let Some(result) = checkpoint
+        .as_ref()
+        .and_then(|c| c.read::<TranscribeOutcome>())
+        && !result.text.trim().is_empty()
+    {
+        return Ok(Attempt::Complete(result));
+    }
+    if primary == TranscriptionProvider::Local || crate::cantrip::offline::forced() || skip_cloud {
+        let reason = (primary != TranscriptionProvider::Local).then(|| {
+            if crate::cantrip::offline::forced() {
+                "Offline mode".to_owned()
+            } else {
+                "Cloud speech unavailable".to_owned()
             }
-        }
-        Err(err) => Err(err),
+        });
+        return Ok(Attempt::Local { checkpoint, reason });
+    }
+    Ok(route_window(config, primary, checkpoint, |provider| {
+        transcribe_wav_for_provider(&wav, language, config, provider)
+    }))
+}
+
+fn route_window(
+    config: &Config,
+    primary: TranscriptionProvider,
+    checkpoint: Option<super::checkpoints::Window>,
+    mut request: impl FnMut(TranscriptionProvider) -> Result<String>,
+) -> Attempt {
+    let alternate = (primary == TranscriptionProvider::Gemini
+        && config.transcription.fallback_openrouter)
+        .then_some(TranscriptionProvider::Openrouter);
+    let mut failures = Vec::new();
+    for provider in std::iter::once(primary).chain(alternate) {
+        // Log only safe, predefined categories. Transport errors may contain
+        // request URLs and remote errors can quote audio or transcript data.
+        let reason = match request(provider) {
+            Ok(text) if !text.trim().is_empty() => {
+                let result = TranscribeOutcome {
+                    text,
+                    provider,
+                    model: model_name_for_provider(config, provider),
+                    fallback_reason: (!failures.is_empty()).then(|| failures.join(". ")),
+                };
+                if let Some(checkpoint) = checkpoint {
+                    checkpoint.save(&result);
+                }
+                return Attempt::Complete(result);
+            }
+            Ok(_) => format!("{provider:?} returned empty speech"),
+            Err(error) => super::health::humanize_cloud_error(&format!("{provider:?}: {error}"))
+                .unwrap_or_else(|| format!("{provider:?} returned no usable transcript")),
+        };
+        tracing::warn!(%reason,"trying another speech model");
+        failures.push(reason);
+    }
+    Attempt::Local {
+        checkpoint,
+        reason: Some(failures.join(". ")),
     }
 }
 
@@ -152,32 +342,27 @@ fn transcribe_wav_for_provider(
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct GeminiGenerateRequest<'a> {
-    contents: Vec<GeminiContent<'a>>,
-    generation_config: GeminiGenerationConfig<'a>,
+    contents: Vec<GeminiContent>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    generation_config: Option<GeminiGenerationConfig<'a>>,
 }
 
 #[derive(Debug, Serialize)]
-struct GeminiContent<'a> {
-    parts: Vec<GeminiPart<'a>>,
+struct GeminiContent {
+    parts: Vec<GeminiPart>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
-enum GeminiPart<'a> {
-    InlineData { inline_data: GeminiBlob<'a> },
-    FileData { file_data: GeminiFileRef<'a> },
+enum GeminiPart {
+    Prompt { text: String },
+    Audio { inline_data: GeminiBlob },
 }
 
 #[derive(Debug, Serialize)]
-struct GeminiBlob<'a> {
-    mime_type: &'a str,
+struct GeminiBlob {
+    mime_type: &'static str,
     data: String,
-}
-
-#[derive(Debug, Serialize)]
-struct GeminiFileRef<'a> {
-    mime_type: &'a str,
-    file_uri: &'a str,
 }
 
 #[derive(Debug, Serialize)]
@@ -216,60 +401,38 @@ fn build_gemini_inline_payload<'a>(
     language: Option<&'a str>,
     config: &'a Config,
 ) -> GeminiGenerateRequest<'a> {
-    let vocab = config
-        .effective_vocabulary()
-        .into_iter()
-        .take(MAX_GEMINI_VOCAB_TERMS)
-        .collect();
-    GeminiGenerateRequest {
-        contents: vec![GeminiContent {
-            parts: vec![GeminiPart::InlineData {
-                inline_data: GeminiBlob {
-                    mime_type: "audio/wav",
-                    data: BASE64.encode(wav),
-                },
-            }],
-        }],
-        generation_config: GeminiGenerationConfig {
+    let mut parts = vec![];
+    let generation_config = if config.transcription.model.contains("transcribe") {
+        Some(GeminiGenerationConfig {
             audio_transcription_config: GeminiAudioTranscriptionConfig {
                 language_codes: normalized_gemini_languages(
                     language,
                     &config.transcription.language,
                 ),
-                custom_vocabulary: vocab,
+                custom_vocabulary: config
+                    .effective_vocabulary()
+                    .into_iter()
+                    .take(MAX_GEMINI_VOCAB_TERMS)
+                    .collect(),
             },
+        })
+    } else {
+        // General Gemini models accept inline audio with a text instruction.
+        // audioTranscriptionConfig is specific to the Transcribe family.
+        parts.push(GeminiPart::Prompt {
+            text: audio_prompt(language, config),
+        });
+        None
+    };
+    parts.push(GeminiPart::Audio {
+        inline_data: GeminiBlob {
+            mime_type: "audio/wav",
+            data: BASE64.encode(wav),
         },
-    }
-}
-
-fn build_gemini_file_payload<'a>(
-    file_uri: &'a str,
-    language: Option<&'a str>,
-    config: &'a Config,
-) -> GeminiGenerateRequest<'a> {
-    let vocab = config
-        .effective_vocabulary()
-        .into_iter()
-        .take(MAX_GEMINI_VOCAB_TERMS)
-        .collect();
+    });
     GeminiGenerateRequest {
-        contents: vec![GeminiContent {
-            parts: vec![GeminiPart::FileData {
-                file_data: GeminiFileRef {
-                    mime_type: "audio/wav",
-                    file_uri,
-                },
-            }],
-        }],
-        generation_config: GeminiGenerationConfig {
-            audio_transcription_config: GeminiAudioTranscriptionConfig {
-                language_codes: normalized_gemini_languages(
-                    language,
-                    &config.transcription.language,
-                ),
-                custom_vocabulary: vocab,
-            },
-        },
+        contents: vec![GeminiContent { parts }],
+        generation_config,
     }
 }
 
@@ -280,157 +443,88 @@ pub fn transcribe_gemini_wav(
     api_key: &str,
 ) -> Result<String> {
     let model = config.transcription.model.trim();
-    if model.is_empty() {
-        bail!("cantrip config [transcription].model is empty");
+    let timeout = audio_timeout(wav, config);
+    let body = serde_json::to_vec(&build_gemini_inline_payload(wav, language, config))?;
+    let response = gemini_generate(model, api_key, timeout, &body)?;
+    parse_gemini_response(&response)
+}
+
+pub(super) fn gemini_generate(
+    model: &str,
+    api_key: &str,
+    timeout: Duration,
+    body: &[u8],
+) -> Result<String> {
+    if !super::catalog::valid_id(super::catalog::Provider::Gemini, model) {
+        bail!("Invalid Gemini model");
     }
-    let timeout = Duration::from_millis(config.transcription.timeout_ms.max(5_000));
     let url = format!("{GEMINI_API_BASE}/v1beta/models/{model}:generateContent");
     let agent = crate::net::agent(&url, |b| {
-        b.timeout_global(Some(timeout)).http_status_as_error(false)
+        b.max_redirects(0)
+            .timeout_global(Some(timeout))
+            .http_status_as_error(false)
     });
 
-    let (payload_json, uploaded_name) = if wav.len() <= GEMINI_INLINE_LIMIT_BYTES {
-        (
-            serde_json::to_value(build_gemini_inline_payload(wav, language, config))?,
-            None,
-        )
-    } else {
-        let (file_uri, file_name) = upload_gemini_file(&agent, wav, api_key)?;
-        (
-            serde_json::to_value(build_gemini_file_payload(&file_uri, language, config))?,
-            Some(file_name),
-        )
-    };
-
-    let body_bytes = serde_json::to_vec(&payload_json)?;
-    let response = agent
+    let mut resp = agent
         .post(&url)
         .header("x-goog-api-key", api_key)
         .header("Content-Type", "application/json")
-        .send(&body_bytes);
-
-    if let Some(name) = uploaded_name {
-        best_effort_delete_gemini_file(&agent, &name, api_key);
-    }
-
-    let mut resp =
-        response.map_err(|err| eyre!("Gemini Transcribe request failed ({model}): {err}"))?;
+        .send(body)
+        .map_err(|_| eyre!("Gemini request failed"))?;
     let status = resp.status().as_u16();
     let body = resp
         .body_mut()
         .read_to_string()
-        .wrap_err("failed to read Gemini Transcribe response")?;
-    if status >= 400 {
-        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&body)
-            && let Some(msg) = val.pointer("/error/message").and_then(|v| v.as_str())
-        {
-            bail!("Gemini Transcribe error ({model}, HTTP {status}): {msg}");
+        .map_err(|_| eyre!("Could not read Gemini response"))?;
+    if matches!(status, 401 | 403) || (status == 400 && body.contains("API_KEY_INVALID")) {
+        secrets::forget_gemini(api_key);
+        if status == 400 {
+            bail!("Gemini API key not valid");
         }
-        bail!("Gemini Transcribe HTTP {status} ({model}): {body}");
     }
-    parse_gemini_response(&body)
-}
-
-fn upload_gemini_file(agent: &ureq::Agent, wav: &[u8], api_key: &str) -> Result<(String, String)> {
-    let start_url = format!("{GEMINI_API_BASE}/upload/v1beta/files");
-    let start_meta = serde_json::json!({
-        "file": { "display_name": "cantrip-dictation.wav" }
-    });
-    let start_meta_bytes = serde_json::to_vec(&start_meta)?;
-    let start_resp = agent
-        .post(&start_url)
-        .header("x-goog-api-key", api_key)
-        .header("X-Goog-Upload-Protocol", "resumable")
-        .header("X-Goog-Upload-Command", "start")
-        .header(
-            "X-Goog-Upload-Header-Content-Length",
-            &wav.len().to_string(),
-        )
-        .header("X-Goog-Upload-Header-Content-Type", "audio/wav")
-        .header("Content-Type", "application/json")
-        .send(&start_meta_bytes)
-        .wrap_err("Gemini Files API upload start failed")?;
-    let upload_url = start_resp
-        .headers()
-        .get("x-goog-upload-url")
-        .and_then(|v| v.to_str().ok())
-        .ok_or_else(|| eyre!("Gemini Files API missing x-goog-upload-url header"))?
-        .to_owned();
-
-    let mut finish_resp = agent
-        .post(&upload_url)
-        .header("X-Goog-Upload-Offset", "0")
-        .header("X-Goog-Upload-Command", "upload, finalize")
-        .header("Content-Type", "audio/wav")
-        .send(wav)
-        .wrap_err("Gemini Files API upload finalize failed")?;
-    let body = finish_resp.body_mut().read_to_string()?;
-    let json: serde_json::Value = serde_json::from_str(&body)?;
-    let uri = json
-        .pointer("/file/uri")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| eyre!("Gemini Files API response missing file.uri"))?
-        .to_owned();
-    let name = json
-        .pointer("/file/name")
-        .and_then(|v| v.as_str())
-        .unwrap_or_default()
-        .to_owned();
-    Ok((uri, name))
-}
-
-fn best_effort_delete_gemini_file(agent: &ureq::Agent, name: &str, api_key: &str) {
-    if name.is_empty() {
-        return;
+    if !(200..300).contains(&status) {
+        bail!("Gemini HTTP {status}");
     }
-    let delete_url = format!("{GEMINI_API_BASE}/v1beta/{name}");
-    let _ = agent
-        .delete(&delete_url)
-        .header("x-goog-api-key", api_key)
-        .call();
+    Ok(body)
 }
 
 pub fn parse_gemini_response(body: &str) -> Result<String> {
+    gemini_text(body, false)
+}
+
+pub(super) fn gemini_text(body: &str, require_stop: bool) -> Result<String> {
     let val: serde_json::Value =
-        serde_json::from_str(body).wrap_err("invalid JSON from Gemini Transcribe")?;
-    if let Some(msg) = val.pointer("/error/message").and_then(|v| v.as_str()) {
-        bail!("Gemini Transcribe API error: {msg}");
+        serde_json::from_str(body).map_err(|_| eyre!("Invalid JSON from Gemini"))?;
+    if val.get("error").is_some_and(|error| !error.is_null()) {
+        bail!("Gemini API error");
     }
-    let Some(parts) = val
+    let reason = val.pointer("/candidates/0/finishReason");
+    if reason.map_or(require_stop, |reason| reason != "STOP") {
+        bail!("Gemini returned an incomplete generation");
+    }
+    let parts = val
         .pointer("/candidates/0/content/parts")
         .and_then(|v| v.as_array())
-    else {
-        if let Some(reason) = val
-            .pointer("/candidates/0/finishReason")
-            .and_then(|v| v.as_str())
-        {
-            bail!("Gemini Transcribe returned no content (finishReason={reason})");
-        }
-        bail!("Gemini Transcribe response missing candidates[0].content.parts");
-    };
+        .ok_or_else(|| eyre!("Gemini response missing text"))?;
     let text = parts
         .iter()
+        .filter(|p| p["thought"] != true)
         .filter_map(|p| p.get("text").and_then(|t| t.as_str()))
         .collect::<Vec<_>>()
         .join("")
         .trim()
         .to_owned();
     if text.is_empty() {
-        bail!("Gemini Transcribe returned an empty transcript");
+        bail!("Gemini returned empty text");
     }
     Ok(text)
 }
 
-pub fn build_openrouter_audio_payload(
-    wav: &[u8],
-    language: Option<&str>,
-    config: &Config,
-) -> serde_json::Value {
-    let model = config.transcription.openrouter_model.trim();
+fn audio_prompt(language: Option<&str>, config: &Config) -> String {
     let vocab = config.effective_vocabulary();
     let lang = language
         .map(str::trim)
-        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("auto"))
+        .filter(|s| !s.is_empty())
         .unwrap_or(config.transcription.language.trim());
 
     let mut prompt = String::from(
@@ -450,7 +544,17 @@ pub fn build_openrouter_audio_payload(
         prompt.push_str(&format!(" Domain vocabulary spellings: {preview}."));
     }
 
-    let payload = serde_json::json!({
+    prompt
+}
+
+pub fn build_openrouter_audio_payload(
+    wav: &[u8],
+    language: Option<&str>,
+    config: &Config,
+) -> serde_json::Value {
+    let model = config.transcription.openrouter_model.trim();
+    let prompt = audio_prompt(language, config);
+    serde_json::json!({
         "model": model,
         "temperature": 0.0,
         "provider": { "data_collection": "deny" },
@@ -469,8 +573,7 @@ pub fn build_openrouter_audio_payload(
                 ]
             }
         ]
-    });
-    payload
+    })
 }
 
 pub fn transcribe_openrouter_wav(
@@ -483,9 +586,11 @@ pub fn transcribe_openrouter_wav(
     if model.is_empty() {
         bail!("cantrip config [transcription].openrouter_model is empty");
     }
-    let timeout = Duration::from_millis(config.transcription.timeout_ms.max(5_000));
+    let timeout = audio_timeout(wav, config);
     let agent = crate::net::agent(OPENROUTER_CHAT_URL, |b| {
-        b.timeout_global(Some(timeout)).http_status_as_error(false)
+        b.max_redirects(0)
+            .timeout_global(Some(timeout))
+            .http_status_as_error(false)
     });
     let payload = build_openrouter_audio_payload(wav, language, config);
 
@@ -497,35 +602,190 @@ pub fn transcribe_openrouter_wav(
         .header("X-Title", "Cantrip")
         .header("Content-Type", "application/json")
         .send(&payload_bytes)
-        .map_err(|err| eyre!("OpenRouter audio request failed ({model}): {err}"))?;
+        .map_err(|_| eyre!("OpenRouter audio request failed"))?;
 
     let status = resp.status().as_u16();
     let body = resp
         .body_mut()
         .read_to_string()
         .wrap_err("failed to read OpenRouter audio response")?;
-    let val: serde_json::Value = serde_json::from_str(&body)
-        .wrap_err_with(|| format!("OpenRouter HTTP {status}: {body}"))?;
-    if let Some(msg) = val.pointer("/error/message").and_then(|v| v.as_str()) {
-        bail!("OpenRouter audio error ({model}, HTTP {status}): {msg}");
+    if matches!(status, 401 | 403) {
+        secrets::forget_openrouter(api_key);
     }
-    if status >= 400 {
-        bail!("OpenRouter audio HTTP {status} ({model}): {body}");
-    }
-    let text = val
-        .pointer("/choices/0/message/content")
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .unwrap_or("");
-    if text.is_empty() {
-        bail!("OpenRouter audio returned an empty transcript");
-    }
-    Ok(text.to_owned())
+    cloud::openrouter_text(status, &body)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exhausted_cloud_routes_use_the_original_audio_and_cache_verified_local_results() {
+        use TranscriptionProvider::{Gemini, Local, Openrouter};
+        let directory =
+            std::env::temp_dir().join(format!("cantrip-local-test-{}", std::process::id()));
+        std::fs::create_dir(&directory).unwrap();
+        let checkpoint = || {
+            crate::cantrip::checkpoints::Window::new(&directory, "speech", 0, "input", b"audio")
+                .unwrap()
+        };
+        let mut config = Config::default();
+        config.transcription.fallback_local = false;
+        let mut requests = vec![];
+        let attempt = route_window(&config, Gemini, Some(checkpoint()), |provider| {
+            requests.push(provider);
+            if provider == Gemini {
+                Ok("  ".into())
+            } else {
+                bail!("HTTP 401 private sentinel")
+            }
+        });
+        assert_eq!(requests, [Gemini, Openrouter]);
+        let result = attempt
+            .complete(|| Ok(("Local sentence.".into(), "Parakeet".into())))
+            .unwrap();
+        assert_eq!(result.provider, Local);
+        let reason = result.fallback_reason.as_ref().unwrap();
+        assert!(reason.contains("401") && !reason.contains("sentinel"));
+        assert_eq!(checkpoint().read::<TranscribeOutcome>().unwrap(), result);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn requested_cloud_alternate_precedes_local_and_disabled_alternate_is_never_contacted() {
+        use TranscriptionProvider::{Gemini, Openrouter};
+        let mut config = Config::default();
+        let recovered = route_window(&config, Gemini, None, |provider| {
+            if provider == Gemini {
+                bail!("timeout")
+            }
+            Ok("alternate result".into())
+        })
+        .complete(|| unreachable!())
+        .unwrap();
+        assert_eq!(recovered.provider, Openrouter);
+        config.transcription.fallback_openrouter = false;
+        let failed = route_window(&config, Gemini, None, |provider| {
+            assert_eq!(provider, Gemini);
+            bail!("offline")
+        })
+        .complete(|| Ok(("".into(), "local".into())));
+        assert!(failed.is_err());
+    }
+
+    #[test]
+    fn a_batch_outage_yields_to_serial_local_inference_on_the_owner_thread() {
+        let samples = (0..8).map(|i| vec![i as f32]).collect::<Vec<_>>();
+        let windows = samples.iter().map(Vec::as_slice).collect::<Vec<_>>();
+        let owner = std::thread::current().id();
+        let mut local = Vec::new();
+        let result = join_windows(
+            &windows,
+            |index, _, skip| {
+                assert_eq!(skip, index >= 6);
+                if index == 0 || index == 2 || index == 6 {
+                    Ok(Attempt::Complete(TranscribeOutcome {
+                        text: index.to_string(),
+                        model: "cloud".into(),
+                        provider: TranscriptionProvider::Gemini,
+                        fallback_reason: None,
+                    }))
+                } else {
+                    Ok(Attempt::Local {
+                        checkpoint: None,
+                        reason: Some("outage".into()),
+                    })
+                }
+            },
+            |audio| {
+                assert_eq!(std::thread::current().id(), owner);
+                local.push(audio[0] as usize);
+                Ok((audio[0].to_string(), "local".into()))
+            },
+        )
+        .unwrap();
+        assert_eq!(local, [1, 3, 4, 5, 7]);
+        assert_eq!(result.text, "0 1 2 3 4 5 6 7");
+        assert_eq!(result.model, "cloud + local");
+        assert_eq!(result.provider, TranscriptionProvider::Local);
+    }
+
+    #[test]
+    fn local_provider_skips_all_credentials_and_network_requests() {
+        let attempt = transcribe_window(
+            &[0.1; 160],
+            Some("en"),
+            &Config::default(),
+            Some(TranscriptionProvider::Local),
+            None,
+            0,
+            false,
+        )
+        .unwrap();
+        let local = attempt
+            .complete(|| Ok(("Local.".into(), "local".into())))
+            .unwrap();
+        assert_eq!(local.provider, TranscriptionProvider::Local);
+        assert!(local.fallback_reason.is_none());
+    }
+
+    #[test]
+    fn avoids_a_tiny_tail_and_sends_each_sample_once() {
+        let samples = vec![0.1; WINDOW_SAMPLES + 1];
+        let cut = window_end(&samples);
+        assert!(cut > WINDOW_SAMPLES / 2 && cut <= WINDOW_SAMPLES);
+        assert!(samples.len() - cut >= MIN_TAIL);
+        assert_eq!(window_end(&samples[cut..]), samples.len() - cut);
+        assert!(audio_timeout(&vec![0; WINDOW_SAMPLES * 2], &Config::default()).as_secs() >= 60);
+    }
+
+    #[test]
+    fn missing_middle_window_never_delivers_a_partial_take() {
+        let audio: Vec<Vec<f32>> = (0..12).map(|i| vec![i as f32]).collect();
+        let windows = audio.iter().map(Vec::as_slice).collect::<Vec<_>>();
+        let recognize = |chunk: &[f32]| -> Result<TranscribeOutcome> {
+            let failed_over = chunk[0] == 4.;
+            Ok(TranscribeOutcome {
+                text: chunk[0].to_string(),
+                provider: if failed_over {
+                    TranscriptionProvider::Openrouter
+                } else {
+                    TranscriptionProvider::Gemini
+                },
+                model: if failed_over { "backup" } else { "primary" }.into(),
+                fallback_reason: failed_over.then(|| "timeout".into()),
+            })
+        };
+        let result = join_windows(
+            &windows,
+            |_, chunk, _| recognize(chunk).map(Attempt::Complete),
+            |_| unreachable!(),
+        )
+        .unwrap();
+        assert_eq!(result.text, "0 1 2 3 4 5 6 7 8 9 10 11");
+        assert_eq!(result.model, "primary + backup");
+        assert!(result.fallback_reason.unwrap().contains("5/12"));
+        let failure = join_windows(
+            &windows,
+            |_, window, _| {
+                if window[0] == 6. {
+                    bail!("Transcription failed");
+                }
+                recognize(window).map(Attempt::Complete)
+            },
+            |_| unreachable!(),
+        )
+        .unwrap_err();
+        assert!(failure.to_string().contains("7/12"));
+    }
+
+    #[test]
+    fn gemini_rejects_incomplete_audio_and_redacts_provider_messages() {
+        let partial = r#"{"candidates":[{"finishReason":"MAX_TOKENS","content":{"parts":[{"text":"fragment"}]}}]}"#;
+        assert!(parse_gemini_response(partial).is_err());
+        let error = parse_gemini_response(r#"{"error":{"message":"private"}}"#).unwrap_err();
+        assert!(!format!("{error:#}").contains("private"));
+    }
 
     #[test]
     fn encodes_valid_16k_mono_pcm_wav() {
@@ -565,25 +825,6 @@ mod tests {
     }
 
     #[test]
-    fn gemini_file_payload_uses_file_data_for_large_audio() {
-        let cfg = Config::default();
-        let payload = serde_json::to_value(build_gemini_file_payload(
-            "https://generativelanguage.googleapis.com/v1beta/files/abc123",
-            Some("en"),
-            &cfg,
-        ))
-        .unwrap();
-        assert_eq!(
-            payload["contents"][0]["parts"][0]["file_data"]["file_uri"],
-            "https://generativelanguage.googleapis.com/v1beta/files/abc123"
-        );
-        assert_eq!(
-            payload["generationConfig"]["audioTranscriptionConfig"]["languageCodes"],
-            serde_json::json!(["en-US"])
-        );
-    }
-
-    #[test]
     fn parses_gemini_response_parts_and_surfaces_errors() {
         let ok_json =
             r#"{"candidates":[{"content":{"parts":[{"text":"Hello "},{"text":"world."}]}}]}"#;
@@ -594,6 +835,33 @@ mod tests {
 
         let empty_json = r#"{"candidates":[{"content":{"parts":[{"text":"   "}]}}]}"#;
         assert!(parse_gemini_response(empty_json).is_err());
+    }
+
+    #[test]
+    fn general_gemini_gets_a_prompt_instead_of_transcribe_only_parameters() {
+        let mut cfg = Config::default();
+        cfg.transcription.model = "gemini-3-flash".to_owned();
+        let payload =
+            serde_json::to_value(build_gemini_inline_payload(b"RIFF", Some("fr"), &cfg)).unwrap();
+        assert!(payload.get("generationConfig").is_none());
+        let parts = &payload["contents"][0]["parts"];
+        assert!(parts[0]["text"].as_str().unwrap().contains("language: fr"));
+        assert_eq!(parts[1]["inline_data"]["mime_type"], "audio/wav");
+        assert_eq!(parts[1]["inline_data"]["data"], BASE64.encode(b"RIFF"));
+    }
+
+    #[test]
+    fn gemini_edit_requires_stop_and_discards_thoughts() {
+        let complete = r#"{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"internal", "thought":true},{"text":"result"}]}}]}"#;
+        assert_eq!(gemini_text(complete, true).unwrap(), "result");
+        assert!(gemini_text(&complete.replace("STOP", "MAX_TOKENS"), true).is_err());
+        assert!(
+            gemini_text(
+                r#"{"candidates":[{"content":{"parts":[{"text":"partial"}]}}]}"#,
+                true
+            )
+            .is_err()
+        );
     }
 
     #[test]

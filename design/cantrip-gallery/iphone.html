@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cantrip on iPhone · Interactive concept</title>
+<style>
+:root{color-scheme:dark;--page:#0e1115;--body:#13171c;--ink:#ece8de;--muted:#a7aeb6;--border:#ece8de26;--hot:#f06442;--shadow:#0004}
+@media(prefers-color-scheme:light){:root{color-scheme:light;--page:#ece7db;--body:#f3efe5;--ink:#1b1a16;--muted:#5e5a4f;--border:#1b1a1626;--hot:#c23c1c;--shadow:#332c1d20}}
+*{box-sizing:border-box}
+body{background:var(--page);color:var(--ink);font:16px/1.42 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;display:flex;gap:min(8vw,120px);align-items:center;justify-content:center;min-height:100svh;padding:28px 4vw;margin:0}
+aside{max-width:350px}small{color:var(--hot);font:12px ui-monospace,Menlo,monospace;text-transform:uppercase;letter-spacing:.09em}
+h1{font:normal clamp(48px,5vw,74px)/.98 Georgia,serif;letter-spacing:-.05em;margin:20px 0}
+p{color:var(--muted);margin:0 0 20px}aside p{line-height:1.6}main{width:min(100%,394px);min-height:688px;box-shadow:0 18px 48px var(--shadow);border-radius:38px;border:1px solid var(--border);background:var(--body);overflow:hidden;display:flex;flex-direction:column}
+header{display:flex;align-items:center;justify-content:space-between;margin:26px 24px 4px}strong{font-size:21px;letter-spacing:-.5px}
+button{font:inherit;padding:10px 13px;cursor:pointer;color:inherit;border:none;border-radius:12px;background:none;transition:transform .16s,opacity .16s}
+button:hover{opacity:.8}button:active{transform:scale(.98)}button:focus-visible{outline:2px solid var(--hot)}
+header button{font-size:14px;border:1px solid var(--border);padding:6px 10px}
+canvas{display:block;width:100%;height:144px;border-bottom:1px solid var(--border)}
+section{padding:25px 25px 0}
+h2{font-size:26px;letter-spacing:-.8px;line-height:1.15;margin:8px 0 11px}
+section p{font-size:15px}time{font:42px/1.25 ui-monospace,Menlo,monospace;letter-spacing:-.06em}
+article{border-top:1px solid var(--border);padding:18px 0;font-size:17px;line-height:1.55}
+footer{margin:auto 24px 24px;display:grid;gap:7px}footer button{width:100%;font-weight:550;padding:14px 7px}
+footer button:first-child{background:var(--ink);color:var(--page)}
+footer button:first-child.record{background:#cc4224;color:#fff}
+#footnote{font-size:12px;color:var(--muted);text-align:center}
+@media(max-width:755px){body{flex-direction:column;gap:14px;padding:12px 8px}aside{text-align:center}h1,aside p{display:none}aside small{font-size:11px}main{min-height:min(720px,calc(100svh - 58px));border-radius:26px}canvas{height:132px}footer{margin-top:auto}}
+@media(prefers-reduced-motion:reduce){button{transition:none}}
+</style>
+<aside><small>iPhone concept · Simulation only</small><h1>Keep the whole thought.</h1><p>Try a long dictation, interrupt it with a call, then finish it offline. You can retry cleanup without sending the audio again.</p><p>This preview uses a sample brief. It never opens the microphone or contacts a provider.</p></aside>
+<main>
+<header><strong>Cantrip</strong><button id="reset">Start over</button></header>
+<canvas id="art" width="788" height="288" aria-hidden="true"></canvas>
+<section aria-live="polite"><small id="caption"></small><h2></h2><p></p><time></time><article></article></section>
+<footer><button id="primary"></button><button id="secondary"></button><div id="footnote">Simulated audio · No microphone access</div></footer>
+</main>
+<script>
+const $=q=>document.querySelector(q)
+const raw='um keep the twelve designs and the original recording and let me compare them tomorrow'
+const final='Keep the twelve designs and the original recording. Let me compare them tomorrow.'
+const scenes={
+ ready:['On this iPhone','Ready to dictate','Start a sample recording. You can return to your editor while the app records.','','Local speech recognition · Clean','Start recording','live','View saved draft','offline'],
+ live:['Recording','Listening','Saving audio on your iPhone as you speak.','44:51','','Finish recording','offline','Simulate a phone call','paused'],
+ paused:['Interrupted','Audio saved','A call paused your recording. Continue in a new part or work with the audio already saved.','44:51','Part 1 · Saved on this iPhone','Continue recording','resumed','Finish with saved audio','offline'],
+ resumed:['Recording · Part 2','Listening','Both parts are saved. The gap between recordings stays marked.','45:10','','Finish recording','offline'],
+ offline:['Saved · 45 min · Excerpt','Original transcript','You’re offline. Your audio and local transcript are safe. Retrying sends the transcript to OpenRouter.','',raw,'Retry cleanup when online','edited','Preview sharing','shareRaw'],
+ edited:['Saved · 45 min · Excerpt','Cleaned transcript','The original audio and transcript are still available.','',final,'Preview sharing','share','Compare with original','original'],
+ original:['Original · 45 min','Before cleanup','This is the local recognition result.','',raw,'Return to edited version','edited','Preview sharing','shareRaw'],
+ share:['Share preview','Choose what to share','Only the edited text would appear in the iOS share sheet. The recording stays private.','',final,'Back to transcript','edited','Start a new take','ready'],
+ shareRaw:['Share preview','Original text','You can share the text while offline. The audio stays private.','',raw,'Back to draft','offline','Start a new take','ready']
+}
+let state,animation
+function show(key){
+ state=key
+ const [label,title,detail,clock,text,p,next,s,second]=scenes[key]
+ const live=key==='live'||key==='resumed'
+ for(const [selector,value] of [['#caption',label],['h2',title],['section p',detail],['time',clock],['article',text],['#primary',p],['#secondary',s]]){
+  $(selector).textContent=value;$(selector).hidden=!value
+ }
+ $('#primary').classList.toggle('record',live||key==='ready')
+ $('#primary').onclick=()=>show(next)
+ $('#secondary').onclick=()=>show(second)
+ cancelAnimationFrame(animation);paint(0)
+}
+function paint(ms){
+ const c=$('canvas').getContext('2d'),ink=getComputedStyle(document.documentElement),active=state==='live'||state==='resumed'
+ c.clearRect(0,0,788,288)
+ for(let x=0;x<158;x++)for(let y=0;y<58;y++){
+   const ridge=38+6*Math.cos(x*.108)+3*Math.sin(x*.22)+1.8*Math.cos(x*.49)+.7*Math.sin(x*1.68)
+   const sun=Math.hypot(x-103,y-26)
+   const pulse=13*Math.sin(.13*x+.002*ms)*Math.cos(x*.036+ms*.002)
+   const tone=active? Math.max(0,1-Math.abs(y-29-pulse)/(5+8*Math.sin(x/50))): y>=ridge?Math.max(.07,.83-.03*(y-ridge)):Math.max(0,1-(sun-15)/9)
+   const t=[[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]][x%4][y%4]/16
+   if(tone<=t)continue
+   c.fillStyle=ink.getPropertyValue(active?tone>.8?'--ink':'--hot':y>=ridge?'--ink':'--hot')
+   c.fillRect(5*x,5*y,3.6,3.6)
+ }
+ if(active&&!matchMedia('(prefers-reduced-motion:reduce)').matches)animation=requestAnimationFrame(paint)
+}
+$('#reset').onclick=()=>show('ready')
+show('ready')
+</script>
+</html>

@@ -71,6 +71,7 @@ pub(crate) fn apply_dictation_defaults(settings: &AppSettings) {
     SCREEN_VOCABULARY.store(settings.screen_vocabulary, Ordering::Release);
     LEARN_FROM_CORRECTIONS.store(settings.learn_from_corrections, Ordering::Release);
     crate::dictation::cleanup::reconcile(settings.clean_up_what_i_say);
+    crate::cantrip::offline::settings_changed(settings);
 }
 
 pub fn clean_up_what_i_say() -> bool {

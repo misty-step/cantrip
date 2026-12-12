@@ -169,11 +169,11 @@ impl RuntimeHandle {
             // choice, so it cannot later undo the newer manual choice.
             self.requests
                 .send(Request::InputSourceChanged(source))
-                .map_err(|_| eyre!("Hex's runtime stopped"))?;
+                .map_err(|_| eyre!("Cantrip's runtime stopped"))?;
         }
         self.requests
             .send(request)
-            .map_err(|_| eyre!("Hex's runtime stopped"))
+            .map_err(|_| eyre!("Cantrip's runtime stopped"))
     }
 
     pub(crate) fn published(&self) -> Option<Arc<Published>> {
@@ -298,9 +298,9 @@ fn quit_legacy_hex() {
 /// builds) and logs a warning on a large footprint, steady growth, or a busy core.
 fn watch_process() {
     let config = if cfg!(debug_assertions) {
-        procwatch::Config::dev("hex")
+        procwatch::Config::dev("cantrip")
     } else {
-        procwatch::Config::release("hex")
+        procwatch::Config::release("cantrip")
     };
     procwatch::watch_with(config, |event, _| tracing::warn!(%event, "process watch"));
 }
@@ -423,7 +423,9 @@ pub fn run(shutdown: &'static AtomicBool, listener: ListenerConfig, hidden: bool
                     }
                 }
             }
-            quit_legacy_hex();
+            if !crate::app_paths::is_cantrip_build() {
+                quit_legacy_hex();
+            }
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 crate::recognition::listen(
                     event_log,
@@ -471,7 +473,7 @@ pub fn run(shutdown: &'static AtomicBool, listener: ListenerConfig, hidden: bool
     };
     RUNTIME
         .set(handle.clone())
-        .map_err(|_| eyre!("the Hex runtime already started"))?;
+        .map_err(|_| eyre!("the Cantrip runtime already started"))?;
     let runtime_settings = settings.clone();
     let runtime = thread::Builder::new()
         .name("hex-runtime".into())
@@ -693,10 +695,10 @@ pub fn run(shutdown: &'static AtomicBool, listener: ListenerConfig, hidden: bool
                 .copied()
                 .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
                 .unwrap_or("a panic without a message");
-            Err(format!("the Hex window panicked: {reason}"))
+            Err(format!("the Cantrip window panicked: {reason}"))
         });
     if let Err(error) = &started {
-        tracing::error!(%error, "the Hex window failed; Hex stops");
+        tracing::error!(%error, "the Cantrip window failed; Cantrip stops");
     }
 
     PUMP.with(|slot| {
@@ -792,7 +794,7 @@ fn start_main_thread_after(seconds: f64) {
 /// the pump's timer; the first call does, later ones do nothing.
 fn start_main_thread() {
     let Some(mtm) = MainThreadMarker::new() else {
-        tracing::error!("Hex's main-thread setup ran off the main thread");
+        tracing::error!("Cantrip's main-thread setup ran off the main thread");
         return;
     };
     let Some(Launch { mut pump, target }) = LAUNCH.with(|slot| slot.borrow_mut().take()) else {
@@ -803,7 +805,7 @@ fn start_main_thread() {
     }) {
         Ok(actions) => Some(actions),
         Err(error) => {
-            tracing::error!(%error, "could not install Hex status item; opening the window");
+            tracing::error!(%error, "could not install Cantrip status item; opening the window");
             show(&pump.window, Destination::Settings);
             None
         }

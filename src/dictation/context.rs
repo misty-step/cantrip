@@ -28,6 +28,7 @@ use objc2_app_kit::NSWorkspace;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ContextSnapshot {
+    pub stt_fallback: Option<String>,
     /// The model that actually transcribed this clip; never read from mutable settings.
     pub transcription_model: Option<crate::transcription::models::TranscriptionModelId>,
     pub application: Option<String>,
@@ -315,6 +316,7 @@ impl ContextMonitor {
 
 fn snapshot_of(front: &Frontmost, page: Option<Url>) -> ContextSnapshot {
     ContextSnapshot {
+        stt_fallback: None,
         transcription_model: None,
         application: front.application.clone(),
         browser_url: page.or_else(|| front.page.clone()),
@@ -386,6 +388,7 @@ impl ContextSnapshot {
                 let (browser_url, window_title) =
                     crate::meeting::detection::front_tab_or_call_page(front, pages);
                 return Ok(Self {
+                    stt_fallback: None,
                     transcription_model: None,
                     application: Some(browser.name.into()),
                     browser_url,
@@ -412,6 +415,7 @@ impl ContextSnapshot {
                 // rule is shared with Windows (`detection::call_page`).
                 let (url, title) = crate::meeting::detection::call_page(&pages);
                 return Ok(Self {
+                    stt_fallback: None,
                     transcription_model: None,
                     application: Some(browser.name.into()),
                     browser_url: url,

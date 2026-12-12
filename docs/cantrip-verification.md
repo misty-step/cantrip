@@ -1,0 +1,85 @@
+# Cantrip verification
+
+## December 11, 2026 · macOS · local build 3.8.1
+
+The [intents](../PRODUCT.md) describe the product a replacement must deliver. These observations cover the first desktop implementation of the long-dictation and recovery requirements. No clean-room rebuild has been performed.
+
+| Area | What was checked | What remains open |
+| --- | --- | --- |
+| Capture | Synthetic input at the two-hour boundary auto-finishes once. A 250 ms canceled recording at 48 kHz retains its resampled tail. An interrupted writer leaves a readable prefix. | The recorder stops at two hours. Automatic linked continuation across that limit remains open. A sudden shutdown can lose unsynced audio. |
+| Archive | History eviction leaves the archived WAV and text intact. A blocked import suspends eviction. A macOS upgrade preserved every existing History recording checksum and original and final text byte. | Test sustained storage pressure, device loss and power interruption on real hardware. Independent backups are still necessary. |
+| Recognition | With cloud requests disabled, 2,704.6 seconds of synthetic English produced 12 local sections and 8,344 recognized words. The ending marker survived. Replay from checkpoints after hiding the model returned identical text. A separate 45-minute fixture plus seven frames tests exact boundaries and damage to a middle section. | Repeated synthetic speech checks ordering and recovery. It does not establish accuracy on natural speech, difficult audio or other languages. |
+| Editing | A synthetic hour of text retains its order and final section through a failed request. Tests exercise outage, fallback, truncation, number changes, stale checkpoints and preservation of raw recognition on retry. | Measure live service latency and rate limits. A model can change meaning in ways that local validation misses. |
+| Desktop | Native light and dark fixtures cover Paper Radio, both model pickers, setup, recovery, advanced settings, onboarding, Meetings and History. An 860 × 560 interaction test exercises the model and mode controls, disclosure and navigation. | Check the complete keyboard and screen-reader journey, scaling, language lengths and devices on all target platforms. |
+| Upgrade | Signature, team, executable, CLI link, running listener, microphone, Accessibility and model readiness passed on macOS. A simulated launch error restored the old bundle and link. | Windows and Linux builds and real upgrades remain unverified. The local build has automatic updates disabled. |
+
+## Settings and cleanup
+
+The [print room](../design/cantrip-gallery/prints.html) includes Ember Field and 41 new studies. Star several to compare or inspect one in the Paper Radio layout. The [native General pane](../tests/golden/rune-cantrip-settings-dark.png) uses Ember Field. Check [missing setup](../tests/golden/rune-cantrip-setup-required-dark.png) and [recovery](../tests/golden/rune-cantrip-settings-recovery-light.png) separately. The [first gallery](../design/cantrip-gallery/index.html) preserves the earlier concepts.
+
+The debug build reproduced all 18 light and dark desktop reference images byte for byte. Both model fields were exercised at 860 × 560, including provider filters, multi-word search, refresh, dismissal and the Raw state. The signed release omits Rune snapshot tooling. The installed window showed Ready and Offline backup ready after upgrade. Opening both pickers returned the expected counts and active models. Closing them preserved both selections.
+
+Tests cover model choice, preservation of existing configuration, equivalent model name spellings, rejection of altered numbers, private rejected drafts and continued editing after a batch of rejected edits. Simulated backup requests verify that lost negations and changed numbers produce distinct instructions. An unsafe cloud edit leaves the original available to the next editor. The precise edit that triggered the old numeric warning cannot be reconstructed from a version that discarded both candidates.
+
+## Provider discovery
+
+An authenticated, read-only catalog request succeeded for Gemini and OpenRouter on this Mac. It returned 22 speech and 20 cleanup candidates for Gemini, and 45 speech and 370 cleanup candidates for OpenRouter. These counts vary by account and date. They do not establish inference access, quota or generation quality. With `CANTRIP_OFFLINE=1` both providers reported Offline. Fixtures cover rejected keys, malformed metadata, duplicate IDs, pagination, stale replies, task compatibility and separate selections for Clean and Elevate.
+
+## Floating indicator
+
+The [native motion clip](../design/cantrip-gallery/cantrip-hud.mp4) uses simulated speech at 60 frames per second. Compare [recording](../tests/golden/rune-cantrip-recording-dark.png), [transcription](../tests/golden/rune-cantrip-transcribing-dark.png) and [cleanup](../tests/golden/rune-cantrip-processing-dark.png) with frames 75, 194 and 243 of the notch run. The Mac GPU rendered 330 frames each below a camera cutout, over a light editor on a flat display using the alternate buffer path, and with Reduce Motion on. The reduced-motion frames were byte-identical within transcription and within cleanup, with a distinct shape and label in each stage.
+
+The focused Rust run passed 243 tests. These cover response to speech and silence, long clocks, overlapping jobs, late completion, placement and onboarding. A separate shader check showed 45:10 during speech and a pause. The onboarding references changed in both appearances. All 18 desktop snapshots matched after that update. Windows and Linux compositors still need a visual check.
+
+An independent macOS walkthrough drove the running app’s overlay in an isolated profile using `cantrip dev hud recording`, `transcribing` and `processing`. Window captures showed a moving spark and clock, the orbit with TEXT and the crossing loops with EDIT. The walkthrough exercised display states only. It did not open a microphone or deliver a transcript.
+
+During the local upgrade, macOS returned launch error −600 on the first attempt. The installer restored the earlier app and its listener. The second attempt succeeded. The installed executable matched the signed build, the listener was enabled, and existing audio, original text, final text and archive checksums were unchanged.
+
+```sh
+./scripts/check rune_hud dictation::indicator rune_ui::onboarding_kit rune_ui::accessibility_tests::cantrip cantrip::offline
+frames=$(mktemp -d)
+HEX_HUD_EARS=1 HEX_HUD_FRAMES="$frames/notch" ./scripts/check --ignored rune_hud_frames
+HEX_HUD_SCREEN=studio HEX_HUD_THEME=light HEX_HUD_BACKGROUND=editor HEX_HUD_BUFFERS=1 \
+  HEX_HUD_FRAMES="$frames/editor" ./scripts/check --ignored rune_hud_frames
+HEX_HUD_EARS=1 HEX_HUD_REDUCE_MOTION=1 HEX_HUD_FRAMES="$frames/still" ./scripts/check --ignored rune_hud_frames
+```
+
+## Repeat the checks
+
+Use a checkout with dependencies installed. The filtered Rust suite passed 705 tests covering the app and the shared background process lifecycle. It skipped two live OpenCode tests, five model-specific checks and a frame exporter. The exporter ran separately for the three indicator checks above. Four separate installer checks passed. These exercises use synthetic inputs without opening a microphone or sending speech or text to a provider.
+
+```sh
+./scripts/check cantrip desktop::background_process personal_commands::process \
+  failed_transform hands_free_capture_caps the_packaged_executable \
+  only_app_launches control::cli agent_install desktop::onboarding app_paths \
+  history::versions history::tests desktop::i18n transcription::custom_models \
+  history::recordings transcription::service dictation::cleanup dictation::processor history::worker_tests \
+  desktop::permission_guide dictation::tests rune_hud:: rune_ui::accessibility_tests rune_ui::picker dictation::indicator \
+  parity_tests every_persisted_setting_has_a_cli_key
+cargo clippy --locked --offline --bin cantrip -- -D warnings
+python3 scripts/test-activate-cantrip.py
+./scripts/install-cantrip.sh --build-only
+codesign --verify --deep --strict target/app/Cantrip.app
+python3 scripts/check-cantrip-archive.py target/app/Cantrip.app/Contents/MacOS/Cantrip
+```
+
+The archive check creates a temporary profile and independent version-one checkpoints. It selects a local provider and disables generative cleanup. A cache miss must fail locally. The fixture tests ordered recovery and compatibility with existing files. It measures neither recognition quality nor network performance.
+
+## Exercise installed models on macOS
+
+Use [offline preparation](cantrip-desktop.md#offline-backup) first. The first command may download weights. The second uses a temporary profile with cloud requests and automatic downloads disabled. It synthesizes audio directly to a file, exercises both cloud selections through local recovery, verifies owner-only checkpoints and checks replay with the speech model hidden. The optional `--editor` flag requires a working local generative model for Clean and Elevate. Omit it to run only the long speech test.
+
+```sh
+target/app/Cantrip.app/Contents/MacOS/Cantrip cloud prepare-offline --language en
+python3 scripts/check-cantrip-offline.py target/app/Cantrip.app/Contents/MacOS/Cantrip --editor
+```
+
+Repeated offline runs exposed a resource leak when a private Ollama server stopped before its inference workers. The test supplies a separate loopback listener, checks that Cantrip never connects to it and checks for surviving processes in each private group. A separate regression test covers a helper that launches a child. Exercise runtime installation, large model downloads, storage pressure and crash recovery independently before shipping.
+
+In the offline test, OpenRouter Audio recovered through local recognition. Clean and Elevate ran through Ollama and preserved both the count and the negative instruction. An earlier Elevate attempt paraphrased “do not delete” as “refrain from deleting.” The local validator rejected that paraphrase. A bounded retry now asks for a literal edit from the original. The repeated check passed with the inherited listener untouched and no private workers left behind.
+
+With Ollama weights hidden and Apple Intelligence unavailable, Cleanup v3 handled an English sentence locally. Preparation correctly reported incomplete support for Elevate. With all editor weights hidden, basic cleanup retained the original number and negation. Actual Apple Intelligence generation, an empty-catalog Ollama download and non-English model accuracy remain unverified.
+
+In a separate stress test with generative weights hidden, 8,645 words of synthetic English produced 12 sections. The debug build used Cleanup v3 on 11 and basic cleanup on one. The signed build used Cleanup v3 on all 12. Both kept the 720 consecutive numbers in order, 720 negative instructions and the unique closing marker. On a Mac with Cleanup v3 installed and Apple Intelligence unavailable, repeat with `python3 scripts/check-cantrip-offline.py target/app/Cantrip.app/Contents/MacOS/Cantrip --minutes 1 --structural`.
+
+Before release, repeat the [quality exercise](../intent/quality.md) with the target platform and provider combination. Preserve only aggregate timings and synthetic examples as evidence. Compare rebuilt behavior against the [visual specification](../DESIGN.md), [General](../tests/golden/rune-cantrip-settings-dark.png) and [History recovery](../tests/golden/rune-cantrip-history-fallback-dark.png).

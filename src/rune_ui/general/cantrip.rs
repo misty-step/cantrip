@@ -1,5 +1,4 @@
-//! Pipeline-first General pane for Cantrip:
-//! Dithered Misty Step hero + Capture -> Transcribe -> Post-processing -> App.
+//! Everyday dictation controls, with configuration and storage one disclosure away.
 
 use rune::{El, col, el, row, text};
 use rune_kit::{IconButton, IconButtonVariant};
@@ -9,106 +8,137 @@ use super::super::controls::{
 };
 use super::super::icons::*;
 use super::super::lists::{Tone, error_panel, row_button};
-use super::super::{
-    Request, ShortcutTarget, Ui, platform_settings as os, scroll_body, settings as s,
-};
-use crate::cantrip::config::{Config as CantripConfig, PostProcMode, PostProcProvider};
-use crate::cantrip::health::{self, short_model_name};
-use crate::desktop::host::DesktopAction;
-use crate::desktop::i18n::tr;
+use super::super::{Pane, Request, ShortcutTarget, Ui, platform_settings as os, settings as s};
+use crate::cantrip::config::{PostProcMode, PostProcProvider};
+use crate::cantrip::health;
+use crate::desktop::host::{DesktopAction, ListenerStatus};
+use crate::desktop::i18n::{tr, tr_fill};
 use crate::dictation::ShortcutMode;
+use crate::rune_ui::scenes::CantripPreview;
 use crate::transcription::models::{self as transcription_models, TranscriptionModelId};
 
-#[cfg_attr(test, allow(dead_code))]
-pub(super) fn pane(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
-    let mut content = controls::page("content")
+use crate::rune_ui::{
+    cantrip_theme,
+    paper::{Sheet, rule},
+    shortcut_mode::Trigger,
+    sidebar,
+};
+mod deck;
+
+pub(super) fn pane(ui: &Ui, p: Paint, sheet: Sheet, layer: &mut Vec<El>) -> El {
+    let problems = setup_problems(ui);
+    let mut content = col()
+        .key("content")
+        .px(sheet.inset)
+        .pb(32.)
+        .child(hero(ui, p, sheet, &problems))
+        .child(rule(p, "horizon-rule"))
         .children(os::permissions_section(ui, p))
         .children(os::error_section(ui, p))
-        .child(pipeline_hero_card(ui, p))
-        .children(failure_or_fallback_banner(ui, p));
+        .children(setup_notice(ui, p, &problems))
+        .children(failure_or_fallback_banner(ui, p).map(|banner| banner.mt(12.)));
     if !ui.records_shortcuts() {
         content = content.child(s::desktop_commands(ui, p));
     }
     content = content
-        .children(capture_section(ui, p, layer))
-        .child(transcribe_section(ui, p, layer))
-        .child(super::page::cantrip_postproc_section(ui, p, layer))
-        .child(app_section(ui, p, layer));
-    scroll_body(p.k, "scroll", content)
+        .child(deck::channels(ui, p, layer))
+        .child(rule(p, "deck-rule"))
+        .child(footer(ui, p));
+    if super::advanced_open(ui, Pane::General) {
+        content = content
+            .child(app_section(ui, p, layer, &problems))
+            .child(sidebar::footer(ui, p).mt(16.));
+    }
+    super::super::faded_body(p.k, "scroll", content, (0., 24.))
 }
 
-fn pipeline_hero_card(ui: &Ui, p: Paint) -> El {
+impl Ui {
+    pub(in crate::rune_ui) fn offline_status(&self) -> &'static str {
+        if self.live() {
+            tr(crate::cantrip::offline::status())
+        } else {
+            tr("Offline backup ready")
+        }
+    }
+
+    pub(in crate::rune_ui) fn cantrip_keys(&self) -> health::KeyReadiness {
+        if self.live() {
+            health::key_readiness()
+        } else {
+            let ready = self.cantrip_preview != CantripPreview::SetupRequired;
+            health::KeyReadiness {
+                gemini_ok: ready,
+                openrouter_ok: ready,
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct SetupProblems {
+    shortcut: bool,
+    gemini: bool,
+    router: bool,
+}
+
+fn setup_problems(ui: &Ui) -> SetupProblems {
+    use crate::desktop::host::DesktopShortcuts;
+    let shortcut = match ui.shortcuts() {
+        Some(DesktopShortcuts::Commands) => false,
+        Some(DesktopShortcuts::Portal(_)) => s::portal_grant(ui, ShortcutTarget::Dictation)
+            .is_none_or(|g| {
+                !g.unconfirmed && g.trigger.as_deref().is_none_or(|t| t.trim().is_empty())
+            }),
+        _ => ui.settings.dictation_hotkey.keycaps().is_empty(),
+    };
+    let cfg = ui.cantrip_config().post_processing;
+    let cleanup =
+        cfg.enabled && cfg.provider != PostProcProvider::None && cfg.mode != PostProcMode::Raw;
+    use crate::cantrip::catalog::{Provider, cleanup_provider};
+    let required = cleanup.then(|| cleanup_provider(cfg.effective_target().0));
+    // Optional backups are shown in the picker without blocking setup.
+    let gemini = ui.settings.transcription.model == TranscriptionModelId::GeminiTranscribe1
+        || required == Some(Provider::Gemini);
+    let router = ui.settings.transcription.model == TranscriptionModelId::OpenRouterAudio
+        || required == Some(Provider::OpenRouter);
+    let keys = if gemini || router {
+        ui.cantrip_keys()
+    } else {
+        Default::default()
+    };
+    SetupProblems {
+        shortcut,
+        gemini: gemini && !keys.gemini_ok,
+        router: router && !keys.openrouter_ok,
+    }
+}
+
+fn hero(ui: &Ui, p: Paint, sheet: Sheet, problems: &SetupProblems) -> El {
     let running = ui.running();
-    let cfg = CantripConfig::load_cached_for_ui();
-    let keys = health::key_readiness();
+    let missing = problems.gemini || problems.router || problems.shortcut;
+    // Running includes warming up, recording and transcribing. Only a listener
+    // that has actually reached Enabled can advertise readiness.
+    let status = match &ui.view {
+        Some(view) => match view.listener.status {
+            ListenerStatus::Recording => tr("Recording"),
+            ListenerStatus::Transcribing => tr("Transcribing…"),
+            ListenerStatus::Enabled if view.listener.warming => tr("Starting…"),
+            ListenerStatus::Enabled if running => tr("Ready"),
+            other => tr(other.name()),
+        },
+        None if ui.connection_error.is_some() => tr("Service disconnected"),
+        None => tr("Connecting…"),
+    };
 
-    let status_text = if running {
-        "Cantrip · Listening".to_owned()
+    let status = if missing && status == tr("Ready") {
+        tr("Setup required")
     } else {
-        match &ui.view {
-            Some(view) => format!("Cantrip · {}", tr(view.listener.status.name())),
-            None if matches!(ui.service, super::super::Service::Fixture(_))
-                || ui.connection_error.is_some() =>
-            {
-                "Cantrip · Offline".to_owned()
-            }
-            None => "Cantrip · Connecting…".to_owned(),
-        }
+        status
     };
-
-    let shortcut = match s::portal_grant(ui, ShortcutTarget::Dictation) {
-        Some(grant) if grant.trigger.is_some() => grant.trigger.clone().unwrap_or_default(),
-        _ => ui.settings.dictation_hotkey.keycaps().join("+"),
-    };
-    let mode_tag = match ui.settings.shortcut_mode {
-        ShortcutMode::Hold => "Hold",
-        ShortcutMode::Toggle => "Toggle",
-    };
-    let stt_name = match ui.settings.transcription.model {
-        TranscriptionModelId::GeminiTranscribe1 => {
-            if cfg.transcription.fallback_openrouter && cfg.transcription.fallback_local {
-                "gemini-transcribe-1 [+or+local]".to_owned()
-            } else if cfg.transcription.fallback_openrouter {
-                "gemini-transcribe-1 [+openrouter]".to_owned()
-            } else {
-                "gemini-transcribe-1".to_owned()
-            }
-        }
-        TranscriptionModelId::OpenRouterAudio => {
-            short_model_name(&cfg.transcription.openrouter_model).to_owned()
-        }
-        other => transcription_models::definition(other).name.to_string(),
-    };
-    let postproc_name = if !cfg.post_processing.enabled
-        || cfg.post_processing.provider == PostProcProvider::None
-        || cfg.post_processing.mode == PostProcMode::Raw
-    {
-        "Stage-1 Raw".to_owned()
-    } else {
-        let (target, _, _) = cfg.post_processing.effective_target();
-        let mode_label = match cfg.post_processing.mode {
-            PostProcMode::Clean => "Clean",
-            PostProcMode::Elevate => "Elevate",
-            PostProcMode::Raw => "Raw",
-        };
-        format!("{mode_label} · {}", short_model_name(target))
-    };
-
-    let pipeline_trace = format!("{shortcut} ({mode_tag}) -> {stt_name} -> {postproc_name}");
-
-    let (readiness_line, readiness_color) = match (keys.gemini_ok, keys.openrouter_ok) {
-        (true, true) => ("Gemini key ready · OpenRouter key ready", p.muted()),
-        (false, true) => ("Missing Gemini API key — OpenRouter key ready", p.warning()),
-        (true, false) => ("Gemini key ready — Missing OpenRouter API key", p.warning()),
-        (false, false) => (
-            "Missing Gemini & OpenRouter keys (Keychain / ~/.config/cantrip)",
-            p.danger(),
-        ),
-    };
-
     let inline_err = ui
         .error
         .as_deref()
+        .filter(|_| ui.platform.caps.listener_control)
         .or(ui.connection_error.as_deref())
         .or_else(|| {
             ui.view
@@ -138,85 +168,260 @@ fn pipeline_hero_card(ui: &Ui, p: Paint) -> El {
         None
     };
 
-    let dither = super::super::cantrip_theme::dither_banner(p.k.dark);
-    let mut info = col()
-        .key("hero-copy")
-        .grow(1.0)
-        .shrink()
-        .gap(5.0)
-        .child(
-            row()
-                .key("hero-status-row")
-                .gap(8.0)
-                .center_y()
-                .child(status_dot(if running && keys.gemini_ok {
-                    p.k.c.bg_accent
-                } else if running {
-                    p.warning()
-                } else {
-                    p.muted()
-                }))
-                .child(
-                    text(status_text)
-                        .key("status")
-                        .font(p.k.ty.body_medium)
-                        .color(p.text()),
-                ),
-        )
-        .child(
-            text(pipeline_trace)
-                .key("pipeline-trace")
-                .font(p.k.ty.mono)
-                .color(p.text())
-                .wrap(),
-        )
-        .child(
-            text(readiness_line)
-                .key("key-readiness")
-                .font(DESCRIPTION)
-                .color(readiness_color)
-                .wrap(),
-        );
+    let lamp = if missing || status == tr("Recording") {
+        p.k.c.bg_accent
+    } else if running {
+        p.k.c.success.icon
+    } else {
+        p.muted()
+    };
+    let mut info = col().key("hero-copy").gap(8.).self_start().child(
+        row()
+            .key("hero-status-row")
+            .center_y()
+            .gap(12.)
+            .child(status_dot(lamp).size(12., 12.).radius(6.))
+            .child(
+                text(status)
+                    .key("status")
+                    .role("heading")
+                    .level(1)
+                    .font(cantrip_theme::READOUT)
+                    .color(p.text())
+                    .wrap()
+                    .shrink(),
+            ),
+    );
+    if !problems.shortcut && ui.records_shortcuts() {
+        info = info.child(shortcut_hint(ui, p));
+    }
     if let Some(err) = inline_err {
         info = info.child(
-            text(err.to_owned())
+            text(err)
                 .key("hero-error")
-                .font(DESCRIPTION)
+                .font(p.description())
                 .color(p.danger())
                 .wrap(),
         );
     }
-
-    let content = row()
-        .key("hero-foreground")
-        .px(16.0)
-        .py(16.0)
-        .gap(16.0)
-        .center_y()
-        .child(info)
-        .children(action);
-
-    el().key("cantrip-pipeline-hero")
-        .radius(p.k.radius.lg)
-        .border(p.hair, p.k.c.border_base)
-        .clip_soft(0.0)
+    let art = cantrip_theme::dither_banner(p.k.dark, sheet.width, sheet.height);
+    col()
+        .key("cantrip-pipeline-hero")
+        .min_h(sheet.height as f32)
+        .justify_center()
+        .clip_soft(0.)
         .child(
-            el().key("hero-backdrop")
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
-                .pixels_fit(dither, rune::SurfaceFit::Fill),
+            el().key("hero-landscape")
+                .pin(Some(0.), None, Some(0.), Some(0.))
+                .h(sheet.height as f32)
+                .pixels_fit(&art, rune::SurfaceFit::Fill)
+                .a11y_hidden(),
         )
-        .child(content)
+        .child(
+            info.max_w(sheet.width as f32 * 0.48)
+                .py(12.)
+                .children(action),
+        )
+}
+
+fn shortcut_hint(ui: &Ui, p: Paint) -> El {
+    let c = &p.k.c;
+    let caps = if let Some(grant) = s::portal_grant(ui, ShortcutTarget::Dictation) {
+        grant
+            .trigger
+            .clone()
+            .unwrap_or_else(|| tr("Shortcut").into())
+    } else {
+        s::shortcut_caps(&ui.settings.dictation_hotkey, false).join(" ")
+    };
+    let template = match Trigger::of(&ui.settings) {
+        Trigger::HoldOrDoubleTap | Trigger::Hold => tr("Hold {} to dictate"),
+        Trigger::Tap => tr("Tap {} to dictate"),
+        Trigger::DoubleTap => tr("Double-tap {} to dictate"),
+    };
+    let (before, after) = template.split_once("{}").unwrap_or((template, ""));
+    let copy = |key: &str, value: &str| {
+        text(value.trim())
+            .key(key)
+            .font(p.k.ty.body)
+            .color(p.muted())
+            .a11y_hidden()
+    };
+    row()
+        .key("shortcut-hint")
+        .px(8.)
+        .ml(-8.)
+        .role("button")
+        .label(tr("Change shortcut"))
+        .a11y_value(template.replace("{}", &caps))
+        .focusable(true)
+        .focus_ring(2., 0., c.border_focus)
+        .radius(p.k.radius.sm)
+        .hover(c.hover)
+        .press(c.pressed)
+        .center_y()
+        .gap(8.)
+        .min_h(32.)
+        .self_start()
+        .on_press_tx(|ui: &mut Ui, tx| {
+            if !super::advanced_open(ui, Pane::General) {
+                ui.advanced.push(Pane::General);
+            }
+            tx.scroll_into_view("dictation-shortcut");
+            tx.focus("dictation-hotkey", true);
+        })
+        .child(copy("prefix", before))
+        .child(
+            row()
+                .key("shortcut")
+                .px(8.)
+                .min_h(24.)
+                .center()
+                .fill(c.layer_01)
+                .radius(p.k.radius.sm)
+                .border(1., c.border_base)
+                .child(
+                    text(caps)
+                        .key("keys")
+                        .font(p.k.ty.mono)
+                        .color(p.text())
+                        .a11y_hidden(),
+                ),
+        )
+        .child(copy("suffix", after))
+}
+
+fn setup_notice(ui: &Ui, p: Paint, problems: &SetupProblems) -> Option<El> {
+    if !problems.shortcut && !problems.gemini && !problems.router {
+        return None;
+    }
+    let mut notice = col().key("setup-warning").pt(12.).gap(4.);
+    if problems.gemini || problems.router {
+        let mut missing = Vec::new();
+        if problems.gemini {
+            missing.push(tr_fill("Missing {} key", "Gemini"));
+        }
+        if problems.router {
+            missing.push(tr_fill("Missing {} key", "OpenRouter"));
+        }
+        notice = notice
+            .child(
+                text(missing.join("  ·  "))
+                    .key("setup-title")
+                    .role("status")
+                    .font(p.k.ty.body_medium)
+                    .color(p.warning())
+                    .wrap(),
+            )
+            .child(
+                text(tr("Add the key or change the model below"))
+                    .key("setup-detail")
+                    .font(p.row_title())
+                    .color(p.muted())
+                    .wrap()
+                    .mb(8.),
+            );
+    }
+    if problems.shortcut && ui.records_shortcuts() {
+        notice = notice.children(controls::stack(p, shortcut_rows(ui, p)));
+    }
+    Some(notice.child(rule(p, "setup-rule")))
+}
+
+fn footer(ui: &Ui, p: Paint) -> El {
+    let open = super::advanced_open(ui, Pane::General);
+    let archive = ui.cantrip_config().recording.keep_audio;
+    let color = if open { p.k.c.text_accent } else { p.text() };
+    let mut line = row().key("cantrip-storage").min_h(72.).gap(8.).center_y();
+    if archive {
+        line = line
+            .child(
+                rune::icon(&CANTRIP_ARCHIVE, 18.)
+                    .key("archive-icon")
+                    .color(p.muted())
+                    .a11y_hidden(),
+            )
+            .child(
+                text(tr("Audio and text saved on this device"))
+                    .key("archive-summary")
+                    .font(p.row_title())
+                    .color(p.muted())
+                    .wrap()
+                    .shrink(),
+            )
+            .child(
+                text("·")
+                    .key("separator")
+                    .font(p.row_title())
+                    .color(p.muted())
+                    .a11y_hidden(),
+            );
+    }
+    let status = ui.offline_status();
+    line.child(
+        text(status)
+            .key("backup-status")
+            .font(p.row_title())
+            .color(if status == tr("Offline backup incomplete") {
+                p.warning()
+            } else {
+                p.muted()
+            })
+            .wrap()
+            .grow(1.)
+            .shrink(),
+    )
+    .child(
+        row()
+            .key("advanced-toggle")
+            .px(12.)
+            .role("button")
+            .expanded(open)
+            .label(tr("More settings"))
+            .center_y()
+            .min_h(44.)
+            .gap(8.)
+            .focusable(true)
+            .focus_ring(2., 0., p.k.c.border_focus)
+            .radius(p.k.radius.sm)
+            .hover(p.k.c.hover)
+            .press(p.k.c.pressed)
+            .on_press_tx(|ui: &mut Ui, tx| {
+                if super::advanced_open(ui, Pane::General) {
+                    ui.advanced.retain(|&pane| pane != Pane::General);
+                } else {
+                    ui.advanced.push(Pane::General);
+                    tx.scroll_into_view("cantrip-config-row");
+                }
+            })
+            .child(
+                rune::icon(&CANTRIP_TUNE, 18.)
+                    .key("tune")
+                    .color(color)
+                    .a11y_hidden(),
+            )
+            .child(
+                text(tr("More settings"))
+                    .key("label")
+                    .font(p.k.ty.body_medium)
+                    .color(color)
+                    .a11y_hidden(),
+            ),
+    )
 }
 
 fn failure_or_fallback_banner(ui: &Ui, p: Paint) -> Option<El> {
-    if let Some(failure) = ui.view.as_ref().and_then(|view| {
-        view.listener
-            .warning
-            .as_deref()
-            .or(view.listener.last_failure.as_deref())
-    }) {
+    let listener = ui.view.as_ref().map(|view| &view.listener);
+    if let Some(problem) = listener.and_then(|listener| listener.warning.as_deref()) {
+        return Some(error_panel(
+            p,
+            "cantrip-listener-warning",
+            tr("Unavailable"),
+            problem,
+            Tone::Warning,
+        ));
+    }
+    if let Some(failure) = listener.and_then(|listener| listener.last_failure.as_deref()) {
         let explained = crate::desktop::activity::failure_explanation(failure);
         return Some(error_panel(
             p,
@@ -226,18 +431,32 @@ fn failure_or_fallback_banner(ui: &Ui, p: Paint) -> Option<El> {
             Tone::Danger,
         ));
     }
-    if let Some(fallback) = health::last_fallback() {
+    let fallback = if ui.live() {
+        health::last_fallback()
+    } else {
+        (ui.cantrip_preview == CantripPreview::Recovery).then(|| health::FallbackEvent {
+            stage: "Post-processing",
+            summary: "Kept your original numbers".into(),
+            detail: "An edit changed a number. Review the transcript or retry cleanup in History."
+                .into(),
+            timestamp_ms: 0,
+        })
+    };
+    if let Some(fallback) = fallback {
         let w = &p.k.c.warning;
         return Some(
             row()
                 .key("cantrip-last-fallback")
+                .role("status")
+                .label(format!("{} · {}", fallback.stage, fallback.summary))
+                .center_y()
                 .pl(12.0)
-                .pr(6.0)
-                .py(6.0)
+                .pr(8.0)
+                .py(8.0)
                 .gap(8.0)
                 .radius(p.k.radius.md)
-                .fill(w.bg)
-                .border(0.5, w.border)
+                .fill(p.k.c.layer_01)
+                .border(p.hair, p.k.c.border_base)
                 .child(
                     col()
                         .key("message")
@@ -246,10 +465,11 @@ fn failure_or_fallback_banner(ui: &Ui, p: Paint) -> Option<El> {
                         .py(4.0)
                         .gap(2.0)
                         .child(
-                            text(format!("{} · {}", fallback.stage, fallback.summary))
+                            text(fallback.summary)
                                 .key("title")
                                 .font(p.k.ty.ui_medium)
-                                .color(w.fg),
+                                .color(w.fg)
+                                .wrap(),
                         )
                         .child(
                             text(fallback.detail)
@@ -259,11 +479,24 @@ fn failure_or_fallback_banner(ui: &Ui, p: Paint) -> Option<El> {
                                 .wrap(),
                         ),
                 )
+                .child(row_button(
+                    p,
+                    "fallback-history",
+                    tr("History"),
+                    ButtonKind::Secondary,
+                    |ui, tx| ui.select_pane(super::super::Pane::History, tx),
+                ))
                 .child(
                     IconButton::new(p.k.glyph.close)
                         .variant(IconButtonVariant::Ghost)
-                        .label("Dismiss")
-                        .on_press(|_: &mut Ui| health::clear_fallback())
+                        .label(tr("Dismiss"))
+                        .on_press(|ui: &mut Ui| {
+                            if ui.live() {
+                                health::clear_fallback();
+                            } else {
+                                ui.cantrip_preview = CantripPreview::Normal;
+                            }
+                        })
                         .build(p.k)
                         .key("dismiss-fallback"),
                 ),
@@ -272,7 +505,7 @@ fn failure_or_fallback_banner(ui: &Ui, p: Paint) -> Option<El> {
     None
 }
 
-fn capture_section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
+fn shortcut_rows(ui: &Ui, p: Paint) -> Vec<CardRow> {
     let mut rows = Vec::<CardRow>::new();
     if ui.records_shortcuts() {
         rows.extend(super::shortcut_rows(
@@ -284,88 +517,27 @@ fn capture_section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
             ShortcutTarget::Dictation,
             None,
         ));
+        if let Some(row) = super::configure_shortcuts_row(ui, p) {
+            rows.push(row.into());
+        }
+    }
+    rows
+}
+
+fn app_section(ui: &Ui, p: Paint, layer: &mut Vec<El>, problems: &SetupProblems) -> El {
+    let mut rows = if problems.shortcut {
+        Vec::new()
+    } else {
+        shortcut_rows(ui, p)
+    };
+    rows.push(super::language_row(ui, p, layer).into());
+    rows.push(super::page::configuration_row(ui, p).into());
+    if ui.records_shortcuts() {
         rows.push(super::super::shortcut_mode::row(ui, p).into());
         if ui.settings.shortcut_mode == ShortcutMode::Toggle {
             let (_, cancel) = super::page::cancel_rows(ui, p);
             rows.extend(cancel);
         }
-        if let Some(row) = super::configure_shortcuts_row(ui, p) {
-            rows.push(row.into());
-        }
-    }
-    rows.extend(super::microphone_rows(ui, p, layer));
-    (!rows.is_empty()).then(|| section(p, "cantrip-capture", "Capture", rows))
-}
-
-fn transcribe_section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
-    let cfg = CantripConfig::load_cached_for_ui();
-    let model = transcription_models::definition(ui.settings.transcription.model);
-    let fallback_note = match ui.settings.transcription.model {
-        TranscriptionModelId::GeminiTranscribe1 => {
-            match (
-                cfg.transcription.fallback_openrouter,
-                cfg.transcription.fallback_local,
-            ) {
-                (true, true) => "Failover: OpenRouter Audio -> Local GGUF",
-                (true, false) => "Failover: OpenRouter Audio",
-                (false, true) => "Failover: Local GGUF",
-                (false, false) => "Cloud primary · failover off",
-            }
-        }
-        TranscriptionModelId::OpenRouterAudio => {
-            if cfg.transcription.fallback_local {
-                "OpenRouter ZDR · Local GGUF fallback"
-            } else {
-                "OpenRouter ZDR audio transcription"
-            }
-        }
-        _ => "Local offline speech model",
-    };
-
-    let vocab_terms = cfg.deduplicated_vocabulary().len() + ui.settings.vocabulary.len();
-    let vocab_value = format!("{vocab_terms} terms");
-
-    let rows: Vec<CardRow> = vec![
-        icon_row(
-            p,
-            "transcription",
-            &WAVE,
-            tr("Speech model"),
-            Some(fallback_note),
-            value_button(
-                p,
-                "transcription-control",
-                tr("Speech model"),
-                model.name.as_ref(),
-                &rune_theme_opencode::icons::CHEVRON_RIGHT,
-                super::super::picker::open,
-            ),
-        )
-        .into(),
-        super::language_row(ui, p, layer).into(),
-        icon_row(
-            p,
-            "vocabulary",
-            &BOOK,
-            tr("Vocabulary"),
-            Some("Merged from config.toml + Vocabulary sheet"),
-            value_button(
-                p,
-                "vocabulary-control",
-                tr("Vocabulary"),
-                &vocab_value,
-                &rune_theme_opencode::icons::CHEVRON_RIGHT,
-                super::super::vocabulary::open,
-            ),
-        )
-        .into(),
-    ];
-    section(p, "cantrip-transcribe", "Transcribe", rows)
-}
-
-fn app_section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
-    let mut rows = Vec::<CardRow>::new();
-    if ui.records_shortcuts() {
         rows.extend(super::shortcut_rows(
             ui,
             p,
@@ -386,11 +558,56 @@ fn app_section(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
         ));
     }
     rows.push(super::sounds_row(ui, p));
+    if ui.cantrip_config().recording.keep_audio {
+        let location = if ui.live() {
+            crate::cantrip::archive::root().map_or_else(
+                |_| tr("Unavailable").to_owned(),
+                |path| path.display().to_string(),
+            )
+        } else {
+            "~/Library/Application Support/cantrip/archive".to_owned()
+        };
+        let disclosure = format!(
+            "{}\n{location}",
+            tr("Local archive keeps audio and text until you delete it separately")
+        );
+        rows.push(
+            icon_row(
+                p,
+                "cantrip-archive",
+                &FOLDER,
+                tr("Local archive"),
+                Some(&disclosure),
+                row_button(
+                    p,
+                    "open-archive",
+                    tr("Open folder"),
+                    ButtonKind::Secondary,
+                    |ui, _| {
+                        if !ui.live() {
+                            return;
+                        }
+                        match crate::cantrip::archive::root() {
+                            Ok(path) => {
+                                if let Err(error) = crate::desktop::opencode_catalog::open_url(
+                                    &path.display().to_string(),
+                                ) {
+                                    ui.error = Some(error.to_string());
+                                }
+                            }
+                            Err(error) => ui.error = Some(error.to_string()),
+                        }
+                    },
+                ),
+            )
+            .into(),
+        );
+    }
     rows.push(super::page::history_retention_row(ui, p, layer).into());
     rows.push(super::page::history_clear_row(ui, p).into());
     rows.extend(super::launch_at_login_rows(ui, p));
     if let Some(dock) = super::dock_icon_row(ui, p) {
         rows.push(dock);
     }
-    section(p, "cantrip-app", "App", rows)
+    section(p, "cantrip-app", tr("Advanced"), rows)
 }

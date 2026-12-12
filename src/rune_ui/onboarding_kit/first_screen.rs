@@ -1,6 +1,4 @@
-//! More on `"Setting up Hex"` than a title and a percentage: the details a
-//! download page owes you, how much is down and that your voice stays on
-//! this computer.
+//! Download progress and an explanation of local storage and cloud processing.
 
 use rune::{El, Icon, TextStyle, Transition, col, icon, row, text};
 use rune_kit::glyphs;
@@ -44,7 +42,9 @@ pub(super) fn note(p: Paint, s: &Onboard) -> Option<El> {
             marked(
                 p,
                 &glyphs::LOCK,
-                tr("Hex hears you on this computer. Your voice never leaves it."),
+                tr(
+                    "Cantrip saves audio and text locally. Cloud models receive audio to transcribe or text to edit.",
+                ),
             ),
         )),
         Step::Try | Step::TryHearing | Step::TryHeard | Step::Ready

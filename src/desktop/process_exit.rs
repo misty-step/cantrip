@@ -67,11 +67,13 @@ pub(crate) fn quitting() -> bool {
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn begin_quitting() {
     QUITTING.store(true, Ordering::Release);
+    crate::cantrip::postproc::stop_children();
 }
 
 #[cfg(test)]
 pub(crate) fn begin_quitting_for_test() {
     QUITTING.store(true, Ordering::Release);
+    crate::cantrip::postproc::stop_children();
 }
 
 /// Work that must finish before the process ends, run once by whichever
@@ -114,6 +116,7 @@ pub(crate) fn finish_with(drain: &Drain, code: i32) -> ! {
 
 fn finish_within(drain: &Drain, deadline: Duration, code: i32) -> ! {
     QUITTING.store(true, Ordering::Release);
+    crate::cantrip::postproc::stop_children();
     let started = std::time::Instant::now();
     let _ = std::thread::Builder::new()
         .name("hex-exit-deadline".into())

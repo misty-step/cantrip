@@ -105,7 +105,7 @@ pub(super) fn fetch(artifact: &Artifact, partial: &Path) -> Result<()> {
         },
         partial,
         |_| {
-            if quitting() {
+            if crate::cantrip::offline::forced() || quitting() {
                 canceled.store(true, Ordering::Relaxed);
             }
         },
@@ -172,7 +172,8 @@ pub(super) fn start_install() {
     static INSTALLING: AtomicBool = AtomicBool::new(false);
     static LAST_FAILURE: Mutex<Option<Instant>> = Mutex::new(None);
 
-    if quitting()
+    if crate::cantrip::offline::forced()
+        || quitting()
         || LAST_FAILURE
             .lock()
             .unwrap_or_else(|e| e.into_inner())

@@ -12,6 +12,39 @@ use zeroize::Zeroizing;
 static GEMINI_KEY_CACHE: OnceLock<Mutex<Option<Zeroizing<String>>>> = OnceLock::new();
 static OPENROUTER_KEY_CACHE: OnceLock<Mutex<Option<Zeroizing<String>>>> = OnceLock::new();
 
+/// Let the next request pick up a corrected key without restarting the app.
+/// An older in-flight response must never discard a fresher credential.
+fn forget_matching(cache: &Mutex<Option<Zeroizing<String>>>, attempted: &str) {
+    let mut slot = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if slot
+        .as_ref()
+        .is_some_and(|value| value.as_str() == attempted)
+    {
+        *slot = None;
+    }
+}
+
+pub(super) fn forget_gemini(attempted: &str) {
+    if let Some(cache) = GEMINI_KEY_CACHE.get() {
+        forget_matching(cache, attempted);
+    }
+}
+
+pub(super) fn forget_openrouter(attempted: &str) {
+    if let Some(cache) = OPENROUTER_KEY_CACHE.get() {
+        forget_matching(cache, attempted);
+    }
+}
+
+#[test]
+fn rejection_only_evicts_the_attempted_credential() {
+    let cache = Mutex::new(Some(Zeroizing::new(String::from("current"))));
+    forget_matching(&cache, "prior");
+    assert!(cache.lock().unwrap().is_some());
+    forget_matching(&cache, "current");
+    assert!(cache.lock().unwrap().is_none());
+}
+
 /// Resolves the Google Gemini API key without logging or persisting its value.
 pub fn gemini_api_key() -> Result<Zeroizing<String>> {
     if let Some(val) = non_empty_env("GEMINI_API_KEY") {

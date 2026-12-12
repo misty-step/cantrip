@@ -1,4 +1,39 @@
-# Hex website
+# Cantrip website
+
+Build the public Cantrip page with Node 22.2+ from the repository root. The build uses no third-party packages, remote data, account credentials or deployment tools.
+
+```sh
+node site/scripts/cantrip.mjs
+python3 -m http.server 4321 --bind 127.0.0.1 --directory dist/cantrip-site
+```
+
+Open [the local preview](http://127.0.0.1:4321/). From `site/`, `bun run build:cantrip` and `bun run preview:cantrip` provide the same build and preview. The static page also opens directly from `dist/cantrip-site/index.html`.
+
+- Edit [the landing page](cantrip/index.html) and [styles](cantrip/style.css). The guide uses three native desktop fixtures from `tests/golden/`. Click a step or use the arrow keys to switch the screenshot, then open the image to inspect it at full size.
+- Regenerate the original two-ink illustration shared with the repository README using `node site/scripts/horizon.mjs`. Commit the resulting [horizon](cantrip/horizon.png) when the drawing changes.
+- The build verifies internal links, local assets and referenced documentation. Check the desktop and phone layouts, keyboard focus, platform disclosures and versioned downloads before publication.
+
+## Cantrip deployment
+
+The static Worker named `cantrip` serves [cantrip.mistystep.io](https://cantrip.mistystep.io). Use the [Cantrip configuration](wrangler.cantrip.jsonc) explicitly with Wrangler 4 from the repository root. The default site scripts belong to a different product. The [release guide](../docs/cantrip-releases.md) separates previous downloads from current source.
+
+Preview the [redirects](cantrip/_redirects) and headers with `wrangler dev --config site/wrangler.cantrip.jsonc --local`. The historical report in `cantrip/evals/latest.json` is a byte-for-byte copy of the v0.1.15 public report. Its revision belongs to that evaluation, separate from the site release.
+
+For an approved publication, use the merged `master` checkout. Confirm the deployment account and record the current Worker version before deploying. The production build stamps the Git revision into both the page and `health.json`.
+
+```sh
+node site/scripts/cantrip.mjs --production
+wrangler deployments list --config site/wrangler.cantrip.jsonc
+wrangler deploy --config site/wrangler.cantrip.jsonc --dry-run
+wrangler deploy --config site/wrangler.cantrip.jsonc --message "git:$(git rev-parse HEAD)"
+node site/scripts/check-cantrip.mjs https://cantrip.mistystep.io
+```
+
+Confirm the guide, platform instructions, recording clip and versioned links in a browser. If the new site fails, use `wrangler rollback <previous-version-id> --config site/wrangler.cantrip.jsonc` and verify the restored revision.
+
+## Inherited Hex website
+
+The default `build`, `dev` and Worker configuration below belong to the upstream site. Keep them separate from the Cantrip target.
 
 `https://anoma.ly/hex` is the one Hex site (dev: `https://dev.anoma.ly/hex`).
 `bun run dev` starts Vite. `bun run build [--mode dev]` checks TypeScript and

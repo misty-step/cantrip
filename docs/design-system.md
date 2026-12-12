@@ -1,4 +1,8 @@
-# Hex Design System
+# Cantrip desktop design system
+
+Use [DESIGN.md](../DESIGN.md) for Cantrip's identity, layout, accessible states and acceptance criteria. The inherited component reference below describes the Rune kit. The Cantrip shell uses the Cantrip theme and its own production fixtures. Render `cantrip-settings`, `cantrip-transcribing`, `cantrip-history-fallback`, `cantrip-cloud-picker` and `cantrip-onboarding` in both appearances when verifying these journeys.
+
+## Inherited component reference
 
 Hex's window, meeting capsules, transcription picker, and onboarding are
 drawn with [Rune](https://github.com/anomalyco/rune) in OpenCode's design
@@ -12,9 +16,9 @@ language:
   style, and motion token (`rune_theme_opencode::kit(dark)`), which is
   `@opencode/ui`'s tokens as data. Hex follows the system appearance, so every
   view works in light and dark; Labs › Appearance can force the main window
-  light or dark. The dictation HUD (including its previews) and the meeting
-  recording pill (including its expanded controls and finished summary) always draw dark. Other
-  overlays follow the OS.
+  light or dark. The meeting recording pill, expanded controls and finished
+  summary always draw dark. The dictation indicator floats on a transparent
+  surface over either appearance. Other overlays follow the OS.
 
 The window follows OpenCode Desktop's layout: a deep-background sidebar and a
 raised, rounded content panel. A pane's header reads the same in every pane:
@@ -30,9 +34,11 @@ list is the one exception: its scroll bar rests in view when the list
 overflows, so its length reads while ⌥⇧V is held. Hex keeps its own information, sections, and
 copy; the look comes from the kit.
 
-The dictation HUD ([`rune_hud.rs`](../src/rune_hud.rs)) is outside the
-system: Dot scope is a shader (`rune_hud.wgsl`) drawn
-by a Rune overlay's compositor on every OS, hand-tuned in HUD Lab.
+The [dictation HUD](../src/rune_hud.rs) uses the Rune compositor on every desktop.
+The [shared shader](../src/rune_hud.wgsl) and [Cantrip indicator](../src/rune_hud/wisp.wgsl)
+compile together. Keep the gaps between strands transparent and the central
+spark visible over text. Check voice, pause, transcription and cleanup in
+motion, with reduced motion and below the Mac camera cutout.
 
 ## Rules
 

@@ -185,9 +185,26 @@ impl HudState {
     }
 }
 
+/// The indicator displays a monotonic capture clock or the active job stage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Readout {
+    Recording(u64),
+    Transcribing,
+    Editing,
+    Done,
+    Failed,
+}
+
 /// One Dot scope frame: the plate's pose and every dot's light.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DotFrame {
+    pub readout: Readout,
+    pub work_seconds: u64,
+    /// Time from the start of this take, continuous across stage changes.
+    /// A negative time requests a stationary composition.
+    pub flow_seconds: f32,
+    /// How far the transcription orbit has opened into the editing weave.
+    pub edit_mix: f32,
     pub pose: Pose,
     pub tuning: Tuning,
     pub columns: usize,
@@ -235,6 +252,14 @@ fn fill_island(tuning: Tuning, island: Option<Island>) -> Tuning {
 /// The HUD's state: what the listener reported and Dot scope's simulation.
 pub struct IndicatorModel {
     state: HudState,
+    started: Instant,
+    pending_since: Option<Instant>,
+    work_seconds: u64,
+    flow_seconds: f32,
+    edit_mix: f32,
+    readout: Readout,
+    /// A submitted edit may outlive a subsequent capture.
+    editing: Option<u64>,
     scope: Scope,
     stage: Stage,
     /// The tuning as set, before [`fill_island`].
@@ -252,9 +277,16 @@ pub struct IndicatorModel {
 }
 
 impl IndicatorModel {
-    pub fn new(tuning: Tuning, _now: Instant) -> Self {
+    pub fn new(tuning: Tuning, now: Instant) -> Self {
         Self {
             state: HudState::Hidden,
+            started: now,
+            pending_since: None,
+            work_seconds: 0,
+            flow_seconds: 0.,
+            edit_mix: 0.,
+            readout: Readout::Recording(0),
+            editing: None,
             scope: Scope::new(tuning),
             stage: Stage::Recording,
             tuning,
@@ -309,9 +341,12 @@ impl IndicatorModel {
     }
 
     /// What the HUD says to assistive technology: Recording, Transcribing,
-    /// or Failed, in English (callers translate it); `None` while nothing
+    /// Processing, or Failed, in English (callers translate it); `None` while nothing
     /// shows or the HUD fades out.
     pub fn status(&self) -> Option<&'static str> {
+        if self.editing.is_some() && matches!(self.state, HudState::Transcribing { .. }) {
+            return Some("Processing");
+        }
         self.state.status()
     }
 
@@ -331,6 +366,10 @@ impl IndicatorModel {
     /// The frame as it stands, without advancing.
     pub fn frame(&self) -> DotFrame {
         DotFrame {
+            readout: self.readout,
+            work_seconds: self.work_seconds,
+            flow_seconds: self.flow_seconds,
+            edit_mix: self.edit_mix,
             pose: self.scope.pose(),
             tuning: self.scope.tuning(),
             columns: self.scope.columns(),
@@ -365,6 +404,8 @@ impl IndicatorModel {
         match event {
             DictationIndicatorEvent::Holding(_) => unreachable!(),
             DictationIndicatorEvent::Reset => {
+                self.editing = None;
+                self.pending_since = None;
                 self.state = HudState::Hidden;
                 self.loudness = SILENT;
                 self.demo_voice = None;
@@ -382,6 +423,8 @@ impl IndicatorModel {
                 self.demo_voice = None;
                 let jobs = self.state.take_jobs();
                 self.state = HudState::Recording { jobs };
+                self.started = now;
+                self.edit_mix = 0.;
                 self.loudness = SILENT;
                 self.stage = Stage::Recording;
                 self.scope.set_crisp_start(crate::labs::liquid_glass_hud());
@@ -393,11 +436,23 @@ impl IndicatorModel {
             DictationIndicatorEvent::Submitted { job_id } => {
                 self.holding = false;
                 let mut jobs = self.state.take_jobs();
+                if jobs.is_empty() {
+                    self.pending_since = Some(now);
+                }
                 jobs.insert(job_id);
                 self.state = HudState::Transcribing { jobs };
             }
-            DictationIndicatorEvent::Transcribing { .. }
-            | DictationIndicatorEvent::Processing { .. } => {}
+            DictationIndicatorEvent::Transcribing { job_id } => {
+                if self.editing == Some(job_id) {
+                    self.editing = None;
+                }
+            }
+            DictationIndicatorEvent::Processing { job_id } => {
+                if matches!(&self.state, HudState::Recording { jobs } | HudState::Transcribing { jobs } if jobs.contains(&job_id))
+                {
+                    self.editing = Some(job_id);
+                }
+            }
             DictationIndicatorEvent::Discarded | DictationIndicatorEvent::Cancelled => {
                 self.finish_capture(now, false);
             }
@@ -436,6 +491,9 @@ impl IndicatorModel {
     }
 
     fn finish_job(&mut self, job_id: u64, now: Instant, outcome: JobOutcome) {
+        if self.editing == Some(job_id) {
+            self.editing = None;
+        }
         match &mut self.state {
             HudState::Recording { jobs } => {
                 jobs.remove(&job_id);
@@ -494,6 +552,31 @@ impl IndicatorModel {
         let visible = !matches!(self.state, HudState::Hidden);
         if let Some(stage) = self.state.stage() {
             self.stage = stage;
+            self.work_seconds = self
+                .pending_since
+                .map_or(0, |start| now.saturating_duration_since(start).as_secs());
+            self.readout = match stage {
+                Stage::Recording => {
+                    Readout::Recording(now.saturating_duration_since(self.started).as_secs())
+                }
+                Stage::Processing if self.editing.is_some() => Readout::Editing,
+                Stage::Processing => Readout::Transcribing,
+                Stage::Done => Readout::Done,
+                Stage::Failed => Readout::Failed,
+            };
+        }
+        // The monotonic clock in the readout continues under Reduce Motion.
+        // Only the carrier and orbit are held still.
+        self.flow_seconds = if reduce {
+            -1.
+        } else {
+            now.saturating_duration_since(self.started).as_secs_f32()
+        };
+        let editing = f32::from(self.readout == Readout::Editing);
+        if reduce {
+            self.edit_mix = editing;
+        } else {
+            self.edit_mix += (editing - self.edit_mix) * (1. - (-dt / 0.098).exp());
         }
         let loudness = match &mut self.demo_voice {
             Some(time) => {
@@ -519,6 +602,30 @@ impl IndicatorModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clock_follows_actual_capture_time_and_an_older_edit_never_masks_recording() {
+        use DictationIndicatorEvent as E;
+        let start = Instant::now();
+        let mut m = IndicatorModel::new(Tuning::default(), start);
+        m.handle(E::Started, start, true);
+        let now = start + Duration::from_secs(6_202);
+        assert_eq!(m.step(now, 0.016, true).readout, Readout::Recording(6_202));
+        m.handle(E::Submitted { job_id: 1 }, now, true);
+        assert_eq!(m.step(now, 0.016, true).readout, Readout::Transcribing);
+        let now = now + Duration::from_secs(8);
+        m.handle(E::Processing { job_id: 1 }, now, true);
+        assert_eq!(m.status(), Some("Processing"));
+        let editing = m.step(now, 0.016, true);
+        assert_eq!(editing.readout, Readout::Editing);
+        assert_eq!(editing.work_seconds, 8);
+        m.handle(E::Started, now, true);
+        assert_eq!(m.step(now, 0.016, true).readout, Readout::Recording(0));
+        m.handle(E::Cancelled, now, true);
+        assert_eq!(m.step(now, 0.016, true).readout, Readout::Editing);
+        m.handle(E::JobCompleted { job_id: 1 }, now, true);
+        assert_eq!(m.step(now, 0.016, true).readout, Readout::Done);
+    }
 
     #[test]
     fn meter_reports_rms_and_peak() {

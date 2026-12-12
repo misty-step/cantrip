@@ -326,18 +326,30 @@ pub fn ears(screen: &Screen, content: Content) -> Option<Placed> {
     })
 }
 
-/// Labs' notch indicator when `lab` is on and the HUD is shown: [`ears`]'
-/// island on a notched screen, whatever the position setting, or `None`
-/// while Hidden or on a flat screen.
+/// Place the wisps directly under the camera so neither the trails nor
+/// the readout can hide behind it. Glass retains its compact menu bar ears.
 pub fn notch_placement(
     lab: bool,
+    glass: bool,
     position: IndicatorPosition,
     screen: &Screen,
     content: Content,
 ) -> Option<Placed> {
-    (lab && position != IndicatorPosition::Hidden)
-        .then(|| ears(screen, content))
-        .flatten()
+    if !lab || position == IndicatorPosition::Hidden {
+        return None;
+    }
+    screen.notch()?;
+    if glass {
+        ears(screen, content)
+    } else {
+        Some(place(
+            Placement::Notch,
+            screen,
+            content,
+            false,
+            BOTTOM_OFFSET,
+        ))
+    }
 }
 
 /// Labs › Indicator follows mouse: the gap from the pointer's hotspot down to
@@ -586,7 +598,7 @@ mod tests {
     #[test]
     fn the_notch_indicator_wins_at_top_or_bottom_but_still_needs_a_notch() {
         let placed =
-            |lab, position, screen: &Screen| notch_placement(lab, position, screen, CONTENT);
+            |lab, position, screen: &Screen| notch_placement(lab, true, position, screen, CONTENT);
         let ears = ears(&notched(), CONTENT);
         assert_eq!(
             placed(true, IndicatorPosition::Top, &notched()),

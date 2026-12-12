@@ -24,14 +24,14 @@ pub(super) fn entries(ui: &Ui) -> Vec<Entry> {
         add(
             g,
             "dictation-shortcut",
-            false,
+            ui.cantrip_shell(),
             tr("Shortcut"),
             tr("The keys you press to dictate"),
         );
         add(
             g,
             "shortcut-mode",
-            false,
+            ui.cantrip_shell(),
             tr("Shortcut mode"),
             tr("How the dictation shortcut starts and stops recording"),
         );
@@ -44,7 +44,7 @@ pub(super) fn entries(ui: &Ui) -> Vec<Entry> {
             add(
                 g,
                 "cancel-shortcut",
-                false,
+                ui.cantrip_shell(),
                 tr("Cancel"),
                 tr("Discards the recording"),
             );
@@ -88,9 +88,9 @@ pub(super) fn entries(ui: &Ui) -> Vec<Entry> {
             tr("Shortcut to paste your last dictation again"),
         );
         add(
-            Pane::Output,
+            if ui.cantrip_shell() { g } else { Pane::Output },
             "raw-dictation",
-            false,
+            ui.cantrip_shell(),
             tr("Dictate without processing"),
             tr("Pastes your words as Hex heard them"),
         );
@@ -102,7 +102,13 @@ pub(super) fn entries(ui: &Ui) -> Vec<Entry> {
         tr("Clean up what I say"),
         tr("Removes ums and repeats, and writes numbers, emails, and links as text"),
     );
-    add(g, "transcription-language", false, tr("Language"), "");
+    add(
+        g,
+        "transcription-language",
+        ui.cantrip_shell(),
+        tr("Language"),
+        "",
+    );
     if super::general::chinese::shown(ui) {
         add(
             g,
@@ -120,6 +126,27 @@ pub(super) fn entries(ui: &Ui) -> Vec<Entry> {
         );
     }
     add(g, "transcription", false, tr("Speech model"), "");
+    if ui.cantrip_shell() {
+        add(
+            g,
+            "cantrip-postproc-mode-row",
+            false,
+            tr("Editing style"),
+            "",
+        );
+        let config = ui.cantrip_config();
+        let pp = config.post_processing;
+        if pp.enabled
+            && pp.provider != crate::cantrip::config::PostProcProvider::None
+            && pp.mode != crate::cantrip::config::PostProcMode::Raw
+        {
+            add(g, "cantrip-cleanup-model", false, tr("Cleanup model"), "");
+        }
+        if config.recording.keep_audio {
+            add(g, "cantrip-archive", true, tr("Local archive"), "");
+        }
+        add(g, "cantrip-config-row", true, tr("Configuration"), "");
+    }
     add(g, "vocabulary", false, tr("Vocabulary"), "");
     add(g, "microphone", false, tr("Microphone"), "");
     add(

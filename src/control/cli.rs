@@ -35,10 +35,10 @@ pub struct Output {
     pub json: bool,
 }
 
-/// The control commands at the top of `hex`.
+/// The control commands at the top of `cantrip`.
 #[derive(Subcommand, Debug)]
 pub enum ControlCli {
-    /// Show what the running Hex is doing.
+    /// Show what the running Cantrip is doing.
     ///
     /// Recording, meeting, model, features, permissions, window, version,
     /// pid, and memory footprint.
@@ -46,12 +46,12 @@ pub enum ControlCli {
         #[command(flatten)]
         output: Output,
     },
-    /// Open Hex if it isn't running, and wait until it answers.
+    /// Open Cantrip if it isn't running, and wait until it answers.
     Start {
         #[command(flatten)]
         output: Output,
     },
-    /// Quit Hex.
+    /// Quit Cantrip.
     ///
     /// Refused while a meeting or dictation is in progress unless --force.
     Quit {
@@ -61,7 +61,7 @@ pub enum ControlCli {
         #[command(flatten)]
         output: Output,
     },
-    /// Quit and reopen Hex (or open it if it isn't running).
+    /// Quit and reopen Cantrip (or open it if it isn't running).
     Restart {
         /// Restart even while recording; the recording is lost.
         #[arg(long)]
@@ -111,12 +111,12 @@ pub enum ControlCli {
     /// the text.
     ///
     /// Reads WAV, M4A/MP4/MOV (AAC, ALAC), CAF, AIFF, MP3, FLAC, Ogg and
-    /// WebM (Vorbis, Opus). Works with Hex stopped. Nothing is pasted, saved
+    /// WebM (Vorbis, Opus). Works with Cantrip stopped. Nothing is pasted, saved
     /// to History, or processed.
     Transcribe {
         /// The recording to transcribe.
         file: std::path::PathBuf,
-        /// A model id from `hex model list` (default: the selected model).
+        /// A model id from `cantrip model list` (default: the selected model).
         #[arg(long)]
         model: Option<String>,
         /// A language the model supports (default: the saved language).
@@ -145,7 +145,7 @@ pub enum ControlCli {
         #[command(subcommand)]
         command: ModelCommand,
     },
-    /// Open the Hex window at a pane, or close it.
+    /// Open the Cantrip window at a pane, or close it.
     Window {
         #[command(subcommand)]
         command: WindowCommand,
@@ -155,7 +155,7 @@ pub enum ControlCli {
         #[command(subcommand)]
         command: OnboardingCommand,
     },
-    /// Check for a Hex update now; Hex shows what it finds.
+    /// Check for a Cantrip update now; Cantrip shows what it finds.
     CheckForUpdates {
         #[command(flatten)]
         output: Output,
@@ -173,11 +173,11 @@ pub enum ControlCli {
         command: VocabularyCommand,
     },
     /// Read retained dictation history without starting the app, or clear
-    /// it in the running Hex (`hex history clear --yes`).
+    /// it in the running Cantrip (`cantrip history clear --yes`).
     #[command(args_conflicts_with_subcommands = true)]
     History(crate::control::transcript_cli::HistoryArgs),
     /// Read and search recorded meetings without starting the app; record
-    /// and stop them in the running Hex.
+    /// and stop them in the running Cantrip.
     Meetings {
         #[command(subcommand)]
         command: crate::control::transcript_cli::MeetingsCommand,
@@ -189,7 +189,7 @@ pub enum ControlCli {
         #[arg(long)]
         meetings_dir: Option<std::path::PathBuf>,
     },
-    /// Manage the ~/.config/hex personal transformations workspace.
+    /// Manage the ~/.config/cantrip personal transformations workspace.
     Commands {
         #[command(subcommand)]
         command: CommandsCommand,
@@ -199,28 +199,28 @@ pub enum ControlCli {
         #[command(subcommand)]
         command: Option<crate::labs::LabsCommand>,
     },
-    /// Replaced by `hex labs`.
+    /// Replaced by `cantrip labs`.
     #[command(hide = true)]
     Experiments {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
     /// Annotate: record your screen with drawing and narration in the
-    /// running Hex, then list and send what you recorded (`hex capture`
+    /// running Cantrip, then list and send what you recorded (`cantrip capture`
     /// still works).
     #[command(name = "annotate", alias = "capture")]
     Annotate {
         #[command(subcommand)]
         command: CaptureCommand,
     },
-    /// Print a shell completion script for `hex` (bash, zsh, fish, elvish,
+    /// Print a shell completion script for `cantrip` (bash, zsh, fish, elvish,
     /// or PowerShell).
     Completions {
         /// The shell to print a completion script for.
         #[arg(value_enum)]
         shell: clap_complete::Shell,
     },
-    /// Print Hex's recent log lines; works without Hex running.
+    /// Print Cantrip's recent log lines; works without Cantrip running.
     Logs {
         /// Read process.log (Rust and native diagnostics) instead of the
         /// live.ndjson event log.
@@ -237,9 +237,9 @@ pub enum ControlCli {
 
 #[derive(Subcommand, Debug)]
 pub enum CommandsCommand {
-    /// Create ~/.config/hex with a starter config, or refresh its typings.
+    /// Create ~/.config/cantrip with a starter config, or refresh its typings.
     Init,
-    /// Load ~/.config/hex's config as Hex would and report what it registers
+    /// Load ~/.config/cantrip's config as Cantrip would and report what it registers
     /// or why it fails.
     Check,
 }
@@ -272,7 +272,7 @@ pub enum SettingsCommand {
     ///
     /// Values are JSON (`true`, `0.4`, `"option+space"`, `null` for none);
     /// `transcription.model` and `transcription.language` select a model
-    /// without downloading it. With Hex stopped, writes settings.json
+    /// without downloading it. With Cantrip stopped, writes settings.json
     /// directly.
     Apply {
         /// A JSON file, or `-` for standard input.
@@ -291,7 +291,7 @@ pub enum ModelCommand {
     },
     /// Switch to an installed model. Never downloads.
     Use {
-        /// A model id from `hex model list`.
+        /// A model id from `cantrip model list`.
         model: String,
         /// A language the model supports (default: its best match for the
         /// current language).
@@ -301,7 +301,7 @@ pub enum ModelCommand {
         output: Output,
     },
     /// Download a model, then switch to it. Without a model, the selected
-    /// one. On Linux and Windows it downloads here when Hex isn't running.
+    /// one. On Linux and Windows it downloads here when Cantrip isn't running.
     Install {
         model: Option<String>,
         #[arg(long)]
@@ -327,7 +327,7 @@ pub enum ModelCommand {
         #[arg(long)]
         language: Option<String>,
     },
-    /// The transcribe.cpp compute devices Hex can use. Linux and Windows.
+    /// The transcribe.cpp compute devices Cantrip can use. Linux and Windows.
     Devices,
     /// Load and prewarm an installed model here. Linux and Windows.
     Check {
@@ -343,7 +343,7 @@ pub enum ModelCommand {
         #[arg(long)]
         language: Option<String>,
     },
-    /// Copy a GGUF speech model into Hex after checking its header,
+    /// Copy a GGUF speech model into Cantrip after checking its header,
     /// and print its id. The original is left as it is.
     Import {
         path: std::path::PathBuf,
@@ -353,10 +353,10 @@ pub enum ModelCommand {
     },
     /// Rename an imported or found model.
     Rename { model: String, name: String },
-    /// Check Hex's copy of an import (or a found file) again; a copy whose contents
+    /// Check Cantrip's copy of an import (or a found file) again; a copy whose contents
     /// still match is ready again.
     Repair { model: String },
-    /// Delete a downloaded model or Hex's copy of an import, or forget a found
+    /// Delete a downloaded model or Cantrip's copy of an import, or forget a found
     /// file (it stays); never the selected model.
     Remove { model: String },
 }
@@ -383,7 +383,7 @@ pub enum WindowCommand {
         #[command(flatten)]
         output: Output,
     },
-    /// Close the window. Hex keeps running in the menu bar.
+    /// Close the window. Cantrip keeps running in the menu bar.
     Hide {
         #[command(flatten)]
         output: Output,
@@ -427,7 +427,7 @@ pub fn finish(code: u8) -> ! {
     std::process::exit(code.into())
 }
 
-/// Runs `command`. `top_level` builds this OS's whole `hex` command tree, and
+/// Runs `command`. `top_level` builds this OS's whole `cantrip` command tree, and
 /// only `completions` asks for it, so no other command pays for it.
 pub fn run(command: ControlCli, top_level: impl FnOnce() -> clap::Command) -> u8 {
     match command {
@@ -470,7 +470,7 @@ pub fn run(command: ControlCli, top_level: impl FnOnce() -> clap::Command) -> u8
             output,
         } => {
             if let Err(error) = super::check_flags(action, print, raw, mic.is_some()) {
-                eprintln!("hex: {}", error.message);
+                eprintln!("cantrip: {}", error.message);
                 return 2;
             }
             send(
@@ -576,7 +576,7 @@ pub fn run(command: ControlCli, top_level: impl FnOnce() -> clap::Command) -> u8
     }
 }
 
-/// `hex model install`: the running Hex downloads in the background;
+/// `cantrip model install`: the running Cantrip downloads in the background;
 /// without one, Linux and Windows download here and macOS through an
 /// embedded service it starts, then the model is selected.
 fn install_model(model: Option<String>, language: Option<String>, output: Output) -> u8 {
@@ -617,10 +617,10 @@ fn install_model(model: Option<String>, language: Option<String>, output: Output
     send(ControlCommand::ModelInstall { model, language }, output)
 }
 
-/// `model install` with no Hex running: make the switch the app would have
-/// made. A Hex that started while the model downloaded takes the choice;
+/// `model install` with no Cantrip running: make the switch the app would have
+/// made. A Cantrip that started while the model downloaded takes the choice;
 /// otherwise it is saved under the service lock `settings apply` uses, so a
-/// starting Hex is never written behind. An unchanged selection needs neither.
+/// starting Cantrip is never written behind. An unchanged selection needs neither.
 fn select_installed(
     selection: &crate::transcription::models::TranscriptionSelection,
     output: Output,
@@ -650,19 +650,19 @@ fn select_installed(
         Handoff::Done(code) => code,
         #[cfg(target_os = "linux")]
         Handoff::OlderHex => fail(&format!(
-            "the model is installed, but an older Hex is still running; \
-             run `hex restart`, then `hex model use {}`",
+            "the model is installed, but an older Cantrip is still running; \
+             run `cantrip restart`, then `cantrip model use {}`",
             selection.model.as_str()
         )),
         Handoff::Deadline => fail(&format!(
-            "the model is installed, but Hex is starting and holds its settings; \
-             run `hex model use {}` once it answers",
+            "the model is installed, but Cantrip is starting and holds its settings; \
+             run `cantrip model use {}` once it answers",
             selection.model.as_str()
         )),
     }
 }
 
-/// Hands a downloaded model to a Hex that started while it downloaded.
+/// Hands a downloaded model to a Cantrip that started while it downloaded.
 fn select_in_running_hex(
     selection: &crate::transcription::models::TranscriptionSelection,
     output: Output,
@@ -707,7 +707,7 @@ fn selection(
         .map_err(|error| color_eyre::eyre::eyre!(error.message))
 }
 
-/// `hex model status|devices|check|transcribe`, run in this process.
+/// `cantrip model status|devices|check|transcribe`, run in this process.
 #[cfg(not(target_os = "macos"))]
 fn offline_model(command: ModelCommand) -> u8 {
     use crate::transcription::models::{definition, model_path};
@@ -763,7 +763,7 @@ fn offline_model(command: ModelCommand) -> u8 {
             );
             Ok(())
         }
-        _ => unreachable!("Hex carries out the other model commands"),
+        _ => unreachable!("Cantrip carries out the other model commands"),
     })())
 }
 
@@ -773,13 +773,13 @@ fn offline_model(_: ModelCommand) -> u8 {
     print(
         ControlReply::error(
             "unsupported",
-            "this `hex model` command is for Linux and Windows; use `hex model list`",
+            "this `cantrip model` command is for Linux and Windows; use `cantrip model list`",
         ),
         Output::default(),
     )
 }
 
-/// The exit code of a command that runs here rather than in Hex.
+/// The exit code of a command that runs here rather than in Cantrip.
 fn report(result: color_eyre::Result<()>) -> u8 {
     match result {
         Ok(()) => 0,
@@ -787,7 +787,7 @@ fn report(result: color_eyre::Result<()>) -> u8 {
     }
 }
 
-/// `hex meetings`: record, stop, and copy in the running Hex; the rest
+/// `cantrip meetings`: record, stop, and copy in the running Cantrip; the rest
 /// read the meetings folder here.
 fn meetings(command: crate::control::transcript_cli::MeetingsCommand) -> u8 {
     use crate::control::transcript_cli::MeetingsCommand;
@@ -819,7 +819,7 @@ fn meetings(command: crate::control::transcript_cli::MeetingsCommand) -> u8 {
     }
 }
 
-/// `hex mcp`: logs to stderr only (stdout carries MCP messages) and touches
+/// `cantrip mcp`: logs to stderr only (stdout carries MCP messages) and touches
 /// no app state.
 fn mcp(meetings_dir: Option<std::path::PathBuf>) -> color_eyre::Result<()> {
     tracing_subscriber::fmt()
@@ -837,7 +837,7 @@ fn mcp(meetings_dir: Option<std::path::PathBuf>) -> color_eyre::Result<()> {
     crate::meeting::mcp::run(root)
 }
 
-/// `hex annotate` (alias `hex capture`).
+/// `cantrip annotate` (alias `cantrip capture`).
 #[derive(Subcommand, Debug)]
 pub enum CaptureCommand {
     /// Start recording a capture.
@@ -953,10 +953,10 @@ pub enum CaptureCommand {
     Skill,
 }
 
-/// Runs `hex capture`: on macOS through the running Hex; on Linux the
+/// Runs `cantrip capture`: on macOS through the running Cantrip; on Linux the
 /// folder reads (`list`, `show`, `route`, `send`) run here, and the
-/// recording commands go to the running Hex's listener; on Windows every
-/// command goes to the running Hex. The agent reads (`inspect`, `zoom`,
+/// recording commands go to the running Cantrip's listener; on Windows every
+/// command goes to the running Cantrip. The agent reads (`inspect`, `zoom`,
 /// `frames`, and `skill`) run here, in the CLI process, on every OS. A build
 /// without the capture engine answers `unsupported`.
 pub fn capture(command: CaptureCommand) -> u8 {
@@ -1059,7 +1059,7 @@ pub fn capture(command: CaptureCommand) -> u8 {
     }
 }
 
-/// `hex annotate route --url`: the dry run runs here, on every OS, and never needs Hex
+/// `cantrip annotate route --url`: the dry run runs here, on every OS, and never needs Cantrip
 /// running or a capture.
 fn explain_route_url(url: &str, output: Output) -> u8 {
     match crate::capture_host::routing::explain_url(url) {
@@ -1097,21 +1097,21 @@ pub fn settings(command: SettingsCommand) -> u8 {
     }
 }
 
-/// How handing settings to a running Hex went, or why it couldn't wait.
+/// How handing settings to a running Cantrip went, or why it couldn't wait.
 enum Handoff {
-    /// The running Hex took the work, or the lock was free and the work was
+    /// The running Cantrip took the work, or the lock was free and the work was
     /// written here; holds that command's exit code.
     Done(u8),
-    /// On Linux, a Hex too old for `hex` commands answers on its socket.
+    /// On Linux, a Cantrip too old for `cantrip` commands answers on its socket.
     #[cfg(target_os = "linux")]
     OlderHex,
-    /// A Hex held the settings lock and didn't answer before the deadline.
+    /// A Cantrip held the settings lock and didn't answer before the deadline.
     Deadline,
 }
 
-/// `settings apply`'s wait, shared with `model install`: a Hex that holds the
+/// `settings apply`'s wait, shared with `model install`: a Cantrip that holds the
 /// service lock may have read settings.json already, so hand the work to the
-/// Hex that answers (`send`), or write it here while the lock is held
+/// Cantrip that answers (`send`), or write it here while the lock is held
 /// (`write`). Only a lock that never answers gives up.
 fn hand_off(send: impl FnOnce() -> u8, write: impl FnOnce() -> u8) -> Handoff {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(35);
@@ -1136,8 +1136,8 @@ fn hand_off(send: impl FnOnce() -> u8, write: impl FnOnce() -> u8) -> Handoff {
     }
 }
 
-/// `hex settings apply`: the running Hex saves and adopts the settings, so
-/// it never overwrites them from memory; with no Hex running they are
+/// `cantrip settings apply`: the running Cantrip saves and adopts the settings, so
+/// it never overwrites them from memory; with no Cantrip running they are
 /// written to settings.json here.
 fn apply_settings(file: &std::path::Path, output: Output) -> u8 {
     use std::io::Read;
@@ -1173,7 +1173,7 @@ fn apply_settings(file: &std::path::Path, output: Output) -> u8 {
         Handoff::Deadline => print(
             ControlReply::error(
                 "busy",
-                "Hex is starting but didn't answer; run `hex settings apply` again",
+                "Cantrip is starting but didn't answer; run `cantrip settings apply` again",
             ),
             output,
         ),
@@ -1201,7 +1201,7 @@ fn apply_offline(values: &serde_json::Map<String, serde_json::Value>) -> Control
     result.unwrap_or_else(ControlReply::from)
 }
 
-/// `hex history clear`; the confirmation is asked here, before Hex is.
+/// `cantrip history clear`; the confirmation is asked here, before Cantrip is.
 pub fn clear_history(confirm: bool, output: Output) -> u8 {
     if !confirm {
         return print(
@@ -1222,14 +1222,14 @@ pub fn send(command: ControlCommand, output: Output) -> u8 {
     }
 }
 
-/// Every OS reaches the running Hex through its local API's owner-only
+/// Every OS reaches the running Cantrip through its local API's owner-only
 /// discovery file and bearer-authenticated `POST /control`.
 fn running() -> bool {
     crate::local_api::running_pid().is_some()
 }
 
-/// `hex settings set key value` in the running Hex, which saves and applies
-/// it; `None` when no Hex runs.
+/// `cantrip settings set key value` in the running Cantrip, which saves and applies
+/// it; `None` when no Cantrip runs.
 pub(crate) fn set_in_running_hex(key: &str, value: &str) -> Option<ControlReply> {
     running().then(|| {
         call(ControlRequest::new(ControlCommand::SettingsSet {
@@ -1249,10 +1249,10 @@ fn call(request: ControlRequest) -> Result<ControlResponse, ControlReply> {
 }
 
 pub(crate) fn not_running() -> ControlReply {
-    ControlReply::error("not-running", "Hex is not running; run `hex start`")
+    ControlReply::error("not-running", "Cantrip is not running; run `cantrip start`")
 }
 
-/// Why no Hex answered `/control`: on Linux an older Hex an update left
+/// Why no Cantrip answered `/control`: on Linux an older Cantrip an update left
 /// running answers only on its socket (#915).
 fn absent() -> ControlReply {
     #[cfg(target_os = "linux")]
@@ -1262,17 +1262,17 @@ fn absent() -> ControlReply {
     not_running()
 }
 
-/// An older Hex that predates `hex` commands over the local API.
+/// An older Cantrip that predates `cantrip` commands over the local API.
 #[cfg(target_os = "linux")]
 fn older_hex() -> ControlReply {
     ControlReply::error(
         "outdated",
-        "an older Hex is still running (Hex was updated) and doesn't take `hex` commands; run `hex restart`",
+        "an older Cantrip is still running (Cantrip was updated) and doesn't take `cantrip` commands; run `cantrip restart`",
     )
 }
 
-/// `hex restart` with an older Hex running: restarts its systemd unit into
-/// the installed build, then waits until the new Hex answers.
+/// `cantrip restart` with an older Cantrip running: restarts its systemd unit into
+/// the installed build, then waits until the new Cantrip answers.
 #[cfg(target_os = "linux")]
 fn restart_older_hex() -> ControlReply {
     use std::time::{Duration, Instant};
@@ -1280,7 +1280,7 @@ fn restart_older_hex() -> ControlReply {
     if !crate::linux::service::supervised() {
         return ControlReply::error(
             "failed",
-            "an older Hex is running outside its systemd unit; quit it from its window or tray, then run `hex start`",
+            "an older Cantrip is running outside its systemd unit; quit it from its window or tray, then run `cantrip start`",
         );
     }
     if let Err(error) = crate::linux::service::restart() {
@@ -1289,11 +1289,11 @@ fn restart_older_hex() -> ControlReply {
     let started = Instant::now();
     while started.elapsed() < Duration::from_secs(20) {
         if running() {
-            return ControlReply::done("Restarted Hex");
+            return ControlReply::done("Restarted Cantrip");
         }
         std::thread::sleep(Duration::from_millis(200));
     }
-    ControlReply::done("Restarted Hex; it isn't answering yet (it may be loading its model)")
+    ControlReply::done("Restarted Cantrip; it isn't answering yet (it may be loading its model)")
 }
 
 fn logs(process: bool, lines: usize, follow: bool) -> u8 {
@@ -1379,7 +1379,7 @@ fn logs(process: bool, lines: usize, follow: bool) -> u8 {
 }
 
 fn fail(message: &str) -> u8 {
-    eprintln!("hex: {message}");
+    eprintln!("cantrip: {message}");
     EXIT_REFUSED
 }
 
@@ -1414,7 +1414,7 @@ mod tests {
         assert_eq!(exit_code(&reply), EXIT_REFUSED);
         assert!(matches!(
             &reply,
-            ControlReply::Error { code, message } if code == "outdated" && message.contains("hex restart")
+            ControlReply::Error { code, message } if code == "outdated" && message.contains("cantrip restart")
         ));
     }
 
@@ -1473,7 +1473,7 @@ mod tests {
         report.meeting.elapsed_seconds = Some(3723);
         report.features.meetings = true;
         let text = human_status(&report);
-        assert!(text.starts_with("Hex 2.3.1 (pid 42, 412 MB)\n"));
+        assert!(text.starts_with("Cantrip 2.3.1 (pid 42, 412 MB)\n"));
         assert!(text.contains("Meeting      recording “Design sync” for 1:02:03\n"));
         assert!(text.ends_with("Labs         none\n"));
         report.labs = vec!["live-text".into(), "meeting-shortcut".into()];

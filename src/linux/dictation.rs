@@ -256,6 +256,7 @@ pub(crate) fn run(
                 let transcribed = job.transcript.wait().map_err(|error| eyre!(error))?;
                 let inference_ms = started.elapsed().as_millis() as u64;
                 latency_ms = inference_ms.min(u64::from(u32::MAX)) as u32;
+                crate::history::Recording::save_text(&job.recording, "raw.txt", &transcribed.text);
                 tracing::info!(
                     source = transcribed.source.label(),
                     finish_ms = transcribed.finish_ms,
@@ -322,6 +323,7 @@ pub(crate) fn run(
                 };
                 let mut context = job.context.finish();
                 context.transcription_model = transcribed.model;
+                context.stt_fallback = transcribed.stt_fallback;
                 output_settings.deliver(
                     text,
                     target,
@@ -1412,6 +1414,7 @@ fn submit_capture(
             let audio_ms = clip.duration_ms();
             let mut stream = clip.take_stream();
             let pause_chunks = clip.take_pause_chunks();
+            let archived = clip.archive.take().map(crate::history::Recording::Archived);
             let samples = clip.into_transcription_samples();
             let language = engine
                 .held_selection()
@@ -1423,9 +1426,12 @@ fn submit_capture(
                     &language,
                 ));
             }
-            let recording = crate::history::Recording::keep(&samples);
+            let recording = archived.or_else(|| crate::history::Recording::keep(&samples));
             let job = OutputJob::Dictation(Box::new(Job {
-                transcript: engine.finish(stream, pause_chunks, samples)?,
+                transcript: crate::cantrip::checkpoints::with_dir(
+                    crate::history::Recording::dir(&recording),
+                    || engine.finish(stream, pause_chunks, samples),
+                )?,
                 context,
                 audio_ms,
                 language,

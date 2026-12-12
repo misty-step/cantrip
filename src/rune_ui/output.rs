@@ -203,7 +203,7 @@ pub(super) fn preview(mode: &DictationMode, input: &str) -> String {
 pub(super) fn pane(ui: &Ui, p: Paint, reduced: bool, layer: &mut Vec<El>) -> El {
     let processing = &ui.settings.dictation_processing;
     let mut content = page("output-content")
-        .children(cantrip_pipeline_card(p))
+        .children(cantrip_pipeline_card(ui, p))
         .children(trust_card(ui, p))
         .child(agent_card(ui, p, reduced));
     // Labs › Dictation style writes every dictation after the corrections
@@ -289,33 +289,45 @@ fn agent_card(ui: &Ui, p: Paint, reduced: bool) -> El {
     )
 }
 
-fn cantrip_pipeline_card(p: Paint) -> Option<El> {
+fn cantrip_pipeline_card(ui: &Ui, p: Paint) -> Option<El> {
     #[cfg(not(test))]
     {
+        use crate::cantrip::catalog::{Provider, cleanup_provider, display_id};
+        use crate::cantrip::config::{PostProcMode, PostProcProvider};
+        use crate::transcription::models::{self, TranscriptionModelId};
+        if !ui.live() {
+            return None;
+        }
         let cfg = crate::cantrip::config::Config::load_for_runtime_hook()?;
-        let mode_label = match cfg.post_processing.mode {
-            crate::cantrip::config::PostProcMode::Clean => "Clean",
-            crate::cantrip::config::PostProcMode::Elevate => "Elevate",
-            crate::cantrip::config::PostProcMode::Raw => "Raw",
-        };
-        let (target_model, _, _) = cfg.post_processing.effective_target();
-        let summary = if !cfg.post_processing.enabled
-            || cfg.post_processing.provider == crate::cantrip::config::PostProcProvider::None
-            || cfg.post_processing.mode == crate::cantrip::config::PostProcMode::Raw
-        {
-            format!("{mode_label} · Stage-1 only")
+        let pp = &cfg.post_processing;
+        let summary = if !pp.enabled || pp.provider == PostProcProvider::None {
+            tr("Off").to_owned()
+        } else if pp.mode == PostProcMode::Raw {
+            tr("Raw").to_owned()
         } else {
-            format!("{mode_label} · {target_model}")
+            let mode = if pp.mode == PostProcMode::Elevate {
+                tr("Elevate")
+            } else {
+                tr("Clean")
+            };
+            let model = pp.effective_target().0;
+            let provider = match cleanup_provider(model) {
+                Provider::Gemini => "Google",
+                Provider::OpenRouter => "OpenRouter",
+            };
+            format!("{mode} · {provider} · {}", display_id(model))
         };
-        let config_path = crate::cantrip::config::Config::path().map_or_else(
-            || "~/.config/cantrip/config.toml".into(),
-            |p| p.display().to_string(),
-        );
-        let detail = format!(
-            "Speech: {} · OpenRouter ZDR · {config_path}",
-            cfg.transcription.model
-        );
-        let open_config = Button::new("Open config.toml")
+        let speech = match ui.settings.transcription.model {
+            TranscriptionModelId::GeminiTranscribe1 => {
+                format!("Google · {}", cfg.transcription.model)
+            }
+            TranscriptionModelId::OpenRouterAudio => {
+                format!("OpenRouter · {}", cfg.transcription.openrouter_model)
+            }
+            id => models::definition(id).name.to_string(),
+        };
+        let detail = format!("{} · {speech}", tr("Speech model"));
+        let open_config = Button::new(tr("Open file"))
             .variant(ButtonVariant::Neutral)
             .on_press(open_settings_file)
             .build_push(p.k)
@@ -323,14 +335,14 @@ fn cantrip_pipeline_card(p: Paint) -> Option<El> {
         Some(raised(p, "cantrip-pipeline-card").child(setting_row(
             p,
             "cantrip-pipeline",
-            &format!("Cantrip post-processing · {summary}"),
+            &format!("{} · {summary}", tr("Cleanup")),
             Some(&detail),
             open_config,
         )))
     }
     #[cfg(test)]
     {
-        let _ = p;
+        let _ = (ui, p);
         None
     }
 }
@@ -937,10 +949,11 @@ fn agent_prompt(fix: Option<(&str, &str)>) -> String {
             "I use Cantrip for voice dictation. Change how it cleans or transforms my words.\n\
              \n\
              Cantrip's speech, post-processing (`clean` / `elevate` / `raw`), glossary, and deterministic \
-             replacements live in `{config_path}` (inspect current config with `cantrip cantrip config`):\n\
-             - `[transcription]`: `provider` (`\"gemini\"` or `\"openrouter\"`), `model` (`gemini-transcribe-1`).\n\
+             replacements live in `{config_path}` (inspect settings with `cantrip cloud config`).\n\
+             - `[transcription]` holds the CLI's `provider`, Gemini's `model` and `openrouter_model`. General selects the desktop provider.\n\
              - `[post_processing]`: `mode` (`\"clean\"`, `\"elevate\"`, or `\"raw\"`), `model` (Clean model), \
-             `elevate_model`, `provider_order`, `elevate_provider_order`, `reasoning_effort`, and `prompt_override`.\n\
+             `elevate_model`, `provider_order`, `elevate_provider_order`, `reasoning_effort`, and `prompt_override`. \
+             Nonempty `clean_selection` and `elevate_selection` override their respective models. The `gemini:` prefix routes directly to Google.\n\
              - `[vocabulary]`: `terms` list and `[[vocabulary.replacements]]` exact phrase swaps (`from` -> `to`).\n\
              \n\
              Built-in transformations: {builtins}. Per-app rules and shortcuts can also be inspected via \

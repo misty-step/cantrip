@@ -30,7 +30,7 @@ const WINDOW_TIMEOUT: Duration = Duration::from_secs(1);
 /// How long `meetings record|stop` and `model use` wait to confirm, inside
 /// the local API's own control deadline.
 const CONFIRM_WAIT: Duration = Duration::from_secs(8);
-/// Lets the local API write the reply before Hex quits.
+/// Lets the local API write the reply before Cantrip quits.
 const QUIT_GRACE: Duration = Duration::from_millis(250);
 
 /// A `meetings record|stop` waiting for the controller to confirm.
@@ -238,7 +238,7 @@ impl Pump {
                     return Some(ControlReply::error(
                         "not-installed",
                         format!(
-                            "{} isn't installed; `hex model install {}` downloads it ({})",
+                            "{} isn't installed; `cantrip model install {}` downloads it ({})",
                             definition.name,
                             selection.model.as_str(),
                             definition.size_label()
@@ -269,8 +269,8 @@ impl Pump {
                         .map_err(|error| ControlError::new("unavailable", error.to_string()))
                         .map(|()| {
                             ControlReply::done(format!(
-                                "Downloading {} ({}); Hex switches to it once it's ready. \
-                                 `hex status` shows progress, `hex model cancel` stops it",
+                                "Downloading {} ({}); Cantrip switches to it once it's ready. \
+                                 `cantrip status` shows progress, `cantrip model cancel` stops it",
                                 definition.name,
                                 definition.size_label()
                             ))
@@ -439,7 +439,7 @@ impl Pump {
             let answer = match (event, waiter.stop) {
                 (Some(ControllerEvent::RecordingStarted { id, title, .. }), false) => {
                     let message = format!(
-                        "Recording “{title}”; `hex meetings stop` stops and transcribes it"
+                        "Recording “{title}”; `cantrip meetings stop` stops and transcribes it"
                     );
                     ControlReply::done_with_id(message, id.clone())
                 }
@@ -457,7 +457,7 @@ impl Pump {
                     ControlReply::error("failed", format!("{title}: {error}"))
                 }
                 _ if now >= waiter.deadline => ControlReply::done(if waiter.stop {
-                    "Asked the meeting to stop; `hex status` shows when it's transcribing"
+                    "Asked the meeting to stop; `cantrip status` shows when it's transcribing"
                         .to_owned()
                 } else {
                     format!(
@@ -560,7 +560,7 @@ fn spawn(work: impl FnOnce() + Send + 'static) {
     }
 }
 
-/// Answers a call that needs only the listener (`hex dictation`, `hex
+/// Answers a call that needs only the listener (`cantrip dictation`, `hex
 /// paste-last`) from a thread of its own, or returns it for the main thread,
 /// whose pump drains its channels on a timer.
 pub(super) fn answer_off_main(runtime: &RuntimeHandle, call: ControlCall) -> Option<ControlCall> {
@@ -641,7 +641,7 @@ fn listener_command(
 }
 
 /// Answers `reply` from a thread; a dropped reply reads as `control-unavailable`.
-/// `hex screenshot`: the display under the pointer, saved and copied as
+/// `cantrip screenshot`: the display under the pointer, saved and copied as
 /// the shortcut's shots are, or with `pick` the picker.
 fn screenshot(pick: bool, reply: &SyncSender<ControlResponse>) -> Option<ControlReply> {
     #[cfg(hex_capture)]
@@ -649,7 +649,7 @@ fn screenshot(pick: bool, reply: &SyncSender<ControlResponse>) -> Option<Control
         if !crate::labs::screenshots() {
             return Some(ControlReply::error(
                 "disabled",
-                "Labs › Screenshots is off; turn it on with `hex settings set labs.screenshots on`",
+                "Labs › Screenshots is off; turn it on with `cantrip settings set labs.screenshots on`",
             ));
         }
         if pick {
@@ -686,7 +686,7 @@ fn background(
     });
 }
 
-/// A refused `hex model switch`, with the code the CLI prints.
+/// A refused `cantrip model switch`, with the code the CLI prints.
 fn switch_error_reply(error: crate::transcription::other_model::SwitchError) -> ControlReply {
     let code = if matches!(
         &error,
@@ -705,7 +705,7 @@ fn load() -> Result<AppSettings, ControlError> {
     })
 }
 
-/// `hex dictation --mic`: the connected input the name picks, as Settings
+/// `cantrip dictation --mic`: the connected input the name picks, as Settings
 /// lists inputs.
 fn connected_microphone(requested: Option<&str>) -> Result<Option<String>, ControlError> {
     let Some(requested) = requested else {
@@ -715,7 +715,7 @@ fn connected_microphone(requested: Option<&str>) -> Result<Option<String>, Contr
         return Err(ControlError::new(
             "disabled",
             "Labs › Pick the microphone from the CLI is off; turn it on with \
-             `hex labs on dictation-mic`",
+             `cantrip labs on dictation-mic`",
         ));
     }
     let devices = crate::audio::input_devices().map_err(|error| {
@@ -765,7 +765,7 @@ fn ask<T: Send + 'static>(
     receiver.recv_timeout(LISTENER_TIMEOUT).map_err(|_| {
         ControlError::new(
             "unavailable",
-            "the listener didn't answer in time; check `hex status`",
+            "the listener didn't answer in time; check `cantrip status`",
         )
     })
 }
@@ -852,7 +852,7 @@ fn launch_at_login(enabled: Option<bool>) -> Result<ControlReply, ControlError> 
     )))
 }
 
-/// What `hex model use` asks the runtime: the installed-only path, which
+/// What `cantrip model use` asks the runtime: the installed-only path, which
 /// verifies the model on disk and never downloads or repairs it.
 fn use_request(selection: crate::transcription::models::TranscriptionSelection) -> Request {
     Request::UseInstalledSelection(selection)
@@ -926,7 +926,7 @@ fn wait_for_model(
         }
     }
     Ok(ControlReply::done(format!(
-        "Loading {name}; `hex status` shows when it's ready"
+        "Loading {name}; `cantrip status` shows when it's ready"
     )))
 }
 
