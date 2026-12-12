@@ -715,7 +715,7 @@ pub fn default_mac_bundle_id(test_build: Option<&str>) -> &'static str {
     if test_build == Some("1") {
         "anomaly.hex.test"
     } else {
-        "anomaly.hex"
+        "io.mistystep.cantrip"
     }
 }
 
@@ -1359,7 +1359,12 @@ pub fn open_env_arguments(
 ) -> Vec<std::ffi::OsString> {
     let mut forwarded = vars
         .into_iter()
-        .filter(|(key, _)| key.to_str().is_some_and(|key| key.starts_with("HEX_")))
+        .filter(|(key, _)| {
+            key.to_str().is_some_and(|key| {
+                key.starts_with("HEX_")
+                    || matches!(key, "CANTRIP_APPLICATION_SUPPORT_DIR" | "CANTRIP_CONFIG")
+            })
+        })
         .collect::<Vec<_>>();
     forwarded.sort();
     forwarded
@@ -2542,8 +2547,8 @@ mod tests {
                 "com.kitlangton.Hex.debug"
             ]
         );
-        assert_eq!(default_mac_bundle_id(None), "anomaly.hex");
-        assert_eq!(default_mac_bundle_id(Some("0")), "anomaly.hex");
+        assert_eq!(default_mac_bundle_id(None), "io.mistystep.cantrip");
+        assert_eq!(default_mac_bundle_id(Some("0")), "io.mistystep.cantrip");
         assert_eq!(default_mac_bundle_id(Some("1")), "anomaly.hex.test");
 
         assert_eq!(

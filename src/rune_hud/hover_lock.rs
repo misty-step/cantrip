@@ -483,6 +483,10 @@ mod tests {
 
     fn sample_frame() -> DotFrame {
         DotFrame {
+            readout: crate::dictation::indicator::Readout::Recording(0),
+            work_seconds: 0,
+            flow_seconds: 0.,
+            edit_mix: 0.,
             pose: Pose {
                 width: 112.0,
                 height: 26.0,

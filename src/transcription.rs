@@ -81,8 +81,8 @@ pub struct SpeechBackend {
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-#[derive(Clone, Debug)]
 pub(crate) struct CloudTranscriber {
+    pub(crate) local: std::cell::RefCell<crate::cantrip::transcribe::LocalBackup>,
     selection: TranscriptionSelection,
     kind: CloudRuntime,
 }
@@ -93,6 +93,7 @@ impl CloudTranscriber {
         Self {
             selection: selection.clone(),
             kind,
+            local: Default::default(),
         }
     }
 
@@ -111,83 +112,43 @@ impl CloudTranscriber {
     }
 
     pub(crate) fn transcribe_in(&self, samples: &[f32], language: &str) -> Result<String> {
-        let cfg = crate::cantrip::config::Config::load()?;
-        let provider = match self.kind {
-            CloudRuntime::GeminiTranscribe1 => {
-                crate::cantrip::config::TranscriptionProvider::Gemini
-            }
-            CloudRuntime::OpenRouterAudio => {
-                crate::cantrip::config::TranscriptionProvider::Openrouter
-            }
+        use crate::cantrip::config::{Config, TranscriptionProvider};
+        let (cfg, provider, unreadable) = match Config::load() {
+            Ok(cfg) => (
+                cfg,
+                match self.kind {
+                    CloudRuntime::GeminiTranscribe1 => TranscriptionProvider::Gemini,
+                    CloudRuntime::OpenRouterAudio => TranscriptionProvider::Openrouter,
+                },
+                false,
+            ),
+            // Never send audio using guessed cloud settings on a parse error.
+            Err(_) => (Config::default(), TranscriptionProvider::Local, true),
         };
-        match crate::cantrip::transcribe::transcribe_samples_with_fallback(
+        let mut outcome = crate::cantrip::transcribe::transcribe_samples_with_fallback(
             samples,
             Some(language),
             &cfg,
             Some(provider),
-        ) {
-            Ok(outcome) => {
-                let short_model =
-                    crate::cantrip::health::short_model_name(&outcome.model).to_owned();
-                crate::cantrip::health::set_last_stt_run(crate::cantrip::health::SttRunMeta {
-                    provider_label: format!("{:?}", outcome.provider),
-                    model_label: outcome.model.clone(),
-                    fallback_reason: outcome.fallback_reason.clone(),
-                });
-                if let Some(reason) = &outcome.fallback_reason {
-                    crate::cantrip::health::record_fallback(
-                        "Transcription",
-                        format!("STT fell back to {short_model}"),
-                        reason.clone(),
-                    );
-                    #[cfg(not(test))]
-                    crate::rune_ui::live_text::show_notice(
-                        format!("STT fallback → {short_model}"),
-                        std::time::Duration::from_millis(3500),
-                    );
-                }
-                Ok(outcome.text)
-            }
-            Err(cloud_err) if cfg.transcription.fallback_local => {
-                if let Some((local_sel, local_name)) = find_installed_local_fallback(language) {
-                    tracing::warn!(error = %cloud_err, model = %local_name, "cloud STT failed; failing over to local model");
-                    #[cfg(target_os = "macos")]
-                    let text = {
-                        let mut local = Transcriber::load_selection(&local_sel)?;
-                        local.transcribe(samples.to_vec())?
-                    };
-                    #[cfg(not(target_os = "macos"))]
-                    let text = {
-                        let mut local =
-                            crate::transcription::local_transcriber::LocalTranscriber::load(
-                                &local_sel,
-                            )?;
-                        local.transcribe_clip(samples.to_vec())?
-                    };
-                    let reason =
-                        crate::cantrip::health::humanize_cloud_error(&cloud_err.to_string())
-                            .unwrap_or_else(|| cloud_err.to_string());
-                    crate::cantrip::health::set_last_stt_run(crate::cantrip::health::SttRunMeta {
-                        provider_label: "Local".to_owned(),
-                        model_label: local_name.clone(),
-                        fallback_reason: Some(reason.clone()),
-                    });
-                    crate::cantrip::health::record_fallback(
-                        "Transcription",
-                        format!("STT fell back to {local_name}"),
-                        reason,
-                    );
-                    #[cfg(not(test))]
-                    crate::rune_ui::live_text::show_notice(
-                        format!("STT fallback → {local_name}"),
-                        std::time::Duration::from_millis(3500),
-                    );
-                    return Ok(text);
-                }
-                Err(cloud_err.wrap_err("cloud transcription failed (no local fallback downloaded)"))
-            }
-            Err(cloud_err) => Err(cloud_err),
+            &mut self.local.borrow_mut(),
+        )?;
+        if unreadable {
+            outcome.fallback_reason =
+                Some("Check Cantrip config.toml. Used offline speech recognition.".into());
         }
+        if let Some(reason) = &outcome.fallback_reason {
+            let short_model = crate::cantrip::health::short_model_name(&outcome.model);
+            let title = format!("Transcribed with {short_model}");
+            crate::cantrip::health::record_fallback("Transcription", title.clone(), reason.clone());
+            #[cfg(not(test))]
+            crate::rune_ui::live_text::show_notice(title, std::time::Duration::from_millis(3500));
+        }
+        crate::cantrip::health::set_last_stt_run(crate::cantrip::health::SttRunMeta {
+            provider_label: format!("{:?}", outcome.provider),
+            model_label: outcome.model,
+            fallback_reason: outcome.fallback_reason,
+        });
+        Ok(outcome.text)
     }
 
     pub(crate) fn transcribe(&self, samples: &[f32]) -> Result<Transcript> {
@@ -197,46 +158,6 @@ impl CloudTranscriber {
             ..Default::default()
         })
     }
-}
-
-/// Finds the highest-priority downloaded local GGUF model for offline fallback.
-#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-pub(crate) fn find_installed_local_fallback(
-    language: &str,
-) -> Option<(TranscriptionSelection, String)> {
-    let preferred = [
-        TranscriptionModelId::ParakeetV3,
-        TranscriptionModelId::ParakeetUnifiedEnglish,
-        TranscriptionModelId::ParakeetV2,
-    ];
-    for id in preferred {
-        let def = models::definition(id);
-        let lang = def.language_for(language);
-        if models::is_installed(&def, lang) {
-            return Some((
-                TranscriptionSelection {
-                    model: id,
-                    language: lang.to_owned(),
-                },
-                def.name.to_string(),
-            ));
-        }
-    }
-    for def in models::all_models() {
-        if def.available() && def.runtime.is_gguf() {
-            let lang = def.language_for(language);
-            if models::is_installed(&def, lang) {
-                return Some((
-                    TranscriptionSelection {
-                        model: def.id,
-                        language: lang.to_owned(),
-                    },
-                    def.name.to_string(),
-                ));
-            }
-        }
-    }
-    None
 }
 
 #[cfg(target_os = "macos")]

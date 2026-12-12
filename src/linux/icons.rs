@@ -1,12 +1,12 @@
-//! Hex's app icon on Linux: `anomaly.hex` in the hicolor theme, the name its
+//! Hex's app icon on Linux: `io.mistystep.cantrip` in the hicolor theme, the name its
 //! desktop entries and window app id use. Packages install it under
 //! `/usr/share/icons`; a direct or source install and a downloaded executable
 //! have no package, so Hex writes the same PNGs into the user's icon theme at
 //! startup (#652). Each PNG carries an `X-Hex-Managed=true` text chunk, so
 //! Hex replaces, and the installer removes, only icons Hex wrote: a user's own
-//! `anomaly.hex.png` or a symlink stays.
+//! `io.mistystep.cantrip.png` or a symlink stays.
 //!
-//! [`install_tray_symbolic`] writes the tray's own `anomaly.hex-symbolic.svg`
+//! [`install_tray_symbolic`] writes the tray's own `io.mistystep.cantrip-symbolic.svg`
 //! beside them, always: it is a runtime tray asset, not a packaged app icon.
 //! Its KDE `current-color-scheme` stylesheet lets Plasma 6 draw the mark in the
 //! panel's text color; GNOME's AppIndicator extension and Waybar recolor the
@@ -69,7 +69,7 @@ pub(crate) fn install() -> Result<()> {
 const MANAGED_MARK: &[u8] = b"X-Hex-Managed=true";
 
 /// The tray's symbolic icon in the user's hicolor theme.
-pub(crate) const TRAY_ICON: &str = "anomaly.hex-symbolic";
+pub(crate) const TRAY_ICON: &str = "io.mistystep.cantrip-symbolic";
 /// The symbolic mark, its default color in the `<style>` block.
 const TRAY_SVG: &str = include_str!("../../resources/linux/tray-symbolic.svg");
 /// The mark's color on a light panel, and its default for the dark one.
@@ -254,14 +254,14 @@ mod tests {
             .unwrap()
             .as_nanos();
         let data = std::env::temp_dir().join(format!("hex-icons-own-{unique}"));
-        let own = data.join("icons/hicolor/48x48/apps/anomaly.hex.png");
-        let linked = data.join("icons/hicolor/64x64/apps/anomaly.hex.png");
+        let own = data.join("icons/hicolor/48x48/apps/io.mistystep.cantrip.png");
+        let linked = data.join("icons/hicolor/64x64/apps/io.mistystep.cantrip.png");
         std::fs::create_dir_all(own.parent().unwrap()).unwrap();
         std::fs::create_dir_all(linked.parent().unwrap()).unwrap();
         std::fs::write(&own, b"mine").unwrap();
         std::os::unix::fs::symlink(&own, &linked).unwrap();
         // An older icon Hex wrote is replaced.
-        let older = data.join("icons/hicolor/32x32/apps/anomaly.hex.png");
+        let older = data.join("icons/hicolor/32x32/apps/io.mistystep.cantrip.png");
         std::fs::create_dir_all(older.parent().unwrap()).unwrap();
         std::fs::write(&older, b"old X-Hex-Managed=true").unwrap();
         install_in(&data).unwrap();
@@ -279,7 +279,8 @@ mod tests {
             .as_nanos();
         let data = std::env::temp_dir().join(format!("hex-icons-{unique}"));
         install_in(&data).unwrap();
-        let written = std::fs::read(data.join("icons/hicolor/48x48/apps/anomaly.hex.png")).unwrap();
+        let written =
+            std::fs::read(data.join("icons/hicolor/48x48/apps/io.mistystep.cantrip.png")).unwrap();
         assert_eq!(written, ICONS[3].1);
         std::fs::remove_dir_all(data).unwrap();
     }
@@ -314,7 +315,7 @@ mod tests {
         let installed = install_tray_in(&data, false).unwrap();
         assert!(installed.present);
         assert!(installed.wrote);
-        let path = data.join("icons/hicolor/scalable/apps/anomaly.hex-symbolic.svg");
+        let path = data.join("icons/hicolor/scalable/apps/io.mistystep.cantrip-symbolic.svg");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), tray_svg(false));
         std::fs::remove_dir_all(data).unwrap();
     }
@@ -326,7 +327,7 @@ mod tests {
         let installed = install_tray_in(&data, true).unwrap();
         assert!(installed.present);
         assert!(installed.wrote);
-        let path = data.join("icons/hicolor/scalable/apps/anomaly.hex-symbolic.svg");
+        let path = data.join("icons/hicolor/scalable/apps/io.mistystep.cantrip-symbolic.svg");
         let written = std::fs::read_to_string(&path).unwrap();
         assert_eq!(written, tray_svg(true));
         assert!(written.contains("color:#232629;"));
@@ -336,7 +337,7 @@ mod tests {
     #[test]
     fn a_tray_icon_hex_did_not_write_stays() {
         let data = temporary("icons-tray-own");
-        let path = data.join("icons/hicolor/scalable/apps/anomaly.hex-symbolic.svg");
+        let path = data.join("icons/hicolor/scalable/apps/io.mistystep.cantrip-symbolic.svg");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, b"mine").unwrap();
         let installed = install_tray_in(&data, true).unwrap();
@@ -349,7 +350,7 @@ mod tests {
     #[test]
     fn a_dangling_tray_icon_link_is_not_in_place() {
         let data = temporary("icons-tray-dangling");
-        let path = data.join("icons/hicolor/scalable/apps/anomaly.hex-symbolic.svg");
+        let path = data.join("icons/hicolor/scalable/apps/io.mistystep.cantrip-symbolic.svg");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(data.join("gone.svg"), &path).unwrap();
         let installed = install_tray_in(&data, false).unwrap();

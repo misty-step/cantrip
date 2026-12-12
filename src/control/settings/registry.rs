@@ -1,4 +1,4 @@
-//! The `hex settings` key registry: every key, its kind, the retired names,
+//! The `cantrip settings` key registry: every key, its kind, the retired names,
 //! and the capability each key needs.
 
 use crate::app_settings::HotkeySlot;
@@ -80,7 +80,7 @@ const fn read_only(key: &'static str, kind: Kind, about: &'static str, why: &'st
 }
 
 const UNIT: Kind = Kind::Number { min: 0.0, max: 1.0 };
-const MODEL_CHANGE: &str = "change the transcription model with `hex model use`";
+const MODEL_CHANGE: &str = "change the transcription model with `cantrip model use`";
 
 pub(super) const KEYS: &[Key] = &[
     key(
@@ -181,7 +181,7 @@ pub(super) const KEYS: &[Key] = &[
         "cancel_hotkey",
         Kind::Shortcut(HotkeySlot::Cancel),
         "Toggle mode's cancel shortcut, Escape by default: discards the recording, \
-         nothing pasted or saved. Hex takes the key only while a toggled recording runs, \
+         nothing pasted or saved. Cantrip takes the key only while a toggled recording runs, \
          and in every trigger mode with labs.cancel_any_mode on",
     ),
     optional(
@@ -247,7 +247,7 @@ pub(super) const KEYS: &[Key] = &[
     optional(
         "screenshots.folder",
         Kind::Path,
-        "Labs: folder screenshots are saved to; none uses ~/Pictures/Hex (macOS)",
+        "Labs: folder screenshots are saved to; none uses ~/Pictures/Cantrip (macOS)",
     ),
     key(
         "screenshots.scale_to_1x",
@@ -312,7 +312,7 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "show_dock_icon",
         Kind::Bool,
-        "Keep Hex in the Dock when Settings is closed (macOS)",
+        "Keep Cantrip in the Dock when Settings is closed (macOS)",
     ),
     read_only(
         "transcription.model",
@@ -350,13 +350,13 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "learn_from_corrections",
         Kind::Bool,
-        "Add names corrected in text Hex just pasted to Vocabulary, watching only that field for up to 5 minutes; on by default, nothing leaves this Mac (macOS)",
+        "Add names corrected in text Cantrip just pasted to Vocabulary, watching only that field for up to 5 minutes; on by default, nothing leaves this Mac (macOS)",
     ),
     read_only(
         "transcription_recents",
         Kind::Json,
         "Recently used models, each with its language",
-        "Hex records these as you switch models",
+        "Cantrip records these as you switch models",
     ),
     key(
         "vocabulary_boost",
@@ -406,7 +406,7 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.meeting_api_status",
         Kind::Bool,
-        "Labs: apps using Hex's local API can read a recording meeting's microphone and system \
+        "Labs: apps using Cantrip's local API can read a recording meeting's microphone and system \
          levels (GET /meetings/active/levels) and the final transcript's progress in status",
     ),
     key(
@@ -479,7 +479,7 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.dictation_mic",
         Kind::Bool,
-        "Labs: `hex dictation start|toggle --mic <name>` records that dictation from the microphone \
+        "Labs: `cantrip dictation start|toggle --mic <name>` records that dictation from the microphone \
          named, without changing the saved microphone (macOS)",
     ),
     key(
@@ -502,7 +502,7 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.airpods_stereo",
         Kind::Bool,
-        "Labs: keep supported AirPods in 48 kHz stereo with faster microphone startup while Hex uses them to dictate, instead of switching to call-quality mono (macOS)",
+        "Labs: keep supported AirPods in 48 kHz stereo with faster microphone startup while Cantrip uses them to dictate, instead of switching to call-quality mono (macOS)",
     ),
     key(
         "labs.keep_on_clipboard",
@@ -691,7 +691,7 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.history_stats",
         Kind::Bool,
-        "Labs: a summary of retained dictations at the top of History, with a year-long heatmap and all-time totals from a daily rollup in usage.json (counts only, no text or app names) kept beyond History's retention. While off, the rollup is never written or read; hex history stats prints it too",
+        "Labs: a summary of retained dictations at the top of History, with a year-long heatmap and all-time totals from a daily rollup in usage.json (counts only, no text or app names) kept beyond History's retention. While off, the rollup is never written or read; cantrip history stats prints it too",
     ),
     key(
         "labs.history_stats_strip",
@@ -706,17 +706,17 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.hide_menu_bar_icon",
         Kind::Bool,
-        "Labs: hide Hex's menu bar icon while nothing records; shortcuts keep working, and opening Hex again from Finder or Spotlight shows Settings (macOS)",
+        "Labs: hide Cantrip's menu bar icon while nothing records; shortcuts keep working, and opening Cantrip again from Finder or Spotlight shows Settings (macOS)",
     ),
     key(
         "labs.start_in_menu_bar",
         Kind::Bool,
-        "Labs: Hex starts with its window closed and opens it only from the menu bar icon, even          with the Dock icon shown (macOS)",
+        "Labs: Cantrip starts with its window closed and opens it only from the menu bar icon, even          with the Dock icon shown (macOS)",
     ),
     key(
         "labs.caps_lock_dictation",
         Kind::Bool,
-        "Labs: a Caps Lock press starts and stops dictation hands-free, and its light shows when Hex records and transcribes; Caps Lock stays off so typing is unchanged (macOS)",
+        "Labs: a Caps Lock press starts and stops dictation hands-free, and its light shows when Cantrip records and transcribes; Caps Lock stays off so typing is unchanged (macOS)",
     ),
     key(
         "labs.middle_mouse_dictation",
@@ -769,12 +769,12 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.liquid_glass_hud",
         Kind::Bool,
-        "Labs: give the dictation HUD and Hex's other floating panels one smoked Liquid Glass shell with a hairline edge, show the HUD at once when recording starts, and add a hover control that locks a held dictation hands-free and submits it once locked; processing stays stock (macOS)",
+        "Labs: give the dictation HUD and Cantrip's other floating panels one smoked Liquid Glass shell with a hairline edge, show the HUD at once when recording starts, and add a hover control that locks a held dictation hands-free and submits it once locked; processing stays stock (macOS)",
     ),
     key(
         "labs.classic_indicator",
         Kind::Bool,
-        "Labs: draw the dictation indicator as Hex's classic slim red recording bar, morphing into a small blue or violet orb while transcribing and processing; off, Dot scope draws as usual",
+        "Labs: draw the dictation indicator as Cantrip's classic slim red recording bar, morphing into a small blue or violet orb while transcribing and processing; off, Dot scope draws as usual",
     ),
     key(
         "labs.rise_and_fall_sounds",
@@ -799,7 +799,7 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.annotate_replay",
         Kind::Bool,
-        "Labs: keep a rolling 15-second screen buffer so hex capture replay or capture.replay_hotkey saves what just happened; macOS shows the screen-recording dot the whole time it's on (macOS 27+)",
+        "Labs: keep a rolling 15-second screen buffer so cantrip capture replay or capture.replay_hotkey saves what just happened; macOS shows the screen-recording dot the whole time it's on (macOS 27+)",
     ),
     key(
         "labs.copy_capture_zip",
@@ -809,12 +809,12 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.annotate_agent_tools",
         Kind::Bool,
-        "Labs: hex annotate inspect, zoom, frames, and skill read a capture bundle in the CLI process, for a coding agent (macOS, Linux, Windows)",
+        "Labs: cantrip annotate inspect, zoom, frames, and skill read a capture bundle in the CLI process, for a coding agent (macOS, Linux, Windows)",
     ),
     key(
         "labs.annotate_agent_install",
         Kind::Bool,
-        "Labs: Annotate gains an Agents section that writes the hex-annotate skill into Claude Code, Codex, OpenCode, or Pi, copies the npx skills add command, and on macOS links hex onto PATH without replacing another program's hex (macOS, Linux, Windows)",
+        "Labs: Annotate gains an Agents section that writes the hex-annotate skill into Claude Code, Codex, OpenCode, or Pi, copies the npx skills add command, and on macOS links cantrip onto PATH without replacing another program's cantrip (macOS, Linux, Windows)",
     ),
     key(
         "labs.annotate_last_session",
@@ -874,12 +874,12 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.meeting_microphone_mute",
         Kind::Bool,
-        "Labs: while a meeting records, Mute microphone leaves Hex's microphone out of the recording and Unmute microphone puts it back; the call's own audio keeps recording and transcribing (macOS)",
+        "Labs: while a meeting records, Mute microphone leaves Cantrip's microphone out of the recording and Unmute microphone puts it back; the call's own audio keeps recording and transcribing (macOS)",
     ),
     key(
         "labs.meeting_radar",
         Kind::Bool,
-        "Labs: mute call playback to your ears while Hex keeps recording and transcribing, and alert on watched names or topics in remote speech (macOS, developer builds)",
+        "Labs: mute call playback to your ears while Cantrip keeps recording and transcribing, and alert on watched names or topics in remote speech (macOS, developer builds)",
     ),
     key(
         "labs.meeting_radar_terms",
@@ -889,12 +889,12 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.meet_app_speaker_names",
         Kind::Bool,
-        "Labs: with meetings.speaker_names on, while a meeting records a call in the installed Google Meet app, Hex reads who the app's window shows speaking, through UI Automation, and names remote speakers in the transcript; browser tabs are never read (Windows)",
+        "Labs: with meetings.speaker_names on, while a meeting records a call in the installed Google Meet app, Cantrip reads who the app's window shows speaking, through UI Automation, and names remote speakers in the transcript; browser tabs are never read (Windows)",
     ),
     key(
         "labs.hide_meeting_menu_bar_timer",
         Kind::Bool,
-        "Labs: while a meeting records, hide the elapsed-time timer beside Hex's icon in the menu bar; the recording icon and the timer inside the menu stay (macOS)",
+        "Labs: while a meeting records, hide the elapsed-time timer beside Cantrip's icon in the menu bar; the recording icon and the timer inside the menu stay (macOS)",
     ),
     key(
         "labs.output_fixes",
@@ -909,7 +909,7 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.k_quant_models",
         Kind::Bool,
-        "Labs: add your own speech model files that use Q6_K, Q5_K, or Q4_K weights (macOS); they are smaller than Q8_0 but Hex hasn't verified them",
+        "Labs: add your own speech model files that use Q6_K, Q5_K, or Q4_K weights (macOS); they are smaller than Q8_0 but Cantrip hasn't verified them",
     ),
     key(
         "labs.picker_downloaded",
@@ -931,7 +931,7 @@ pub(super) const KEYS: &[Key] = &[
         "labs.drop_transcribe",
         Kind::Bool,
         "Labs: a WAV, MP3, AAC, M4A, MP4, MOV, AIFF, CAF, FLAC, OGG, Opus, WebM, or MKV file \
-         dropped on the Hex window is transcribed with the selected dictation model and saved \
+         dropped on the Cantrip window is transcribed with the selected dictation model and saved \
          as a text file next to it",
     ),
     key(
@@ -943,20 +943,20 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.api_processing",
         Kind::Bool,
-        "Labs: apps using Hex's local API can ask for transcripts with Global mode's corrections, \
+        "Labs: apps using Cantrip's local API can ask for transcripts with Global mode's corrections, \
          rewrite, and transformations applied (process=global)",
     ),
     key(
         "labs.api_timestamps",
         Kind::Bool,
-        "Labs: apps using Hex's local API can ask for each segment's or word's start and end times \
+        "Labs: apps using Cantrip's local API can ask for each segment's or word's start and end times \
          in a transcript, as the speech model heard them (timestamps=segment|word)",
     ),
     key(
         "labs.speakers_only",
         Kind::Bool,
         "Labs: While dictating applies only while the default output is speakers; headphones are \
-         left alone, and outputs Hex can't classify count as speakers",
+         left alone, and outputs Cantrip can't classify count as speakers",
     ),
     key(
         "labs.calendar_menu",
@@ -968,14 +968,14 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.pause_menu",
         Kind::Bool,
-        "Labs: the menu bar offers Pause Hex, which makes every capture shortcut inert until \
+        "Labs: the menu bar offers Pause Cantrip, which makes every capture shortcut inert until \
          Resume; a restart starts unpaused (macOS)",
     ),
     key(
         "labs.dictation_menu",
         Kind::Bool,
         "Labs: the menu bar offers Start Dictation, or Stop Dictation while one records, which \
-         does what the dictation shortcut and `hex dictation toggle` do (macOS)",
+         does what the dictation shortcut and `cantrip dictation toggle` do (macOS)",
     ),
     key(
         "labs.voice_remote",
@@ -1017,7 +1017,7 @@ pub(super) const KEYS: &[Key] = &[
         "labs.signature_text",
         Kind::Text,
         "Labs: the line added to each normal dictation, one line of at most 200 characters; \
-         \"Sent from Hex\" by default, and empty adds nothing",
+         \"Sent from Cantrip\" by default, and empty adds nothing",
     ),
     key(
         "labs.signature_same_line",
@@ -1068,12 +1068,12 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.meeting_retranscribe",
         Kind::Bool,
-        "Labs: a finished meeting's saved audio can be transcribed again in another language, keeping the old transcript to restore (hex meetings retranscribe)",
+        "Labs: a finished meeting's saved audio can be transcribed again in another language, keeping the old transcript to restore (cantrip meetings retranscribe)",
     ),
     key(
         "labs.meeting_lifecycle_events",
         Kind::Bool,
-        "Labs: hex status and /control also name a transcribing meeting's id, and GET /meetings/events?events=lifecycle also streams meeting.starting, started, stopping, transcribing, discarded, and failed (ids only)",
+        "Labs: cantrip status and /control also name a transcribing meeting's id, and GET /meetings/events?events=lifecycle also streams meeting.starting, started, stopping, transcribing, discarded, and failed (ids only)",
     ),
     key(
         "labs.meeting_tags",
@@ -1098,7 +1098,7 @@ pub(super) const KEYS: &[Key] = &[
     optional(
         "meetings.output_folder",
         Kind::Path,
-        "Folder for meeting Markdown; none uses ~/Documents/Hex Meetings",
+        "Folder for meeting Markdown; none uses ~/Documents/Cantrip Meetings",
     ),
     key(
         "meetings.summaries",
@@ -1148,7 +1148,7 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "meetings.stop_when_call_ends",
         Kind::Bool,
-        "A meeting recording Hex started on its own stops 30 s after its call app leaves the microphone and goes quiet, unless you keep recording",
+        "A meeting recording Cantrip started on its own stops 30 s after its call app leaves the microphone and goes quiet, unless you keep recording",
     ),
     key(
         "meetings.export.descriptive_filenames",
@@ -1224,7 +1224,7 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "enable_on_launch",
         Kind::Bool,
-        "Start listening when Hex opens (Windows and Linux)",
+        "Start listening when Cantrip opens (Windows and Linux)",
     ),
     key(
         "paste_with_shift",
@@ -1234,7 +1234,7 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "gnome_keyboard_shortcuts",
         Kind::Bool,
-        "Hex's own GNOME custom keyboard shortcuts, for GNOME without a shortcuts portal (Linux)",
+        "Cantrip's own GNOME custom keyboard shortcuts, for GNOME without a shortcuts portal (Linux)",
     ),
     key(
         "share_dictation_shortcut",
@@ -1286,12 +1286,12 @@ pub(super) const CAPTURE_KEYS: &[Key] = &[
     key(
         "capture.transcriber",
         Kind::Choice(&["parakeet", "apple"]),
-        "What transcribes a capture's narration: Hex's loaded model or Apple's",
+        "What transcribes a capture's narration: Cantrip's loaded model or Apple's",
     ),
     optional(
         "capture.folder",
         Kind::Path,
-        "Folder for new captures; none uses the annotations folder in Hex's application data",
+        "Folder for new captures; none uses the annotations folder in Cantrip's application data",
     ),
     optional(
         "capture.media_days",
@@ -1321,7 +1321,7 @@ pub(super) const CAPTURE_KEYS: &[Key] = &[
     key(
         "capture.show_overlays_in_recordings",
         Kind::Bool,
-        "Let screen recordings, captures included, show Hex's capsules, ink, and HUD (for demos)",
+        "Let screen recordings, captures included, show Cantrip's capsules, ink, and HUD (for demos)",
     ),
 ];
 #[cfg(not(hex_capture))]
@@ -1363,7 +1363,7 @@ pub(super) const RETIRED: &[(&str, &str)] = &[
     ("labs.live_chapters", "meetings.live_chapters true"),
 ];
 
-/// Settings that act only where Hex has a capability (by its
+/// Settings that act only where Cantrip has a capability (by its
 /// `rune_ui::capabilities` name), the same one that shows their row in the
 /// window. The first matching prefix decides.
 pub(super) const NEEDS: &[(&str, &str)] = &[

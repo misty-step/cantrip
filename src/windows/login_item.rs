@@ -6,7 +6,7 @@ use winreg::RegKey;
 use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-const VALUE_NAME: &str = "Hex";
+const VALUE_NAME: &str = "Cantrip";
 
 /// Return the Windows-owned startup registration state.
 pub fn is_enabled() -> Result<bool> {
@@ -19,15 +19,16 @@ pub fn is_enabled() -> Result<bool> {
     match key.get_value::<String, _>(VALUE_NAME) {
         Ok(_) => Ok(true),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(error).wrap_err("could not read the Hex startup registration"),
+        Err(error) => Err(error).wrap_err("could not read the Cantrip startup registration"),
     }
 }
 
 /// Register or unregister the current executable for the current Windows user.
 pub fn set_enabled(enabled: bool) -> Result<()> {
     if enabled {
-        let executable = std::env::current_exe().wrap_err("could not locate the Hex executable")?;
-        write_startup_command(&executable, "could not register Hex to launch at login")?;
+        let executable =
+            std::env::current_exe().wrap_err("could not locate the Cantrip executable")?;
+        write_startup_command(&executable, "could not register Cantrip to launch at login")?;
     } else {
         let current_user = RegKey::predef(HKEY_CURRENT_USER);
         let key = match current_user.open_subkey_with_flags(RUN_KEY, KEY_WRITE) {
@@ -40,7 +41,7 @@ pub fn set_enabled(enabled: bool) -> Result<()> {
         if let Err(error) = key.delete_value(VALUE_NAME)
             && error.kind() != ErrorKind::NotFound
         {
-            return Err(error).wrap_err("could not unregister Hex from Windows startup");
+            return Err(error).wrap_err("could not unregister Cantrip from Windows startup");
         }
     }
     Ok(())
@@ -53,7 +54,10 @@ pub fn repoint(executable: &Path) -> Result<()> {
     if !is_enabled()? {
         return Ok(());
     }
-    write_startup_command(executable, "could not repoint the Hex startup registration")
+    write_startup_command(
+        executable,
+        "could not repoint the Cantrip startup registration",
+    )
 }
 
 /// Points Launch at login at this Hex when it starts another version of the
@@ -75,9 +79,11 @@ pub fn follow_current_version() -> Result<()> {
     let command = match key.get_value::<String, _>(VALUE_NAME) {
         Ok(command) => command,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error).wrap_err("could not read the Hex startup registration"),
+        Err(error) => {
+            return Err(error).wrap_err("could not read the Cantrip startup registration");
+        }
     };
-    let executable = std::env::current_exe().wrap_err("could not locate the Hex executable")?;
+    let executable = std::env::current_exe().wrap_err("could not locate the Cantrip executable")?;
     let support = crate::app_paths::support_dir()?;
     let current = std::fs::read_to_string(support.join("current-version")).ok();
     if !starts_another_version(&command, &executable, &support, current.as_deref()) {
@@ -85,11 +91,11 @@ pub fn follow_current_version() -> Result<()> {
     }
     write_startup_command(
         &executable,
-        "could not repoint the Hex startup registration",
+        "could not repoint the Cantrip startup registration",
     )?;
     tracing::info!(
         previous = %command,
-        "pointed Launch at login at this version of Hex"
+        "pointed Launch at login at this version of Cantrip"
     );
     Ok(())
 }
@@ -115,7 +121,7 @@ fn starts_another_version(
         return false;
     };
     let is_current = current.is_some_and(|current| {
-        version.eq_ignore_ascii_case(&format!(r"{}\hex.exe", current.trim()))
+        version.eq_ignore_ascii_case(&format!(r"{}\cantrip.exe", current.trim()))
     });
     is_current
         && command.to_lowercase().contains(&versions)
@@ -142,8 +148,8 @@ mod tests {
     #[test]
     fn startup_command_quotes_paths_with_spaces() {
         assert_eq!(
-            startup_command(Path::new(r"C:\Program Files\Hex\hex.exe")),
-            r#""C:\Program Files\Hex\hex.exe" app --hidden"#
+            startup_command(Path::new(r"C:\Program Files\Cantrip\cantrip.exe")),
+            r#""C:\Program Files\Cantrip\cantrip.exe" app --hidden"#
         );
     }
 
@@ -151,9 +157,10 @@ mod tests {
     /// login on the 3.3.0 executable.
     #[test]
     fn a_manual_upgrade_moves_launch_at_login_to_the_current_version() {
-        let support = Path::new(r"C:\Users\Jürgen\AppData\Roaming\hex");
-        let running = support.join(r"versions\3.4.0\hex.exe");
-        let old = r#""C:\Users\Jürgen\AppData\Roaming\hex\versions\3.3.0\hex.exe" app --hidden"#;
+        let support = Path::new(r"C:\Users\Jürgen\AppData\Roaming\cantrip");
+        let running = support.join(r"versions\3.4.0\cantrip.exe");
+        let old =
+            r#""C:\Users\Jürgen\AppData\Roaming\cantrip\versions\3.3.0\cantrip.exe" app --hidden"#;
         let moves = |command: &str, executable: &Path, current: Option<&str>| {
             starts_another_version(command, executable, support, current)
         };
@@ -168,14 +175,14 @@ mod tests {
         assert!(!moves(old, &running, None));
         // A value outside the managed layout is the user's.
         assert!(!moves(
-            r#""D:\Tools\hex.exe" app --hidden"#,
+            r#""D:\Tools\cantrip.exe" app --hidden"#,
             &running,
             Some("3.4.0")
         ));
         // A copy running outside the layout, such as a build.
         assert!(!moves(
             old,
-            Path::new(r"C:\src\hex\target\release\hex.exe"),
+            Path::new(r"C:\src\cantrip\target\release\cantrip.exe"),
             Some("3.4.0")
         ));
     }

@@ -35,6 +35,7 @@ impl HistoryVersion {
 /// A transcript that takes an entry's place, such as Transcribe again's.
 #[derive(Clone, Debug)]
 pub struct Transcript {
+    pub processing: Option<HistoryProcessing>,
     pub text: String,
     pub model: Option<String>,
     /// The language chosen for that run; `None` when the model chose.
@@ -75,6 +76,12 @@ impl HistoryEntry {
         let label = |label: Option<String>| label.map(|label| truncated(&label, MAX_LABEL_BYTES));
         let previous = self.current();
         self.push(previous);
+        if let Some(processing) = transcript.processing {
+            self.final_text = text;
+            self.text_ms = Some(now_ms);
+            self.processing = Some(processing);
+            return;
+        }
         self.adopt(HistoryVersion {
             raw_text: text.clone(),
             final_text: text,
@@ -134,10 +141,33 @@ mod tests {
 
     fn again(text: &str, model: &str, language: Option<&str>) -> Transcript {
         Transcript {
+            processing: None,
             text: text.into(),
             model: Some(model.into()),
             language: language.map(str::to_owned),
         }
+    }
+
+    #[test]
+    fn cantrip_cleanup_replaces_only_the_output() {
+        let (path, mut store) = store("cantrip-cleanup");
+        let id = store.record(draft("original"), 1_000).unwrap().unwrap();
+        let before = store.entry(id).unwrap().clone();
+        let mut retry = again("new", "Cantrip cleanup", None);
+        retry.processing = Some(HistoryProcessing {
+            profile: "Clean".into(),
+            model: Some("backup".into()),
+            latency_ms: 789,
+            fallback: Some("timeout".into()),
+        });
+        store.replace_text(id, retry, 2_000).unwrap();
+        let entry = store.entry(id).unwrap();
+        assert_eq!(entry.final_text, "new");
+        assert_eq!(entry.processing.as_ref().unwrap().latency_ms, 789);
+        assert_eq!(entry.raw_text, before.raw_text);
+        assert_eq!(entry.model, before.model);
+        assert_eq!(entry.versions[0].final_text, "original");
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     #[test]

@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ember Field · Cantrip</title>
+<style>
+:root {color-scheme: dark; --ground:#0e1115;--paper:#13171c;--line:#ece8de24;--type:#ece8de;--second:#a5adb4;--red:#ed603e;--warm:#ffac86;--shadow:#0005;--sun:#ed5934;--alert:#ffc68a;--fog:#e9ecef06}
+[data-theme=light]{color-scheme:light;--ground:#ece7db;--paper:#f3efe5;--line:#1b1a1628;--type:#1b1a16;--second:#615e54;--red:#bd391b;--warm:#87401d;--shadow:#5945281c;--sun:#dc4320;--alert:#924616;--fog:#43370008}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--type);font:15px/1.38 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;min-height:100dvh;display:grid;place-items:center;padding:clamp(16px,3vw,48px)}
+button,select{font:inherit;color:inherit;cursor:pointer;border:none;background:none;border-radius:6px;padding:8px 10px;text-align:left;transition:background .14s,color .14s,transform .14s}
+button:active{transform:scale(.98)}
+button:hover,select:hover,summary:hover{background-color:var(--line)}
+button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+button:disabled{opacity:.54;cursor:default}
+[hidden]{display:none!important}
+main{width:min(100%,920px);border:1px solid var(--line);box-shadow:0 24px 60px var(--shadow);background:var(--paper);border-radius:15px;overflow:hidden}
+header{height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 26px;border-bottom:1px solid var(--line)}
+nav{display:flex;align-items:center;gap:8px;font-size:13px; font-weight:550}
+nav button{color:var(--second)}
+nav [aria-pressed=true]{color:var(--type);background:var(--line)}
+.status{display:flex;align-items:center;gap:8px;font:12px ui-monospace,Menlo,monospace}
+.status::before{content:"";height:7px;width:7px;background:var(--red);border-radius:50%}
+.hero{position:relative;height:clamp(180px,28vh,268px);overflow:hidden;isolation:isolate;border-bottom:1px solid var(--line);display:flex;align-items:center}
+canvas{display:block}
+#landscape{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.wordmark{margin:0 5.4% 1.5%}
+h1,h2,p{margin:0}
+h1{font:normal clamp(48px,7vw,77px)/1.02 Georgia,"Times New Roman",serif;letter-spacing:-.06em}
+.wordmark p{margin-top:15px;color:var(--second);font-size:14px}
+kbd{font:13px/1 ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid var(--line);box-shadow:0 1px var(--line);color:var(--type);background:var(--paper);padding:3px 6px;border-radius:5px}
+#mainView{padding:5px 5.4% 13px}
+.row,summary,.alert{display:flex;align-items:center;justify-content:space-between;gap:15px;min-height:70px}
+.row+.row,details,.alert:not([hidden])+section{border-top:1px solid var(--line)}
+.row p,.alert p,summary span{font-size:13px;color:var(--second);margin-top:3px}
+.row b,.alert b{font-weight:540;letter-spacing:-.01em}
+.row>label,.row>div:first-child{display:block}
+select{appearance:none;max-width:58%;padding-right:26px;text-align:right;background-image:url("data:image/svg+xml,%3Csvg width='12' height='8' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath stroke='%23969ca4' stroke-width='1.5' d='M1 1l5 5 5-5' fill='none'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 6px center;font-size:14px;font-weight:520}
+
+.modes{display:flex;gap:3px;border:1px solid var(--line);border-radius:8px;padding:3px;background:var(--ground)}
+.modes button{font-size:13px;padding:6px 14px;color:var(--second);font-weight:500}
+.modes button[aria-pressed=true],.action{color:var(--ground);background:var(--type);font-weight:550}
+.action{font-size:13px;white-space:nowrap;padding:8px 13px}
+.action:hover{background:var(--warm)}
+summary{min-height:58px;font-size:14px;cursor:pointer;justify-content:start;gap:12px}
+summary::-webkit-details-marker{display:none}
+summary span{margin:0 0 0 auto}
+summary svg{transition:transform .16s}
+[open] summary svg{transform:rotate(90deg)}
+.alert{padding:14px 0;min-height:74px;color:var(--alert)}
+.alt{padding:28px 0;min-height:270px}
+h2{font:normal 28px Georgia,serif;letter-spacing:-.03em}
+.alt p{max-width:52ch;margin:10px 0 22px;color:var(--second)}
+#recording {position:fixed;inset:0;display:grid;place-items:end center;padding-bottom:8vh;background:#06080bd9;backdrop-filter:blur(3px)}
+[data-theme=light] #recording{background:#f3efe5dd}
+#meter{width:260px;height:94px}
+#stop{font:13px ui-monospace,Menlo,monospace;display:flex;align-items:center;gap:14px;margin:auto;padding:9px 13px}
+#stop:before{content:"";width:10px;height:10px;background:var(--red);border-radius:2px}
+#stop span{color:var(--second)}
+@media(max-width:650px){
+body{padding:8px;font-size:14px}main{border-radius:12px}header{padding:0 14px}nav{gap:0}nav button{padding:6px 7px;font-size:12px}
+.status{font-size:11px;gap:5px}.hero{height:205px;align-items:start}.wordmark{margin-top:24px}.wordmark p{font-size:12px;margin-top:10px}
+.row{min-height:68px;gap:6px}.row p,summary span{display:none}select{padding-left:0;font-size:13px} .modes button{padding:6px 9px;font-size:12px}.alert{flex-wrap:wrap;gap:9px}.alert p{font-size:12px}.action{font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<main>
+<header><nav aria-label="Cantrip"><button aria-pressed="true">General</button><button aria-pressed="false">History</button><button aria-pressed="false">Meetings</button></nav><span class="status" role="status">Ready</span></header>
+<div class="hero"><canvas id="landscape" aria-hidden="true"></canvas><div class="wordmark"><h1>Cantrip</h1><p id="hint">Hold <kbd>⌥</kbd> to dictate</p></div></div>
+<div id="mainView">
+<div id="alert" class="alert" hidden><div><b></b><p></p></div><button class="action"></button></div>
+<section id="general">
+<div class="row"><label for="speech"><b>Speech model</b><p>Turns audio into text</p></label><select id="speech"><option>Gemini Transcribe 1</option><option>OpenRouter Audio</option><option>Local Parakeet</option></select></div>
+<div class="row"><div><b>Editing style</b><p id="description">Light punctuation and filler removal</p></div><div class="modes" role="group" aria-label="Editing style"><button aria-pressed="false">Raw</button><button aria-pressed="true">Clean</button><button aria-pressed="false">Elevate</button></div></div>
+<div class="row" id="modelRow"><label for="model"><b>Cleanup model</b><p>Edits text through OpenRouter</p></label><select id="model"><option>GPT-6.1 Terra</option><option>Inkling 2 Small</option></select></div>
+<div class="row"><label for="mic"><b>Microphone</b><p id="micHint">Follows your system input</p></label><select id="mic"><option>System default</option><option>Built-in microphone</option><option>USB microphone</option></select></div>
+<details><summary><svg width="12" height="14" viewBox="0 0 12 14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m4 2 5 5-5 5"/></svg>More settings<span>Shortcut, language, vocabulary and storage</span></summary>
+<div class="row"><label for="shortcut">Shortcut</label><select id="shortcut"><option>⌥</option><option>⌃ ⌥ Space</option><option>Right ⌘</option></select></div>
+<div class="row"><label for="lang">Language</label><select id="lang"><option>English</option><option>French</option><option>Spanish</option><option>Auto-detect</option></select></div>
+<div class="row"><label for="words">Vocabulary</label><select id="words"><option>Personal dictionary</option><option>Off</option></select></div>
+<div class="row"><b>Local archive</b><span>Keep indefinitely</span></div>
+</details>
+</section>
+<section class="alt" id="history" hidden><h2>Today</h2><p>Gemini Transcribe 1 and GPT-6.1 Terra are the models we use for the review.</p><button class="action" id="compare">Show original</button></section>
+<section class="alt" id="meetings" hidden><h2>Meetings</h2><p>When you record a meeting, its transcript and notes appear here.</p><button class="action" id="sample">View sample</button></section>
+</div></main>
+<div id="recording" hidden><div><canvas id="meter" width="520" height="188" aria-label="Simulated microphone level"></canvas><button id="stop">Stop <span>00:00</span></button></div></div>
+<script>
+const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+let theme='dark',scene='ready',style='Clean',started=0,frame=0,preview=false,solved=false
+function color(name){return getComputedStyle(document.documentElement).getPropertyValue('--'+name).trim()}
+function group(list,active){all(list).forEach(el=>el.setAttribute('aria-pressed',el.textContent===active))}
+function view(name){group('nav button',name);for(const section of all('section'))section.hidden=section.id!==name.toLowerCase()}
+for(const button of all('nav button'))button.onclick=()=>view(button.textContent)
+for(const button of all('.modes button'))button.onclick=()=>{
+  style=button.textContent
+  group('.modes button',style)
+  $('#modelRow').hidden=style==='Raw'
+  $('#description').textContent=({Clean:'Light punctuation and filler removal',Elevate:'Rewrites for clarity and structure',Raw:'Skips AI editing'})[style]
+  $('#model').selectedIndex=style==='Elevate'?1:0
+  statusLine()
+}
+$('#speech').onchange=statusLine
+$('#shortcut').onchange=()=>{$('#hint kbd').textContent=$('#shortcut').value}
+$('#mic').onchange=()=>{$('#micHint').textContent=$('#mic').selectedIndex?'Uses this input only':'Follows your system input'}
+$('#sample').onclick=()=>{$('#meetings p').textContent='Design review · 12 min. The team agreed to compare three recording indicators.';$('#sample').hidden=true}
+$('#compare').onclick=()=>{
+ preview=!preview
+ $('#history p').textContent=preview?'Gemini transcribe one and GPT 6.1 Terra are the models we use for the review.':'Gemini Transcribe 1 and GPT-6.1 Terra are the models we use for the review.'
+ $('#compare').textContent=preview?'Show edited text':'Show original'
+}
+function statusLine(){
+ const missing=scene==='missing'&&!solved
+ const keys=new Set()
+ if($('#speech').selectedIndex<2)keys.add($('#speech').selectedIndex?'OpenRouter':'Gemini')
+ if(style!=='Raw')keys.add('OpenRouter')
+ const warn=missing&&keys.size>0
+ $('.status').textContent=warn?'Setup':scene==='recording'?'Listening':'Ready'
+ $('#alert').hidden=!(warn||scene==='recovery')
+ if(warn){
+   $('#alert b').textContent=[...keys].join(' and ')+' '+(keys.size>1?'keys missing':'key missing')
+   $('#alert p').textContent='Connect the selected services or choose Local Parakeet and Raw.'
+   $('#alert button').textContent='Use local mode'
+   $('#alert button').onclick=()=>{$('#speech').selectedIndex=2;$('.modes button').click()}
+ }else if(scene==='recovery'){
+   $('#alert b').textContent=solved?'Cleanup complete':'Kept your original numbers'
+   $('#alert p').textContent=solved?'The model names match. Compare the two versions in History.':'An edit changed a number. You can retry with the original text.'
+   $('#alert button').textContent=solved?'Compare':'Retry cleanup'
+   $('#alert button').onclick=()=>{if(solved)view('History');else{solved=true;statusLine()}}
+ }
+}
+// An eight-by-eight threshold matrix and three independently cut ridgelines.
+function threshold(x,y){
+ let rank=0
+ for(let i=0;i<3;i++){let a=x>>i&1,b=y>>i&1;rank=rank*4+((a^b)*2+b)}
+ return (rank+.5)/64
+}
+function landscape(){
+ const canvas=$('#landscape'),w=canvas.clientWidth,h=canvas.clientHeight
+ canvas.width=w*2;canvas.height=h*2
+ const ctx=canvas.getContext('2d'),ink=color('type'),sun=color('sun'),small=w<590
+ const clamp=x=>Math.min(1,Math.max(x,0))
+ const noise=(n,k)=>{const x=Math.sin(n*287.6+k*253)*49364;return x-Math.floor(x)}
+ const ridge=(x,k)=>{let v=0;for(let f=4;f<=512;f*=2){
+   const scaled=x*f,frac=scaled%1,i=Math.floor(scaled)
+   v+=((noise(i,k)*(1-frac)+noise(i+1,k)*frac)-.5)*Math.pow(4/f,.76)
+ }return v}
+ const pitch=small?3:4
+ for(let i=0;i<canvas.width/pitch;i++){
+  const x=i*pitch/canvas.width
+  const hills=[0,1,2,3].map(k=>.5+k*.137+ridge(x,k+2)*.19+Math.sin(x*13+k*1.5)*.08+(small?.19:0)+.24*clamp((.64-x)*4))
+  for(let j=0;j<canvas.height/pitch;j++){
+   const y=j*pitch/canvas.height,t=threshold(i,j)
+   const distance=Math.hypot((x-.746)*w,(y-(small?.53:.409))*h)/(h*(small?.184:.256))
+   const haze=clamp(1-(distance-1)*.66)
+   let pigment=sun,density=distance<1?1:.28*haze*haze
+   for(let k=0;k<4;k++)if(y>hills[k]){
+    const dy=y-hills[k]
+    pigment=ink
+    density=(.22+k*.13)*clamp(1.1-dy*3.6)+.09*clamp(1-dy*40)
+    if(k===3)density=.76-clamp(dy*3.9)*.48
+   }
+   density*=small?clamp((x+.2)*1.3+y*.64):clamp((x-.21)*3.5)
+   if(density>t){ctx.fillStyle=pigment;ctx.fillRect(i*pitch,j*pitch,distance<1&&pigment===sun?pitch:pitch-1,distance<1&&pigment===sun?pitch:pitch-1)}
+  }
+ }
+}
+new ResizeObserver(landscape).observe($('#landscape'))
+function record(now){
+ const meter=$('#meter'),c=meter.getContext('2d'),time=(now-started)/1000,t=reduced?1:time
+ c.clearRect(0,0,meter.width,meter.height)
+ const accent=color('sun'),light=color('type')
+ for(let i=0;i<85;i++){
+  const x=(i-42)/42
+  const high=(.4+.3*Math.cos(5*t-4*x)+.18*Math.sin(t*7+22*x))*(1-x*x)
+  const peak=5*Math.sin(7*x+3*t)*high
+  for(let j=-14;j<=14;j++){
+    const per=Math.abs(j-peak)/(1+high*13)
+    const v=(1-per)*(1-x*x)
+    if(v<threshold(i,j)*.92&&j!==0)continue
+    c.fillStyle=v>.71?light:accent;c.globalAlpha=Math.max(.24,Math.min(1,v*2))
+    c.fillRect(8+i*6,92+j*6,4,4)
+  }
+ }
+ const seconds=Math.floor(14+time)
+ $('#stop span').textContent=[Math.floor(seconds/60),seconds%60].map(v=>('0'+v).slice(-2)).join(':')
+ if(scene==='recording')frame=requestAnimationFrame(record)
+}
+function configure(data){
+ theme=data.theme||theme;document.documentElement.dataset.theme=theme
+ if(data.scene&&data.scene!==scene){scene=data.scene;solved=false;view('General')}
+ const recording=scene==='recording'
+ $('#recording').hidden=!recording;$('main').inert=recording
+ cancelAnimationFrame(frame)
+ if(recording){started=performance.now();frame=requestAnimationFrame(record)}
+ statusLine();landscape()
+}
+$('#stop').onclick=()=>configure({scene:'ready'})
+addEventListener('message',e=>{if(e.source===parent&&e.data)configure(e.data)})
+configure(Object.fromEntries(new URLSearchParams(location.search)))
+// Let the comparison controls follow a preview that stops itself.
+if(parent!==window){
+  document.getElementById("stop").addEventListener("click",()=>parent.postMessage({previewStopped:true},"*"))
+  addEventListener("keydown",e=>{
+    if (e.ctrlKey||e.metaKey||e.altKey||e.target.isContentEditable||e.target.closest("select,input,textarea")) return
+    if(["1","2","3","r","R"].includes(e.key))parent.postMessage({previewKey:e.key},"*")
+  })
+}
+</script>
+</html>

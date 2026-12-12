@@ -11,6 +11,7 @@
 //! confirmation.
 
 mod cantrip;
+pub(super) use cantrip::poll;
 mod compare;
 mod facts;
 mod list;
@@ -116,6 +117,7 @@ pub(super) struct Picker {
     /// Cantrip live builds show the Cloud + Failover sheet by default unless
     /// the user explicitly clicks "Browse local models...".
     pub(super) show_local_catalog: bool,
+    catalog: cantrip::State,
 }
 
 impl Picker {
@@ -152,9 +154,18 @@ impl Picker {
     }
 }
 
+pub(super) fn open_cleanup(ui: &mut Ui) {
+    ui.open_modal(Modal::Picker);
+    ui.picker.show_local_catalog = false;
+    cantrip::start(ui, crate::cantrip::catalog::Task::Cleanup);
+}
+
 pub(super) fn open(ui: &mut Ui) {
     ui.open_modal(Modal::Picker);
     ui.picker.clear_deletion();
+    if ui.cantrip_shell() {
+        cantrip::start(ui, crate::cantrip::catalog::Task::Speech);
+    }
     // Models already on this computer: headers only, on a worker.
     super::found::scan(ui);
     ui.picker.language = None;
@@ -388,6 +399,14 @@ fn shown_models(ui: &Ui, language: &str) -> Vec<PickerModel> {
     } else {
         transcription_models::picker_models(language)
     };
+    if ui.picker.show_local_catalog {
+        models.retain(|(m, _)| {
+            !matches!(
+                m.id,
+                TranscriptionModelId::GeminiTranscribe1 | TranscriptionModelId::OpenRouterAudio
+            )
+        });
+    }
     // Labs › Downloaded models only.
     if downloaded_filter(ui) {
         models.retain(|(model, _)| is_downloaded(ui, model, language));
@@ -414,6 +433,7 @@ pub(super) fn close(ui: &mut Ui) {
 }
 
 pub(super) fn on_close(ui: &mut Ui) {
+    ui.picker.catalog = Default::default();
     if ui.open == Some(super::Menu::Pick("picker-language")) {
         ui.open = None;
     }
@@ -605,8 +625,7 @@ fn compare_heading(ui: &Ui, p: Paint, language: &str, menus: &mut Vec<El>) -> El
 /// The picker's scrim and panel over the window ([`modal_sheet`]), then any
 /// open menu above the sheet.
 pub(super) fn modal(ui: &Ui, p: Paint) -> Vec<El> {
-    #[cfg(not(test))]
-    if !ui.picker.show_local_catalog {
+    if ui.cantrip_shell() && !ui.picker.show_local_catalog {
         return cantrip::modal(ui, p);
     }
     let c = &p.k.c;

@@ -52,7 +52,11 @@ impl Painter {
     ) -> Painter {
         let immediates = device.features().contains(wgpu::Features::IMMEDIATES)
             && device.limits().max_immediate_size >= DOT_UNIFORM_BYTES;
-        let source = include_str!("../rune_hud.wgsl");
+        let source = concat!(
+            include_str!("../rune_hud.wgsl"),
+            "\n",
+            include_str!("wisp.wgsl")
+        );
         assert!(source.contains(DOT_UNIFORM_BINDING));
         let source = if immediates {
             source.replace(DOT_UNIFORM_BINDING, "var<immediate> u: DotUniforms;")

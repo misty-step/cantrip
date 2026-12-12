@@ -4,6 +4,14 @@
 use super::*;
 use onboarding_kit::scenes::{FirstRun, first_run, mac_first_run};
 
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CantripPreview {
+    #[default]
+    Normal,
+    SetupRequired,
+    Recovery,
+}
+
 /// A named starting state for `--scene`.
 pub(super) type Scene = (&'static str, fn(&mut Ui));
 
@@ -445,6 +453,67 @@ pub(super) const SCENES: &[Scene] = &[
         onboarding_kit::live::fixture(ui, Page::Permissions);
     }),
     // macOS and Windows surfaces, from preview data (see `platform`).
+    ("cantrip-onboarding", |ui| {
+        mac_first_run(ui, onboarding::MacStep::Setup, Page::Download);
+        #[cfg(test)]
+        {
+            ui.cantrip_fixture = true;
+        }
+    }),
+    ("cantrip-settings", cantrip_fixture),
+    ("cantrip-setup-required", |ui| {
+        cantrip_fixture(ui);
+        ui.cantrip_preview = CantripPreview::SetupRequired;
+        ui.settings.dictation_hotkey = HotkeyBinding {
+            modifiers: Default::default(),
+            key: None,
+        };
+    }),
+    ("cantrip-settings-recovery", |ui| {
+        cantrip_fixture(ui);
+        ui.cantrip_preview = CantripPreview::Recovery;
+    }),
+    ("cantrip-advanced", |ui| {
+        cantrip_fixture(ui);
+        ui.advanced.push(Pane::General);
+    }),
+    ("cantrip-cloud-picker", |ui| {
+        cantrip_fixture(ui);
+        picker::open(ui);
+    }),
+    ("cantrip-cleanup-picker", |ui| {
+        cantrip_fixture(ui);
+        picker::open_cleanup(ui);
+    }),
+    ("cantrip-meetings", |ui| {
+        cantrip_fixture(ui);
+        ui.pane = Pane::Meetings;
+    }),
+    ("cantrip-transcribing", |ui| {
+        cantrip_fixture(ui);
+        ui.view.as_mut().unwrap().listener.status =
+            crate::desktop::host::ListenerStatus::Transcribing;
+    }),
+    ("cantrip-history-fallback", |ui| {
+        cantrip_fixture(ui);
+        ui.pane = Pane::History;
+        ui.history = history::HistoryPane::fixture();
+        let entry = &mut ui.history.entries[1];
+        entry.model = Some("Gemini Transcribe 1".into());
+        entry.processing = Some(crate::desktop::events::DictationProcessing {
+            profile: "Clean".into(),
+            latency_ms: 11_000,
+            model: None,
+            fallback: Some(
+                "Both cleanup models timed out. Local cleanup kept the transcript.".into(),
+            ),
+        });
+        entry.audio_ms = 9_000;
+        entry.inference_ms = 850;
+        entry.total_ms = 11_890;
+        entry.recording_bytes = 288_044;
+        ui.history.selected = Some(entry.id);
+    }),
     ("mac-settings", |ui| *ui = mac_fixture()),
     // Paste last dictation changed from its default, then off: Reset brings
     // the default back.
@@ -1251,6 +1320,17 @@ fn calls_fixture(ui: &mut Ui, open: bool) {
         CALLS_NOW_MS,
         open,
     );
+}
+
+fn cantrip_fixture(ui: &mut Ui) {
+    *ui = mac_fixture();
+    #[cfg(test)]
+    {
+        ui.cantrip_fixture = true;
+    }
+    ui.settings.transcription.model =
+        crate::transcription::models::TranscriptionModelId::GeminiTranscribe1;
+    ui.build_preview = Some(super::sidebar::BuildKind::Release);
 }
 
 pub(super) fn mac_fixture() -> Ui {

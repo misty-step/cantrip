@@ -18,6 +18,7 @@ mod airpods_stereo;
 mod backup_microphone;
 mod bluetooth_warm;
 mod calls;
+mod cantrip;
 mod chinese_output;
 mod classic_indicator;
 mod cleanup;
@@ -121,6 +122,7 @@ static CURRENT: AtomicU8 = AtomicU8::new(255);
 #[cfg(test)]
 thread_local! {
     static CURRENT: std::cell::Cell<u8> = const { std::cell::Cell::new(ENGLISH) };
+    static CANTRIP_COPY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(not(test))]
@@ -359,6 +361,10 @@ fn locale_from_env(lc_all: Option<&str>, lc_messages: Option<&str>, lang: Option
 /// Rewrites Hex product names and URLs to Cantrip at runtime.
 pub(crate) fn rebrand_for_cantrip(input: &str) -> String {
     let mut out = input
+        .replace("~/.config/hex", "~/.config/cantrip")
+        .replace("hex://", "cantrip://")
+        .replace("hex dictation ", "cantrip dictation ")
+        .replace("hex meetings ", "cantrip meetings ")
         .replace("anoma.ly/hex", "github.com/misty-step/cantrip")
         .replace("Hex.app", "Cantrip.app")
         .replace("Hex Microphone", "Cantrip Microphone")
@@ -393,7 +399,19 @@ pub(crate) fn rebrand_for_cantrip(input: &str) -> String {
     out
 }
 
-#[cfg(not(test))]
+// Render Cantrip scenes with the same copy as the shipped application.
+// Restore the previous setting for unrelated upstream fixtures on this thread.
+#[cfg(test)]
+pub(crate) fn fixture_brand(cantrip: bool) -> impl Drop {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            CANTRIP_COPY.set(self.0);
+        }
+    }
+    Restore(CANTRIP_COPY.replace(cantrip))
+}
+
 fn cantrip_intern(key: &str, rebranded: String) -> &'static str {
     use std::sync::RwLock;
 
@@ -418,17 +436,25 @@ fn cantrip_intern(key: &str, rebranded: String) -> &'static str {
 /// Rebrands an English literal (`Hex` -> `Cantrip`) at runtime without
 /// requiring multi-language table entries.
 pub(crate) fn brand(text: &'static str) -> &'static str {
-    #[cfg(not(test))]
-    {
-        let rebranded = rebrand_for_cantrip(text);
-        if rebranded == text {
-            text
-        } else {
-            cantrip_intern(text, rebranded)
-        }
-    }
+    branded_copy(text)
+}
+
+fn branded_copy(text: &str) -> &str {
     #[cfg(test)]
-    text
+    if !CANTRIP_COPY.get() {
+        return text;
+    }
+    // Most translated labels contain no brand reference. Avoid allocating
+    // several temporary strings for every such label on every frame.
+    if !text.contains("Hex") && !text.contains("hex") {
+        return text;
+    }
+    let rebranded = rebrand_for_cantrip(text);
+    if rebranded == text {
+        text
+    } else {
+        cantrip_intern(text, rebranded)
+    }
 }
 
 /// Translate one UI string. Returns the input unchanged for English or for
@@ -453,17 +479,7 @@ pub(crate) fn tr(english: &str) -> &str {
         };
         table.get(english).copied().unwrap_or(english)
     };
-    #[cfg(not(test))]
-    {
-        let rebranded = rebrand_for_cantrip(resolved);
-        if rebranded == resolved {
-            resolved
-        } else {
-            cantrip_intern(resolved, rebranded)
-        }
-    }
-    #[cfg(test)]
-    resolved
+    branded_copy(resolved)
 }
 
 /// A menu label in the interface language: macOS's title case in English
@@ -479,12 +495,11 @@ pub(crate) fn menu_label(english_title: &str, translated: &str) -> String {
             _ => translated.into(),
         }
     };
-    #[cfg(not(test))]
-    {
-        rebrand_for_cantrip(&out)
-    }
     #[cfg(test)]
-    out
+    if !CANTRIP_COPY.get() {
+        return out;
+    }
+    rebrand_for_cantrip(&out)
 }
 
 /// Translate a `{}` template and substitute the dynamic value, keeping
@@ -584,6 +599,7 @@ pub(super) fn all_translations() -> impl Iterator<Item = &'static (&'static str,
         .chain(shortcut_picks_mode::TRANSLATIONS)
         .chain(compositor_shortcuts::TRANSLATIONS)
         .chain(history_actions::TRANSLATIONS)
+        .chain(cantrip::TRANSLATIONS)
         .chain(start_in_menu_bar::TRANSLATIONS)
         .chain(speaker_diarization::TRANSLATIONS)
 }
@@ -888,6 +904,9 @@ mod tests {
         include_str!("../rune_ui/general/chinese.rs"),
         include_str!("../rune_ui/general/extra_shortcuts.rs"),
         include_str!("../rune_ui/general/page.rs"),
+        include_str!("../rune_ui/general/cantrip.rs"),
+        include_str!("../rune_ui/general/cantrip/deck.rs"),
+        include_str!("../rune_ui/history/cantrip.rs"),
         include_str!("../rune_ui/find_popover.rs"),
         include_str!("../rune_ui/find_popover/catalog.rs"),
         include_str!("../rune_ui/history.rs"),
@@ -1245,6 +1264,16 @@ mod tests {
     }
 
     #[test]
+    fn cantrip_fixture_renders_real_copy_and_restores_legacy_fixtures() {
+        let _scope = super::fixture_brand(true);
+        assert_eq!(super::tr("Setting up Hex"), "Setting up Cantrip");
+        assert_eq!(super::brand("Hex"), "Cantrip");
+        assert_eq!(super::menu_label("Quit Hex", "Quit Hex"), "Quit Cantrip");
+        drop(_scope);
+        assert_eq!(super::tr("Setting up Hex"), "Setting up Hex");
+    }
+
+    #[test]
     fn rebrand_for_cantrip_rewrites_product_names_without_touching_hex_words() {
         assert_eq!(
             super::rebrand_for_cantrip("Let Hex hear you"),
@@ -1261,6 +1290,10 @@ mod tests {
         assert_eq!(
             super::rebrand_for_cantrip("run `hex status` or `hex` from anoma.ly/hex/skill.md"),
             "run `cantrip status` or `cantrip` from github.com/misty-step/cantrip/skill.md"
+        );
+        assert_eq!(
+            super::rebrand_for_cantrip("~/.config/hex/hex.config.ts · hex://settings/general"),
+            "~/.config/cantrip/hex.config.ts · cantrip://settings/general"
         );
         assert_eq!(
             super::rebrand_for_cantrip("hexadecimal 0xdeadbeef hexannotation"),

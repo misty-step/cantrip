@@ -372,3 +372,30 @@ line_icon!(
     "hex-row-redo",
     ["m15 14 5-5-5-5", "M20 9H9.5a5.5 5.5 0 0 0 0 11H13"]
 );
+
+line_icon!(
+    CANTRIP_EDIT,
+    "cantrip-cleanup",
+    "1.6",
+    [
+        "M4 15l-1 6 6-1L21 8a2 2 0 0 0 0-3l-2-2a2 2 0 0 0-3 0Z",
+        "M13 6l5 5M4 15l5 5m-6 1h18",
+    ]
+);
+line_icon!(
+    CANTRIP_TUNE,
+    "cantrip-tune",
+    "1.6",
+    [
+        "M3 6h5m4 0h9M3 18h12m4 0h2M3 12h11m4 0h3",
+        "M8 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
+        "M14 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
+        "M15 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
+    ]
+);
+line_icon!(
+    CANTRIP_ARCHIVE,
+    "cantrip-archive",
+    "1.6",
+    ["M3 4h18v4H3zM5 8v12h14V8M10 12h4",]
+);

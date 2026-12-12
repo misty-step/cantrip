@@ -251,6 +251,18 @@ impl Drop for TranscriptionJob {
 
 impl AudioClip {
     pub fn decode_wav<R: Read + Seek>(reader: R) -> std::result::Result<Self, AudioError> {
+        Self::decode_bounded(reader, MAX_NORMALIZED_SAMPLES)
+    }
+
+    // Only an owner-selected History recording can use the full capture limit.
+    pub fn decode_saved_wav<R: Read + Seek>(reader: R) -> std::result::Result<Self, AudioError> {
+        Self::decode_bounded(reader, crate::dictation::MAX_RECORDING_SAMPLES)
+    }
+
+    fn decode_bounded<R: Read + Seek>(
+        reader: R,
+        limit: usize,
+    ) -> std::result::Result<Self, AudioError> {
         let mut reader = WavReader::new(reader).map_err(|_| AudioError::Invalid)?;
         let spec = reader.spec();
         validate_wav_input(&spec)?;
@@ -261,10 +273,7 @@ impl AudioClip {
             .and_then(|samples| samples.checked_add(spec.sample_rate as usize - 1))
             .map(|samples| samples / spec.sample_rate as usize)
             .ok_or(AudioError::ResourceExhausted)?;
-        if frames == 0
-            || frames > MAX_NORMALIZED_SAMPLES
-            || normalized_samples > MAX_NORMALIZED_SAMPLES
-        {
+        if frames == 0 || frames > limit || normalized_samples > limit {
             return Err(AudioError::ResourceExhausted);
         }
         let channels = usize::from(spec.channels);
@@ -284,9 +293,13 @@ impl AudioClip {
             })?,
         };
         let duration_ms = mono.len() as u64 * 1_000 / u64::from(spec.sample_rate);
-        let samples = crate::dictation::try_resample_for_parakeet(&mono, spec.sample_rate)
-            .map_err(|_| AudioError::Unsupported)?;
-        if samples.len() > MAX_NORMALIZED_SAMPLES {
+        let samples = if spec.sample_rate == 16_000 {
+            mono
+        } else {
+            crate::dictation::try_resample_for_parakeet(&mono, spec.sample_rate)
+                .map_err(|_| AudioError::Unsupported)?
+        };
+        if samples.len() > limit {
             return Err(AudioError::ResourceExhausted);
         }
         Ok(Self {

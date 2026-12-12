@@ -811,14 +811,14 @@ impl MeetingCapsules {
         };
         let panel = overlay(
             app,
-            "Hex meeting",
+            "Cantrip meeting",
             (MEETING_PANEL_WIDTH, MEETING_PANEL_HEIGHT),
             false,
         );
         let pill = Pill {
             handle: overlay(
                 app,
-                "Hex meeting recording",
+                "Cantrip meeting recording",
                 recording_window_size(None, None),
                 true,
             ),

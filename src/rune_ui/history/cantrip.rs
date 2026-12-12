@@ -71,12 +71,29 @@ pub(in crate::rune_ui::history) fn installed_models_cloud_first(
 }
 
 pub(in crate::rune_ui::history) fn append_detail_body(
+    ui: &Ui,
     entry: &HistoryEntry,
     p: Paint,
     comparing: bool,
 ) -> El {
     let changed = entry.raw_text.trim() != entry.final_text.trim();
-    let mut body = col().key("detail-body").gap(20.0);
+    let mut body = col().key("detail-body").gap(16.0);
+    if let Some(fallback) = entry
+        .processing
+        .as_ref()
+        .and_then(|processing| processing.fallback.as_deref())
+    {
+        body = body.child(error_panel(
+            p,
+            "history-entry-fallback",
+            tr("Fallback used"),
+            fallback,
+            Tone::Warning,
+        ));
+    }
+    if ui.cantrip_shell() && !entry.raw_text.trim().is_empty() && entry.error.is_none() {
+        body = body.children(cleanup_section(ui, p, entry.id));
+    }
     if let Some(err) = &entry.error {
         body = body.child(error_panel(
             p,
@@ -96,19 +113,6 @@ pub(in crate::rune_ui::history) fn append_detail_body(
                 .wrap(),
         );
     }
-    if let Some(fallback) = entry
-        .processing
-        .as_ref()
-        .and_then(|processing| processing.fallback.as_deref())
-    {
-        body = body.child(error_panel(
-            p,
-            "history-entry-fallback",
-            "Fallback used",
-            fallback,
-            Tone::Warning,
-        ));
-    }
     if changed && !comparing && entry.error.is_none() {
         body = body.child(
             col()
@@ -125,4 +129,105 @@ pub(in crate::rune_ui::history) fn append_detail_body(
         );
     }
     body
+}
+
+pub(super) const CLEANUP: &str = "Cantrip cleanup";
+
+fn cleanup_enabled(ui: &Ui) -> bool {
+    use crate::cantrip::config::{PostProcMode, PostProcProvider};
+    let cfg = ui.cantrip_config().post_processing;
+    cfg.enabled && cfg.provider != PostProcProvider::None && cfg.mode != PostProcMode::Raw
+}
+
+/// Retrying cleanup only sends text. The original survives until Replace is
+/// explicitly pressed, and remains a version after that.
+fn cleanup_section(ui: &Ui, p: Paint, id: u64) -> Option<El> {
+    let again = ui
+        .history
+        .again
+        .as_ref()
+        .filter(|job| job.id == id && job.model == CLEANUP);
+    let busy = ui
+        .history
+        .again
+        .as_ref()
+        .is_some_and(|job| job.worker.is_some());
+    use crate::cantrip::catalog::{Provider, cleanup_provider};
+    let cfg = ui.cantrip_config();
+    let provider = match cleanup_provider(cfg.post_processing.effective_target().0) {
+        Provider::Gemini => "Gemini",
+        Provider::OpenRouter => "OpenRouter",
+    };
+    let mut section = col().key("cleanup").gap(8.0);
+    if again.is_some_and(|job| job.worker.is_some()) {
+        section = section.child(ld::meta_text(
+            p,
+            &format!("{provider} · {}…", tr("Processing")),
+        ));
+    } else if !busy && cleanup_enabled(ui) {
+        section = section.child(
+            row()
+                .key("cleanup-head")
+                .center_y()
+                .gap(8.0)
+                .child(small_button(
+                    p,
+                    "retry-cleanup",
+                    tr("Retry cleanup"),
+                    move |ui, _| retry_cleanup(ui, id),
+                ))
+                .child(ld::meta_text(
+                    p,
+                    &format!("{} → {provider}", tr("Raw transcript")),
+                )),
+        );
+    } else if again.is_none() {
+        return None;
+    }
+    Some(again_result(section, again, id, p))
+}
+
+fn retry_cleanup(ui: &mut Ui, id: u64) {
+    if !ui.live()
+        || !cleanup_enabled(ui)
+        || ui
+            .history
+            .again
+            .as_ref()
+            .is_some_and(|job| job.worker.is_some())
+    {
+        return;
+    }
+    let Some(entry) = ui
+        .history
+        .entry(id)
+        .filter(|e| !e.raw_text.trim().is_empty())
+    else {
+        return;
+    };
+    let raw = entry.raw_text.clone();
+    let language = entry.language.clone();
+    ui.history.pending = None;
+    let (sender, receiver) = channel();
+    let waker = ui.modes.waker.clone();
+    let started = std::thread::Builder::new()
+        .name("cantrip-cleanup-again".into())
+        .spawn(move || {
+            let _ = sender.send(
+                crate::cantrip::retry_cleanup(id, &raw, language.as_deref())
+                    .map(|(text, receipt)| (text, Some(receipt))),
+            );
+            if let Some(waker) = waker {
+                waker();
+            }
+        });
+    ui.history.again = Some(Again {
+        id,
+        model: CLEANUP.to_owned(),
+        language: None,
+        processing: None,
+        worker: started.is_ok().then_some(receiver),
+        result: started.err().map(|error| Err(error.to_string())),
+        copied: false,
+    });
 }

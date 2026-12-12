@@ -493,16 +493,12 @@ impl DictationWorker {
             .take_pause_chunks()
             .filter(|chunks| chunks.reusable_for(&selection, &screen_terms, uses_terms));
         let _capture = clip.take_capture_marker();
+        let archive = clip.archive.take().map(crate::history::Recording::Archived);
+        let directory = crate::history::Recording::dir(&archive).map(std::path::Path::to_owned);
         let samples = clip.into_transcription_samples();
-        // Labs › Keep recordings and the retained diagnostic WAV both need
-        // this audio after the engine takes it, so its one copy is made here,
-        // and only when one of them is on. Their own work (History's keep,
-        // the WAV encode and its file) runs once inference is dispatched:
-        // nothing a person waits on sits between the release and the model.
-        let cantrip_keep = crate::cantrip::config::Config::load_for_runtime_hook()
-            .is_some_and(|c| c.recording.keep_audio);
-        let keep_recording = !matches!(target, TranscriptionTarget::Service)
-            && (crate::labs::keep_recordings() || cantrip_keep);
+        let keep_recording = archive.is_none()
+            && !matches!(target, TranscriptionTarget::Service)
+            && crate::labs::keep_recordings();
         let retain_audio = crate::dictation::diagnostics::enabled();
         let copied = (keep_recording || retain_audio).then(|| samples.clone());
         let prepare_ms = submitted_at.elapsed().as_millis();
@@ -511,8 +507,10 @@ impl DictationWorker {
             let transcriber = model
                 .activate(&selection)
                 .map_err(|error| error.to_string())?;
-            crate::dictation::vocabulary::for_capture(&screen_terms, || {
-                transcriber.transcribe(samples)
+            crate::cantrip::checkpoints::with_dir(directory.as_deref(), || {
+                crate::dictation::vocabulary::for_capture(&screen_terms, || {
+                    transcriber.transcribe(samples)
+                })
             })
             .map_err(|error| error.to_string())
         });
@@ -529,7 +527,8 @@ impl DictationWorker {
                     .flatten()
             }
             None => None,
-        };
+        }
+        .or(archive);
         let ticket = OutputTicket::new(
             job_id.0,
             TicketKind::Dictation { job_id, target },
@@ -817,6 +816,7 @@ fn run_processor_worker(
                     stage: DictationJobStage::Processing,
                 });
             });
+        crate::history::Recording::save_text(&job.recording, "processed.txt", &processed.text);
         processed.apply_transformations(
             transformations,
             &job.context,
@@ -876,7 +876,8 @@ fn process_job_text(
     let profiles = profiles();
     // A voice prompt can run a request even when the mode's own rewrite and
     // transformations are off, so the HUD shows its stage too.
-    if profiles.processes(&job.context)
+    if crate::cantrip::cleanup_enabled()
+        || profiles.processes(&job.context)
         || profiles.voice_prompts(
             &job.text,
             &job.language,
@@ -886,13 +887,15 @@ fn process_job_text(
     {
         processing();
     }
-    profiles.process_cancellable(
-        &job.text,
-        &job.language,
-        &job.context,
-        &AtomicBool::new(false),
-        crate::dictation::processor::Source::Dictation,
-    )
+    crate::cantrip::checkpoints::with_dir(crate::history::Recording::dir(&job.recording), || {
+        profiles.process_cancellable(
+            &job.text,
+            &job.language,
+            &job.context,
+            &AtomicBool::new(false),
+            crate::dictation::processor::Source::Dictation,
+        )
+    })
 }
 
 #[cfg(hex_capture)]
@@ -928,25 +931,21 @@ fn run_inference_worker(
                 "transcribed dictation"
             );
             job.context.transcription_model = transcribed.model;
+            job.context.stt_fallback = transcribed.stt_fallback;
             let raw = transcribed.text;
+            crate::history::Recording::save_text(&job.recording, "raw.txt", &raw);
             // Labs › Stop phrase: the words that finished this capture never
             // reach the text, and a capture that was only the phrase reads as
             // empty.
-            let corrected = match crate::dictation::modes::output::prepare_transcript(
-                raw.clone(),
+            match crate::dictation::modes::output::prepare_transcript(
+                raw,
                 job.stop_phrase.as_deref(),
                 job.target,
             ) {
                 crate::dictation::modes::output::PreparedTranscript::Ready(text) => text,
                 crate::dictation::modes::output::PreparedTranscript::StopPhraseOnly
                 | crate::dictation::modes::output::PreparedTranscript::Empty => String::new(),
-            };
-            tracing::debug!(
-                raw_transcript = raw,
-                corrected_transcript = corrected,
-                "prepared local transcript"
-            );
-            corrected
+            }
         });
         let timings = JobTimings {
             total_started,

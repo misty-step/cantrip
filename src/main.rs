@@ -1,7 +1,3 @@
-// A GUI program on Windows, so launching Hex opens no console window (#850).
-// Commands run from a terminal attach to it (`windows::attach_parent_console`).
-#![cfg_attr(all(target_os = "windows", not(test)), windows_subsystem = "windows")]
-
 /// The version Hex reports: the release version, or `0.0.0-dev-local-<commit>`
 /// for a build outside the Release workflow (build.rs).
 const VERSION: &str = env!("HEX_BUILD_VERSION");
@@ -448,7 +444,7 @@ fn mcp_alias_arguments(mut arguments: Vec<std::ffi::OsString>) -> Vec<std::ffi::
     let alias = arguments
         .first()
         .and_then(|program| std::path::Path::new(program).file_stem())
-        .is_some_and(|stem| stem == "hex-meetings-mcp");
+        .is_some_and(|stem| stem == "cantrip-meetings-mcp" || stem == "hex-meetings-mcp");
     if alias && arguments.get(1).is_none_or(|argument| argument != "mcp") {
         arguments.insert(1, "mcp".into());
     }
@@ -457,7 +453,7 @@ fn mcp_alias_arguments(mut arguments: Vec<std::ffi::OsString>) -> Vec<std::ffi::
 
 #[cfg(target_os = "macos")]
 fn is_bundled_app_executable(name: Option<&std::ffi::OsStr>) -> bool {
-    name.is_some_and(|name| name == "hex")
+    name.is_some_and(|name| name == "Cantrip" || name == "cantrip" || name == "hex")
 }
 
 /// Whether this launch runs the app: `hex app` without `--hidden` or Rune's
@@ -536,7 +532,7 @@ mod tests {
 
         for shell in [Shell::Bash, Shell::Zsh, Shell::Fish] {
             let mut script = Vec::new();
-            clap_complete::generate(shell, &mut Cli::command(), "hex", &mut script);
+            clap_complete::generate(shell, &mut Cli::command(), "cantrip", &mut script);
             let script = String::from_utf8(script).expect("a completion script is UTF-8");
             assert!(
                 script.contains("dictation"),
@@ -693,7 +689,24 @@ mod tests {
     }
 
     #[test]
+    fn cantrip_cli_uses_cloud_and_accepts_the_legacy_spelling() {
+        use clap::CommandFactory;
+        let help = Cli::command().render_long_help().to_string();
+        assert!(help.contains("cantrip cloud") || help.contains("cloud "));
+        assert!(!help.contains("Hex") && !help.contains("`hex "));
+        for group in ["cloud", "cantrip"] {
+            assert!(matches!(
+                Cli::try_parse_from(["cantrip", group, "postproc", "--mode", "raw"])
+                    .map(|cli| cli.command),
+                Ok(Some(Command::Cantrip { .. }))
+            ));
+        }
+    }
+
+    #[test]
     fn the_packaged_executable_launches_the_app() {
+        assert!(is_bundled_app_executable(Some("Cantrip".as_ref())));
+        assert!(is_bundled_app_executable(Some("cantrip".as_ref())));
         assert!(is_bundled_app_executable(Some("hex".as_ref())));
         assert!(!is_bundled_app_executable(Some("hex-service".as_ref())));
     }
@@ -706,6 +719,9 @@ mod tests {
                 is_bundled_app_executable(std::path::Path::new(&arguments[0]).file_stem());
             opens_app(Cli::parse_from(arguments).command.as_ref(), bundled)
         };
+        assert!(opens(&["/Applications/Cantrip.app/Contents/MacOS/Cantrip"]));
+        assert!(opens(&["cantrip"]));
+        assert!(!opens(&["cantrip-meetings-mcp"]));
         assert!(opens(&["hex"]));
         assert!(opens(&["/Applications/Hex.app/Contents/MacOS/hex"]));
         assert!(opens(&["hex", "app"]));

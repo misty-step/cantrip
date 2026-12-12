@@ -122,7 +122,9 @@ impl AppSettings {
     /// Launch stays available even when the data folder itself cannot be
     /// resolved. Invalid settings are recovered by `load_from` in place.
     pub(crate) fn load_for_launch() -> LaunchLoad {
-        Self::load_for_launch_at(path())
+        let launch = Self::load_for_launch_at(path());
+        crate::cantrip::offline::start(&launch.settings);
+        launch
     }
 
     /// `load_for_launch` from `path`, so a test can use its own folder.

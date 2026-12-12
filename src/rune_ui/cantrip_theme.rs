@@ -18,10 +18,6 @@ const BAYER_8X8: [[u8; 8]; 8] = [
     [63, 31, 55, 23, 61, 29, 53, 21],
 ];
 
-const fn rgb_u8(r: u8, g: u8, b: u8, a: f32) -> (u8, u8, u8, f32) {
-    (r, g, b, a)
-}
-
 fn srgb(r: u8, g: u8, b: u8, a: f32) -> Color {
     Color {
         r: srgb_decode(f32::from(r) / 255.0),
@@ -208,128 +204,186 @@ fn build(dark: bool) -> Kit {
     k
 }
 
-/// Generates a cached `560×136` Bayer 8×8 halftone dither field matching mistystep.io:
-/// archival paper / obsidian base with three right-weighted stippled energy orbs
-/// flaring into Vermilion (`#D23F1E`), leaving the left side calm for crisp typography.
-pub(super) fn dither_banner(dark: bool) -> &'static Pixels {
-    static BANNERS: [OnceLock<Pixels>; 2] = [const { OnceLock::new() }; 2];
-    BANNERS[usize::from(dark)].get_or_init(|| render_dither_banner(dark))
+/// Paper Radio uses the desktop kit's control shapes and a warmer two-ink
+/// surface. Keep this independent of the recording capsule and tray.
+pub(super) fn paper(dark: bool) -> &'static Kit {
+    static KITS: [[OnceLock<Kit>; 2]; 2] = [const { [const { OnceLock::new() }; 2] }; 2];
+    KITS[usize::from(dark)][usize::from(rune::theme::blends_srgb())].get_or_init(|| {
+        let mut k = kit(dark).clone();
+        let rgb = |night: u32, day: u32| {
+            let color = if dark { night } else { day };
+            srgb((color >> 16) as u8, (color >> 8) as u8, color as u8, 1.0)
+        };
+        let c = &mut k.c;
+        let paper = rgb(0x22231f, 0xf1eee3);
+        let ink = rgb(0xf5f0df, 0x22251e);
+        let dim = rgb(0xb5b4a7, 0x63665a);
+        let button = rgb(0x33342e, 0xf9f7ef);
+        let hot = rgb(0xff774c, 0xb43914);
+        c.page = paper;
+        c.bg_base = paper;
+        c.bg_deep = paper;
+        c.surface_base = paper;
+        c.layer_01 = button;
+        c.layer_02 = rgb(0x1a1b17, 0xdedecf);
+        c.layer_03 = rgb(0x4a4c43, 0xffffff);
+        c.layer_04 = rgb(0x43453b, 0xd8d8ca);
+        c.surface_raised = button;
+        c.surface_raised_base = button;
+        c.surface_raised_hover = c.layer_04;
+        c.surface_hover = c.layer_04;
+        c.surface_float = rgb(0x2b2c27, 0xf9f7ef);
+        c.bg_button_neutral = button;
+        c.text_base = ink;
+        c.std_text = ink;
+        c.text_strong = ink;
+        c.text_muted = dim;
+        c.text_weak = dim;
+        c.text_faint = rgb(0x9a9b8e, 0x727366);
+        c.icon_muted = dim;
+        c.icon_base = ink;
+        c.text_accent = hot;
+        c.icon_accent = hot;
+        c.bg_accent = rgb(0xff6a37, 0xdf4614);
+        c.border_focus = hot;
+        c.border_base = rgb(0x55564c, 0xb4b4a6);
+        c.border_muted = rgb(0x393a34, 0xd8d8ca);
+        c.border_weak = c.border_muted;
+        c.border_strong = rgb(0x10110e, 0x9b9c90);
+        c.success.fg = rgb(0xbad681, 0x446129);
+        c.success.icon = c.success.fg;
+        k.blend_over = Some(paper);
+        k
+    })
 }
 
-fn render_dither_banner(dark: bool) -> Pixels {
-    const W: u32 = 560;
-    const H: u32 = 136;
-    const CELL: u32 = 2;
+pub(super) const WORDMARK: rune::TextStyle =
+    rune::TextStyle::new(34.0, 700.0).lh(40.0).tracking(-1.7);
+pub(super) const READOUT: rune::TextStyle =
+    rune::TextStyle::new(42.0, 530.0).lh(48.0).tracking(-1.8);
+pub(super) const CHANNEL: rune::TextStyle =
+    rune::TextStyle::new(21.0, 600.0).lh(24.0).tracking(-0.7);
+pub(super) const MODEL: rune::TextStyle = rune::TextStyle::new(18.0, 530.0).lh(24.0).tracking(-0.5);
 
-    let bg = if dark {
-        rgb_u8(19, 23, 28, 1.0) // #13171C
-    } else {
-        rgb_u8(248, 245, 238, 1.0) // #F8F5EE
+/// One cached image per UI thread. Resizing reprints the landscape instead
+/// of stretching a fixed image, so the sun stays round and the dots square.
+pub(super) fn dither_banner(dark: bool, w: u32, h: u32) -> Pixels {
+    struct Print {
+        dark: bool,
+        w: u32,
+        h: u32,
+        pixels: Pixels,
+    }
+    thread_local! {
+        static LAST: std::cell::RefCell<Option<Print>> = const { std::cell::RefCell::new(None) };
+    }
+    LAST.with_borrow_mut(|cache| {
+        if let Some(print) = cache
+            && (print.dark, print.w, print.h) == (dark, w, h)
+        {
+            return print.pixels.clone();
+        }
+        let pixels = render_dither_banner(dark, w, h);
+        *cache = Some(Print {
+            dark,
+            w,
+            h,
+            pixels: pixels.clone(),
+        });
+        pixels
+    })
+}
+
+/// Ember Field's four ridgelines, sampled at successively finer scales.
+fn ridge(x: f64, seed: f64) -> f64 {
+    let noise = |n: f64| {
+        let s = (n * 287.6 + seed * 253.0).sin() * 49364.0;
+        s - s.floor()
     };
-    let ink_dot = if dark {
-        (236_u8, 232_u8, 222_u8) // bone dust
+    (2..=9)
+        .map(|octave| {
+            let f = f64::from(1 << octave);
+            let i = (x * f).floor();
+            let frac = x * f - i;
+            (noise(i) * (1.0 - frac) + noise(i + 1.0) * frac - 0.5) * (4.0 / f).powf(0.76)
+        })
+        .sum()
+}
+
+fn render_dither_banner(dark: bool, w: u32, h: u32) -> Pixels {
+    let (ink, sun) = if dark {
+        ([245, 240, 223, 255], [255, 116, 68, 255])
     } else {
-        (27_u8, 26_u8, 22_u8) // umber ink
+        ([34, 37, 30, 255], [235, 82, 33, 255])
     };
-    let accent_dot = if dark {
-        (218_u8, 72_u8, 38_u8)
-    } else {
-        (210_u8, 63_u8, 30_u8)
-    };
-
-    // Orbs clustered in the right third so the left ~68% typography stays crystal clear.
-    let orbs: [(f32, f32, f32); 3] = [
-        (472.0, 40.0, 76.0),
-        (526.0, 104.0, 70.0),
-        (430.0, 108.0, 56.0),
-    ];
-
-    let mut rgba = vec![0_u8; (W * H * 4) as usize];
-    for y in 0..H {
-        let cell_y = y / CELL;
-        for x in 0..W {
-            let cell_x = x / CELL;
-            // Sample density at the cell center for crisp, artifact-free square dots.
-            let sx = (cell_x * CELL) as f32 + 1.0;
-            let sy = (cell_y * CELL) as f32 + 1.0;
-
-            let mut field = 0.0_f32;
-            let mut core = 0.0_f32;
-            for &(ox, oy, radius) in &orbs {
-                let dx = sx - ox;
-                let dy = sy - oy;
-                let dist = (dx * dx + dy * dy).sqrt() / radius;
-                if dist < 1.0 {
-                    let ring = (1.0 - dist).powf(1.45);
-                    field = field.max(ring);
-                }
-                let core_dist = dist / 0.42;
-                if core_dist < 1.0 {
-                    let hot = (1.0 - core_dist).powf(1.25);
-                    core = core.max(hot);
+    let (w, h) = (w * 2, h * 2);
+    let mut rgba = vec![0; (w * h * 4) as usize];
+    let clamp = |x: f64| x.clamp(0.0, 1.0);
+    let step = 4;
+    for i in 0..w.div_ceil(step) {
+        let x = f64::from(i * step) / f64::from(w);
+        let fade = clamp((x - 0.21) * 3.5);
+        if fade == 0.0 {
+            continue;
+        }
+        let hills = [0., 1., 2., 3.].map(|k| {
+            0.5 + k * 0.137
+                + ridge(x, k + 2.) * 0.19
+                + (x * 13. + k * 1.5).sin() * 0.08
+                + 0.24 * clamp((0.64 - x) * 4.)
+        });
+        for j in 0..h.div_ceil(step) {
+            let y = f64::from(j * step) / f64::from(h);
+            let d = ((x - 0.746) * f64::from(w)).hypot((y - 0.409) * f64::from(h))
+                / (f64::from(h) * 0.256);
+            let haze = clamp(1. - (d - 1.) * 0.66);
+            let mut density = if d < 1. { 1. } else { 0.28 * haze * haze };
+            let mut pigment = sun;
+            for (k, hill) in hills.iter().enumerate() {
+                if y > *hill {
+                    let dy = y - hill;
+                    pigment = ink;
+                    density = if k == 3 {
+                        0.76 - clamp(dy * 3.9) * 0.48
+                    } else {
+                        (0.22 + k as f64 * 0.13) * clamp(1.1 - dy * 3.6)
+                            + 0.09 * clamp(1. - dy * 40.)
+                    };
                 }
             }
-
-            // Clear left typography column cleanly before flaring into halftone orbs on the right.
-            let x_mask = ((sx - 365.0) / 85.0).clamp(0.0, 1.0);
-            let density = (field * 0.92 * x_mask).clamp(0.0, 1.0);
-
-            // Subtle sparse halftone dust outside the main orbs (mistystep.io feel).
-            let dust_mask = ((sx - 320.0) / 80.0).clamp(0.0, 1.0);
-            let dust = 0.035 * dust_mask;
-            let level = (density + dust).clamp(0.0, 0.95);
-
-            let threshold =
-                (f32::from(BAYER_8X8[(cell_y as usize) & 7][(cell_x as usize) & 7]) + 0.5) / 64.0;
-
-            let (r, g, b) = if core * x_mask > threshold * 0.85 {
-                if dark {
-                    mix_rgb((bg.0, bg.1, bg.2), accent_dot, 0.90)
-                } else {
-                    accent_dot
-                }
-            } else if level > threshold {
-                if dark {
-                    mix_rgb((bg.0, bg.1, bg.2), ink_dot, 0.24)
-                } else {
-                    mix_rgb((bg.0, bg.1, bg.2), ink_dot, 0.76)
-                }
+            let t = (f64::from(BAYER_8X8[j as usize % 8][i as usize % 8]) + 0.5) / 64.;
+            if density * fade <= t {
+                continue;
+            }
+            let dot = if d < 1. && pigment == sun {
+                step
             } else {
-                (bg.0, bg.1, bg.2)
+                step - 1
             };
-
-            let idx = ((y * W + x) * 4) as usize;
-            rgba[idx] = r;
-            rgba[idx + 1] = g;
-            rgba[idx + 2] = b;
-            rgba[idx + 3] = 255;
+            for py in (j * step)..(j * step + dot).min(h) {
+                for px in (i * step)..(i * step + dot).min(w) {
+                    let offset = ((py * w + px) * 4) as usize;
+                    rgba[offset..offset + 4].copy_from_slice(&pigment);
+                }
+            }
         }
     }
-
-    Pixels::from_rgba(W, H, rgba)
-}
-
-fn mix_rgb(a: (u8, u8, u8), b: (u8, u8, u8), t: f32) -> (u8, u8, u8) {
-    let ch = |x: u8, y: u8| {
-        (f32::from(x) + (f32::from(y) - f32::from(x)) * t)
-            .round()
-            .clamp(0.0, 255.0) as u8
-    };
-    (ch(a.0, b.0), ch(a.1, b.1), ch(a.2, b.2))
+    Pixels::from_rgba(w, h, rgba)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
     #[test]
     fn both_cantrip_kits_and_dither_banners_build() {
         for dark in [false, true] {
-            let k = kit(dark);
+            let k = paper(dark);
             assert_eq!(k.dark, dark);
             assert!(k.c.bg_accent.r > k.c.bg_accent.b);
-            let banner = dither_banner(dark);
-            assert!(format!("{banner:?}").contains("560x136"));
+            for (w, h) in [(768, 154), (884, 182), (1024, 232)] {
+                let banner = dither_banner(dark, w, h);
+                assert!(format!("{banner:?}").contains(&format!("{}x{}", w * 2, h * 2)));
+            }
         }
     }
 }

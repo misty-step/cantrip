@@ -16,11 +16,26 @@ pub(in crate::rune_ui) fn shortcut_rows(
     target: ShortcutTarget,
     purpose: Option<&str>,
 ) -> Vec<CardRow> {
+    // A required shortcut with no keys would otherwise draw an empty tray.
+    let recorder = if target == ShortcutTarget::Dictation
+        && ui.settings.dictation_hotkey.keycaps().is_empty()
+        && matches!(s::face(ui, target), Face::Shortcut { .. })
+    {
+        row_button(
+            p,
+            s::hotkey_key(target),
+            tr("Set shortcut"),
+            ButtonKind::Secondary,
+            move |ui, _| s::begin_capture(ui, target),
+        )
+    } else {
+        keys_button(ui, p, target)
+    };
     let mut control = row()
         .key(format!("{key}-control"))
         .gap(4.0)
         .center_y()
-        .child(keys_button(ui, p, target));
+        .child(recorder);
     // Paste last dictation's default, offered while the shortcut is
     // something else or off. Cancel's default, Escape, can't be recorded
     // (Escape ends the recorder), so Reset is how it comes back.

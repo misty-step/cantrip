@@ -91,7 +91,9 @@ pub(super) fn process_dictation_job(
     };
     let inference_started = Instant::now();
     let mut transcription_model = None;
+    let mut stt_fallback = None;
     let transcription = job.transcript.wait().map(|transcribed| {
+        crate::history::Recording::save_text(&job.recording, "raw.txt", &transcribed.text);
         tracing::info!(
             source = transcribed.source.label(),
             finish_ms = transcribed.finish_ms,
@@ -99,11 +101,13 @@ pub(super) fn process_dictation_job(
             "transcribed Windows dictation"
         );
         transcription_model = transcribed.model;
+        stt_fallback = transcribed.stt_fallback;
         transcribed.text
     });
     let inference_ms = inference_started.elapsed().as_millis() as u64;
     let mut context = job.context.finish();
     context.transcription_model = transcription_model;
+    context.stt_fallback = stt_fallback;
     let mut copied = false;
     let mut stop_phrase_only = false;
     let result = transcription.and_then(|raw_text| {
@@ -125,12 +129,17 @@ pub(super) fn process_dictation_job(
                 .read()
                 .unwrap_or_else(|error| error.into_inner())
                 .clone();
-            mode_runtime.process(
-                &raw_text,
-                &job.language,
-                &context,
-                transformations,
-                crate::dictation::processor::Source::Dictation,
+            crate::cantrip::checkpoints::with_dir(
+                crate::history::Recording::dir(&job.recording),
+                || {
+                    mode_runtime.process(
+                        &raw_text,
+                        &job.language,
+                        &context,
+                        transformations,
+                        crate::dictation::processor::Source::Dictation,
+                    )
+                },
             )
         } else {
             crate::dictation::processor::Processed::unchanged(&raw_text)

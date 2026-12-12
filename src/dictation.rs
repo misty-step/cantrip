@@ -195,10 +195,11 @@ pub const BOTH_SIDES_WINDOW: Duration = Duration::from_millis(80);
 const MINIMUM_PARAKEET_DURATION: Duration = Duration::from_millis(1500);
 const INITIAL_RECORDING_CAPACITY: Duration = Duration::from_secs(10);
 pub(crate) const PARAKEET_SAMPLE_RATE: u32 = 16_000;
-/// Hard ceiling on one continuous dictation capture (30 minutes / ~115 MB at
+/// Hard ceiling on one continuous dictation capture (two hours / ~461 MB at
 /// 16 kHz `f32`), so a hands-free capture left open cannot grow unboundedly.
-pub const MAX_RECORDING_DURATION: Duration = Duration::from_secs(30 * 60);
-pub const MAX_RECORDING_SAMPLES: usize = PARAKEET_SAMPLE_RATE as usize * 60 * 30;
+pub const MAX_RECORDING_DURATION: Duration = Duration::from_secs(2 * 60 * 60);
+pub const MAX_RECORDING_SAMPLES: usize =
+    PARAKEET_SAMPLE_RATE as usize * MAX_RECORDING_DURATION.as_secs() as usize;
 /// A capture whose loudest 30 ms window reaches this level is transcribed, or
 /// handed to the speech detector, because models hallucinate closing phrases
 /// such as "thank you" on silence. Below it the clip's own noise floor decides
@@ -289,6 +290,7 @@ fn signed_ms(later: CaptureInstant, earlier: CaptureInstant) -> i64 {
 }
 
 pub struct DictationClip {
+    pub(crate) archive: Option<crate::cantrip::archive::Take>,
     samples: Vec<f32>,
     /// How many trailing samples were captured after the release. The stop
     /// tone sounds during them, so the silence gate ignores them.
@@ -343,6 +345,7 @@ impl DictationClip {
     #[cfg(test)]
     pub fn for_test(samples: Vec<f32>) -> Self {
         Self {
+            archive: None,
             samples,
             tail_samples: 0,
             press_samples: 0,
@@ -668,6 +671,7 @@ pub struct DictationCapture {
 }
 
 struct Recording {
+    tape: Option<crate::cantrip::archive::Tape>,
     started_at: CaptureInstant,
     intentional: bool,
     samples: Vec<f32>,
@@ -753,6 +757,7 @@ impl Recording {
             .transpose()?;
         Ok(Self {
             started_at,
+            tape: None,
             intentional: false,
             samples: Vec::with_capacity(samples_for(
                 INITIAL_RECORDING_CAPACITY,
@@ -793,7 +798,7 @@ impl Recording {
     }
 
     fn max_source_samples(&self) -> usize {
-        self.source_rate as usize * 60 * 30
+        self.source_rate as usize * MAX_RECORDING_DURATION.as_secs() as usize
     }
 
     fn push(&mut self, samples: &[f32]) -> usize {
@@ -822,6 +827,10 @@ impl Recording {
             let room = MAX_RECORDING_SAMPLES.saturating_sub(self.samples.len());
             self.samples
                 .extend_from_slice(&samples[..samples.len().min(room)]);
+        }
+        if let Some(tape) = &mut self.tape {
+            let delay = self.resampler.as_ref().map_or(0, Fft::output_delay);
+            tape.feed(&self.samples[delay.min(self.samples.len())..]);
         }
         if self.source_samples >= max_source || self.recorded_samples() >= MAX_RECORDING_SAMPLES {
             self.limit_reached = true;
@@ -870,6 +879,7 @@ impl Recording {
             return false;
         }
         self.intentional = true;
+        self.tape = crate::cantrip::archive::Tape::start();
         #[cfg(target_os = "macos")]
         {
             self.begin_apple_warmth();
@@ -1123,6 +1133,9 @@ impl DictationCapture {
         let pre_roll = samples_for(duration, self.sample_rate).min(self.ring.len());
         let mut recording = Recording::new(now, self.sample_rate);
         recording.intentional = intentional;
+        if intentional {
+            recording.tape = crate::cantrip::archive::Tape::start();
+        }
         #[cfg(target_os = "linux")]
         {
             recording.voice_filter =
@@ -1266,7 +1279,13 @@ impl DictationCapture {
     }
 
     pub fn cancel(&mut self) {
-        self.recording = None;
+        // A device loss or Escape stops delivery. Keep every available
+        // frame of an intentional take, including the resampler's tail.
+        if let Some(mut recording) = self.recording.take()
+            && let Some(tape) = recording.tape.take()
+        {
+            let _ = tape.finish(&recording.finish(None));
+        }
     }
 
     /// When the active recording started, without its pre-roll.
@@ -1411,7 +1430,7 @@ impl DictationCapture {
     }
 
     /// Finishes the active recording cleanly once it reaches
-    /// [`MAX_RECORDING_SAMPLES`], returning the capped 30-minute clip.
+    /// [`MAX_RECORDING_SAMPLES`], returning the capped clip.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn finish_if_at_limit(&mut self) -> Option<DictationClip> {
         let ended_at = self
@@ -1486,8 +1505,16 @@ impl DictationCapture {
         let pre_press = recording.pre_press;
         #[cfg(target_os = "macos")]
         let capture = recording.capture.take();
+        let tape = recording.tape.take().or_else(|| {
+            if recording.intentional {
+                None
+            } else {
+                crate::cantrip::archive::Tape::start()
+            }
+        });
         let samples = recording.finish(Some(ended_at + tail));
         Finish::Transcribe(DictationClip {
+            archive: tape.and_then(|tape| tape.finish(&samples)),
             tail_samples: samples_for(kept_tail, PARAKEET_SAMPLE_RATE).min(samples.len()),
             press_samples: samples_for(pre_press, PARAKEET_SAMPLE_RATE).min(samples.len()),
             timeline,
@@ -3035,37 +3062,55 @@ mod tests {
     }
 
     #[test]
-    fn hands_free_capture_caps_samples_at_thirty_minutes_and_auto_finishes_cleanly() {
-        assert_eq!(MAX_RECORDING_SAMPLES, 16_000 * 60 * 30);
+    fn cantrip_cancel_keeps_the_last_partial_audio_block() {
+        let root = std::env::temp_dir().join(format!("cantrip-cancel-{}", std::process::id()));
+        let (tape, mut take) = crate::cantrip::archive::Tape::fixture(root.join("take"));
+        let mut capture = DictationCapture::new(48_000);
+        let origin = CaptureInstant::from_nanos(1_000_000_000);
+        capture.start_programmatic_at(origin);
+        capture.recording.as_mut().unwrap().tape = Some(tape);
+        capture.ingest(&vec![0.25; 12_000], origin + Duration::from_millis(250));
+        capture.cancel();
+        assert!(!capture.is_recording());
+        take.samples = 4_000;
+        let path = root.join("result.wav");
+        take.link(&path).unwrap();
+        assert_eq!(hound::WavReader::open(path).unwrap().duration(), 4_000);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn hands_free_capture_caps_samples_at_two_hours_and_auto_finishes_cleanly() {
+        assert_eq!(MAX_RECORDING_SAMPLES, 16_000 * 60 * 120);
         let mut capture = DictationCapture::new(16_000);
         let origin = CaptureInstant::from_nanos(1_000_000_000);
         capture.start_programmatic_at(origin);
         assert!(capture.is_recording());
         assert!(!capture.is_at_limit());
 
-        // Feed 29 minutes in 1-minute blocks: still below the 30-minute cap.
+        // Exercise an entire extended take without using a microphone.
         let minute = vec![0.25_f32; 16_000 * 60];
-        for m in 1..=29u64 {
+        for m in 1..=119u64 {
             capture.ingest(&minute, origin + Duration::from_secs(m * 60));
         }
         assert!(!capture.is_at_limit());
         assert!(!capture.take_limit_reached());
         assert!(capture.finish_if_at_limit().is_none());
 
-        // Minute 30 hits the cap; extra audio beyond 30 minutes is ignored.
-        capture.ingest(&minute, origin + Duration::from_secs(30 * 60));
+        // The last minute reaches the cap.
+        capture.ingest(&minute, origin + Duration::from_secs(120 * 60));
         assert!(capture.is_at_limit());
         assert!(capture.take_limit_reached());
         assert!(
             !capture.take_limit_reached(),
             "auto-finish notification fires once per capture"
         );
-        capture.ingest(&minute, origin + Duration::from_secs(31 * 60));
+        capture.ingest(&minute, origin + Duration::from_secs(121 * 60));
         assert_eq!(capture.recorded_from(0).len(), MAX_RECORDING_SAMPLES);
 
         let clip = capture
             .finish_if_at_limit()
-            .expect("auto-finishes cleanly at 30 minutes");
+            .expect("auto-finishes cleanly at two hours");
         assert!(!capture.is_recording());
         let samples = clip.into_transcription_samples();
         assert_eq!(samples.len(), MAX_RECORDING_SAMPLES);

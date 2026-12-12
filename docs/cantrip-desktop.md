@@ -1,0 +1,78 @@
+# Cantrip on macOS and Linux
+
+Use this guide for the desktop source in this checkout. The [published packages](cantrip-releases.md) predate the current interface and recovery tools. Back up any existing Cantrip data before trying a different version. Use a separate OS account to try an older release.
+
+## Mac
+
+The app runs on Apple silicon with macOS 15 or later. To build the app and its capture helper, install stable Rust, Python 3, CMake and Xcode 26 or later with the macOS 26 SDK and Metal toolchain. From the repository root, build and verify the bundle before installing.
+
+```sh
+./scripts/install-cantrip.sh --build-only
+```
+
+Inspect `target/app/Cantrip.app`. The script uses a local Developer ID identity if available. For an ad-hoc development build on a clean machine, set `CANTRIP_CODESIGN_IDENTITY=-`. Local signing alone does not establish notarization. To install the staged bundle and link the command in `~/.local/bin`, run `python3 scripts/activate-cantrip.py`. Finish active work before upgrading. See the [rollback instructions](../README.md#start).
+
+Open Cantrip from Applications. Grant Microphone access to record and Accessibility access to insert text. If a shortcut stops working after an upgrade, check the permissions for Cantrip in System Settings under Privacy & Security.
+
+## Linux
+
+The current Linux x86-64 build needs validation on real desktops. Start with an AVX2 processor, stable Rust and Ubuntu 24.04. These native build dependencies follow the [fork’s Linux build job](../.github/workflows/build-cantrip.yml).
+
+```sh
+sudo apt-get update
+sudo apt-get install build-essential clang cmake pkg-config python3 libasound2-dev \
+  libssl-dev libgtk-3-dev libxkbcommon-x11-dev libx11-xcb-dev libfontconfig1-dev \
+  libfreetype-dev libxcursor-dev libxi-dev libxrandr-dev libopenblas-dev \
+  libvulkan-dev glslc libshaderc-dev
+CC=clang CXX=clang++ BLA_VENDOR=OpenBLAS OPENSSL_NO_VENDOR=1 \
+  cargo build --locked --release --bin cantrip
+./target/release/cantrip
+```
+
+Use ALSA or PipeWire with ALSA compatibility. The window requires a Vulkan driver even with CPU speech recognition. On Wayland, install `wl-clipboard` for `wl-copy`. The desktop needs a GlobalShortcuts portal or a manual binding. Paste depends on `wtype` or the RemoteDesktop portal. On X11, test both shortcuts and paste in a scratch editor. Keep History available for manual copy if insertion fails. The [inherited platform reference](linux.md) covers desktop-specific limitations. Its installer commands target upstream Hex.
+
+## First take
+
+1. In General, choose a microphone, shortcut and speech model. Download a supported local model to recognize speech on the device, or [configure cloud keys](../README.md#start). A cloud speech provider receives audio.
+2. Start with Raw to skip generative editing. Clean and Elevate can send transcript text for editing, including when recognition runs locally.
+3. Dictate into a scratch note. Check the inserted text and its History entry. Try a short take before relying on the setup for a long brief.
+4. Open General → More settings → Local archive and check available disk space. The default archive keeps new intentional recordings and their text independently of History. Budget roughly 115 MB per hour. Include it in your backups.
+
+For an interrupted session or failed cleanup, follow [long dictation and recovery](../README.md#long-dictation-and-recovery). It covers text-only retries, audio recovery, retention settings and deleting stored copies.
+
+## Choose a model
+
+Open **Speech model** or, with Clean or Elevate selected, **Cleanup model**. Cantrip checks Gemini and OpenRouter independently using your configured keys. Opening the list sends no recording, transcript or search query. Search by model name or ID, or select a provider to narrow the list. Look at the provider alongside the name, since the same model can be available directly and through OpenRouter. Choose a row to apply it or press Escape to keep your settings. Clean and Elevate remember separate choices.
+
+If the list is incomplete, check the status beside each provider and use Refresh. **No key** means that Cantrip could not find a credential. **Key rejected** means the provider refused access. A listed model may still have quota, account or privacy restrictions. Open **Local models** in Speech for on-device options even when both providers are unreachable.
+
+## Follow a dictation
+
+While the microphone is open, [a floating spark](../design/cantrip-gallery/cantrip-hud.mp4) trails small squares of light. The trails swell as you speak and settle during pauses. After five seconds a clock shows the length of the recording. On a Mac with the notch indicator enabled, look just below the camera.
+
+When recording stops, the trails form an orbit for transcription and a figure eight for cleanup. After two seconds of processing, **TEXT** or **EDIT** identifies the current step. After five seconds, a clock shows how long you’ve been waiting. With Reduce Motion on, the shapes hold still, brightness follows your voice and the step appears immediately.
+
+## Offline backup
+
+General shows whether the listener is ready to record. Check the separate **Offline backup** status at the bottom before going offline. Preparation runs in the background at launch and when settings change. If setup is incomplete, check connectivity and free space. Cantrip retries automatically. Preparation can download models without changing the primary providers or sending recordings.
+
+- **Speech.** Gemini can try OpenRouter Audio when `fallback_openrouter` is enabled. Either cloud provider can then use a compatible local model. Cantrip reuses installed weights or downloads and verifies Parakeet v3 (about 740 MB) or Whisper Large v3 Turbo, depending on language. Earlier `fallback_local = false` entries remain readable for recovery of old takes. They no longer disable local recovery.
+- **Cleanup.** If the cloud editors fail, Cantrip tries Apple Intelligence where available, then an installed copy of Ollama. Cantrip starts and stops its own local Ollama process with cloud features disabled. You can leave your own service stopped or running. If Ollama has no suitable model, online preparation can pull `qwen3:1.7b`. Allow extra disk space for these weights. Cantrip does not install the Ollama application.
+- **Limited editing.** For an English language selection, Cantrip also prepares Cleanup v3, a small editor for structural cleanup. Full offline Elevate and other languages require a compatible generative editor. If all editors fail, Cantrip keeps basic cleanup. Raw and disabled editing skip editor preparation.
+
+To prepare ahead of time from the terminal, run the first command while online. The second command tests a file with Cantrip's speech and editing cloud requests and automatic backup downloads disabled. The flag applies only to that command. It has no effect on independent scripts or other integrations.
+
+```sh
+cantrip cloud prepare-offline --language en
+CANTRIP_OFFLINE=1 cantrip cloud transcribe sample.wav --provider gemini --language en --postproc
+```
+
+Preparation checks availability. Recognition and editing can still make mistakes. A first download cannot finish without a connection. If speech recognition cannot finish, keep the archived recording and try **Transcribe again** once setup is complete.
+
+## When cleanup falls back
+
+Open General to change either model or switch between Raw, Clean and Elevate. Choose Vocabulary under Speech. Language and shortcut behavior live in More settings. Missing required keys and an unassigned shortcut appear at the top. A configured key may still be rejected by the provider. Correct its source before retrying. A service rate limit calls for a later retry.
+
+**Kept your original numbers** means an edit appeared to change a value. A change from “GPT 6.1” to “GPT-6.1” is fine. A change from 12 to 120 is rejected. **Kept your original wording** can mean a missing “not” or an incomplete response. These warnings can occur with working keys. Cantrip asks the configured backup to make a more conservative edit of the original section, then tries local editing. Every candidate goes through the same checks. If validation still fails, Cantrip keeps the basic text for that section and continues with the rest.
+
+Check the original in History. Choose **Retry cleanup** to send only text and compare the result. The local archive can contain private `*.rejected-*.json` files for discarded drafts. Treat those as untrusted, private speech content. They are never replayed as successful work or sent to the backup. If an earlier version discarded a draft, Cantrip cannot reconstruct its exact wording.

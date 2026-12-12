@@ -51,7 +51,7 @@ static NSString *hexAppName(NSURL *bundleURL) {
     if ([name.pathExtension.lowercaseString isEqualToString:@"app"]) {
         name = name.stringByDeletingPathExtension;
     }
-    return name.length > 0 ? name : @"Hex";
+    return name.length > 0 ? name : @"Cantrip";
 }
 
 /// macOS 27 renamed the Accessibility list to Device Control and Data Access.

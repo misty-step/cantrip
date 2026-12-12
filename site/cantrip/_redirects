@@ -1,0 +1,13 @@
+# The previous site linked these pages from the v0.1.x installation flow.
+/docs/install https://github.com/misty-step/cantrip/blob/v0.1.15/docs/INSTALLATION.md 302
+/docs/configuration https://github.com/misty-step/cantrip/blob/v0.1.15/docs/CONFIGURATION.md 302
+/docs/desktop https://github.com/misty-step/cantrip/blob/v0.1.15/docs/DESKTOP.md 302
+/docs/privacy https://github.com/misty-step/cantrip/blob/v0.1.15/docs/PRIVACY.md 302
+/docs/use https://github.com/misty-step/cantrip/blob/v0.1.15/docs/USAGE.md 302
+/evals https://github.com/misty-step/cantrip/blob/v0.1.15/docs/EVALUATION.md 302
+/favicon.svg /mark.svg 302
+/changelog https://github.com/misty-step/cantrip/releases 302
+/releases https://github.com/misty-step/cantrip/releases 302
+/evals/runs/* https://raw.githubusercontent.com/misty-step/cantrip/v0.1.15/site/public/evals/runs/:splat 302
+/demo/* https://raw.githubusercontent.com/misty-step/cantrip/v0.1.15/site/public/demo/:splat 302
+/releases/* https://github.com/misty-step/cantrip/releases/tag/:splat 302

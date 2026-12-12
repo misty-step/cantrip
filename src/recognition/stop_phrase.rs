@@ -88,7 +88,7 @@ fn finish_hands_free(
             phrase_chars = phrase.chars().count(),
             "the stop phrase finished a hands-free dictation"
         ),
-        None => tracing::info!("reached the 30-minute dictation cap; finishing hands-free capture"),
+        None => tracing::info!("reached the two-hour dictation cap; finishing hands-free capture"),
     }
     let context = context.finish(events)?;
     finish_hotkey_dictation(

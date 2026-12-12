@@ -2,9 +2,21 @@
 name = "hex"
 version = "3.8.1"
 edition = "2024"
-default-run = "hex"
+default-run = "cantrip"
 license = "MIT"
-repository = "https://github.com/anomalyco/hex"
+repository = "https://github.com/misty-step/cantrip"
+
+# The inherited package name and legacy target remain available to upstream
+# tooling and the pinned CI jobs. Installers ship only the Cantrip binary.
+[[bin]]
+name = "cantrip"
+path = "src/cantrip_main.rs"
+
+[[bin]]
+name = "hex"
+path = "src/main.rs"
+test = false
+bench = false
 
 # Crates imported from Scrawl live under `crates/`. Plain `cargo build` and
 # `cargo test` still select only Hex; pass `--workspace` or `-p` for the others.

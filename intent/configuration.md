@@ -1,0 +1,23 @@
+# One understandable set of choices
+
+General is enough to configure the shortcut, input, speech model, language, vocabulary, editing mode, key readiness, fallback, retention and startup. Detailed provider settings live in ~/.config/cantrip/config.toml or the explicitly chosen CANTRIP_CONFIG path. Preserve comments and unrelated settings on change. The selected desktop speech model wins during dictation. An explicit CLI override wins for that command. Show effective choices and any invalid or shadowed settings.
+
+Open either model picker to discover compatible choices with the configured Gemini and OpenRouter credentials. Contact providers independently for metadata only. Never send a recording, dictated text, search query or test generation during discovery. Use the account-filtered OpenRouter catalog and limit each provider to requests Cantrip can actually construct for this task. A listing cannot guarantee a working route, remaining credit or permission to generate. Keep available providers and saved choices useful if another catalog is unavailable. Distinguish missing credentials, denied access, throttling and connection failures. Make retry possible. Searching, opening, closing and refreshing never change saved preferences.
+
+Keep the desktop speech provider in application settings and each provider's model identifier in the shared configuration. Respect `clean_selection` and `elevate_selection` independently, with an empty value following the corresponding configured profile. The `gemini:` prefix identifies direct editing through Google. Unprefixed editing identifiers use OpenRouter. Expose `cantrip cloud catalog` for counts and service status without printing credentials, model names or provider payloads.
+
+Use independent per-user application settings for native preferences, modes, permissions and History. Honor explicit older settings. Document precedence and make missing fields safe on first launch. An upgrade must not copy secrets, trust scripts, silently activate old integrations or execute both inherited and native cleanup. Ignore references to absent legacy agent-format and cantrip-clean scripts when native cleanup owns the job. Preserve intentional built-in and configured transformations in order. Require fresh approval when privileged script contents change.
+
+Malformed configuration never destroys the source or prevents local recovery. Preserve the original privately before any repair. Keep a missing model selected on disk while offering an available safe alternative. Do not substitute cloud recognition for a missing local model.
+
+Prepare the desktop's selected local speech model or a compatible cloud backup, plus any active editor, at startup and after settings changes. Keep custom speech assets under user control. Retry incomplete setup in the background. Show preparation, readiness or incomplete setup without blocking capture. Readiness describes available assets and runtimes, never a guarantee that the next inference will succeed. Expose `cantrip cloud prepare-offline [--language en]` to prepare local backups and report speech and editing separately. Return failure if required preparation is incomplete.
+
+The `[transcription]` setting `fallback_openrouter` controls only the Gemini to OpenRouter alternate. Always attempt local recovery after cloud failure. Accept legacy `fallback_local = false` solely to preserve existing speech checkpoint fingerprints. It cannot disable recovery. Omit the setting from new configurations. With `CANTRIP_OFFLINE=1`, bypass Cantrip cloud recognition and editing and skip automatic backup downloads. Keep the saved primary choices intact.
+
+## Verification
+
+Open both pickers with zero, one and two credentials. Return mixed capabilities, duplicates, malformed metadata and a delayed result after closing the picker. Verify local search, task filtering, safe empty states and no writes before selection. Check that offline mode blocks catalog calls. Confirm a failed save leaves the previous file untouched.
+
+Compare a new install, a legacy profile with dangling transforms, valid custom scripts, a missing local model, a malformed TOML document, invalid JSON and a read-only settings directory. Verify the desktop and CLI agree on effective values, secrets never appear, backups are owner-only and restarting is idempotent.
+
+Load a profile with both fallback flags false. Confirm Gemini skips OpenRouter and recovers locally, an existing matching checkpoint remains usable and the profile is unchanged. Repeat preparation with no network and an empty model directory, then reconnect, finish preparation and repeat offline.

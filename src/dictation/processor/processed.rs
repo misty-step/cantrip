@@ -42,6 +42,17 @@ impl Processed {
         cancelled: &AtomicBool,
         source: Source,
     ) {
+        if let Some(detail) = context.stt_fallback.as_deref() {
+            let observation = self
+                .observation
+                .get_or_insert_with(|| ProcessingObservation {
+                    profile: "Transcription".into(),
+                    model: None,
+                    latency_ms: 0,
+                    fallback: None,
+                });
+            append_failure(&mut observation.fallback, detail);
+        }
         if self.transformations.is_empty() || cancelled.load(Ordering::Acquire) {
             return;
         }
@@ -66,7 +77,27 @@ impl Processed {
             .saturating_add(started.elapsed().as_millis() as u64);
         match transformed {
             Ok(text) => self.text = text,
-            Err(error) => observation.fallback = Some(error),
+            Err(error) => append_failure(&mut observation.fallback, &error),
         }
     }
+}
+
+fn append_failure(fallback: &mut Option<String>, message: &str) {
+    match fallback {
+        Some(previous) => {
+            previous.push_str("; ");
+            previous.push_str(message);
+        }
+        None => *fallback = Some(message.to_owned()),
+    }
+}
+
+#[test]
+fn failed_transform_preserves_the_original_failure() {
+    let mut reason = Some("Clean timeout".into());
+    append_failure(&mut reason, "custom transformations unavailable");
+    assert_eq!(
+        reason.as_deref(),
+        Some("Clean timeout; custom transformations unavailable")
+    );
 }

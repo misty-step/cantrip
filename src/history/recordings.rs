@@ -1,12 +1,6 @@
-//! Labs › Keep recordings: a dictation saved to History keeps its 16 kHz
-//! mono audio as an owner-only 16-bit WAV in `history-audio/<id>.wav`
-//! beside the store, so History can transcribe it again with another model.
-//!
-//! Audio exists only while the toggle is on as a capture is handed to the
-//! engine ([`Recording::keep`]). The store owns every file: an entry that
-//! leaves History (retention, the entry and text caps, Delete, Clear all)
-//! loses its file at the next save, and the recordings have their own byte
-//! cap, past which the oldest entries keep their text but lose their audio.
+//! History links to private Cantrip WAVs, or encodes in-memory audio kept by
+//! the older Keep recordings setting. Its age and size limits affect the
+//! History links only. The independent archive owns the original takes.
 
 use std::fs;
 use std::io::{self, BufReader, BufWriter};
@@ -30,15 +24,38 @@ const RETRANSCRIBE_DEADLINE: Duration = Duration::from_secs(10 * 60);
 
 /// One dictation's 16 kHz mono audio, kept for History.
 #[derive(Clone, Debug)]
-pub struct Recording(Vec<f32>);
+pub enum Recording {
+    Memory(Vec<f32>),
+    Archived(crate::cantrip::archive::Take),
+}
 
 impl Recording {
     pub(super) fn memory_bytes(&self) -> usize {
-        self.0.capacity() * std::mem::size_of::<f32>()
+        match self {
+            Self::Memory(audio) => audio.capacity() * std::mem::size_of::<f32>(),
+            Self::Archived(_) => std::mem::size_of::<Self>(),
+        }
     }
 
     pub(super) fn wav_bytes(&self) -> u64 {
-        44 + self.0.len() as u64 * 2
+        let len = match self {
+            Self::Memory(audio) => audio.len(),
+            Self::Archived(take) => take.samples,
+        };
+        44 + len as u64 * 2
+    }
+
+    pub fn dir(recording: &Option<Self>) -> Option<&Path> {
+        match recording {
+            Some(Self::Archived(take)) => Some(&take.dir),
+            _ => None,
+        }
+    }
+
+    pub fn save_text(recording: &Option<Self>, name: &str, text: &str) {
+        if let Some(Self::Archived(take)) = recording {
+            take.save(name, text);
+        }
     }
 
     /// A copy of `samples` while Labs › Keep recordings is on; nothing
@@ -47,19 +64,20 @@ impl Recording {
     /// needed.
     #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub fn keep(samples: &[f32]) -> Option<Self> {
-        (crate::labs::keep_recordings() && !samples.is_empty()).then(|| Self(samples.to_vec()))
+        (crate::labs::keep_recordings() && !samples.is_empty())
+            .then(|| Self::Memory(samples.to_vec()))
     }
 
     /// [`Self::keep`] for a clip the caller already copied, taking ownership
     /// instead of copying it again.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn keep_owned(samples: Vec<f32>) -> Option<Self> {
-        (crate::labs::keep_recordings() && !samples.is_empty()).then_some(Self(samples))
+        (crate::labs::keep_recordings() && !samples.is_empty()).then_some(Self::Memory(samples))
     }
 
     #[cfg(test)]
     pub fn from_samples(samples: Vec<f32>) -> Self {
-        Self(samples)
+        Self::Memory(samples)
     }
 }
 
@@ -120,6 +138,13 @@ pub(super) fn write(directory: &Path, id: u64, recording: &Recording) -> io::Res
     fs::create_dir_all(directory)?;
     restrict_directory(directory)?;
     let target = path(directory, id);
+    let audio = match recording {
+        Recording::Memory(audio) => audio,
+        Recording::Archived(take) => {
+            take.link(&target)?;
+            return Ok(recording.wav_bytes());
+        }
+    };
     let temporary = target.with_extension("wav.tmp");
     let written = (|| {
         let file = fs::File::create(&temporary)?;
@@ -131,7 +156,7 @@ pub(super) fn write(directory: &Path, id: u64, recording: &Recording) -> io::Res
             sample_format: SampleFormat::Int,
         };
         let mut writer = WavWriter::new(BufWriter::new(&file), spec).map_err(io::Error::other)?;
-        for sample in &recording.0 {
+        for sample in audio {
             let sample = (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)).round() as i16;
             writer.write_sample(sample).map_err(io::Error::other)?;
         }
@@ -178,8 +203,25 @@ pub(super) fn sweep(directory: &Path, below: u64, keep: impl Fn(u64) -> bool) {
 /// when that is the one asked for, yielding to dictation, or loads its own
 /// copy for this run. Blocks; call it off the UI thread.
 pub fn retranscribe(path: &Path, selection: TranscriptionSelection) -> Result<String, String> {
+    use crate::cantrip::config::{Config, TranscriptionProvider};
+    use crate::transcription::models::TranscriptionModelId;
+    let provider = match selection.model {
+        TranscriptionModelId::GeminiTranscribe1 => Some(TranscriptionProvider::Gemini),
+        TranscriptionModelId::OpenRouterAudio => Some(TranscriptionProvider::Openrouter),
+        _ => None,
+    };
+    if provider.is_some() {
+        let config = Config::load().map_err(|_| "Check Cantrip config.toml.".to_string())?;
+        return crate::cantrip::transcribe::transcribe_file(
+            path,
+            Some(&selection.language),
+            &config,
+            provider,
+        )
+        .map_err(|err| format!("{err:#}"));
+    }
     let file = fs::File::open(path).map_err(|_| "The recording is gone.".to_string())?;
-    let clip = AudioClip::decode_wav(BufReader::new(file)).map_err(|error| match error {
+    let clip = AudioClip::decode_saved_wav(BufReader::new(file)).map_err(|error| match error {
         AudioError::Invalid | AudioError::Unsupported => "The recording could not be read.",
         AudioError::ResourceExhausted => "The recording is too long.",
     })?;

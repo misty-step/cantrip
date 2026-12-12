@@ -1,60 +1,101 @@
 # Cantrip
 
-Voice-to-text dictation instrument by [Misty Step](https://mistystep.io), designed for engineering workflows across macOS and Linux.
+**Voice dictation for macOS and Linux.** Speak a quick reply or a 45-minute engineering brief directly into the app where you write. Choose local or cloud recognition, then decide how much editing you want. Cantrip saves your audio, transcript and revisions together on your machine by default.
 
-Cantrip pairs Google **`gemini-transcribe-1`** (~690 ms STT with custom domain vocabulary) with OpenRouter zero-data-retention (**ZDR**) post-processing (**`Clean`** on `openai/gpt-6.1-terra`, **`Elevate`** on `thinkingmachines/inkling-2-small`), deterministic Stage-1 transcript cleanup, and automatic failover across providers.
+[Website](https://cantrip.mistystep.io/) · [Desktop setup](docs/cantrip-desktop.md) · [Recovery](#long-dictation-and-recovery) · [Releases](docs/cantrip-releases.md) · [iOS plan](docs/cantrip-ios-plan.md) · [Documentation](docs/README.md)
 
-## Pipeline & Failover
+![A vermilion sun over the dithered Cantrip mountain range](site/cantrip/horizon.png)
 
-```
-Capture (Shortcut · Mic)
-  └─> Transcribe (gemini-transcribe-1 ─failover─> OpenRouter Audio ─opt─> Local GGUF)
-        └─> Post-process (Stage-1 deterministic ─> Clean / Elevate ─failover─> secondary LLM ─> Stage-1)
-              └─> Deliver & History (preserves failed audio for one-click retry)
-```
+## Which version should I use?
 
-- Every OpenRouter request enforces `"provider": { "data_collection": "deny" }`.
-- Post-processing validates outputs with strict mangle guards (no preamble/fences, preserves digits, guards Clean length/truncation) and recovers deterministically to Stage-1 on any error.
-- Settings live cleanly in `~/.config/cantrip/config.toml` (with `CANTRIP_CONFIG` override), while runtime app data stays isolated under `<Application Support>/cantrip/` (macOS bundle ID `io.mistystep.cantrip`).
+This checkout contains the next desktop version. [Release v0.1.15](https://github.com/misty-step/cantrip/releases/tag/v0.1.15) has earlier Mac and Linux downloads with a different interface, command set and storage format.
 
-## Quick Start
+| Platform | Current desktop source |
+| --- | --- |
+| [macOS 15+ on Apple silicon](docs/cantrip-desktop.md#mac) | Build and install a signed native app. The local upgrade and rollback path has been exercised. |
+| [Linux x86-64](docs/cantrip-desktop.md#linux) | Build from source for X11 or compatible Wayland. Real desktop verification is still open. |
+| Windows x64 and ARM64 | The repository includes upstream Windows code. No verified Cantrip build or installer is available. |
+| [iPhone](docs/cantrip-ios-plan.md) | Planned. The first goal is a standalone recorder with recovery and explicit sharing, followed by an optional keyboard. |
 
-### 1. API Keys
+[Watch the recording indicator](https://cantrip.mistystep.io/cantrip-hud.mp4) follow a voice, gather into an orbit during transcription and form a figure eight during cleanup.
 
-Never commit secrets to git or config files. Cantrip resolves keys from:
+<details>
+<summary>See the desktop app and a recovered take</summary>
 
-- **Gemini:** `GEMINI_API_KEY`, macOS Keychain service `cantrip-gemini-api-key`, `~/.config/cantrip/gemini-key`, or `secret-get gemini-api-key`.
-- **OpenRouter:** `OPENROUTER_API_KEY`, macOS Keychain service `cantrip-openrouter-api-key`, `~/.config/openrouter-lane/key-mistystep`, `~/.config/cantrip/openrouter-key`, or `secret-get openrouter-mistystep`.
+![Cantrip General in dark mode](tests/golden/rune-cantrip-settings-dark.png)
+![History with local cleanup preserved and a retry available](tests/golden/rune-cantrip-history-fallback-light.png)
 
-### 2. Initialize Config
+</details>
+
+## Start
+
+Install the [build dependencies](docs/cantrip-desktop.md) first. The Mac build requires Xcode 26 or later with the macOS 26 SDK and Metal toolchain. The app runs on macOS 15 or later.
+
+Build the desktop executable with `cargo build --locked --release --bin cantrip`. On macOS, `./scripts/install-cantrip.sh --build-only` produces a signed, verified `target/app/Cantrip.app` without replacing a running installation. Run `python3 scripts/activate-cantrip.py` to install that exact build, or run the installer without flags to build and install together.
+
+The installer waits for an idle listener check, refuses to interrupt active work, keeps the previous app under `~/Library/Application Support/Cantrip Backups/`, installs in Applications and links `~/.local/bin/cantrip`. To roll back, quit Cantrip, move the new app aside, restore the previous bundle as `/Applications/Cantrip.app` and point the CLI link at its original executable. Developer builds can use ad-hoc signing with `CANTRIP_CODESIGN_IDENTITY=-` on a clean machine. The installer rejects a signing team change on a signed installation. macOS may request new Accessibility or microphone permission when the executable changes.
+
+In General, click the shortcut to change it. Under Speech, choose a microphone and recognition model. Under Cleanup, choose Raw to skip generative editing, Clean to keep your wording or Elevate to rewrite for clarity. Cloud recognition sends audio. Cloud editing sends transcript text, even when recognition is local. Window context is off by default. OpenRouter requests specify data-collection denial.
+
+**Cantrip prepares local backups automatically.** Gemini can try OpenRouter Audio before local recognition. If cloud editing fails or changes a protected detail, Cantrip tries an on-device editor. First setup can download large models. Before going offline, look for **Offline backup ready** in General. See [offline setup and limitations](docs/cantrip-desktop.md#offline-backup).
+
+Keep keys out of Git and `config.toml`. On macOS, use a generic Keychain password with the service name below. A desktop app opened from Finder may have a different environment from your terminal.
+
+| Provider | Environment variable | Keychain service | Optional private key file |
+| --- | --- | --- | --- |
+| Gemini | `GEMINI_API_KEY` | `cantrip-gemini-api-key` | `~/.config/cantrip/gemini-key` |
+| OpenRouter | `OPENROUTER_API_KEY` | `cantrip-openrouter-api-key` | `~/.config/cantrip/openrouter-key` |
+
+Requests prefer the environment, then the cached credential. On a cache miss Cantrip checks Keychain on macOS, optional credential helpers, then private files. Older installations may have additional names in the [lookup order](src/cantrip/secrets.rs). Keep any key file readable only by its owner.
+
+General checks for a key without contacting the provider. Opening **Speech model** or **Cleanup model** then requests compatible models from Google and OpenRouter using the configured keys. Search stays on your device. Discovery sends no audio or transcript and makes no generation requests. A listed model can still fail at recording time because of access, billing or provider privacy restrictions. Keys supplied only by a helper such as 1Password may initially appear missing. A rejected key clears the matching cached value so the next attempt can read a correction. For an environment variable change, restart Cantrip with the new environment.
+
+## Cloud setup and commands
 
 ```sh
-cantrip cantrip config --init
-# Edits ~/.config/cantrip/config.toml
-```
-
-### 3. Build & Install
-
-**macOS (builds, signs if Developer ID is present, installs `/Applications/Cantrip.app` + `~/.local/bin/cantrip`):**
-
-```sh
-./scripts/install-cantrip.sh
-```
-
-**Linux (Ubuntu/Debian/Arch/Omarchy Wayland & X11):**
-
-```sh
-CANTRIP_BUILD=1 cargo build --locked --release --bin hex
-# Or trigger `.github/workflows/build-cantrip.yml` to build in the cloud
-```
-
-### 4. CLI
-
-```sh
+cantrip cloud config --init
+cantrip cloud catalog
 cantrip status --json
-cantrip cantrip transcribe sample.wav --postproc
-cantrip cantrip postproc --mode clean "um deploy v2 dot 4 to 12 nodes"
+cantrip cloud prepare-offline --language en
+cantrip cloud transcribe sample.wav --postproc
+cantrip cloud postproc --mode clean "um deploy v2.4 to 12 nodes"
 ```
+
+Cloud settings live in `~/.config/cantrip/config.toml` or `CANTRIP_CONFIG`. Initialization leaves existing files intact. Check the generated model and fallback choices before sending private work. Desktop model selection comes from General. The file's speech provider is the default for the cloud CLI. A valid config is required for automatic cloud editing. The default Clean target is OpenAI GPT-6.1 Terra. Elevate uses Inkling 2 Small. Set `post_processing.include_window_context = true` only to explicitly include app and window names.
+
+`cantrip cloud catalog` reports compatible speech and cleanup model counts or an error for each provider. It reads [Google's model catalog](https://aistudio.google.com/api-reference/models/list-models) and [OpenRouter's account-filtered catalog](https://openrouter.ai/docs/api/api-reference/models/list-models-filtered-by-user-provider-preferences-privacy-settings-and-guardrails). Set `CANTRIP_OFFLINE=1` to skip cloud requests.
+
+The speech picker saves Google's model in `transcription.model` and the OpenRouter model in `transcription.openrouter_model`. Choose an editor separately for Clean and Elevate. In `[post_processing]`, `clean_selection` and `elevate_selection` override their respective profiles. Clear a selection to follow the profile again. An editing ID starting with `gemini:` sends text directly to Google and falls back on your device. An ID such as `google/gemini-3.8-flash` routes through OpenRouter and can use the configured OpenRouter backup.
+
+## Long dictation and recovery
+
+Desktop capture auto-finishes at two hours. Audio requests use quiet cuts up to four minutes apart. The editor splits long text into ordered sections of up to 4 KiB. Up to three independent requests run in a batch. Both cloud editing attempts get a length-based deadline and output budget. Older six-second settings are treated as a lower bound with a minimum base of twelve seconds plus generation time. Each failed section gets a separate local attempt. If no safe model edit is available, Cantrip keeps basic cleanup for those words. In History, choose **Retry cleanup** to send the saved text alone, compare the result and explicitly replace it. Use **Transcribe again** for a recognition error.
+
+**The local archive keeps new intentional recordings indefinitely by default.** On macOS it lives in `~/Library/Application Support/cantrip/archive/`. On other systems use the archive folder inside Cantrip's application data directory. General offers a shortcut. Allow about 115 MB per recorded hour plus text and checkpoints. Back up this folder to protect against device failure. The app cannot recover audio that never reached storage.
+
+Each take has a playable `audio.wav` at 16 kHz mono, checkpoints, and as processing completes, `raw.txt`, `processed.txt`, `final.txt` and a processing record. The `captured` marker records a completed audio write. An interrupted take can contain only the last durable audio prefix. This command recovers available audio and reuses matching verified sections from local and cloud models.
+
+```sh
+cantrip cloud transcribe "/path/to/archive/TAKE/audio.wav" --resume --postproc
+```
+
+Resume can send uncached sections to the configured cloud services. It writes a separate result directory and keeps originals. History retries are saved separately under `archive/retries`. On first use with Forever retention, Cantrip imports remaining earlier History entries into the archive. Previously discarded data cannot be recovered.
+
+History remains a bounded recent index. Its retention setting in `settings.json` controls the index. The old TOML `history_retention` field has no effect. Clearing History, removing an entry or reaching its size limits leaves the independent archive intact. To remove all copies, delete the History entry and its archive folder and any retries. To disable new archives, set `keep_audio = false` in the TOML `[recording]` section. Disable the separate Keep recordings lab as well to prevent History-only WAVs. Set History retention to Off to stop recording History text.
+
+## Verification
+
+[Product and intents](PRODUCT.md) · [Visual design](DESIGN.md) · [Developer guide](AGENTS.md) · [Verification report](docs/cantrip-verification.md) · [Preview the website](site/README.md)
+
+```sh
+./scripts/check cantrip
+./scripts/check history::tests dictation::processor
+python3 scripts/check-cantrip-archive.py target/app/Cantrip.app/Contents/MacOS/Cantrip
+python3 scripts/check-cantrip-offline.py target/app/Cantrip.app/Contents/MacOS/Cantrip --editor
+cargo run -- app -- --snap /tmp/cantrip-settings.png --scene cantrip-settings --theme dark
+```
+
+Use synthetic data. The macOS offline check needs [prepared models](docs/cantrip-verification.md#exercise-installed-models-on-macos). The [quality intent](intent/quality.md) defines the additional release exercises. The Cargo package and legacy build target retain the upstream name for compatibility. The installed command is `cantrip`.
 
 ## License & Attribution
 

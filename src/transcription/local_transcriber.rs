@@ -407,11 +407,15 @@ fn read_wav(reader: impl std::io::Read + std::io::Seek) -> Result<Vec<f32>> {
 }
 
 impl LocalTranscriber {
-    /// Loads and prewarms `selection` where Settings › Speech engine says:
-    /// on Auto a GPU unless it failed before under its current driver
-    /// ([`gpu_health`], #856), on GPU the best GPU, on CPU the CPU. A GPU load
-    /// or prewarm that fails retries on the CPU, and when the CPU works the
-    /// GPU is remembered as failed.
+    pub(crate) fn cloud_backup(&self) -> Option<&crate::transcription::CloudTranscriber> {
+        match &self.session {
+            BackendSession::Cloud(cloud) => Some(cloud),
+            BackendSession::Gguf(_) => None,
+        }
+    }
+
+    /// Loads and prewarms the selected backend. Auto skips failed GPUs.
+    /// If GPU preparation fails, remember that driver and retry on CPU.
     pub fn load(selection: &TranscriptionSelection) -> Result<Self> {
         Self::load_cancellable(selection, &AtomicBool::new(false))
     }
@@ -749,21 +753,19 @@ impl LocalTranscriber {
     /// Transcribes a complete 16 kHz clip, padded as a dictation's clip is:
     /// the minimum duration, then Unified English's trailing silence.
     pub(crate) fn transcribe_clip(&mut self, mut samples: Vec<f32>) -> Result<String> {
-        if let BackendSession::Cloud(cloud) = &self.session {
+        if let Some(cloud) = self.cloud_backup() {
             return cloud.transcribe_in(&samples, &self.selection.language);
         }
         pad_gguf_samples(&mut samples, Some(self.model_id()));
         self.transcribe(&samples)
     }
 
-    /// [`Self::transcribe_clip`] with the model's own segment and word times,
-    /// chunked and padded exactly as the untimed run chunks and pads it, so
-    /// the text matches and each chunk's times sit on the clip's timeline.
+    /// [`Self::transcribe_clip`] with matching chunking, padding and native timestamps.
     pub(crate) fn transcribe_timed(
         &mut self,
         mut samples: Vec<f32>,
     ) -> Result<crate::transcription::transcript::Transcript> {
-        if let BackendSession::Cloud(cloud) = &self.session {
+        if let Some(cloud) = self.cloud_backup() {
             return cloud.transcribe(&samples);
         }
         pad_gguf_samples(&mut samples, Some(self.model_id()));
@@ -827,7 +829,7 @@ impl LocalTranscriber {
         &mut self,
         mut samples: Vec<f32>,
     ) -> Result<crate::transcription::transcript::Transcript> {
-        if let BackendSession::Cloud(cloud) = &self.session {
+        if let Some(cloud) = self.cloud_backup() {
             return cloud.transcribe(&samples);
         }
         crate::dictation::pad_for_parakeet(&mut samples);
@@ -841,7 +843,7 @@ impl LocalTranscriber {
         samples: Vec<f32>,
         language: &str,
     ) -> Result<crate::transcription::transcript::Transcript> {
-        if let BackendSession::Cloud(cloud) = &self.session {
+        if let Some(cloud) = self.cloud_backup() {
             return Ok(crate::transcription::transcript::Transcript {
                 text: cloud.transcribe_in(&samples, language)?,
                 ..Default::default()
@@ -1055,7 +1057,7 @@ impl LocalTranscriber {
     }
 
     pub fn transcribe(&mut self, samples: &[f32]) -> Result<String> {
-        if let BackendSession::Cloud(cloud) = &self.session {
+        if let Some(cloud) = self.cloud_backup() {
             return cloud.transcribe_in(samples, &self.selection.language);
         }
         let run = |this: &mut Self| {

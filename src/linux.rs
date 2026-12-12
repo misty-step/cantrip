@@ -41,16 +41,16 @@ use crate::linux::service::{Activation, Launch};
 
 #[derive(Parser)]
 #[command(
-    name = "hex",
+    name = "cantrip",
     version = crate::VERSION,
     long_version = option_env!("HEX_LOCAL_LONG_VERSION"),
-    about = "Local, observable voice recognition (Linux beta)",
-    long_about = "Local, observable voice recognition (Linux beta).\n\n\
+    about = "Cantrip voice dictation for Linux",
+    long_about = "Cantrip voice dictation for Linux.\n\n\
         Control commands (status, dictation, settings, model, window, …) drive the one running \
-        Hex over its owner-only socket and never launch it, except `start` and `restart`. Every \
+        Cantrip over its owner-only socket and never launch it, except `start` and `restart`. Every \
         one takes --json for a versioned reply (docs/cli.md). Exit codes: 0 done or nothing to \
-        change, 1 refused or failed, 2 usage, 3 Hex isn't running.",
-    after_help = "Run `hex <command> --help` for details, or `hex settings list` for every setting."
+        change, 1 refused or failed, 2 usage, 3 Cantrip isn't running.",
+    after_help = "Run `cantrip <command> --help` for details, or `cantrip settings list` for every setting."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -61,23 +61,29 @@ struct Cli {
 enum Command {
     #[command(flatten)]
     Control(ControlCli),
-    /// Open the Hex window, starting Hex when it is not running (the default).
+    /// Cloud transcription, cleanup, and configuration.
+    #[command(name = "cloud", alias = "cantrip")]
+    Cloud {
+        #[command(subcommand)]
+        command: crate::cantrip::CantripCli,
+    },
+    /// Open the Cantrip window, starting Cantrip when it is not running (the default).
     App {
-        /// Start Hex in the background without opening the window.
+        /// Start Cantrip in the background without opening the window.
         #[arg(long)]
         hidden: bool,
         /// Arguments for a headless render, such as `--snap out.png --scene dark`.
         #[arg(last = true)]
         rune_args: Vec<String>,
     },
-    /// Run Hex in the foreground without opening the window (systemd's entry point).
+    /// Run Cantrip in the foreground without opening the window (systemd's entry point).
     Service {
         /// Run only the local API as a direct child whose stdin is owned by
         /// the host application (the TypeScript SDK).
         #[arg(long, hide = true)]
         embedded: bool,
     },
-    /// Quit Hex after its accepted work finishes (same as `hex quit`).
+    /// Quit Cantrip after its accepted work finishes (same as `cantrip quit`).
     #[command(hide = true)]
     Stop,
     /// Run X11 or Wayland hotkey dictation and automatic paste until interrupted.
@@ -103,11 +109,11 @@ enum SessionAdoption {
     Launcher,
 }
 
-/// The service and the foreground `hex dictate` listener adopt the session's
+/// The service and the foreground `cantrip dictate` listener adopt the session's
 /// Wayland display when their unit or shell has none (#756, #1506). A
 /// launcher adopts only behind Xwayland's `DISPLAY`, before it computes or
 /// writes the session environment; with no display at all it keeps today's
-/// behavior, including "Start Hex from your graphical login session" when it
+/// behavior, including "Start Cantrip from your graphical login session" when it
 /// would start the unit. The window, commands that only forward or read, and
 /// the embedded service keep whatever display their parent gave them.
 fn session_adoption(command: &Command) -> Option<SessionAdoption> {
@@ -141,6 +147,9 @@ pub(crate) fn run(shutdown: &'static AtomicBool) -> Result<()> {
         }
         None => None,
     };
+    if let Command::Cloud { command } = command {
+        return crate::cantrip::run_cli(command);
+    }
     // Control and read commands talk to the running Hex or read files: no
     // log, lock, or Hex of their own.
     let command = match command {
@@ -216,11 +225,13 @@ pub(crate) fn run(shutdown: &'static AtomicBool) -> Result<()> {
             }
             Ok(())
         }
-        Command::Control(_) | Command::Stop => unreachable!("handled before logging"),
+        Command::Cloud { .. } | Command::Control(_) | Command::Stop => {
+            unreachable!("handled before logging")
+        }
     }
 }
 
-/// Forwards to the running Hex, starts its systemd unit, or becomes Hex.
+/// Forwards to the running Cantrip, starts its systemd unit, or becomes Cantrip.
 fn launch(
     activation: &Activation,
     show: bool,
@@ -256,7 +267,7 @@ mod tests {
 
         for shell in [Shell::Bash, Shell::Zsh, Shell::Fish] {
             let mut script = Vec::new();
-            clap_complete::generate(shell, &mut Cli::command(), "hex", &mut script);
+            clap_complete::generate(shell, &mut Cli::command(), "cantrip", &mut script);
             let script = String::from_utf8(script).expect("a completion script is UTF-8");
             assert!(
                 script.contains("dictation"),

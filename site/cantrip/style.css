@@ -1,0 +1,101 @@
+:root {
+  --ink: #0e1115;
+  --paper: #f3efe4;
+  --red: #b03519;
+  --rule: #c8c4b8;
+  background: var(--paper);
+  color: var(--ink);
+  font: 17px/1.5 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+}
+* { box-sizing: border-box }
+body, p, h1, h2, h3, figure, fieldset, ul { margin: 0 }
+a { color: inherit; text-underline-offset: .22em }
+a:hover { color: var(--red) }
+a:focus-visible, summary:focus-visible, input:focus-visible + label { outline: 3px solid #498ae5; outline-offset: 4px }
+.wrap { width: min(86%, 1240px); margin: auto }
+header, nav, footer, .brand, .button, summary { display: flex; align-items: center }
+header, footer { min-height: 80px; gap: 1.5rem; font-size: 15px; font-weight: 500 }
+header { border-bottom: 1px solid var(--rule); justify-content: space-between }
+nav { gap: clamp(16px, 3vw, 44px) }
+header a, .button { text-decoration: none }
+.brand { gap: 10px; font-size: 22px; font-weight: 650; letter-spacing: -.035em }
+.hero {
+  padding: clamp(50px, 5.2vw, 92px) 0 0;
+  min-height: max(46vw, 590px);
+  background: url("horizon.png") center bottom / 100% auto no-repeat;
+  image-rendering: pixelated;
+}
+.label, small, strong, code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace }
+.label, small, strong { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; font-weight: 500 }
+.label { color: var(--red); margin-bottom: 18px }
+strong { font-variant-numeric: tabular-nums }
+header a, footer a, li a, details > a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px }
+h1, h2, h3 { line-height: 1; font-weight: 550 }
+h1 { font-size: clamp(96px, 12vw, 190px); letter-spacing: -.048em; margin: .045em 0 .13em -.045em }
+.pitch { font-size: clamp(20px, 1.68vw, 28px); max-width: 18.5em; letter-spacing: -.025em; line-height: 1.35 }
+.button { width: fit-content; padding: 13px 20px; gap: 10px; background: var(--ink); color: var(--paper); margin-top: 28px; font-size: 16px; font-weight: 550; border-radius: 6px }
+.button:hover { color: var(--paper); background: var(--red) }
+h2 { margin: .32em 0 .5em -.045em; font-size: clamp(40px, 5vw, 80px); letter-spacing: -.04em }
+.tour { background: var(--ink); color: var(--paper); padding: 48px 0 7vw }
+.guide-title { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 24px }
+.guide-title a { display: inline-flex; align-items: center; min-height: 44px; font-size: 16px }
+.guide-title a:hover, strong { color: #ff7756 }
+fieldset { display: grid; grid-template-columns: 32% 62%; column-gap: 6%; grid-template-rows: repeat(3, auto); min-width: 0; padding: 24px 0 0; border: 0; align-items: stretch }
+legend, input { position: absolute; width: 1px; height: 1px; opacity: 0 }
+label { border-top: 1px solid #414347; padding: 22px 0; font-size: clamp(20px, 1.85vw, 30px); letter-spacing: -.035em; cursor: pointer; color: #acb2b6 }
+label span { display: block; margin-top: 10px; font-size: clamp(15px, 1.1vw, 18px); letter-spacing: 0; color: #bac0c5 }
+label:hover, :checked + label { color: var(--paper); border-color: #ff7756 }
+strong { margin-right: 8px }
+figure { grid-area: 1 / 2 / 4; align-self: center }
+figure a { display: none; border: 1px solid #42454b; border-radius: 10px; overflow: hidden; cursor: zoom-in }
+#general:checked ~ figure .general, #models:checked ~ figure .models, #history:checked ~ figure .history { display: block }
+figure img { display: block; width: 100%; height: auto }
+.index { display: grid; grid-template-columns: 40% 52%; gap: 8%; padding: 7vw 0; border-bottom: 1px solid var(--rule) }
+.index p:not(.label) { max-width: 39ch; margin-bottom: 1em }
+.index > div + div p { max-width: none }
+summary, h3 { font-size: 26px; font-weight: 550; letter-spacing: -.035em }
+details { border-top: 1px solid var(--rule); padding-bottom: 22px }
+summary { cursor: pointer; list-style: none; padding-top: 22px; gap: 14px }
+summary::-webkit-details-marker { display: none }
+summary:hover, small { color: var(--red) }
+summary::after { content: "+"; margin-left: auto; font-weight: 400 }
+details[open] summary::after { content: "−" }
+details[open] summary, h3 { margin-bottom: 16px }
+pre { padding: 16px; background: #e7e3d8; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 4px }
+code { font-size: .85em }
+ul { list-style: none; padding: 0 }
+li + li { border-top: 1px solid var(--rule) }
+footer { flex-wrap: wrap }
+footer span { margin-right: auto }
+@media (max-width: 980px) {
+  .hero { min-height: calc(365px + 24vw) }
+  .pitch { max-width: 45vw }
+  fieldset { grid-template-columns: 38% 58%; column-gap: 4% }
+  label { padding: 14px 0 }
+  .index { grid-template-columns: 36% 58%; gap: 6% }
+}
+@media (max-width: 760px) {
+  .wrap { width: 89% }
+  header, footer { min-height: 66px; gap: 12px; font-size: 14px }
+  .brand { font-size: 19px; gap: 6px }
+  .brand img { width: 26px; height: 26px }
+  nav { gap: 14px }
+  .hero { min-height: 0; padding: 46px 0 58vw; background-size: 158% auto; background-position: right bottom }
+  .label, small { font-size: 11px }
+  h1 { font-size: min(24vw, 124px); margin: 8px 0 16px -.045em }
+  .pitch { max-width: 20em }
+  .button { margin-top: 22px }
+  .tour { padding: 24px 0 54px }
+  fieldset { display: flex; flex-direction: column; padding-top: 12px }
+  label span { display: none }
+  :checked + label span { display: block }
+  figure { margin-top: 14px; width: 100% }
+  .index { display: block; padding: 52px 0 }
+  .index > div + div { margin-top: 32px }
+  footer { padding: 28px 0 }
+  footer span { width: 100% }
+}
+@media (max-width: 370px) {
+  header, nav { gap: 10px; font-size: 13px }
+  .brand img { display: none }
+}

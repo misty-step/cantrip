@@ -63,20 +63,21 @@ fn main() {
             "unsupported test option {option:?}"
         );
     }
-    let mut filters = args.iter().filter(|arg| !arg.starts_with('-'));
-    let filter = filters.next();
-    assert!(filters.next().is_none(), "expected at most one test filter");
+    // Match libtest's OR semantics when scripts/check forwards multiple filters.
+    let filters: Vec<_> = args.iter().filter(|arg| !arg.starts_with('-')).collect();
     let mut failures = Vec::new();
     let mut runs = 0;
     for case in CASES {
         let name = format!("keyboard_layout::{case}");
-        if filter.is_some_and(|filter| {
-            if args.iter().any(|arg| arg == "--exact") {
-                &name != filter
-            } else {
-                !name.contains(filter)
-            }
-        }) {
+        if !filters.is_empty()
+            && filters.iter().copied().all(|filter| {
+                if args.iter().any(|arg| arg == "--exact") {
+                    &name != filter
+                } else {
+                    !name.contains(filter)
+                }
+            })
+        {
             continue;
         }
         for attempt in 1..=3 {

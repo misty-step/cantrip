@@ -360,6 +360,14 @@ pub(crate) fn deliver_with_flags(
     copy_only_lab: bool,
     yolo_sends: impl FnOnce(Option<&str>, Option<&str>) -> bool,
 ) -> Result<DeliveryOutcome, String> {
+    Recording::save_text(&input.recording, "final.txt", &input.text);
+    if let Some(Recording::Archived(take)) = &input.recording {
+        let receipt = serde_json::json!({
+            "audio_ms": input.audio_ms, "inference_ms": input.inference_ms,
+            "processing": input.processing, "nothing": input.nothing
+        });
+        take.save("processing.json", &receipt.to_string());
+    }
     if input.nothing {
         adapter.cancel_pending();
         return Ok(DeliveryOutcome::VoicePromptNothing);

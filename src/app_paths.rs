@@ -18,37 +18,37 @@ pub fn is_macos_test_build() -> bool {
     cfg!(target_os = "macos") && option_env!("HEX_TEST_BUILD") == Some("1")
 }
 
-/// Whether this is a Cantrip macOS build (`CANTRIP_BUILD=1`), keeping its
-/// bundle ID, app support folder, meetings folder, and URL scheme isolated
-/// from stock Hex.
+/// Normal builds always use Cantrip's identity, including `cargo run`.
+/// An explicitly selected upstream test bundle keeps its own sandbox.
 pub fn is_cantrip_build() -> bool {
-    cfg!(target_os = "macos") && option_env!("CANTRIP_BUILD") == Some("1")
+    !is_macos_test_build()
 }
 
 /// The name menus show, so a Cantrip or test build running beside Hex reads as itself.
 #[cfg(target_os = "macos")]
 pub fn app_name() -> &'static str {
-    if is_cantrip_build() {
-        "Cantrip"
-    } else if is_macos_test_build() {
+    if is_macos_test_build() {
         "Hex Test"
     } else {
-        "Hex"
+        "Cantrip"
     }
 }
 
+pub(crate) fn support_override() -> Option<std::ffi::OsString> {
+    std::env::var_os("CANTRIP_APPLICATION_SUPPORT_DIR")
+        .or_else(|| std::env::var_os("HEX_APPLICATION_SUPPORT_DIR"))
+}
+
 pub fn support_dir() -> Result<PathBuf> {
-    if let Some(path) = std::env::var_os("HEX_APPLICATION_SUPPORT_DIR") {
+    if let Some(path) = support_override() {
         return Ok(path.into());
     }
     let data =
         dirs::data_dir().ok_or_else(|| eyre!("application data directory is unavailable"))?;
-    let folder = if is_cantrip_build() {
-        "cantrip"
-    } else if is_macos_test_build() {
+    let folder = if is_macos_test_build() {
         "hex-test"
     } else {
-        "hex"
+        "cantrip"
     };
     Ok(data.join(folder))
 }
@@ -66,7 +66,7 @@ pub fn models_dir() -> Result<PathBuf> {
 
 /// Where Hex Annotate writes new `.hexannotation` packages by default:
 /// `<support>/annotations`, except on Windows without an explicit
-/// `HEX_APPLICATION_SUPPORT_DIR`, where `%LOCALAPPDATA%\hex\annotations` keeps
+/// `HEX_APPLICATION_SUPPORT_DIR`, where `%LOCALAPPDATA%\cantrip\annotations` keeps
 /// large screen-recording media out of Roaming Profiles.
 pub fn annotations_dir() -> Result<PathBuf> {
     let roaming = support_dir()?.join("annotations");
@@ -77,8 +77,8 @@ pub fn annotations_dir() -> Result<PathBuf> {
 }
 
 /// `name` in the support folder, except on Windows, where logs and models
-/// belong to this computer: `%LOCALAPPDATA%\hex`, not the Roaming
-/// `%APPDATA%\hex`, which managed networks copy to a server at every sign-in.
+/// belong to this computer: `%LOCALAPPDATA%\cantrip`, not the Roaming
+/// `%APPDATA%\cantrip`, which managed networks copy to a server at every sign-in.
 /// An older Hex's Roaming copy moves over once. While it can't (a running Hex
 /// holds its files), the Roaming copy keeps being used, so nothing downloads
 /// again.
@@ -94,15 +94,15 @@ fn machine_local(cell: &std::sync::OnceLock<PathBuf>, name: &str) -> Result<Path
     Ok(cell.get_or_init(|| path).clone())
 }
 
-/// `%LOCALAPPDATA%\hex` on Windows, unless a data folder is chosen for this
+/// `%LOCALAPPDATA%\cantrip` on Windows, unless a data folder is chosen for this
 /// run (`HEX_APPLICATION_SUPPORT_DIR`); elsewhere none.
 fn local_support_dir() -> Option<PathBuf> {
-    if !cfg!(windows) || std::env::var_os("HEX_APPLICATION_SUPPORT_DIR").is_some() {
+    if !cfg!(windows) || support_override().is_some() {
         return None;
     }
     std::env::var_os("LOCALAPPDATA")
         .filter(|value| !value.is_empty())
-        .map(|local| PathBuf::from(local).join("hex"))
+        .map(|local| PathBuf::from(local).join("cantrip"))
 }
 
 /// `local`, after moving `roaming` there if only `roaming` exists. A move that
@@ -162,7 +162,7 @@ pub fn init_process_logging(shutdown: &'static AtomicBool) -> Result<PathBuf> {
     create_private_dir(&log_dir)?;
     let process_log = open_private_append(&log_dir.join("process.log"))?;
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("hex=info"));
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("cantrip=info,hex=info"));
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(std::io::stderr.and(Mutex::new(process_log)))
@@ -217,12 +217,9 @@ pub fn personal_commands_workspace() -> Result<PathBuf> {
     user_config_dir()
 }
 
-/// The per-user config folder holding `hex.config.ts` on every OS: `~/.config/hex`, `~/.config/cantrip` for `Cantrip.app`, or `~/.config/hex-test` for `Hex Test.app`.
+/// Per-user transformation scripts, isolated from stock Hex on every OS.
 fn user_config_dir() -> Result<PathBuf> {
     let home = home_dir().ok_or_else(|| eyre!("home directory is unavailable"))?;
-    if is_cantrip_build() {
-        return Ok(home.join(".config").join("cantrip"));
-    }
     Ok(user_config_dir_in(&home, is_macos_test_build()))
 }
 
@@ -261,10 +258,10 @@ pub fn pictures_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("Pictures"))
 }
 
-/// Where Labs › Screenshots saves by default: `<Pictures>/Hex`
-/// (`~/Pictures/Hex` on macOS).
+/// Where Labs › Screenshots saves by default: `<Pictures>/Cantrip`
+/// (`~/Pictures/Cantrip` on macOS).
 pub fn screenshots_dir() -> PathBuf {
-    pictures_dir().join("Hex")
+    pictures_dir().join("Cantrip")
 }
 
 /// The Windows profile `USERPROFILE` names, when it is not the signed-in
@@ -317,7 +314,7 @@ pub fn audio_dir() -> Option<PathBuf> {
 
 fn user_config_dir_in(home: &std::path::Path, test_build: bool) -> PathBuf {
     home.join(".config")
-        .join(if test_build { "hex-test" } else { "hex" })
+        .join(if test_build { "hex-test" } else { "cantrip" })
 }
 
 #[cfg(test)]
@@ -382,7 +379,7 @@ mod tests {
         let home = std::path::Path::new("/Users/alex");
         assert_eq!(
             user_config_dir_in(home, false),
-            home.join(".config").join("hex")
+            home.join(".config").join("cantrip")
         );
         assert_eq!(
             user_config_dir_in(home, true),
@@ -391,10 +388,10 @@ mod tests {
     }
 
     #[test]
-    fn default_screenshots_folder_lives_under_pictures_hex() {
+    fn default_screenshots_folder_lives_under_pictures_cantrip() {
         let dir = screenshots_dir();
-        assert_eq!(dir, pictures_dir().join("Hex"));
-        assert_eq!(dir.file_name().and_then(|n| n.to_str()), Some("Hex"));
+        assert_eq!(dir, pictures_dir().join("Cantrip"));
+        assert_eq!(dir.file_name().and_then(|n| n.to_str()), Some("Cantrip"));
         assert_ne!(
             dir.file_name().and_then(|n| n.to_str()),
             Some("Desktop"),

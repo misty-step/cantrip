@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cantrip · Paper Radio</title>
+<style>
+:root {
+  color-scheme:dark;
+  --paper:#22231f; --ink:#f5f0df; --dim:#b5b4a7; --rule:#55564c; --soft:#393a34;
+  --button:#33342e; --bevel:#4a4c43; --edge:#161712; --trim:#10110e;
+  --hot:#ff774c; --needle:#ff6a37; --sky:#262720; --sun:#ff7444; --ridge:#d4d2b6;
+  --field:#1a1b17; --signal:#bad681; --pad:clamp(22px,5vw,66px);
+  --font:"Helvetica Neue", Helvetica, Arial, sans-serif;
+  --mono:"SFMono-Regular", "Menlo", "Consolas", monospace;
+}
+:root[data-theme="light"] {
+  color-scheme:light;
+  --paper:#f1eee3; --ink:#22251e; --dim:#63665a; --rule:#b4b4a6; --soft:#d8d8ca;
+  --button:#f9f7ef; --bevel:white; --edge:#b4b4a6; --trim:#9b9c90;
+  --hot:#b43914; --needle:#df4614; --sky:#eeecdf; --sun:#eb5221; --ridge:#303e30;
+  --field:#dedecf; --signal:#446129;
+}
+* { box-sizing:border-box }
+[hidden] { display:none !important }
+body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.4 var(--font); font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased }
+button, select, input { font:inherit; color:inherit; cursor:pointer; background:none; border:0; padding:0; border-radius:0; min-width:0 }
+button, .switch { transition:background-color 140ms ease-out, color 140ms ease-out, transform 140ms ease-out }
+button:hover, .switch:hover { color:var(--hot) }
+button:active { transform:translateY(1px) }
+button:focus-visible, select:focus-visible, .switch:has(:focus-visible), input:focus-visible { outline:2px solid var(--hot); outline-offset:4px }
+button:disabled { opacity:.6; cursor:wait }
+svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linejoin:round; stroke-linecap:round; flex:none }
+:is(button,.line,.row,.bar,.switch,footer) { display:flex; align-items:center; gap:10px }
+main { width:min(100%,1100px); margin:auto; padding:clamp(16px,4vh,48px) var(--pad) 30px }
+header,footer,.row,.lead { justify-content:space-between }
+header { display:flex; align-items:center; gap:20px; border-bottom:1px solid var(--rule); padding-bottom:16px }
+h1,h2,h3,p,fieldset { margin:0 }
+h1 { font-size:34px; font-weight:700; letter-spacing:-1.9px; line-height:1.08 }
+nav { display:flex; gap:24px }
+nav button { font-size:14px; font-weight:500; min-height:40px; color:var(--dim); position:relative }
+nav [aria-current] { color:var(--ink) }
+nav [aria-current]::before { content:"";height:3px; position:absolute; bottom:-17px; width:100%; background:var(--needle) }
+.hero { display:flex; align-items:center; min-height:clamp(154px,24vh,232px); position:relative; overflow:hidden; border-bottom:1px solid var(--rule) }
+.hero canvas { position:absolute; right:0; height:100%; width:77%; pointer-events:none }
+.readout { position:relative; padding:18px 0; display:grid; justify-items:start; gap:10px }
+#status { display:flex; gap:12px; align-items:center; font-size:clamp(30px,4.3vw,52px); line-height:1.1; letter-spacing:-.052em; font-weight:500 }
+.lamp { display:inline-block; width:11px; height:11px; border-radius:50%; background:var(--signal); box-shadow:inset 0 1px 2px #0004 }
+[data-scene="recording"] .lamp,.warn .lamp { background:var(--needle) }
+.hint { color:var(--dim); font-size:15px; min-height:32px; gap:6px; letter-spacing:-.015em }
+kbd { font:13px var(--mono); background:var(--button); padding:3px 7px; border-radius:4px; box-shadow:0 2px 0 var(--edge),inset 0 0 0 1px var(--rule); color:var(--ink) }
+.message { display:flex; align-items:center; gap:16px; padding:16px 0; border-bottom:1px solid var(--rule) }
+.message>svg { color:var(--hot) }
+.message p { font-size:14px; color:var(--dim); margin-top:2px; text-wrap:pretty }
+.message .action { margin-left:auto; flex-shrink:0 }
+.action { justify-content:center; font-size:14px; padding:10px 16px; font-weight:600; border-radius:4px; background:var(--ink); color:var(--paper); min-height:40px }
+.action:hover { color:var(--paper); background:var(--hot) }
+.deck { display:grid; grid-template-columns:1fr 1fr; gap:1px; background:var(--rule); border-bottom:1px solid var(--rule) }
+.channel { min-width:0; background:var(--paper); padding:26px clamp(18px,3vw,38px) 20px 0 }
+.channel+ .channel { padding-left:clamp(18px,3vw,38px); padding-right:0 }
+h2 { font-size:21px; line-height:1.15; font-weight:600; letter-spacing:-.04em }
+.lead { margin-bottom:18px }
+.lead svg { width:24px;height:24px; color:var(--hot) }
+.grille { width:52px; height:16px; background:radial-gradient(circle,var(--rule) 1.2px,transparent 1.4px) 0 0/5px 5px }
+.switch {
+  position:relative; width:100%; min-height:70px; padding:12px 16px; border-radius:5px; margin-bottom:16px;
+  background:linear-gradient(180deg,var(--button),color-mix(in srgb,var(--button),var(--edge) 8%));
+  box-shadow:inset 0 1px var(--bevel), 0 2px var(--edge),0 3px 5px #0001; border:1px solid var(--trim);
+}
+.switch span { min-width:0; flex:1 }
+.switch b { display:block; font-size:clamp(16px,1.9vw,21px); letter-spacing:-.038em; font-weight:500; line-height:1.2 }
+.switch small { font-size:12px; color:var(--dim) }
+.switch select,.row select { position:absolute; inset:0; width:100%; height:100%; opacity:0; appearance:none }
+.row { min-height:50px; font-size:14px; width:100%; position:relative; text-align:left }
+.row + .row { border-top:1px solid var(--soft) }
+.row>span { color:var(--dim); font-weight:400 }
+.val { font-weight:500; margin-left:auto; display:flex; gap:8px; align-items:center }
+.val svg { width:15px; height:15px; color:var(--dim) }
+.row:has(select:hover) .val,.row:has(select:focus-visible) .val { color:var(--hot) }
+.row:has(select:focus-visible) { outline:2px solid var(--hot); outline-offset:1px }
+.modes { background:var(--field); padding:3px; display:flex; border-radius:5px; width:100%; gap:3px; margin:20px 0 12px; box-shadow:inset 0 1px 2px #0003 }
+.modes button { min-height:38px; font-weight:500; padding:4px 6px; flex:1; justify-content:center; font-size:14px; gap:6px; color:var(--dim); border-radius:3px }
+.modes button:hover { color:var(--ink) }
+.modes [aria-pressed="true"] { background:var(--button); color:var(--ink); box-shadow:0 1px 2px #0003,inset 0 1px var(--bevel) }
+.modes [aria-pressed="true"]::before { content:""; background:var(--needle); width:6px; height:6px; border-radius:50% }
+#hint { font-size:14px; color:var(--dim); line-height:1.5; text-wrap:pretty }
+footer { min-height:76px; gap:12px }
+footer button { min-height:44px; font-size:14px; font-weight:500 }
+footer .line { color:var(--dim); font-size:13px }
+footer .backup { white-space:nowrap }
+footer .backup::before { content:"· " }
+footer svg { width:17px; height:17px }
+#extras { border-top:1px solid var(--rule); display:grid; grid-template-columns:1fr 1fr; column-gap:60px; padding:8px 0 }
+#extras .row { border-top:0; border-bottom:1px solid var(--soft) }
+#extraToggle[aria-expanded=true] { color:var(--hot) }
+#raw { font-size:17px; color:var(--dim); min-height:70px; display:flex; align-items:center }
+dialog { width:min(396px,90vw); padding:24px; background:var(--paper); color:var(--ink); border:1px solid var(--rule); border-radius:8px }
+dialog::backdrop, #veil { background:rgb(10 11 9 / 49%) }
+dialog p { color:var(--dim); margin:12px 0 20px; font-size:15px }
+dialog .row { padding:8px 0 }
+dialog .row b { font-weight:500 }
+dialog .line { justify-content:space-between }
+dialog .line button { min-height:40px; min-width:40px; justify-content:center }
+dialog .action { margin-top:12px; width:100% }
+#veil { position:fixed; inset:0; z-index:3; pointer-events:none }
+#meter { position:fixed; bottom:clamp(16px,6vh,62px); left:50%; transform:translateX(-50%); z-index:4; display:flex; color:#f7f1db; background:#191b17; box-shadow:0 10px 40px #0005; border:1px solid #868779; align-items:center; padding:8px 12px; gap:14px; max-width:calc(100vw - 22px) }
+#meter canvas { width:216px; min-width:0; height:32px; image-rendering:pixelated }
+#meter time { font:14px var(--mono); letter-spacing:.04em }
+#meter button { color:#ef6a3a; justify-content:center; width:24px; height:32px; flex:none }
+#meter button:hover { color:#fff2d5 }
+#meter svg { fill:currentColor; stroke:none }
+@media(max-width:740px) {
+  :root { --pad:20px }
+  .channel { padding-right:16px }
+  .channel + .channel { padding-left:16px }
+  .switch { padding:10px 12px }
+  .hero canvas { width:70% }
+  .row,.message p { font-size:13px }
+  .modes button { font-size:13px }
+}
+@media(max-width:620px) {
+  main { padding-top:14px; padding-bottom:12px }
+  h1 { font-size:25px; letter-spacing:-1.2px }
+  header { gap:8px; padding-bottom:10px }
+  nav { gap:14px }
+  nav button { font-size:13px; min-height:44px; min-width:44px; justify-content:center }
+  nav [aria-current]::before { bottom:-11px }
+  .hero { min-height:144px }
+  .hero canvas { width:71% }
+  .hint { font-size:13px; flex-wrap:wrap; width:140px; min-height:44px; justify-content:flex-start }
+  #status { font-size:28px; gap:8px }
+  .hero .lamp { width:8px; height:8px }
+  .readout { gap:4px }
+  .deck,#extras { display:block }
+  .channel,.channel + .channel { padding:18px 0 10px }
+  .channel + .channel { border-top:1px solid var(--rule); padding-bottom:20px }
+  .lead { margin-bottom:12px }
+  h2 { font-size:19px }
+  .lead svg { width:21px; height:21px }
+  .switch { min-height:60px; margin-bottom:6px }
+  .switch b { font-size:18px }
+  .row { min-height:44px; font-size:14px }
+  .modes { margin:14px 0 8px }
+  .modes button,.action { min-height:44px }
+  footer { align-items:flex-start; flex-direction:column-reverse; gap:0; padding:12px 0 }
+  footer .line { margin-left:1px; font-size:12px }
+  .message { display:grid; grid-template-columns:1fr; gap:8px }
+  .message>svg { display:none }
+  .message .action { margin:0; justify-self:start }
+  #meter { padding:4px 10px; gap:10px }
+  #meter button { width:44px; height:44px }
+}
+@media(max-width:420px) {
+  footer .backup { display:block }
+  footer .backup::before { content:none }
+}
+@media(max-width:370px) {
+  :root { --pad:14px }
+  nav { gap:10px }
+  nav button { font-size:12px }
+}
+@media(prefers-reduced-motion:reduce) { * { transition:none !important } }
+html[data-art] .hero canvas { width:100% }
+</style>
+</head>
+<body>
+<svg hidden aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="wave" viewBox="0 0 24 24"><path d="M2 10v4m4-8v12m4-16v20m4-15v10m4-12v14m4-9v4"/></symbol>
+  <symbol id="edit" viewBox="0 0 24 24"><path d="m4 15-1 6 6-1L21 8a2 2 0 0 0 0-3l-2-2a2 2 0 0 0-3 0Zm9-9 5 5M4 15l5 5m-6 1h18"/></symbol>
+  <symbol id="tune" viewBox="0 0 24 24"><path d="M3 6h5m4 0h9M3 18h12m4 0h2M3 12h11m4 0h3"/><circle cx="10" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
+  <symbol id="archive" viewBox="0 0 24 24"><path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4"/></symbol>
+  <symbol id="warning" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3v.1"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+</svg>
+<main>
+  <header>
+    <h1>Cantrip</h1>
+    <nav aria-label="Cantrip">
+      <button aria-current="page" id="general">General</button>
+      <button id="history">History</button>
+      <button id="meetings">Meetings</button>
+    </nav>
+  </header>
+  <section class="hero">
+    <canvas id="sky" aria-hidden="true"></canvas>
+    <div class="readout">
+      <p id="status"><i class="lamp"></i><span>Ready</span></p>
+      <button id="shortcut" class="hint" aria-label="Configure shortcut">Hold <kbd>⌥</kbd> to dictate</button>
+    </div>
+  </section>
+  <div class="message" id="alert" role="status" hidden>
+    <svg aria-hidden="true"><use href="#warning"/></svg>
+    <div><strong id="problem"></strong><p id="why"></p></div>
+    <button id="resolve" class="action"></button>
+  </div>
+  <section class="deck" data-primary-task>
+    <div class="channel">
+      <div class="line lead"><h2 class="line"><svg aria-hidden="true"><use href="#wave"/></svg>Speech</h2><span class="grille"></span></div>
+      <label class="switch">
+        <span><b id="speechName"></b><small id="provider"></small></span>
+        <svg aria-hidden="true"><use href="#down"/></svg>
+        <select id="speech" aria-label="Speech model"><option>Gemini Transcribe 1</option><option>OpenRouter Audio</option><option>Parakeet</option></select>
+      </label>
+      <label class="row"><span>Microphone</span><b class="val"></b><select id="input" aria-label="Microphone"><option>System default</option><option>Built-in microphone</option><option>USB microphone</option></select></label>
+      <button class="row" id="vocab"><span>Vocabulary</span><b class="val">118 terms<svg aria-hidden="true"><use href="#next"/></svg></b></button>
+    </div>
+    <div class="channel">
+      <div class="line lead"><h2 class="line"><svg aria-hidden="true"><use href="#edit"/></svg>Cleanup</h2><span class="grille"></span></div>
+      <label id="editor" class="switch">
+        <span><b id="cleanupName"></b><small>OpenRouter</small></span>
+        <svg aria-hidden="true"><use href="#down"/></svg>
+        <select id="cleanup" aria-label="Cleanup model"><option>GPT-6.1 Terra</option><option>Inkling 2 Small</option></select>
+      </label>
+      <div id="raw" hidden>On this device</div>
+      <div class="modes" role="group" aria-label="Cleanup mode">
+        <button aria-pressed="false">Raw</button><button aria-pressed="true">Clean</button><button aria-pressed="false">Elevate</button>
+      </div>
+      <p id="hint"></p>
+    </div>
+  </section>
+  <footer>
+    <div class="line"><svg aria-hidden="true"><use href="#archive"/></svg><span>Audio and text saved on this device <span class="backup">Offline backup ready</span></span></div>
+    <button id="extraToggle" data-secondary-toggle aria-expanded="false" aria-controls="extras"><svg aria-hidden="true"><use href="#tune"/></svg>More settings</button>
+  </footer>
+  <section id="extras" hidden>
+    <label class="row"><span>Shortcut</span><b class="val"></b><select id="key" aria-label="Shortcut"><option>Option</option><option>Control</option><option>Fn</option><option>None</option></select></label>
+    <label class="row"><span>Activation</span><b class="val"></b><select id="activation" aria-label="Activation"><option>Hold</option><option>Double-tap</option></select></label>
+    <label class="row"><span>Language</span><b class="val"></b><select id="language" aria-label="Language"><option>English</option><option>Automatic</option><option>French</option><option>Japanese</option><option>Spanish</option></select></label>
+    <button id="keys" class="row"><span>Provider keys</span><b class="val">Manage <svg aria-hidden="true"><use href="#next"/></svg></b></button>
+  </section>
+</main>
+<div id="veil" hidden></div>
+<div id="meter" hidden role="status" aria-label="Recording preview">
+  <button id="stop" aria-label="Stop recording preview"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14"/></svg></button>
+  <canvas width="432" height="64" aria-hidden="true" id="vu"></canvas>
+  <time>00:42</time>
+</div>
+<dialog aria-labelledby="title">
+  <div class="line"><h2 id="title"></h2><button aria-label="Close" id="closeDialog"><svg aria-hidden="true"><use href="#close"/></svg></button></div>
+  <section id="content"></section>
+</dialog>
+<script src="landscapes.js"></script>
+<script src="prints.js"></script>
+<script>
+const $ = id => document.getElementById(id)
+const params = new URLSearchParams(location.search)
+const dialog = document.querySelector("dialog")
+const modes = [...document.querySelectorAll(".modes button")]
+const root = document.documentElement
+let mode=1, scene, animation, retry, started, gemini=true, router=true
+const modeDescription=[
+  "Keep the transcript without AI edits.",
+  "Fix punctuation and remove filler words.",
+  "Rewrite for clarity while preserving meaning."
+]
+function sheet(title, body) {
+  $("title").textContent=title
+  $("content").innerHTML=body
+  if (!dialog.open) dialog.showModal()
+}
+$("closeDialog").onclick=()=>dialog.close()
+dialog.onclick=e=>{
+  const r=dialog.getBoundingClientRect()
+  if(e.target===dialog && (e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom)) dialog.close()
+}
+function openKeys(){
+  const button=(key,ok)=>'<div class="row"><b>'+key+'</b><button class="action" data-key="'+key+'">'+(ok?'Disconnect':'Use demo key')+'</button></div>'
+  sheet("Provider keys","<p>Preview a connected provider with sample keys.</p>"+button("Gemini",gemini)+button("OpenRouter",router))
+  for(const entry of dialog.querySelectorAll("[data-key]")){
+    entry.style.cssText="width:auto;margin:0"
+    entry.onclick=()=>{
+      if(entry.dataset.key==="Gemini") gemini=!gemini
+      else router=!router
+      update()
+      openKeys()
+      if(!missing().length) dialog.close()
+    }
+  }
+}
+function missing(){
+  const a=[]
+  if(!gemini && !$("speech").selectedIndex) a.push("Gemini")
+  if(!router && ($("speech").selectedIndex===1 || mode>0)) a.push("OpenRouter")
+  return a
+}
+function more(open){
+  $("extras").hidden=!open
+  $("extraToggle").setAttribute("aria-expanded",String(open))
+  if(open) $("extras").scrollIntoView({block:"nearest"})
+}
+function shortcut(){
+  more(true)
+  $("key").focus()
+}
+$("vocab").onclick=()=>sheet("Vocabulary","<p>118 terms help Cantrip recognize names and technical language.</p><div class='row'>Cantrip</div><div class='row'>OpenRouter</div><div class='row'>Rust</div>")
+$("history").onclick=()=>{
+  sheet("History","<p>Last recording · 2 min 14 sec</p><div class='row'>Use 12 copies for the next test.</div>"+
+    (scene==="recovery"?"<button class='action' id='tryAgain'>Retry cleanup</button>":""))
+  if($("tryAgain")) $("tryAgain").onclick=()=>{dialog.close(); again()}
+}
+$("meetings").onclick=()=>sheet("Meetings","<p>No meetings recorded yet.</p>")
+$("general").onclick=()=>{more(false);scrollTo(0,0)}
+$("shortcut").onclick=shortcut
+$("extraToggle").onclick=()=>more($("extras").hidden)
+$("keys").onclick=openKeys
+$("stop").onclick=()=>change({scene:"ready"})
+function again(){
+  $("resolve").disabled=true
+  $("resolve").textContent="Retrying…"
+  clearTimeout(retry)
+  retry=setTimeout(()=>{scene="success";update()},1050)
+}
+function notice(title,body,action,callback){
+  $("alert").hidden=false
+  $("problem").textContent=title
+  $("why").textContent=body
+  $("resolve").disabled=false
+  $("resolve").textContent=action
+  $("resolve").onclick=callback
+}
+function update(){
+  const index=$("speech").selectedIndex
+  $("speechName").textContent=$("speech").value
+  $("provider").textContent=["Google","OpenRouter","On this device"][index]
+  $("cleanupName").textContent=$("cleanup").value
+  $("raw").hidden=mode!==0
+  $("editor").hidden=mode===0
+  modes.forEach((button,i)=>button.setAttribute("aria-pressed",String(i===mode)))
+  $("hint").textContent=modeDescription[mode]
+  for(const select of document.querySelectorAll(".row select")){
+    const val=select.previousElementSibling
+    val.textContent=select.value
+    val.insertAdjacentHTML("beforeend",'<svg aria-hidden="true"><use href="#down"/></svg>')
+  }
+  const noKey=$("key").value==="None"
+  const needs=missing()
+  const blocked=noKey||needs.length>0
+  $("status").classList.toggle("warn",blocked)
+  $("status").lastElementChild.textContent=scene==="recording"?"Recording":blocked?"Setup":"Ready"
+  $("shortcut").innerHTML=noKey?"Set shortcut":$("activation").value+" <kbd>"+["⌥","⌃","Fn"][$("key").selectedIndex]+"</kbd> to dictate"
+  if(scene==="recording") $("shortcut").textContent="Release to finish"
+  $("alert").hidden=true
+  if(noKey) notice("Set a shortcut","Choose a key to start dictation.","Set shortcut",shortcut)
+  else if(needs.length) notice(needs.join(" and ")+" "+(needs.length===1?"key missing":"keys missing"),
+     needs.length===2?"Add keys for speech and cleanup, or choose Parakeet and Raw.":needs.includes("Gemini")?"Connect Gemini or choose an on-device speech model.":"Connect OpenRouter or select Raw for local cleanup.",
+     "Manage keys",openKeys)
+  else if(scene==="recovery") notice("Kept your original numbers","An edit changed 12 copies to 120. Cantrip kept 12.","Retry cleanup",again)
+  else if(scene==="success") notice("Cleanup complete","The edited version is ready to review in History.","View result",()=>{$("history").click(); scene="ready"; update()})
+}
+for(const el of document.querySelectorAll("select")) el.onchange=update
+modes.forEach((button,i)=>button.onclick=()=>{mode=i; update()})
+function change(data){
+  if(Number.isInteger(data.print) && cantripPrint.library[data.print]) {
+    root.dataset.art='print'
+    root.dataset.print=data.print
+  }
+  if([0,1,2,3].includes(data.art)) root.dataset.art=data.art
+  if(["light","dark"].includes(data.theme)) root.dataset.theme=data.theme
+  if(["ready","recording","missing","recovery"].includes(data.scene) && data.scene!==scene){
+    clearTimeout(retry)
+    if(dialog.open) dialog.close()
+    scene=data.scene
+    root.dataset.scene=scene
+    gemini=router=scene!=="missing"
+    if(scene==="missing") { $("speech").selectedIndex=0; mode=1 }
+    if(scene==="recovery") mode=1
+    if($("key").value==="None") $("key").selectedIndex=0
+    $("meter").hidden=$("veil").hidden=scene!=="recording"
+    document.querySelector("main").inert=scene==="recording"
+    more(false)
+    scrollTo(0,0)
+    cancelAnimationFrame(animation)
+    if(scene==="recording"){ started=performance.now(); meter(started) }
+  }
+  draw()
+  update()
+}
+addEventListener("message",e=>{if(e.source===parent && e.data) change(e.data)})
+// Print two inks with an eight-by-eight ordered screen. The original paper
+// shows through the slopes, lake and tree line. Every resize reprints the scene.
+const matrix = [
+  0,48,12,60,3,51,15,63,32,16,44,28,35,19,47,31,
+  8,56,4,52,11,59,7,55,40,24,36,20,43,27,39,23,
+  2,50,14,62,1,49,13,61,34,18,46,30,33,17,45,29,
+  10,58,6,54,9,57,5,53,42,26,38,22,41,25,37,21
+]
+const noise=x=>Math.sin(x*3.1)+.53*Math.sin(10.1*x)+.3*Math.sin(31.4*x)+.1*Math.cos(84*x)+.08*Math.cos(160*x)
+const clamp=t=>Math.min(1,Math.max(0,t))
+function draw(){
+  if(root.dataset.art==='print') return cantripPrint.press($("sky"),Number(root.dataset.print),root.dataset.theme)
+  if(root.hasAttribute("data-art")) return printLandscape($("sky"),Number(root.dataset.art),root.dataset.theme)
+  const c=$("sky"),g=c.getContext("2d"),box=c.getBoundingClientRect(),s=getComputedStyle(root)
+  const dpr=window.devicePixelRatio||1
+  const W=box.width,H=box.height
+  if(!W||!H) return
+  c.width=Math.round(W*dpr)
+  c.height=Math.round(H*dpr)
+  g.scale(dpr,dpr)
+  const sun=s.getPropertyValue("--sun"), ink=s.getPropertyValue("--ridge")
+  const step=W>390?2:(dpr>=2?1.5:2)
+  const mid=W*(W>390 ? .579 : .536)
+  const cx=W*.811,r=Math.min(H*.276,W*.15)
+  const narrow=W<390
+  const base=x=>H*(.785-.25*Math.exp(-Math.pow((x-.812)/.135,2))+.046*noise(x*6))
+  const near=x=>H*(.768-.205*Math.exp(-Math.pow((x-.54)/.128,2))+.045*noise(x*4+3))
+  const front=x=>H*(1-.39*Math.pow(x,3)+.039*noise(4*x+7))
+  const visible=(x,y)=>clamp((x-.05)/.24)*clamp((1-y)/.1)*clamp(y/.14)
+  for(let X=0;X<W/step;X++){
+    const i=X*step,x=i/W
+    const bg=base(x),fg=near(x),land=front(x)
+    for(let Y=0;Y<H/step;Y++){
+      const j=Y*step,y=j/H, d=Math.hypot(i-mid,j-H*.41)/r
+      const t=(matrix[(X%8)+(Y%8)*8]+.5)/64
+      let level=0,color=ink
+      if(d<=1.52){
+        color=sun
+        level=d<=1?1-Math.max(0,y-.405)*1.1:Math.max(0,.47-(d-1)*.94)
+      }
+      if(j>bg){level=.22+.11*Math.cos(20*x+8*y)+.085*noise(x*3+y);color=ink}
+      if(j>fg){level=.52+.11*noise(x*4-y*2)-.14*(j-fg)/H;color=ink}
+      if(j>H*.768){
+        const reflected=Math.abs(i-mid+Math.sin(Y*5.4)*11)<r*(1-y*.46)
+        level=.18+.17*Math.cos(23*x+Y*16.7)+.07*Math.cos(70*x-Y)
+        color=reflected?sun:ink
+        if(reflected) level+=.21
+      }
+      if(j>land){
+        level=.82+.13*noise(x*6+y)-.29*(j-land)/H
+        color=ink
+      }
+      if(level*visible(x,y)>t){
+        g.fillStyle=color
+        g.fillRect(i,j,step,step)
+      }
+    }
+  }
+  // Sparse pines and a radio aerial in silhouette.
+  g.fillStyle=ink
+  for(let n=0;n<47;n++){
+    const x=.706+.294*((n*.61803)%1)
+    const y=front(x)+2
+    const h=(.018+.06*Math.pow(Math.cos(n*43),6))*H
+    if(y>H*.91 || Math.abs(x-.811)<.026) continue
+    for(let a=0;a<h;a+=1.25){
+      const b=(.45+a*.17)*(.85+.19*Math.sin(a*2))
+      g.fillRect(x*W-b,y-h+a,b*2,1.26)
+    }
+  }
+  const foot=front(cx/W)+3, mast=H*.46, baseWidth=mast*.093
+  g.strokeStyle=ink;g.lineWidth=narrow?1.25:1.65;g.lineCap="square"
+  function line(x,y,a,b) {g.beginPath();g.moveTo(x,y);g.lineTo(a,b);g.stroke()}
+  line(cx,foot-mast,cx,foot-mast*.76)
+  for(let i=0;i<=5;i++){
+    const x1=i*baseWidth/5,x2=(i+1)*baseWidth/5
+    const y1=foot-mast*.8+i*mast*.16,y2=y1+mast*.16
+    line(cx-x1,y1,cx+x1,y1)
+    if(i<5) {
+      line(cx-x1,y1,cx+x2,y2)
+      line(cx+x1,y1,cx-x2,y2)
+    }
+  }
+  for(const side of [-1,1]){
+    line(cx,foot-mast*.8,cx+side*baseWidth,foot)
+    line(cx+side*baseWidth*.7,foot-mast*.246,cx+side*baseWidth*1.65,foot)
+    for(const radius of [mast*.115,mast*.19,mast*.264]){
+      g.beginPath()
+      const start=side===1?0:Math.PI
+      g.arc(cx,foot-mast,radius,start-.68,start+.68)
+      g.stroke()
+    }
+  }
+  g.beginPath();g.arc(cx,foot-mast,2.5,0,Math.PI*2);g.fill()
+}
+new ResizeObserver(draw).observe($("sky"))
+const quiet=matchMedia("(prefers-reduced-motion: reduce)")
+function meter(now){
+  const elapsed=(now-started)/1000
+  const t=quiet.matches?1.6:elapsed
+  const total=42+Math.floor(elapsed)
+  $("meter").querySelector("time").textContent=String(Math.floor(total/60)).padStart(2,"0")+":"+String(total%60).padStart(2,"0")
+  const ctx=$("vu").getContext("2d")
+  ctx.clearRect(0,0,432,64)
+  for(let x=0;x<54;x++){
+    const beat=Math.sin(x*.194-t*5)+.65*Math.sin(x*.43-t*9)+.3*Math.cos(x*.87-t*6)
+    const amplitude=(2+beat)*(.58+.42*Math.sin(t*3+.9))+.39*Math.pow(Math.cos(t*6-x),4)
+    for(let y=0;y<7;y++){
+      const dist=Math.abs(3-y)
+      ctx.fillStyle=dist>amplitude?"#3d4136":(dist>2?"#ff7742":dist>1?"#fabb68":"#f4ebbd")
+      ctx.fillRect(x*8+1,y*9+2,6,6)
+    }
+  }
+  if(scene==="recording") animation=requestAnimationFrame(meter)
+}
+change({print:params.has("print")?Number(params.get("print")):undefined,art:params.has("art")?Number(params.get("art")):undefined,theme:params.get("theme")||"dark",scene:params.get("scene")||"ready"})
+// Let the comparison controls follow a preview that stops itself.
+if(parent!==window){
+  document.getElementById("stop").addEventListener("click",()=>parent.postMessage({previewStopped:true},"*"))
+  addEventListener("keydown",e=>{
+    if (e.ctrlKey||e.metaKey||e.altKey||e.target.isContentEditable||e.target.closest("select,input,textarea")) return
+    const key=/^(Digit|Numpad)[1-4]$/.test(e.code) ? e.code.at(-1) : e.key
+    if(!dialog.open && ["1","2","3","4","c","C","r","R","s","S","Escape","ArrowLeft","ArrowRight"].includes(key))parent.postMessage({previewKey:key},"*")
+  })
+}
+</script>
+</body>
+</html>

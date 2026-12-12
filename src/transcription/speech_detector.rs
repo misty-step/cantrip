@@ -256,7 +256,7 @@ pub(crate) fn start_download() {
 
 #[cfg(not(test))]
 fn start_download_once() {
-    if DOWNLOAD_STARTED.swap(true, Ordering::Relaxed) {
+    if crate::cantrip::offline::forced() || DOWNLOAD_STARTED.swap(true, Ordering::Relaxed) {
         return;
     }
     let _ = std::thread::Builder::new()

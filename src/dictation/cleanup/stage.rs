@@ -132,6 +132,7 @@ fn skipped_on_detect(
 /// configured, the cleanup model downloads in the background if missing and warms
 /// on its worker thread behind the person talking.
 pub(crate) fn prepare() {
+    crate::cantrip::offline::refresh();
     #[cfg(not(test))]
     if crate::app_settings::clean_up_what_i_say() && crate::app_settings::clean_up_uses_english() {
         super::v2::warm();

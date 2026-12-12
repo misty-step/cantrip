@@ -420,7 +420,7 @@ pub(super) fn raised(p: Paint, key: &str) -> El {
 }
 
 /// `rows` as a card's children, a separator between each pair.
-fn stack(p: Paint, rows: Vec<CardRow>) -> Vec<El> {
+pub(super) fn stack(p: Paint, rows: Vec<CardRow>) -> Vec<El> {
     let mut children = Vec::new();
     for (index, row) in rows.into_iter().enumerate() {
         match row {
@@ -1184,8 +1184,7 @@ pub(super) fn value_button(
         .focusable(true)
         .focus_ring(2.0, 0.0, c.border_focus)
         .h(24.0)
-        .pl(8.0)
-        .pr(4.0)
+        .px(8.0)
         .mr(-9.0)
         .gap(4.0)
         .center_y()

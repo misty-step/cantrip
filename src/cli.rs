@@ -6,16 +6,16 @@ use std::path::PathBuf;
 #[cfg(target_os = "macos")]
 #[derive(Parser)]
 #[command(
-    name = "hex",
+    name = "cantrip",
     version = crate::VERSION,
     long_version = option_env!("HEX_LOCAL_LONG_VERSION"),
-    about = "Local, observable voice control",
-    long_about = "Local, observable voice control.\n\n\
+    about = "Cantrip voice dictation for macOS",
+    long_about = "Cantrip voice dictation for macOS.\n\n\
         Control commands (status, dictation, meetings record, settings, model, window, …) drive \
-        the one running Hex over its owner-only local API and never launch it, except `start` \
+        the one running Cantrip over its owner-only local API and never launch it, except `start` \
         and `restart`. Every one takes --json for a versioned reply (docs/cli.md). Exit codes: \
-        0 done or nothing to change, 1 refused or failed, 2 usage, 3 Hex isn't running.",
-    after_help = "Run `hex <command> --help` for details, or `hex settings list` for every setting."
+        0 done or nothing to change, 1 refused or failed, 2 usage, 3 Cantrip isn't running.",
+    after_help = "Run `cantrip <command> --help` for details, or `cantrip settings list` for every setting."
 )]
 pub(super) struct Cli {
     #[command(subcommand)]
@@ -28,11 +28,12 @@ pub(super) enum Command {
     #[command(flatten)]
     Control(control::cli::ControlCli),
     /// Cantrip cloud transcription, OpenRouter post-processing, and simple TOML config.
+    #[command(name = "cloud", alias = "cantrip")]
     Cantrip {
         #[command(subcommand)]
         command: crate::cantrip::CantripCli,
     },
-    /// Run the desktop app with local dictation.
+    /// Run the desktop app with the selected speech model.
     App {
         /// Start in the menu bar without opening the window.
         #[arg(long)]
@@ -131,7 +132,7 @@ pub(super) enum DevCommand {
         #[arg(required = true)]
         wavs: Vec<PathBuf>,
     },
-    /// Render offline audio through the Hex Microphone voice filter.
+    /// Render offline audio through the virtual microphone voice filter.
     VoiceFilter {
         #[command(subcommand)]
         command: control::developer_control::VoiceFilterCommand,

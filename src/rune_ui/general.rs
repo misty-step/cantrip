@@ -449,16 +449,27 @@ pub(super) fn microphone_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<Car
                 )
             }),
     });
-    vec![
+    let control = mic_value(ui, p, &microphone, detail.as_deref(), layer);
+    let mic = if ui.cantrip_shell() {
+        controls::setting_row(
+            p,
+            "microphone",
+            tr("Microphone"),
+            microphone_note.as_deref(),
+            control,
+        )
+    } else {
         icon_row(
             p,
             "microphone",
             &MIC,
             tr("Microphone"),
             microphone_note.as_deref(),
-            mic_value(ui, p, &microphone, detail.as_deref(), layer),
+            control,
         )
-        .into(),
+    };
+    vec![
+        mic.into(),
         folding(
             "devices-error-fold",
             match (ui.open, &ui.microphones) {

@@ -89,7 +89,7 @@ const CAPTURE_DOT_WINDOW: (f32, f32) = (320.0, 128.0);
 
 /// A dictation, as the listener reports it, at 60 fps: HUD Lab's synthetic
 /// voice for 3 s, then transcribing, processing, and done.
-fn schedule(model: &mut IndicatorModel, start: Instant) -> Vec<DotFrame> {
+fn schedule(model: &mut IndicatorModel, start: Instant, reduce: bool) -> Vec<DotFrame> {
     let mut events = vec![
         (0.0, HudEvent::Started),
         (3.0, HudEvent::Submitted { job_id: 1 }),
@@ -102,7 +102,7 @@ fn schedule(model: &mut IndicatorModel, start: Instant) -> Vec<DotFrame> {
             let t = n as f32 / 60.0;
             let now = start + Duration::from_secs_f32(t);
             while events.last().is_some_and(|(at, _)| *at <= t) {
-                model.handle(events.pop().unwrap().1, now, false);
+                model.handle(events.pop().unwrap().1, now, reduce);
             }
             if t < 3.0 {
                 // A microphone's RMS for the demo voice's loudness.
@@ -111,9 +111,9 @@ fn schedule(model: &mut IndicatorModel, start: Instant) -> Vec<DotFrame> {
                     average: rms,
                     peak: (rms * 3.0).min(1.0),
                 };
-                model.handle(meter, now, false);
+                model.handle(meter, now, reduce);
             }
-            model.step(now, 1.0 / 60.0, false)
+            model.step(now, 1.0 / 60.0, reduce)
         })
         .collect()
 }
@@ -170,12 +170,13 @@ fn place_on(
     let (width, height) = CAPTURE_DOT_WINDOW;
     let content = crate::rune_hud::hud_placement::Content {
         window: (f64::from(width), f64::from(height)),
-        plate: (f64::from(width) - 24.0, f64::from(dot_scope::PLATE_HEIGHT)),
+        plate: (f64::from(width) - 24.0, f64::from(wisp::HEIGHT)),
         island_spread: f64::from(tuning.island_spread),
     };
     // `HEX_HUD_EARS=1` places Labs' notch indicator instead.
     if std::env::var("HEX_HUD_EARS").as_deref() == Ok("1")
-        && let Some(placed) = crate::rune_hud::hud_placement::ears(screen, content)
+        && let Some(placed) =
+            hud_placement::notch_placement(true, false, IndicatorPosition::Top, screen, content)
     {
         return placed;
     }
@@ -186,6 +187,106 @@ fn place_on(
         false,
         crate::rune_hud::hud_placement::BOTTOM_OFFSET,
     )
+}
+
+#[test]
+fn cantrip_indicator_is_visible_below_the_camera_with_the_notch_lab_enabled() {
+    let screen = macbook();
+    let content = hud_placement::Content {
+        window: (320., 128.),
+        plate: (wisp::WIDTH.into(), wisp::HEIGHT.into()),
+        island_spread: 28.,
+    };
+    let placed =
+        hud_placement::notch_placement(true, false, IndicatorPosition::Top, &screen, content)
+            .unwrap();
+    let island = placed.layout.island.unwrap();
+    assert!(!island.ears);
+    let top = placed.layout.center[1] + 64. - wisp::HEIGHT / 2.;
+    assert!(top >= island.notch[1]);
+    assert!(top + wisp::HEIGHT <= 128.);
+    let start = Instant::now();
+    let mut model = IndicatorModel::new(Tuning::default(), start);
+    model.handle(HudEvent::Started, start, false);
+    let frame = model.step(start + Duration::from_secs(2710), 0.016, false);
+    let u = DotUniforms::new(&frame, placed.layout, Target::whole((640, 256), 2.0));
+    assert_eq!(u.field[1], -1.);
+    assert_eq!(u.ears[3], 2710.);
+}
+
+#[test]
+fn cantrip_indicator_responds_to_samples_and_keeps_time_with_motion_reduced() {
+    use crate::dictation::indicator::Readout;
+    for reduce in [false, true] {
+        let mut now = Instant::now();
+        let tuning = Tuning {
+            auto_level: false,
+            ..Tuning::default()
+        };
+        let mut model = IndicatorModel::new(tuning, now);
+        model.handle(HudEvent::Started, now, reduce);
+        let mut second = |amplitude: f32| {
+            let samples = [amplitude, -amplitude];
+            for _ in 0..50 {
+                now += Duration::from_millis(20);
+                model.handle(HudEvent::meter(&samples).unwrap(), now, reduce);
+                model.step(now, 0.02, reduce);
+            }
+            model.frame()
+        };
+        let rest = second(0.);
+        let speech = second(0.25);
+        let quiet = second(0.);
+        let uniforms =
+            |frame| DotUniforms::new(frame, Layout::default(), Target::whole((640, 256), 2.0));
+        assert!(uniforms(&speech).field[2] > uniforms(&rest).field[2] + 0.25);
+        assert!(uniforms(&quiet).field[2] < 0.01);
+        assert_eq!(quiet.readout, Readout::Recording(3));
+        assert_eq!(uniforms(&quiet).ears[3], 3.);
+        if reduce {
+            assert!(uniforms(&quiet).field[0] < 0.);
+            assert_eq!(quiet.pose.clock, 0.);
+            assert_eq!(speech.pose.clock, 0.);
+        } else {
+            assert!(uniforms(&quiet).field[0] > uniforms(&speech).field[0]);
+            assert!(quiet.pose.clock > speech.pose.clock);
+        }
+    }
+}
+
+#[test]
+fn cantrip_indicator_tracks_work_during_overlapping_jobs_and_ignores_late_events() {
+    use crate::dictation::indicator::Readout;
+    let start = Instant::now();
+    let mut model = IndicatorModel::new(Tuning::default(), start);
+    let mut send = |seconds, event| {
+        let now = start + Duration::from_secs(seconds);
+        model.handle(event, now, true);
+        model.step(now, 0.02, true)
+    };
+    send(0, HudEvent::Started);
+    send(1, HudEvent::Submitted { job_id: 1 });
+    send(2, HudEvent::Processing { job_id: 1 });
+    send(3, HudEvent::Started);
+    let take = send(5, HudEvent::JobCompleted { job_id: 1 });
+    assert_eq!(take.readout, Readout::Recording(2));
+    send(6, HudEvent::Submitted { job_id: 2 });
+    let speech = send(12, HudEvent::Processing { job_id: 1 });
+    assert_eq!(speech.readout, Readout::Transcribing);
+    assert_eq!(speech.work_seconds, 6);
+    let edit = send(15, HudEvent::Processing { job_id: 2 });
+    assert_eq!(edit.readout, Readout::Editing);
+    assert_eq!(edit.work_seconds, 9);
+    assert_eq!(speech.edit_mix, 0.);
+    assert_eq!(edit.edit_mix, 1.);
+    let uniforms = DotUniforms::new(&edit, Layout::default(), Target::whole((640, 256), 2.));
+    assert_eq!(uniforms.field[3], 9.);
+    assert_eq!(uniforms.glow, 1.);
+    assert_ne!(wisp::readout(&speech), wisp::readout(&edit));
+    assert_eq!(
+        send(16, HudEvent::JobCompleted { job_id: 2 }).readout,
+        Readout::Done
+    );
 }
 
 /// What the screen shows behind the window.
@@ -216,13 +317,16 @@ fn backdrop(
 /// at 60 fps over a desktop colour, from a fixed schedule:
 ///
 /// ```sh
-/// HEX_HUD_FRAMES=/tmp/frames cargo test --bin hex rune_hud_frames -- --ignored
+/// HEX_HUD_FRAMES=/tmp/frames scripts/check --run-ignored only rune_hud_frames
 /// ```
 ///
 /// `HEX_HUD_TUNING` overrides Dot scope's tuning as JSON, such as
 /// `{"processing": "pulse", "placement": "notch"}`, placed on a 14-inch
 /// MacBook Pro, or with `HEX_HUD_SCREEN=studio` on a Studio Display (no
-/// notch); `HEX_HUD_EARS=1` draws Labs' notch indicator; `HEX_HUD_THEME=light` draws over a light desktop. `HEX_HUD_DUMP=<file>` also writes
+/// notch). `HEX_HUD_EARS=1` enables the notch indicator. `HEX_HUD_THEME=light`
+/// draws over a light desktop. `HEX_HUD_BACKGROUND=editor` adds synthetic code
+/// in either theme. `HEX_HUD_REDUCE_MOTION=1` renders the same timeline with
+/// reduced motion. `HEX_HUD_DUMP=<file>` also writes
 /// every frame's shader inputs, for rendering the same frames elsewhere.
 #[test]
 #[ignore = "writes frames for a review clip"]
@@ -249,7 +353,8 @@ fn rune_hud_frames() {
     let backdrop = backdrop(&screen, &placed);
     let mut model = IndicatorModel::new(tuning, start);
     model.set_island(layout.island);
-    let frames = schedule(&mut model, start);
+    let reduce = std::env::var("HEX_HUD_REDUCE_MOTION").as_deref() == Ok("1");
+    let frames = schedule(&mut model, start, reduce);
 
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
@@ -303,6 +408,9 @@ fn rune_hud_frames() {
         mapped_at_creation: false,
     });
     let target = Target::whole(size, scale);
+    let editor = (std::env::var("HEX_HUD_BACKGROUND").as_deref() == Ok("editor"))
+        .then(|| editor_pixels(&device, &queue, size, scale, dark));
+    let background = desktop_pixels(size, scale, dark, backdrop, editor.as_deref());
     let mut dump = Vec::new();
     dump.extend(size.0.to_le_bytes());
     dump.extend(size.1.to_le_bytes());
@@ -340,30 +448,73 @@ fn rune_hud_frames() {
         }
         drop(mapped);
         readback.unmap();
-        write_over_desktop(
-            &out.join(format!("{n:04}.png")),
-            size,
-            scale,
-            &rgba,
-            dark,
-            backdrop,
-        );
+        write_over_desktop(&out.join(format!("{n:04}.png")), size, &rgba, &background);
     }
     if let Ok(path) = std::env::var("HEX_HUD_DUMP") {
         std::fs::write(path, dump).unwrap();
     }
 }
 
-/// Premultiplied RGBA over the desktop colour, the menu bar, and the notch
-/// (`backdrop`), as an RGB PNG.
-fn write_over_desktop(
-    path: &std::path::Path,
+/// Render the fixture once using bundled fonts. No screen capture or user data.
+fn editor_pixels(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
     size: (u32, u32),
     scale: f32,
-    rgba: &[u8],
+    dark: bool,
+) -> Vec<u8> {
+    use rune::render::{Offscreen, Renderer};
+    let mut rt = rune::Runtime::with_text(
+        dark,
+        |dark: &bool, _| {
+            let kit = rune_theme_opencode::kit(*dark);
+            let lines = [
+                "let mut field = Field::new(seed);",
+                "for point in field.points_mut() {",
+                "    let axis = origin - point.position;",
+                "    let turn = axis.perp().normalize();",
+                "    point.velocity += turn * energy;",
+                "    point.position += point.velocity;",
+                "    point.opacity *= falloff;",
+                "}",
+            ];
+            rune::col().w_full().h_full().fill(kit.c.bg_base).children(
+                lines.into_iter().enumerate().map(|(i, line)| {
+                    rune::row()
+                        .key(format!("line-{i}"))
+                        .h(16.)
+                        .center_y()
+                        .gap(12.)
+                        .child(
+                            rune::text(format!("{}", 18 + i))
+                                .font(kit.ty.mono)
+                                .color(kit.c.text_muted),
+                        )
+                        .child(rune::text(line).font(kit.ty.mono).color(kit.c.text_base))
+                }),
+            )
+        },
+        (size.0 as f32 / scale, size.1 as f32 / scale),
+        rune::Env {
+            system_dark: dark,
+            scale,
+        },
+        rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES),
+    );
+    rt.frame(0.);
+    let target = Offscreen::new(device, size.0, size.1);
+    let mut renderer = Renderer::new(device, target.format());
+    renderer.render_runtime_to_offscreen(device, queue, &target, &mut rt);
+    target.read(device)
+}
+
+fn desktop_pixels(
+    size: (u32, u32),
+    scale: f32,
     dark: bool,
     backdrop: Backdrop,
-) {
+    editor: Option<&[u8]>,
+) -> Vec<[f32; 3]> {
     let (desktop, menu_bar): ([f32; 3], [f32; 3]) = if dark {
         ([0.11, 0.11, 0.13], [0.2, 0.2, 0.22])
     } else {
@@ -382,13 +533,31 @@ fn write_over_desktop(
                 return [0.0; 3];
             }
         }
-        if py < backdrop.bar { menu_bar } else { desktop }
+        if py < backdrop.bar {
+            menu_bar
+        } else if let Some(pixels) = editor {
+            let offset = ((y * size.0 + x) * 4) as usize;
+            std::array::from_fn(|i| f32::from(pixels[offset + i]) / 255.)
+        } else {
+            desktop
+        }
     };
+    (0..size.0 * size.1)
+        .map(|i| behind(i % size.0, i / size.0))
+        .collect()
+}
+
+/// Premultiplied RGBA over the desktop, menu bar and camera cutout.
+fn write_over_desktop(
+    path: &std::path::Path,
+    size: (u32, u32),
+    rgba: &[u8],
+    background: &[[f32; 3]],
+) {
     let rgb: Vec<u8> = rgba
         .chunks(4)
-        .enumerate()
-        .flat_map(|(i, p)| {
-            let under = behind(i as u32 % size.0, i as u32 / size.0);
+        .zip(background)
+        .flat_map(|(p, under)| {
             let a = f32::from(p[3]) / 255.0;
             (0..3).map(move |c| {
                 let v = f32::from(p[c]) / 255.0 + under[c] * (1.0 - a);
@@ -1223,7 +1392,8 @@ fn default_off_uniforms_wake_and_hover_gate_match_stock_hud() {
     let stock = DotUniforms::new(&frame, Layout::default(), target);
     let off = DotUniforms::new_with_hud(&frame, Layout::default(), target, false, 0.0);
     assert_eq!(bytes(&stock), bytes(&off));
-    assert_eq!(off.field[3], 0.0);
+    assert_eq!(off.field[1], -1.0);
+    assert_eq!(off.field[3], frame.work_seconds as f32);
     assert_eq!(off.glass, [0.0; 4]);
     assert_eq!(off.wing, [0.0; 4]);
 }
@@ -1458,7 +1628,7 @@ fn classic_indicator_lab_gates_plate_height_and_hover_lock_cleanly() {
     let _reset = ResetClassicLab;
     crate::labs::apply(&crate::app_settings::LabsSettings::default());
     assert!(!crate::labs::classic_indicator());
-    assert_eq!(plate_height(), dot_scope::PLATE_HEIGHT);
+    assert_eq!(plate_height(), wisp::HEIGHT);
 
     crate::labs::apply(&crate::app_settings::LabsSettings {
         classic_indicator: true,

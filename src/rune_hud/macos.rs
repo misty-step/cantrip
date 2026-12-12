@@ -526,8 +526,9 @@ impl Hud {
         let content = content(tuning.island_spread);
         // Labs' notch indicator takes any shown position on a notched screen;
         // Classic indicator draws its own slim bar below the notch instead.
-        let ears = hud_placement::notch_placement(
+        let notch = hud_placement::notch_placement(
             !classic && crate::labs::notch_indicator(),
+            crate::labs::liquid_glass_hud(),
             self.position,
             &metrics,
             content,
@@ -549,7 +550,7 @@ impl Hud {
                 placed
             }
             None => super::dock::clear(
-                ears.unwrap_or_else(|| {
+                notch.unwrap_or_else(|| {
                     hud_placement::place(tuning.placement, &metrics, content, bottom, gap)
                 }),
                 &metrics,

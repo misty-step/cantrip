@@ -4,6 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "build:cantrip": "node scripts/cantrip.mjs",
+    "preview:cantrip": "node scripts/cantrip.mjs && python3 -m http.server 4321 --bind 127.0.0.1 --directory ../dist/cantrip-site",
     "dev": "bun scripts/release-data.ts --mode dev && vite",
     "build": "bun scripts/build.ts",
     "test": "bun test",

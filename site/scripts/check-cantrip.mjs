@@ -1,0 +1,43 @@
+// Compare a running Cantrip Worker with the exact build on disk, including
+// redirects used by old releases. No redirected download is followed.
+import { strict as assert } from "node:assert"
+import { readFileSync, readdirSync, statSync } from "node:fs"
+
+const base = new URL(process.argv[2])
+const out = new URL("../../dist/cantrip-site/", import.meta.url)
+const read = file => readFileSync(new URL(file, out))
+const expected = JSON.parse(read("health.json"))
+if (base.hostname === "cantrip.mistystep.io") assert.equal(expected.environment, "production")
+
+async function check(path, status) {
+  const response = await fetch(new URL(path, base), { redirect: "manual", signal: AbortSignal.timeout(20000) })
+  assert.equal(response.status, status, `${path} returned ${response.status} instead of ${status}`)
+  return response
+}
+
+const files = readdirSync(out, { recursive: true })
+  .filter(name => !name.startsWith("_") && statSync(new URL(name, out)).isFile())
+for (const relative of files) {
+  const response = await check(relative === "index.html" ? "/" : "/" + relative, 200)
+  if (relative === "index.html") {
+    assert.ok(response.headers.has("content-security-policy"))
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff")
+    assert.ok(read(relative).includes(`content="${expected.release}"`))
+  }
+  const bytes = Buffer.from(await response.arrayBuffer())
+  assert.ok(bytes.equals(read(relative)), `${relative} differs from the checked build`)
+}
+
+let redirects = 0
+for (const line of read("_redirects").toString().split("\n")) {
+  if (!line.startsWith("/")) continue
+  const [from, to, status] = line.split(/\s+/)
+  const suffix = from.startsWith("/demo/") ? "evidence.json" :
+    from.startsWith("/evals/") ? "weekly-1791191385740-942174.json" : "v0.1.15"
+  const response = await check(from.replace("*", suffix), Number(status))
+  const target = new URL(response.headers.get("location"), base)
+  assert.equal(target.href, new URL(to.replace(":splat", suffix), base).href)
+  redirects++
+}
+await check("/missing-cantrip-page", 404)
+console.log(`${expected.release} matched ${files.length} files, ${redirects} redirects and the missing-page response`)

@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cantrip · Design gallery</title>
+<!-- Picker adapted via Spellbook, from emilkowalski/skills@fba220c
+Upstream notice for adapted material in references/prototype.md.
+
+## emilkowalski/skills
+
+MIT License
+
+Copyright (c) 2026 Emil Kowalski
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+ -->
+<style>
+body{margin:0;color-scheme:dark;color:#ece8de;background:#101115;font:14px -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+body[data-theme=light]{color-scheme:light;background:#f8f8f6;color:#1a1a1a}
+header,footer{display:flex;align-items:center;justify-content:space-between;padding:0 3%;gap:16px}
+header{height:84px;border-bottom:1px solid #8884}
+header strong{font-weight:600;letter-spacing:-.02em}
+header span{font-size:12px;opacity:.7;margin-left:9px}
+#tools{display:flex;gap:5px}
+select,#theme,#compare,footer button{font:inherit;color:inherit;border:1px solid #8885;background:none;padding:8px 12px;border-radius:7px;cursor:pointer}
+#compare{margin-left:12px;font-size:13px}
+#compare[aria-pressed=true],#compare:hover{background:#8883}
+#stage.comparing{box-sizing:border-box;display:grid;align-content:center;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.5vw;padding:3vw}
+.study{color:inherit;text-align:left;font:inherit;background:none;padding:0;border:0;cursor:pointer;outline-offset:4px}
+.study .preview{display:block;aspect-ratio:1080/812;border-radius:10px;border:1px solid #8885;overflow:hidden}
+.study iframe{width:1080px;height:812px;transform-origin:top left;pointer-events:none}
+.study:hover .preview{border-color:currentColor}
+.study strong{display:block;letter-spacing:-.025em;font-size:20px;margin:18px 0 6px}
+.study small{font-size:14px;line-height:1.45;opacity:.76}
+@media(max-width:950px){#stage.comparing{height:auto;grid-template-columns:minmax(0,560px);justify-content:center;gap:32px;padding:24px 6vw 40px}}
+@media(max-width:870px){header span{display:none}}
+@media(max-width:420px){header strong{display:none}#compare{margin-left:0}}
+select{font-size:13px}
+#theme{display:grid;place-items:center;padding:8px}
+#theme:hover,select:hover,footer button:hover{background:#8882}
+footer{height:42px;border-top:1px solid #8884;font-size:12px;opacity:.8}
+footer a{color:inherit;white-space:nowrap;text-underline-offset:3px}
+footer button{white-space:nowrap;text-decoration:underline;text-underline-offset:3px;border:0;padding:8px 0}
+dialog{background:#13171c;color:#ece8de;border:1px solid #ffffff26;border-radius:16px;width:min(600px,82vw);padding:20px}
+dialog::backdrop{background:#07080bba}
+dialog form{display:flex;justify-content:space-between;align-items:center;gap:12px}
+dialog strong{font-size:16px}
+dialog button{color:inherit;background:none;border:1px solid #ffffff42;border-radius:6px;padding:8px 12px;cursor:pointer}
+dialog p{font-size:13px;color:#bdc1c5;margin:16px 0 0;line-height:1.5}
+video{display:block;width:100%;aspect-ratio:5/2;margin-top:14px}
+#stage{height:calc(100dvh - 128px);min-height:540px}
+iframe{border:0;width:100%;height:100%;display:block}
+.proto-picker {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(10, 10, 10, 0.82);
+  -webkit-backdrop-filter: blur(12px) saturate(1.4);
+  backdrop-filter: blur(12px) saturate(1.4);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08) inset,
+    0 8px 24px rgba(0, 0, 0, 0.24),
+    0 2px 6px rgba(0, 0, 0, 0.12);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 1;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.proto-picker-highlight {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  height: 28px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* The slide is enabled only after first paint (data-ready), so load doesn't animate. */
+.proto-picker[data-ready] .proto-picker-highlight {
+  transition:
+    transform 250ms cubic-bezier(0.23, 1, 0.32, 1),
+    width 250ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .proto-picker[data-ready] .proto-picker-highlight { transition: none; }
+}
+
+.proto-picker-item {
+  position: relative; /* sits above the highlight */
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.55);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    color 150ms ease-out,
+    transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .proto-picker-item:hover {
+    color: rgba(255, 255, 255, 0.85);
+  }
+}
+
+.proto-picker-item:active {
+  transform: scale(0.97);
+}
+
+.proto-picker-item:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.4);
+  outline-offset: 2px;
+}
+
+.proto-picker-item[data-active] {
+  color: #fff;
+}
+
+.proto-picker-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.proto-picker-replay {
+  padding: 0 10px;
+  font-size: 14px;
+}
+
+.proto-picker[data-position="top"] {
+  bottom: auto;
+  top: 24px;
+}
+
+@media(max-width:870px){
+header{padding-top:58px;height:65px} #stage{height:calc(100dvh - 165px)}
+footer span:last-child{display:none}
+}
+@media(max-width:570px){
+  #stage{height:calc(100dvh - 213px)}
+  footer{height:88px;display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
+  footer span:first-child{grid-column:1/-1}
+  footer button,footer a{box-sizing:border-box;display:grid;place-items:center;min-height:44px}
+}
+@media(max-width:480px){.proto-picker{white-space:nowrap;scale:.89;transform-origin:left center}header span{display:none}footer{font-size:12px}#stage{min-height:440px}}
+</style>
+<header><div><strong>Cantrip</strong><span>Design gallery</span><button id="compare" aria-pressed="false">Compare</button></div>
+<div id="tools"><select aria-label="Preview state" id="scene"><option value="ready">Settings</option><option value="recording">Recording</option><option value="missing">Missing keys</option><option value="recovery">Cleanup recovery</option></select>
+<button id="theme" aria-label="Change appearance" title="Switch light and dark"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="10" cy="10" r="8"/><path d="M10 2a8 8 0 0 1 0 16Z" fill="currentColor"/></svg></button></div></header>
+<nav class="proto-picker" data-position="top" aria-label="Prototype variants">
+  <span class="proto-picker-highlight" aria-hidden="true"></span>
+  <button class="proto-picker-item" data-active aria-current="true">Ember Field</button>
+  <button class="proto-picker-item">Paper Radio</button>
+  <button class="proto-picker-item">Night Signal</button>
+  <span class="proto-picker-divider" aria-hidden="true"></span>
+  <button class="proto-picker-item proto-picker-replay" aria-label="Replay animation (R)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 3v5h5M2 8a6 6 0 1 1 1 3"/></svg></button>
+</nav>
+
+<div id="stage"></div>
+<footer><span><a href="prints.html">Browse 42 Paper Radio prints</a></span><button id="show-meter">Watch Cantrip listen</button><a href="iphone.html">Try the iPhone concept</a><span>1 – 3 to switch · R to replay</span></footer>
+<dialog aria-label="Mac recording indicator">
+  <form method="dialog"><strong>Mac recording indicator</strong><button>Close</button></form>
+  <video src="cantrip-hud.mp4" controls muted playsinline preload="none" aria-label="Dithered trails respond to speech, orbit a spark during transcription and form a figure eight for cleanup"></video>
+  <p>Cantrip on macOS with simulated speech. The trails form an orbit during transcription and a figure eight during cleanup.</p>
+</dialog>
+<script>
+function remember(url){
+  try{history.replaceState(null,"",url)}catch(error){if(location.protocol!=="file:")throw error}
+}
+window.addEventListener("message",event=>{
+  if(event.source!==document.querySelector('iframe')?.contentWindow)return
+  if(event.data?.previewStopped){state.value="ready";send()}
+  const k=event.data?.previewKey
+  if(["1","2","3"].includes(k))setActive(Number(k)-1)
+  if(k==='r'||k==='R')mount(current)
+})
+const options = new URLSearchParams(location.search)
+const state = document.querySelector('#scene')
+const dialog = document.querySelector('dialog')
+const meter = document.querySelector('video')
+document.querySelector('#show-meter').onclick=()=>{
+  dialog.showModal()
+  meter.currentTime=0
+  meter.play().catch(()=>{})
+}
+dialog.onclose=()=>meter.pause()
+const theme = document.querySelector('#theme')
+if (Array.from(state.options).some(o=>o.value===options.get('scene'))) state.value=options.get('scene')
+document.body.dataset.theme=options.get('theme')==='light'?'light':'dark'
+const variants=['ember','paper','night'].map(id=>()=>`<iframe title="Cantrip concept" src="${id}.html?scene=${state.value}&amp;theme=${document.body.dataset.theme}"></iframe>`)
+function send(remount=false){
+  const scene=state.value,theme=document.body.dataset.theme,url=new URL(location)
+  url.searchParams.set('scene',scene);url.searchParams.set('theme',theme)
+  remember(url)
+  if(remount)mount(current)
+  else document.querySelectorAll('iframe').forEach(frame=>frame.contentWindow.postMessage({scene,theme},'*'))
+}
+theme.onclick=()=>{document.body.dataset.theme=document.body.dataset.theme==='light'?'dark':'light';send()}
+state.onchange=()=>send(true)
+
+// `variants` is an array of render functions, one per variant, in picker order.
+const stage = document.getElementById('stage');
+const picker = document.querySelector('.proto-picker');
+const highlight = picker.querySelector('.proto-picker-highlight');
+const items = [...picker.querySelectorAll('.proto-picker-item:not(.proto-picker-replay)')];
+const replay = picker.querySelector('.proto-picker-replay');
+let current = 0;
+const compare = document.querySelector('#compare')
+const captions = [
+  'One quiet view with the frequent choices in reach.',
+  'Speech and cleanup side by side for switching models.',
+  'A dedicated view for each step, with provider details.'
+]
+const recordingCaptions = [
+  'A field of dots scatters and gathers with your voice.',
+  'A square amber meter keeps stop and time on one line.',
+  'A constellation follows your voice above the timer.'
+]
+const sizeStudies = new ResizeObserver(entries=>{
+  for(const {target,contentRect} of entries){
+    target.firstElementChild.style.transform='scale('+contentRect.width/1080+')'
+  }
+})
+compare.onclick=()=>setActive(current,!stage.classList.contains('comparing'))
+
+function moveHighlight() {
+  const el = items[current];
+  highlight.style.width = el.offsetWidth + 'px';
+  highlight.style.transform = `translateX(${el.offsetLeft}px)`;
+}
+
+function mount(i) {
+  sizeStudies.disconnect()
+  stage.innerHTML = '';
+  if(stage.classList.contains('comparing')){
+    const descriptions=state.value==='recording'?recordingCaptions:captions
+    for(const [index,render] of variants.entries()){
+      const study = document.createElement('button')
+      study.className='study'
+      study.innerHTML='<span class="preview" inert>'+render()+'</span><strong>'+items[index].textContent+'</strong><small>'+descriptions[index]+'</small>'
+      study.onclick=()=>setActive(index)
+      stage.append(study)
+      sizeStudies.observe(study.firstElementChild)
+    }
+    return
+  }
+  // Clear first, render next frame, so entrance animations re-run.
+  requestAnimationFrame(() => { if(!stage.classList.contains('comparing')&&current===i)stage.innerHTML = variants[i](); });
+}
+
+function setActive(i,comparing=false) {
+  if (i < 0 || i >= variants.length) return;
+  const wasComparing = stage.classList.contains('comparing')
+  stage.classList.toggle('comparing',comparing)
+  compare.setAttribute('aria-pressed',String(comparing))
+  highlight.hidden=comparing
+  if(wasComparing)window.scrollTo(0,0)
+  current = i;
+  items.forEach((el, j) => {
+    el.toggleAttribute('data-active', !comparing && j === i);
+    if (!comparing && j === i) el.setAttribute('aria-current', 'true');
+    else el.removeAttribute('aria-current');
+  });
+  moveHighlight();
+  const url = new URL(location);
+  if(comparing)url.searchParams.delete('v')
+  else url.searchParams.set('v', i + 1);
+  remember(url);
+  mount(i);
+}
+
+items.forEach((el, i) => el.addEventListener('click', () => setActive(i)));
+replay?.addEventListener('click', () => mount(current));
+window.addEventListener('resize', moveHighlight);
+
+document.addEventListener('keydown', (e) => {
+  if(dialog.open)return
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const num = parseInt(e.key, 10);
+  if (num >= 1 && num <= variants.length) setActive(num - 1);
+  else if (e.key === 'ArrowRight') setActive((current + 1) % variants.length);
+  else if (e.key === 'ArrowLeft') setActive((current - 1 + variants.length) % variants.length);
+  else if (e.key === 'r' || e.key === 'R') mount(current);
+});
+
+const requested = parseInt(new URLSearchParams(location.search).get('v'), 10);
+setActive(requested >= 1 && requested <= variants.length ? requested - 1 : 0, !options.has('v'));
+// Enable the slide only after first paint, so load doesn't animate.
+requestAnimationFrame(() => requestAnimationFrame(() => picker.setAttribute('data-ready', '')));
+
+</script></html>

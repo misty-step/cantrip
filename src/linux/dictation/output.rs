@@ -153,12 +153,17 @@ impl DictationOutput {
                 .read()
                 .unwrap_or_else(|error| error.into_inner())
                 .clone();
-            modes.process(
-                &raw_text,
-                language,
-                &context,
-                &self.transformations,
-                crate::dictation::processor::Source::Dictation,
+            crate::cantrip::checkpoints::with_dir(
+                crate::history::Recording::dir(&recording),
+                || {
+                    modes.process(
+                        &raw_text,
+                        language,
+                        &context,
+                        &self.transformations,
+                        crate::dictation::processor::Source::Dictation,
+                    )
+                },
             )
         } else {
             crate::dictation::processor::Processed::unchanged(raw_text.trim())

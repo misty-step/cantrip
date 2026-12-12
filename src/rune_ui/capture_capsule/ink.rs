@@ -527,7 +527,7 @@ impl InkOverlay {
         // gives an `OnDemand` overlay the keyboard. Everywhere else it stays
         // click-through until drawing.
         let xwayland = takes_xwayland_pointer();
-        let spec = OverlaySpec::new("Hex ink", (1440.0, 900.0), view)
+        let spec = OverlaySpec::new("Cantrip ink", (1440.0, 900.0), view)
             .options(OverlayOptions {
                 placement: Some(OverlayPlacement::FullScreen),
                 display: DisplayTarget::Primary,
@@ -559,7 +559,7 @@ impl InkOverlay {
                 // Covering its monitor, it must not read as a full-screen
                 // app to the Windows shell (#3616).
                 #[cfg(target_os = "windows")]
-                crate::windows::full_screen::mark_overlay("Hex ink");
+                crate::windows::full_screen::mark_overlay("Cantrip ink");
                 if let Some(window) = c.window_number {
                     crate::capture_host::exclude_window(
                         crate::capture_host::OwnWindow::Ink,

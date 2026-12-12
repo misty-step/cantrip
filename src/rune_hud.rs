@@ -22,6 +22,7 @@ pub(crate) use hover_lock::pointer_over_hud;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) mod hud_placement;
 mod painter;
+mod wisp;
 pub(crate) use painter::Painter;
 use painter::clear_pass;
 #[cfg(target_os = "macos")]
@@ -95,8 +96,10 @@ fn set_live_text(spot: Spot) {
 pub(super) fn plate_height() -> f32 {
     if crate::labs::classic_indicator() {
         classic::CAPSULE_HEIGHT
-    } else {
+    } else if crate::labs::liquid_glass_hud() {
         dot_scope::PLATE_HEIGHT
+    } else {
+        wisp::HEIGHT
     }
 }
 
@@ -976,7 +979,7 @@ pub(crate) struct DotUniforms {
     island: [f32; 4],
     field: [f32; 4],
     /// The notch indicator's done and failed, 0 to 1, then how far right
-    /// of the plate's middle the dots' middle sits, pt.
+    /// of the plate's middle the dots' middle sits, pt. The last slot is the recording clock or stage.
     ears: [f32; 4],
     /// The Liquid Glass capsule's rim, top glint, a spare, and shadow, 0–1
     /// (Labs › Liquid Glass HUD).
@@ -1025,7 +1028,8 @@ impl DotUniforms {
         let scale = pose.scale.max(0.001) * layout.fit.max(0.01);
         let mut center = layout.center;
         if layout.anchor_left {
-            center[0] += pose.width * layout.fit / 2.0;
+            let width = if glass_hud { pose.width } else { wisp::WIDTH };
+            center[0] += width * layout.fit / 2.0;
         }
         if widened {
             center[0] += pill_dx * scale;
@@ -1046,8 +1050,9 @@ impl DotUniforms {
             pitch: tuning.spacing,
             columns: frame.columns as f32,
             rows: frame.rows as f32,
-            // Glass keeps its body one calm colour: no glow behind the dots.
-            glow: if glass_hud { 0.0 } else { pose.glow },
+            // The default overlay uses the old glow slot for the editing
+            // transition. Dots-only ignores it, Glass requires zero.
+            glow: if glass_hud { 0.0 } else { frame.edit_mix },
             grid: pose.grid,
             live: pose.live,
             cool: pose.cool,
@@ -1068,13 +1073,23 @@ impl DotUniforms {
                 .map_or([0.0; 4], |island| island_shape(island, pose)),
             // The ears draw glyphs, not the field: the notch's half width,
             // the mode, the voice, and the stage's clock. Otherwise carry
-            // the Liquid Glass capsule's gate in `w`, zero when off.
+            // the glass gate in `w`. The wisps use time, -1, voice level and work seconds.
             field: match layout.island {
                 Some(island) if island.ears => [island.notch[0] / 2.0, 1.0, pose.level, pose.clock],
                 _ if glass_hud => [field_radius(layout, pose), 0.0, pose.level, 1.0],
-                _ => [field_radius(layout, pose), 0.0, 0.0, 0.0],
+                _ => [
+                    frame.flow_seconds,
+                    -1.0,
+                    pose.level,
+                    frame.work_seconds as f32,
+                ],
             },
-            ears: [pose.done, pose.fail, pose.shift - pill_dx, 0.0],
+            ears: [
+                pose.done,
+                pose.fail,
+                pose.shift - pill_dx,
+                wisp::readout(frame),
+            ],
             glass: if glass_hud {
                 [
                     tuning.glass_rim,
@@ -1319,7 +1334,7 @@ impl Compositor<Hud> for HudCompositor {
         {
             let glass_hud = crate::labs::liquid_glass_hud();
             if !glass_hud && !f.rt.state.hover.ui_visible() && !f.rt.state.hover.ui_built() {
-                // Exact stock macOS path while Labs › Liquid Glass HUD is off.
+                // The default indicator runs without the optional glass controls.
                 let hud = &mut f.rt.state;
                 hud.reduce = reduce;
                 let now = Instant::now();

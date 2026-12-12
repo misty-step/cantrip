@@ -587,6 +587,7 @@ impl Worker {
                 "finished chunked dictation"
             );
             job.finish(Ok(Transcribed {
+                stt_fallback: None,
                 model: Some(finish.model),
                 text,
                 source: Source::Chunked,
@@ -619,6 +620,7 @@ impl Worker {
                 "finished chunked dictation"
             );
             Transcribed {
+                stt_fallback: None,
                 model: super::model_id(model),
                 text,
                 source: Source::Chunked,

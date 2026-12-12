@@ -279,6 +279,7 @@ enum Reply {
 
 #[derive(Debug)]
 pub struct Transcribed {
+    pub stt_fallback: Option<String>,
     pub model: Option<crate::transcription::models::TranscriptionModelId>,
     pub text: String,
     pub source: Source,
@@ -716,18 +717,15 @@ impl TranscriptionEngine {
         pause_chunks: Option<PauseChunks>,
         clip: Vec<f32>,
     ) -> Result<PendingTranscript> {
+        let dir = crate::cantrip::checkpoints::current();
         self.finish_with_chunks(
             stream,
             pause_chunks,
             clip,
-            Box::new(|model, clip| {
-                // Labs › Skip long pauses, asked as the run starts, then
-                // padding that follows the cut rather than being trimmed by
-                // a trailing pause (#1629).
+            Box::new(move |model, clip| {
                 let clip =
                     padded_whole_clip(clip, crate::labs::skip_pauses(), Some(model.model_id()));
-                model
-                    .transcribe(&clip)
+                crate::cantrip::checkpoints::with_dir(dir.as_deref(), || model.transcribe(&clip))
                     .map_err(|error| format!("{error:#}"))
             }),
         )
@@ -1464,6 +1462,7 @@ impl Worker {
                     .and_then(|text| check_closing_mark(text, closing_mark, punctuates_downstream));
                 match result {
                     Ok(text) => job.finish(Ok(Transcribed {
+                        stt_fallback: None,
                         model: model_id(model),
                         text,
                         source: Source::Stream,
@@ -1542,10 +1541,12 @@ impl Worker {
             job.finish(Err(reason));
             return;
         };
+        let _ = crate::cantrip::health::take_stt_fallback();
         let result = crate::transcription::gguf_session::with_job_cancel(&job.cancel, || {
             offline(model, clip)
         })
         .map(|text| Transcribed {
+            stt_fallback: crate::cantrip::health::take_stt_fallback(),
             model: model_id(model),
             text: text.trim().to_string(),
             source,
@@ -1707,6 +1708,7 @@ mod tests {
         assert_eq!(result, Ok("streamed 8".to_string()));
         assert_eq!(fake.fed.len(), 8);
         job.finish(Ok(Transcribed {
+            stt_fallback: None,
             text: "streamed 8".into(),
             source: Source::Stream,
             finish_ms: 0,
@@ -2958,6 +2960,7 @@ mod tests {
             thread::sleep(SHORT.job * 3);
             job.start();
             job.finish(Ok(Transcribed {
+                stt_fallback: None,
                 text: "late but fine".into(),
                 source: Source::Offline,
                 finish_ms: 0,

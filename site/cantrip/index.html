@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Cantrip · Voice dictation for macOS and Linux</title>
+  <meta name="description" content="Dictate a quick reply or a 45-minute brief. Keep your recordings, transcripts and edits together. Choose local or cloud speech recognition.">
+  <meta name="theme-color" content="#f3efe4">
+  <link rel="canonical" href="https://cantrip.mistystep.io/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Cantrip">
+  <meta property="og:title" content="Cantrip · Voice dictation for macOS and Linux">
+  <meta property="og:description" content="Speak a quick reply or a 45-minute brief. Keep your audio, transcript and edits together.">
+  <meta property="og:url" content="https://cantrip.mistystep.io/">
+  <meta property="og:image" content="https://cantrip.mistystep.io/horizon.png">
+  <meta property="og:image:alt" content="A vermilion sun above Cantrip’s dithered mountain range">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="wrap">
+  <a class="brand" href="#top"><img src="mark.svg" width="32" height="32" alt="">Cantrip</a>
+  <nav aria-label="Main">
+    <a href="#guide">Guide</a>
+    <a href="#releases">Releases</a>
+    <a href="https://github.com/misty-step/cantrip">GitHub</a>
+  </nav>
+</header>
+<main id="top">
+  <section class="hero" aria-labelledby="title">
+    <div class="wrap">
+      <h1 id="title">Cantrip</h1>
+      <p class="label">Voice dictation for macOS and Linux</p>
+      <p class="pitch">Speak a quick reply or a 45-minute brief. Keep your audio, transcript and edits together.</p>
+      <a class="button" href="#get">
+        <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+          <rect x="1" y="3" width="18" height="12" rx="2"/><path d="M6 18h8M10 18v-3M5 6l3 3-3 3m5-1h4"/>
+        </svg>Get Cantrip
+      </a>
+    </div>
+  </section>
+
+  <section id="guide" class="tour">
+    <div class="wrap">
+      <div class="guide-title">
+        <h2>Your first draft.</h2>
+        <a href="cantrip-hud.mp4">Watch the recording indicator</a>
+      </div>
+      <fieldset>
+        <legend>Preview the desktop app</legend>
+        <input id="general" type="radio" name="view" checked>
+        <label for="general"><strong>01</strong> Start talking
+          <span>Set your shortcut in General. Focus a text field, press the shortcut and speak. Watch the trails around the spark move with your voice.</span>
+        </label>
+        <input id="models" type="radio" name="view">
+        <label for="models"><strong>02</strong> Choose a model
+          <span>Search Gemini and OpenRouter for speech and cleanup models, or choose local speech recognition. Cloud speech sends audio. Cloud cleanup sends text.</span>
+        </label>
+        <input id="history" type="radio" name="view">
+        <label for="history"><strong>03</strong> Recover a take
+          <span>Cantrip prepares local backups for speech and editing. If a cloud request fails, it tries your device. Open History to review the result or retry from saved words.</span>
+        </label>
+        <figure>
+          <a class="general" href="settings.png"><img width="1960" height="1520" loading="lazy" src="settings.png" alt="Enlarge the Cantrip General window with dictation and archive controls"></a>
+          <a class="models" href="cloud-picker.png"><img width="1960" height="1520" loading="lazy" src="cloud-picker.png" alt="Enlarge the speech recognition model picker"></a>
+          <a class="history" href="history-fallback.png"><img width="1960" height="1520" loading="lazy" src="history-fallback.png" alt="Enlarge History with a saved take ready for another cleanup attempt"></a>
+        </figure>
+      </fieldset>
+    </div>
+  </section>
+
+  <section class="wrap index" id="get">
+    <div>
+      <h2>Build from source.</h2>
+      <p>Get the desktop version shown here from <a href="https://github.com/misty-step/cantrip">GitHub</a>. For an earlier packaged build, see <a href="#releases">releases</a>.</p>
+    </div>
+    <div>
+      <details open>
+        <summary>macOS <small>Apple silicon</small></summary>
+        <p>Runs on macOS 15 or later. Build with Rust, Python 3, CMake and Xcode 26 or later with the macOS 26 SDK and Metal toolchain.</p>
+        <pre><code>./scripts/install-cantrip.sh --build-only</code></pre>
+        <p>Find it in <code>target/app/Cantrip.app</code>. Microphone access lets you record. Accessibility access lets Cantrip insert text.</p>
+        <a href="https://github.com/misty-step/cantrip#start">Installation and rollback</a>
+      </details>
+      <details>
+        <summary>Linux <small>x86-64</small></summary>
+        <p>Target an AVX2 machine with ALSA and a Vulkan driver. Use X11 or a compatible Wayland desktop. Check portal and clipboard support before relying on automatic paste.</p>
+        <pre><code>cargo build --locked --release --bin cantrip
+./target/release/cantrip</code></pre>
+        <p>This source build still needs validation on Linux.</p>
+        <a href="https://github.com/misty-step/cantrip/blob/master/docs/cantrip-desktop.md#linux">Linux build dependencies</a>
+      </details>
+      <details>
+        <summary>Windows <small>Unverified</small></summary>
+        <p>The repository includes Windows code for x64 and ARM64. There’s no verified Cantrip build or installer for Windows yet.</p>
+      </details>
+      <details>
+        <summary>iPhone <small>Planned</small></summary>
+        <p>The first goal is to record a long take in Cantrip, then review, copy or share the result. An optional keyboard could insert the draft in another app. There’s no Cantrip iOS download yet.</p>
+        <a href="https://github.com/misty-step/cantrip/blob/master/docs/cantrip-ios-plan.md">Read the iOS plan</a>
+      </details>
+      <details>
+        <summary>Storage and privacy</summary>
+        <p>The app saves new recordings and text locally by default, even after you clear History. Allow about 115 MB per hour of audio. Back up the archive separately. Cloud services receive the audio or text you choose to process with them.</p>
+        <a href="https://github.com/misty-step/cantrip#long-dictation-and-recovery">Back up, retry or remove a take</a>
+      </details>
+    </div>
+  </section>
+
+  <section class="wrap index" id="releases">
+    <div>
+      <h2>Previous releases.</h2>
+    </div>
+    <div>
+      <h3>Cantrip v0.1.15</h3>
+      <p>These earlier builds have a different interface and storage format. Check the version’s instructions and checksums before installing.</p>
+      <ul>
+        <li><a href="https://github.com/misty-step/cantrip/releases/download/v0.1.15/cantrip-v0.1.15-aarch64-apple-darwin.zip">Mac · Apple silicon · ZIP</a></li>
+        <li><a href="https://github.com/misty-step/cantrip/releases/download/v0.1.15/cantrip-v0.1.15-x86_64-unknown-linux-gnu.tar.gz">Linux · x86-64 · tar.gz</a></li>
+        <li><a href="https://github.com/misty-step/cantrip/blob/master/docs/cantrip-releases.md#published-v0115">Installation and checksums</a></li>
+        <li><a href="https://github.com/misty-step/cantrip/releases/tag/v0.1.15">Release notes</a></li>
+      </ul>
+    </div>
+  </section>
+</main>
+<footer class="wrap">
+  <span>Cantrip by <a href="https://mistystep.io">Misty Step</a></span>
+  <a href="https://github.com/misty-step/cantrip/tree/master/docs">Documentation</a>
+  <a href="https://github.com/misty-step/cantrip/issues">Report an issue</a>
+</footer>
+</body>
+</html>

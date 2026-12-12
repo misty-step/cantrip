@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cantrip · Paper Radio landscapes</title>
+<style>
+:root {
+  color-scheme:dark;
+  --background:#161714; --paper:#22231f; --ink:#f5f0df;
+  --muted:#b5b4a7; --rule:#484940; --active:#393a34; --mark:#ff794c;
+  font:14px/1.4 "Helvetica Neue",Arial,sans-serif;
+  -webkit-font-smoothing:antialiased; font-variant-numeric:tabular-nums;
+}
+:root[data-theme=light] {
+  color-scheme:light;
+  --background:#e7e5dc; --paper:#f1eee3; --ink:#22251e;
+  --muted:#55584c; --rule:#c5c4b6; --active:#d7d6c8; --mark:#ae3c10
+}
+* { box-sizing:border-box }
+body { margin:0; color:var(--ink); background:var(--background); display:flex; flex-direction:column; min-height:100dvh }
+[hidden] { display:none !important }
+nav, header, footer, label, button, a, .tools { display:flex; align-items:center; gap:8px }
+header, footer { justify-content:space-between; padding:12px clamp(14px,2.6vw,48px) }
+header { border-bottom:1px solid var(--rule); gap:20px }
+header strong { font-size:17px; letter-spacing:-.04em; font-weight:600; white-space:nowrap }
+header strong span { margin-left:8px; color:var(--muted); font-size:13px; font-weight:400; letter-spacing:0 }
+nav { gap:4px }
+button,select,a { font:inherit; color:inherit; background:none; border:none; cursor:pointer; border-radius:6px; padding:0 12px; min-height:40px; text-decoration:none; white-space:nowrap }
+button,a { transition:color 140ms ease-out,background-color 140ms ease-out; justify-content:center }
+button:hover, a:hover, select:hover { color:var(--ink); background:var(--active) }
+button[aria-pressed=true] { color:var(--ink); background:var(--active) }
+button:focus-visible,select:focus-visible,a:focus-visible { outline:2px solid var(--mark); outline-offset:2px }
+nav button { color:var(--muted); font-size:13px; font-weight:500; gap:8px }
+nav button b { font:12px Menlo,monospace; font-variant-numeric:tabular-nums; color:var(--mark); font-weight:500 }
+.tools { gap:6px }
+select,.tools button { border:1px solid var(--rule); font-size:13px }
+select { padding-right:8px; text-overflow:ellipsis; min-width:0 }
+svg { width:18px; height:18px; stroke:currentColor; stroke-width:1.5; fill:none; stroke-linecap:round; stroke-linejoin:round; flex-shrink:0 }
+#theme { min-width:40px; padding:0 }
+#stage { flex:1; min-height:520px; position:relative; background:var(--paper); display:flex; flex-direction:column }
+iframe { border:0; display:block; width:100%; height:100%; position:absolute; inset:0 }
+#studies { width:min(100%,1440px); display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:clamp(24px,4vh,48px) clamp(22px,4vw,58px); padding:clamp(22px,4vh,52px) clamp(20px,5vw,76px); margin:auto }
+.study { display:block; width:100%; text-align:left; padding:0; border-radius:0 }
+.study canvas { display:block; width:100%; aspect-ratio:2.78; max-height:28vh; border-bottom:1px solid var(--rule) }
+.study span { display:flex; align-items:center; gap:16px; padding:14px 0 0 }
+.study b { color:var(--mark); font:13px Menlo,monospace; font-variant-numeric:tabular-nums }
+.study strong { font-size:20px; letter-spacing:-.04em; font-weight:540 }
+.study svg { margin-left:auto; width:20px; color:var(--muted) }
+.study:hover { background:none; color:var(--mark) }
+.study:hover canvas { border-color:var(--mark) }
+.study:hover svg { color:var(--mark) }
+footer { color:var(--muted); font-size:13px; border-top:1px solid var(--rule); padding-top:6px; padding-bottom:6px }
+footer div { display:flex; gap:14px }
+footer button,footer a { padding:0; text-decoration:underline; text-underline-offset:3px; text-decoration-color:var(--rule); border-radius:0 }
+footer button:hover,footer a:hover { color:var(--ink); background:none }
+dialog { width:min(640px,90vw); background:var(--paper); color:var(--ink); border:1px solid var(--rule); border-radius:10px; padding:18px }
+dialog::backdrop { background:#090906a6 }
+dialog form { display:flex; align-items:center; justify-content:space-between; font-size:17px; font-weight:550 }
+dialog button { min-width:44px }
+video { width:100%; aspect-ratio:5/2; margin-top:14px; display:block; background:#121311 }
+dialog p { color:var(--muted); margin:12px 0 0 }
+@media(max-width:1150px){ header strong span { display:none } nav button { padding:0 8px } }
+@media(max-width:1010px){ header { flex-wrap:wrap; gap:8px; padding-block:10px } nav { order:3; width:100%; justify-content:center } nav button { flex:1; max-width:176px } }
+@media(min-width:701px) and (max-aspect-ratio:1/1){
+  #studies { gap:5vh 4vw; padding-block:8vh }
+  .study canvas { aspect-ratio:2.05 }
+}
+@media(max-width:700px){
+  button,select,a { min-height:44px }
+  #theme { min-width:44px }
+  .tools { gap:6px }
+  #studies { grid-template-columns:1fr; max-width:520px; gap:24px }
+  .study strong { font-size:18px }
+  .study span { padding-top:8px }
+  .study canvas { max-height:none }
+  header { column-gap:6px }
+  header strong { font-size:15px }
+  footer { justify-content:center }
+  footer>span { display:none }
+  footer div { gap:18px }
+  nav button { padding:0 4px; font-size:12px; gap:4px }
+  nav button b { display:none }
+  nav { gap:2px }
+}
+@media(max-width:490px){
+  .tools { flex:1; justify-content:flex-end }
+  .tools #compare { font-size:12px; padding:0 9px }
+  .tools #compare svg { display:none }
+  select { width:112px; padding-left:8px; font-size:12px }
+  header { padding-inline:10px }
+  nav button { font-size:clamp(11px,3.2vw,13px) }
+}
+@media(max-width:365px){ header strong { display:none } .tools { justify-content:space-between } .tools select { flex:1 } }
+@media(prefers-reduced-motion:reduce){ * { transition:none!important } }
+</style>
+<body>
+<header>
+  <strong>Paper Radio<span>Landscapes</span></strong>
+  <nav aria-label="Landscape" data-primary-task>
+    <button><b aria-hidden="true">1</b>Ember Field</button>
+    <button><b aria-hidden="true">2</b>Pine Pass</button>
+    <button><b aria-hidden="true">3</b>Salt Wind</button>
+    <button><b aria-hidden="true">4</b>Rice Terraces</button>
+  </nav>
+  <div class="tools">
+    <button id="compare" aria-pressed="false" aria-label="Compare landscapes" title="Compare landscapes (C)"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M10 3v14M2.5 10h15"/></svg><span>Compare</span></button>
+    <select id="state" aria-label="Preview state">
+      <option value="ready">Ready</option><option value="recording">Recording</option>
+      <option value="missing">Missing keys</option><option value="recovery">Cleanup recovery</option>
+    </select>
+    <button id="theme" aria-label="Switch appearance" title="Switch appearance"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M10 2a8 8 0 0 1 0 16Z" fill="currentColor"/></svg></button>
+  </div>
+</header>
+<div id="stage">
+  <iframe title="Paper Radio settings"></iframe>
+  <section id="studies" aria-label="Compare artwork" hidden></section>
+</div>
+<footer>
+  <span>Simulated settings and voice</span>
+  <div><button id="mac">Watch the Mac meter</button><a href="iphone.html">Try the iPhone concept</a></div>
+  <span>Arrow keys to switch · C to compare</span>
+</footer>
+<dialog aria-label="Mac recording indicator">
+  <form method="dialog">Mac recording indicator<button aria-label="Close"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg></button></form>
+  <video src="cantrip-hud.mp4" preload="none" muted controls playsinline aria-label="Simulated speech on macOS"></video>
+  <p>Rendered on macOS with simulated voice levels.</p>
+</dialog>
+<script src="landscapes.js"></script>
+<script>
+const find = sel => document.querySelector(sel)
+const studies=find('#studies'), frame=find('iframe'), state=find('#state'), compare=find('#compare')
+const buttons=Array.from(document.querySelectorAll('nav button'))
+const modal=find('dialog'), clip=find('video'), url=new URL(location.href)
+let current=Math.max(0,Math.min(3,(Number(url.searchParams.get('v'))||1)-1))|0
+let comparing=url.searchParams.get('compare')==='1'
+let theme=url.searchParams.get('theme')==='light'?'light':'dark'
+if(Array.from(state.options).some(o=>o.value===url.searchParams.get('scene'))) state.value=url.searchParams.get('scene')
+const observe=new ResizeObserver(entries=>{
+  for(const {target} of entries) printLandscape(target,Number(target.dataset.art),theme,true)
+})
+buttons.forEach((button,i)=>{
+  const title=button.lastChild.textContent
+  const study=document.createElement('button')
+  study.className='study'
+  study.innerHTML='<canvas aria-hidden="true" data-art="'+i+'"></canvas><span><b aria-hidden="true">0'+(i+1)+'</b><strong>'+title+'</strong><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 4 6 6-6 6"/></svg></span>'
+  observe.observe(study.firstElementChild)
+  study.onclick=()=>{choose(i);button.focus()}
+  studies.append(study)
+  button.onclick=()=>choose(i)
+})
+function sync(){
+  document.documentElement.dataset.theme=theme
+  compare.setAttribute('aria-pressed',String(comparing))
+  compare.querySelector("span").textContent=comparing?"Back":"Compare"
+  compare.setAttribute('aria-label',comparing?'Return to settings':'Compare landscapes')
+  compare.title=comparing?'Return to settings (C)':'Compare landscapes (C)'
+  studies.hidden=!comparing
+  frame.hidden=comparing
+  buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(!comparing && i===current)))
+  if(comparing) for(const canvas of studies.querySelectorAll('canvas')) printLandscape(canvas,Number(canvas.dataset.art),theme,true)
+  frame.contentWindow?.postMessage({art:current,scene:state.value,theme},"*")
+  url.searchParams.set('v',current+1)
+  url.searchParams.set('theme',theme)
+  url.searchParams.set('scene',state.value)
+  if(comparing)url.searchParams.set('compare','1')
+  else url.searchParams.delete('compare')
+  try { history.replaceState(null,"",url) } catch (e) { if(location.protocol!=="file:")throw e }
+}
+function choose(i,sideBySide=false){
+  current=(i+buttons.length)%buttons.length
+  comparing=sideBySide
+  sync()
+  scrollTo(0,0)
+}
+function key(k) {
+  if(modal.open) return
+  if(/^[1-4]$/.test(k)) choose(Number(k)-1)
+  if(k==="ArrowRight") choose(current+1)
+  if(k==="ArrowLeft") choose(current-1)
+  if(k==="c"||k==="C") choose(current,!comparing)
+}
+document.addEventListener("keydown",e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey||e.target.closest("select,input,textarea")||e.target.isContentEditable) return
+  key(/^(Digit|Numpad)[1-4]$/.test(e.code) ? e.code.at(-1) : e.key)
+})
+addEventListener("message",e=>{
+  if(e.source!==frame.contentWindow) return
+  if(e.data?.previewStopped) { state.value="ready"; sync() }
+  if(e.data?.previewKey) key(e.data.previewKey)
+})
+find('#theme').onclick=()=>{theme=theme==="light"?"dark":"light";sync()}
+compare.onclick=()=>choose(current,!comparing)
+state.onchange=()=>choose(current)
+find('#mac').onclick=()=>{modal.showModal();clip.currentTime=0;clip.play().catch(()=>{})}
+modal.onclose=()=>clip.pause()
+frame.onload=sync
+frame.src='paper.html?art='+current+'&scene='+state.value+'&theme='+theme
+sync()
+</script>
+</body>
+</html>

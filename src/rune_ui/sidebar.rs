@@ -241,7 +241,7 @@ pub(super) fn sidebar(ui: &Ui, p: Paint) -> El {
         ));
     }
     #[cfg(test)]
-    {
+    if !ui.cantrip_shell() {
         nav = nav.child(labs::nav(ui, p));
         // Pinned to the foot of the list, but still reached by Down from Labs.
         nav = nav.child(el().key("spacer").grow(1.0)).child(nav_slot(
@@ -252,8 +252,7 @@ pub(super) fn sidebar(ui: &Ui, p: Paint) -> El {
             NAV_ROW_GAP / 2.0,
         ));
     }
-    #[cfg(not(test))]
-    {
+    if ui.cantrip_shell() {
         nav = nav.child(el().key("spacer").grow(1.0));
     }
     title_bar(col())
@@ -275,7 +274,7 @@ pub(super) fn sidebar(ui: &Ui, p: Paint) -> El {
 /// what the updater is doing on its own (downloading, managed, a package
 /// manager) takes the same line. An available update is the Update button
 /// in place of that line.
-fn footer(ui: &Ui, p: Paint) -> El {
+pub(super) fn footer(ui: &Ui, p: Paint) -> El {
     let c = &p.k.c;
     let line = |key: &str, words: &str, color| {
         row()
@@ -375,7 +374,7 @@ fn footer(ui: &Ui, p: Paint) -> El {
                 None => version,
             }
         }
-        _ => version_line(ui, p, line("version", &version_label(), p.faint())),
+        _ => version_line(ui, p, line("version", &version_label(ui), p.faint())),
     };
     // The refresh button pins to the right edge of the item column, so the
     // version reads flush-left and the check flush-right, both on the same
@@ -433,7 +432,7 @@ fn footer(ui: &Ui, p: Paint) -> El {
         .mt(12.0)
         .gap(FOOTER_GROUP_GAP)
         .child(about)
-        .children(built_with_opencode(p))
+        .children(credit(ui, p))
 }
 
 /// The manual update check: a faint refresh glyph as tall as the footer's
@@ -477,98 +476,56 @@ const CHECK_ICON: f32 = 12.0;
 /// group, so each reads as its own without adding a divider line.
 const FOOTER_GROUP_GAP: f32 = 8.0;
 
-/// OpenCode's site: where the credit at the foot of the sidebar goes in upstream tests.
-#[cfg(test)]
-const OPENCODE_URL: &str = "https://opencode.ai";
-
-#[cfg(not(test))]
-const CANTRIP_URL: &str = "https://github.com/misty-step/cantrip";
-
-/// The credit at the foot of the sidebar: "Cantrip · Misty Step" in live builds.
-fn built_with_opencode(p: Paint) -> Option<El> {
-    #[cfg(not(test))]
-    {
-        let c = &p.k.c;
-        let words = "Cantrip · Misty Step";
-        let name = words.find("Misty Step").map(|start| {
-            rune::Span::new(start, start + "Misty Step".len())
-                .weight(p.k.ty.small_medium.weight)
-                .color(c.text_muted)
-        });
-        Some(
-            row()
-                .key("built-with-opencode")
-                .h(FOOTER_LINE)
-                .px(6.0)
-                .center_y()
-                .self_start()
-                .radius(p.k.radius.sm)
-                .role("link")
-                .label(words)
-                .hover(c.hover)
-                .press(c.pressed)
-                .focusable(true)
-                .focus_ring(2.0, -2.0, c.border_focus)
-                .on_press(|ui: &mut Ui| {
-                    if ui.live()
-                        && let Err(error) = crate::desktop::opencode_catalog::open_url(CANTRIP_URL)
-                    {
-                        ui.error = Some(format!("{error:#}"));
-                    }
-                })
-                .child(
-                    text(words)
-                        .key("label")
-                        .font(p.k.ty.small)
-                        .color(p.faint())
-                        .spans(Vec::from_iter(name))
-                        .truncate(),
-                ),
+/// Source link and publisher, visible even when the service is disconnected.
+fn credit(ui: &Ui, p: Paint) -> Option<El> {
+    let c = &p.k.c;
+    let (words, studio, url) = if ui.cantrip_shell() {
+        (
+            "Cantrip · Misty Step",
+            "Misty Step",
+            "https://github.com/misty-step/cantrip",
         )
-    }
-    #[cfg(test)]
-    {
+    } else {
         if crate::policy::Policy::current().locks(crate::policy::Lock::OpenCodeProcessing) {
             return None;
         }
-        let c = &p.k.c;
-        let words = tr("Built with OpenCode");
-        let name = words.find("OpenCode").map(|start| {
-            rune::Span::new(start, start + "OpenCode".len())
-                .weight(p.k.ty.small_medium.weight)
-                .color(c.text_muted)
-        });
-        Some(
-            row()
-                .key("built-with-opencode")
-                .h(FOOTER_LINE)
-                .px(6.0)
-                .center_y()
-                .self_start()
-                .radius(p.k.radius.sm)
-                .role("link")
-                .label(words)
-                .hover(c.hover)
-                .press(c.pressed)
-                .focusable(true)
-                .focus_ring(2.0, -2.0, c.border_focus)
-                .on_press(|ui: &mut Ui| {
-                    if ui.live()
-                        && let Err(error) = crate::desktop::opencode_catalog::open_url(OPENCODE_URL)
-                    {
-                        ui.error = Some(format!("{error:#}"));
-                    }
-                })
-                .child(
-                    text(words)
-                        .key("label")
-                        .font(p.k.ty.small)
-                        .color(p.faint())
-                        .spans(Vec::from_iter(name))
-                        .truncate(),
-                ),
-        )
-    }
+        (tr("Built with OpenCode"), "OpenCode", "https://opencode.ai")
+    };
+    let name = words.find(studio).map(|start| {
+        rune::Span::new(start, start + studio.len())
+            .weight(p.k.ty.small_medium.weight)
+            .color(c.text_muted)
+    });
+    Some(
+        row()
+            .key("built-with-opencode")
+            .h(FOOTER_LINE)
+            .px(6.0)
+            .center_y()
+            .self_start()
+            .radius(p.k.radius.sm)
+            .role("link")
+            .label(words)
+            .hover(c.hover)
+            .press(c.pressed)
+            .focusable(true)
+            .focus_ring(2.0, -2.0, c.border_focus)
+            .on_press(move |ui: &mut Ui| {
+                if ui.live()
+                    && let Err(error) = crate::desktop::opencode_catalog::open_url(url)
+                {
+                    ui.error = Some(format!("{error:#}"));
+                }
+            })
+            .child(
+                text(words)
+                    .key("label")
+                    .font(p.k.ty.small)
+                    .color(p.faint())
+                    .spans(Vec::from_iter(name))
+                    .truncate(),
+            ),
+    )
 }
 
 /// The version itself links to what changed since this build.
@@ -667,8 +624,11 @@ pub(super) const FOOTER_LINE: f32 = 20.0;
 
 /// A test build names its commit too: dev moves past a release without
 /// changing the version.
-fn version_label() -> String {
+fn version_label(ui: &Ui) -> String {
     // Goldens render a fixed version.
+    if ui.is_fixture() && ui.cantrip_shell() {
+        return version_badge("0.0.0");
+    }
     let version = if cfg!(test) { "0.0.0" } else { crate::VERSION };
     match option_env!("HEX_COMMIT") {
         Some(commit) => version_badge(&format!("{version} (test {commit})")),

@@ -14,6 +14,10 @@ use super::*;
 const SIZE: (f32, f32) = (980.0, 760.0);
 
 pub(super) fn runtime(scene: &str) -> Runtime<Ui> {
+    at_size(scene, SIZE)
+}
+
+fn at_size(scene: &str, size: (f32, f32)) -> Runtime<Ui> {
     let mut state = Ui::with(AppSettings::default(), Service::Fixture(Vec::new()));
     let (_, apply) = SCENES
         .iter()
@@ -25,7 +29,7 @@ pub(super) fn runtime(scene: &str) -> Runtime<Ui> {
         scale: 2.0,
     };
     let text = TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
-    let mut rt = offscreen::runtime(state, view, SIZE, env, text);
+    let mut rt = offscreen::runtime(state, view, size, env, text);
     rt.poll = Some(poll);
     rt.on_key = Some(on_key);
     rt.settle_all();
@@ -504,4 +508,131 @@ fn voice_remote_lab_switch_is_off_by_default_and_flips_through_accessibility() {
     settle(&mut rt);
     assert!(rt.state.settings.labs.voice_remote);
     assert!(states(&node(&rt, "lab-voice-remote")).contains(&"checked"));
+}
+
+#[test]
+fn cantrip_production_panels_show_archive_progress_and_recovery() {
+    let texts = |rt: &Runtime<Ui>| {
+        rt.elements()
+            .into_iter()
+            .filter_map(|e| e.text)
+            .collect::<Vec<_>>()
+    };
+    let tour = runtime("cantrip-onboarding");
+    let tour_copy = texts(&tour).join(" ");
+    assert!(tour_copy.contains("Setting up Cantrip"), "{tour_copy}");
+    assert!(
+        tour_copy.contains("Cloud models receive audio"),
+        "{tour_copy}"
+    );
+    let settings = runtime("cantrip-settings");
+    let copy = texts(&settings).join(" ");
+    assert!(copy.contains("Ready"), "{copy}");
+    assert!(
+        copy.contains("GPT-6.1 Terra") && copy.contains("Gemini Transcribe 1"),
+        "{copy}"
+    );
+    assert!(copy.contains("More settings") && copy.contains("Offline backup ready"));
+    assert!(copy.contains("Audio and text saved on this device"));
+    assert_eq!(
+        name(&node(&settings, "cantrip-cleanup-model-control")),
+        "Cleanup model"
+    );
+    assert_eq!(
+        name(&node(&settings, "transcription-control")),
+        "Speech model"
+    );
+    assert_eq!(name(&node(&settings, "shortcut-hint")), "Change shortcut");
+    assert!(states(&node(&settings, "style-clean")).contains(&"checked"));
+    assert!(!copy.contains("key ready") && !copy.contains("→"));
+    assert!(!copy.contains("Local archive keeps audio and text"));
+    let advanced = at_size("cantrip-advanced", (980.0, 1520.0));
+    let copy = texts(&advanced).join(" ");
+    assert!(
+        copy.contains("Local archive keeps audio and text"),
+        "{copy}"
+    );
+    assert!(!copy.contains("/Users/"));
+    let setup = runtime("cantrip-setup-required");
+    let copy = texts(&setup).join(" ");
+    assert!(
+        copy.contains("Missing Gemini key") && copy.contains("Missing OpenRouter key"),
+        "{copy}"
+    );
+    assert!(copy.contains("Setup required"), "{copy}");
+    assert_eq!(name(&node(&setup, "dictation-hotkey")), "Set shortcut");
+    let transcribing = runtime("cantrip-transcribing");
+    assert!(
+        texts(&transcribing)
+            .iter()
+            .any(|line| line == "Transcribing…")
+    );
+    let picker = runtime("cantrip-cloud-picker");
+    assert!(
+        texts(&picker)
+            .iter()
+            .any(|line| line == "Offline backup ready")
+    );
+    assert!(picker.find("fallback-local-row").is_none());
+    let mut history = runtime("cantrip-history-fallback");
+    assert!(texts(&history).iter().any(|line| line == "Fallback used"));
+    let (x, y) = history.find("retry-cleanup").unwrap();
+    history.pointer_down(x, y);
+    history.pointer_up(x, y);
+    settle(&mut history);
+    // A preview cannot send data to a provider, even via a scripted click.
+    assert!(history.state.history.again.is_none());
+}
+
+#[test]
+fn cantrip_paper_radio_controls_drive_the_actual_panes() {
+    let mut rt = at_size("cantrip-settings", (860.0, 560.0));
+    let activate = |rt: &mut Runtime<Ui>, key: &str| {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        settle(rt);
+    };
+    for (field, title) in [
+        ("transcription-control", "Speech model"),
+        ("cantrip-cleanup-model-control", "Cleanup model"),
+    ] {
+        activate(&mut rt, field);
+        assert_eq!(name(&node(&rt, "transcription-picker")), title);
+        assert!(rt.find("model-search").is_some());
+        assert!(rt.find("refresh-catalog").is_some());
+        assert!(rt.find("model-0").is_some());
+        activate(&mut rt, "models-openrouter");
+        assert!(name(&node(&rt, "model-0")).contains("OpenRouter"));
+        activate(&mut rt, "models-gemini");
+        assert!(name(&node(&rt, "model-0")).contains("Gemini"));
+        activate(&mut rt, "model-search");
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Text("2.5 pro".into()),
+            mods: rune::Mods::default(),
+        });
+        settle(&mut rt);
+        assert!(name(&node(&rt, "model-0")).contains("2.5 Pro"));
+        assert!(rt.find("model-1").is_none());
+        activate(&mut rt, "refresh-catalog");
+        assert!(rt.find("model-1").is_none());
+        activate(&mut rt, "close-picker");
+        assert!(rt.find("model-search").is_none());
+    }
+    activate(&mut rt, "style-raw");
+    assert!(states(&node(&rt, "style-raw")).contains(&"checked"));
+    assert!(rt.find("cantrip-cleanup-model-control").is_none());
+    activate(&mut rt, "style-elevate");
+    assert!(
+        a11y_value(&rt, "cantrip-cleanup-model-control")
+            .unwrap()
+            .contains("Inkling")
+    );
+    activate(&mut rt, "shortcut-hint");
+    assert!(rt.state.advanced.contains(&Pane::General));
+    assert_eq!(name(&node(&rt, "dictation-hotkey")), "Change shortcut");
+    for pane in [Pane::History, Pane::Meetings, Pane::General] {
+        activate(&mut rt, pane.key());
+        assert_eq!(rt.state.pane, pane);
+    }
 }

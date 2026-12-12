@@ -1360,7 +1360,7 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Starting meeting recording…", "Toplantı kaydı başlatılıyor…"),
     ("Transcribing meeting…", "Toplantı yazıya dökülüyor…"),
     ("Updates managed by your organization", "Güncellemeler kuruluşunuz tarafından yönetiliyor"),
-    ("Hex hears you on this computer. Your voice never leaves it.", "Hex sizi bu bilgisayarda duyar. Sesiniz asla bilgisayarınızdan çıkmaz."),
+    ("Cantrip saves audio and text locally. Cloud models receive audio to transcribe or text to edit.", "Cantrip sesi ve metni yerel olarak kaydeder. Bulut modelleri, yazıya dökmek için ses veya düzenlemek için metin alır."),
     ("{done} of {total} MB", "{done} / {total} MB"),
     ("Hold {keys} anywhere, then talk.", "Herhangi bir yerde {keys} tuşlarını basılı tutun, sonra konuşun."),
     ("Tap {keys} anywhere, then talk.", "Herhangi bir yerde {keys} tuşlarına dokunun, sonra konuşun."),

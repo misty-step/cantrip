@@ -1371,7 +1371,7 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Starting meeting recording…", "Démarrage de l'enregistrement de la réunion…"),
     ("Transcribing meeting…", "Transcription de la réunion…"),
     ("Updates managed by your organization", "Mises à jour gérées par votre organisation"),
-    ("Hex hears you on this computer. Your voice never leaves it.", "Hex vous entend sur cet ordinateur. Votre voix ne le quitte jamais."),
+    ("Cantrip saves audio and text locally. Cloud models receive audio to transcribe or text to edit.", "Cantrip enregistre le son et le texte ici. Les modèles cloud reçoivent le son à transcrire ou le texte à corriger."),
     ("{done} of {total} MB", "{done} sur {total} Mo"),
     ("Hold {keys} anywhere, then talk.", "Maintenez {keys} n'importe où, puis parlez."),
     ("Tap {keys} anywhere, then talk.", "Appuyez sur {keys} n'importe où, puis parlez."),

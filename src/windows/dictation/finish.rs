@@ -146,6 +146,7 @@ fn queue_clip(
     let audio_ms = clip.duration_ms();
     let mut stream = clip.take_stream();
     let pause_chunks = clip.take_pause_chunks();
+    let archived = clip.archive.take().map(crate::history::Recording::Archived);
     let samples = clip.into_transcription_samples();
     let language = engine
         .held_selection()
@@ -157,10 +158,13 @@ fn queue_clip(
             &language,
         ));
     }
-    let recording = crate::history::Recording::keep(&samples);
+    let recording = archived.or_else(|| crate::history::Recording::keep(&samples));
     let job = OutputJob::Dictation(Box::new(Job {
         context: job.context,
-        transcript: engine.finish(stream, pause_chunks, samples)?,
+        transcript: crate::cantrip::checkpoints::with_dir(
+            crate::history::Recording::dir(&recording),
+            || engine.finish(stream, pause_chunks, samples),
+        )?,
         audio_ms,
         language,
         recording,

@@ -31,7 +31,9 @@ struct CachedReadiness {
 
 static READINESS_CACHE: OnceLock<Mutex<Option<CachedReadiness>>> = OnceLock::new();
 static LAST_FALLBACK: OnceLock<Mutex<Option<FallbackEvent>>> = OnceLock::new();
-static LAST_STT_RUN: OnceLock<Mutex<Option<SttRunMeta>>> = OnceLock::new();
+thread_local! {
+    static STT_RUN: std::cell::RefCell<Option<SttRunMeta>> = const { std::cell::RefCell::new(None) };
+}
 
 /// Returns cached API key readiness (15 s TTL) safe to call from the UI loop.
 pub fn key_readiness() -> KeyReadiness {
@@ -85,28 +87,126 @@ pub fn clear_fallback() {
         .unwrap_or_else(|e| e.into_inner()) = None;
 }
 
-pub fn set_last_stt_run(meta: SttRunMeta) {
-    *LAST_STT_RUN
-        .get_or_init(|| Mutex::new(None))
-        .lock()
-        .unwrap_or_else(|e| e.into_inner()) = Some(meta);
-}
-
-/// Takes and clears the latest STT fallback reason, if the most recent STT run fell back.
-pub fn take_last_stt_fallback() -> Option<(String, String)> {
-    let mut guard = LAST_STT_RUN
+pub fn clear_cleanup_warning() {
+    let mut event = LAST_FALLBACK
         .get_or_init(|| Mutex::new(None))
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    let meta = guard.as_mut()?;
-    let reason = meta.fallback_reason.take()?;
-    Some((meta.model_label.clone(), reason))
+    if event.as_ref().is_some_and(|e| e.stage == "Post-processing") {
+        *event = None;
+    }
+}
+
+/// Give the speaker the resolution. History retains the individual model results.
+pub fn cleanup_message(reason: &str, basic: usize) -> (&'static str, &'static str) {
+    let reason = reason.to_ascii_lowercase();
+    // The name of a routed OpenRouter model may also contain "gemini".
+    // Use the actual provider error to identify the credential.
+    let gemini = reason.contains("gemini http ") || reason.contains("gemini api key ");
+    if basic == 0 && reason.contains("edited on device with cleanup v3") {
+        (
+            "Used local cleanup",
+            "The on-device editor checked the wording. Retry in History for a full rewrite.",
+        )
+    } else if basic == 0 && reason.contains("edited on device") {
+        (
+            "Edited on this device",
+            "Your text is ready. History shows which model handled the backup.",
+        )
+    } else if basic == 0 {
+        (
+            "Backup cleanup succeeded",
+            "Your edited text is ready. History shows which model finished it.",
+        )
+    } else if reason.contains("numeric literal") {
+        (
+            "Kept your original numbers",
+            "A number could not be verified. Compare the original or retry cleanup in History.",
+        )
+    } else if reason.contains("http 401")
+        || reason.contains("api key not configured")
+        || reason.contains("api key not valid")
+        || reason.contains("invalid api key")
+    {
+        (
+            if gemini {
+                "Check your Gemini key"
+            } else {
+                "Check your OpenRouter key"
+            },
+            "Speech recognition worked. Update the cleanup key, then retry in History.",
+        )
+    } else if reason.contains("http 402") {
+        (
+            if gemini {
+                "Check Gemini billing"
+            } else {
+                "OpenRouter needs credit"
+            },
+            "Check your billing settings, then retry cleanup in History.",
+        )
+    } else if reason.contains("http 403") {
+        (
+            if gemini {
+                "Gemini denied access"
+            } else {
+                "OpenRouter denied access"
+            },
+            "Check model access and privacy settings, then retry cleanup in History.",
+        )
+    } else if reason.contains("http 429") {
+        (
+            if gemini {
+                "Gemini is busy"
+            } else {
+                "OpenRouter is busy"
+            },
+            "Your transcript is intact. Wait a moment and retry cleanup in History.",
+        )
+    } else if reason.contains("timeout") || reason.contains("timed out") {
+        (
+            "Cleanup took too long",
+            "Your transcript is intact. Retry cleanup in History when the connection improves.",
+        )
+    } else if reason.contains("negation") {
+        (
+            "Kept your original wording",
+            "An edit may have reversed your meaning. Review the original or retry cleanup in History.",
+        )
+    } else if reason.contains("code literal")
+        || reason.contains("truncat")
+        || reason.contains("incomplete")
+    {
+        (
+            "Kept your original wording",
+            "An edit changed or omitted content. You can retry cleanup in History.",
+        )
+    } else {
+        (
+            "Used basic cleanup",
+            "Your transcript is intact. Review the details or retry cleanup in History.",
+        )
+    }
+}
+
+pub fn set_last_stt_run(meta: SttRunMeta) {
+    STT_RUN.replace(Some(meta));
+}
+
+/// Capture metadata on the inference thread. It travels with the transcript,
+/// even when other jobs finish while this one is waiting to be processed.
+pub fn take_stt_fallback() -> Option<String> {
+    let meta = STT_RUN.take()?;
+    Some(format!(
+        "Transcription used {} ({})",
+        short_model_name(&meta.model_label),
+        meta.fallback_reason?
+    ))
 }
 
 /// Returns a short display label for a model id (e.g. `openai/gpt-6.1-terra` → `gpt-6.1-terra`).
 pub fn short_model_name(model: &str) -> &str {
-    model
-        .trim()
+    super::catalog::display_id(model.trim())
         .rsplit('/')
         .next()
         .filter(|s| !s.is_empty())
@@ -187,6 +287,40 @@ pub fn humanize_cloud_error(raw: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cleanup_guidance_separates_validation_auth_and_rate_limits() {
+        assert!(
+            cleanup_message("changed a negation", 1)
+                .1
+                .contains("meaning")
+        );
+        assert_eq!(
+            cleanup_message("changed a numeric literal", 1).0,
+            "Kept your original numbers"
+        );
+        assert_eq!(
+            cleanup_message("OpenRouter HTTP 401", 1).0,
+            "Check your OpenRouter key"
+        );
+        assert_eq!(
+            cleanup_message("OpenRouter HTTP 429", 1).0,
+            "OpenRouter is busy"
+        );
+        assert_eq!(
+            cleanup_message("gemini-flash failed (Gemini API key not valid)", 1).0,
+            "Check your Gemini key"
+        );
+        assert_eq!(
+            cleanup_message("gemini-flash failed (OpenRouter HTTP 403)", 1).0,
+            "OpenRouter denied access"
+        );
+        assert_eq!(cleanup_message("Gemini HTTP 429", 1).0, "Gemini is busy");
+        assert_eq!(
+            cleanup_message("changed a numeric literal", 0).0,
+            "Backup cleanup succeeded"
+        );
+    }
 
     #[test]
     fn humanizes_cloud_errors_without_losing_provider_context() {

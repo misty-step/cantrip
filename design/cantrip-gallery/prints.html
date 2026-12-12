@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cantrip · Print room</title>
+<style>
+:root{
+  color-scheme:dark;
+  --stock:#22231f; --ink:#f5f0df; --dim:#b6b5a7; --subtle:#959589;
+  --cut:#494a41; --hot:#ff794c; --hover:#383933;
+  --gutter:clamp(20px,4vw,84px);
+  font:14px/1.35 "Helvetica Neue",Arial,sans-serif;
+  font-variant-numeric:tabular-nums;
+  -webkit-font-smoothing:antialiased
+}
+:root[data-theme=light]{
+  color-scheme:light;
+  --stock:#f1eee3; --ink:#22251e; --dim:#55594d; --subtle:#636757;
+  --cut:#c6c6b9; --hot:#ad3c12; --hover:#dcdacc
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--stock);color:var(--ink)}
+header,footer,.line,nav,.caption,button,a{display:flex;align-items:center;gap:10px}
+header,footer,.line{justify-content:space-between}
+header,footer{padding:0 var(--gutter)}
+header{position:sticky;top:0;background:var(--stock);z-index:2;border-bottom:1px solid var(--cut);min-height:72px;gap:20px}
+h1{font-weight:650;font-size:24px;letter-spacing:-1.3px;line-height:1.2;margin:0}
+h1 span{color:var(--dim);font-weight:400;margin-left:12px;font-size:18px;letter-spacing:-.6px}
+nav{height:72px;gap:24px}
+nav button{height:100%;border-radius:0;position:relative;color:var(--dim);padding-inline:0}
+nav button[aria-pressed=true]{color:var(--ink)}
+nav button[aria-pressed=true]::after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:3px;background:var(--hot)}
+nav button:hover{background:none;color:var(--ink)}
+nav small,.number{font:12px "SFMono-Regular",Menlo,Consolas,monospace;color:var(--subtle);font-variant-numeric:tabular-nums}
+nav [aria-pressed=true] small{color:var(--hot)}
+button,a,select{font:inherit;color:inherit;text-decoration:none;background:none;border:none;padding:0;cursor:pointer;min-height:44px;border-radius:5px}
+button,select{transition:color .16s ease-out,background-color .16s ease-out}
+button{justify-content:center;font-weight:500}
+button:hover,select:hover{background:var(--hover)}
+button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+button:active{transform:translateY(1px)}
+button:disabled{opacity:.45;cursor:default}
+select{padding:0 9px;max-width:100%;font-size:13px}
+svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.58;flex:none}
+.icon{width:44px;flex-shrink:0}
+#size[aria-pressed=true]{color:var(--hot)}
+#tools{gap:4px}
+#gallery,#empty{padding:clamp(18px,3vw,60px) var(--gutter);min-height:calc(100dvh - 145px)}
+#gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(16px,2.3vw,42px) clamp(24px,3.6vw,72px);align-content:start}
+#gallery.large{grid-template-columns:repeat(2,minmax(0,1fr))}
+#gallery.collection{align-content:center}
+#gallery.collection:not(.large){row-gap:clamp(20px,6vh,72px)}
+#gallery.collection:not(.large) canvas{aspect-ratio:2.6}
+#gallery.collection:not(.large) strong{font-size:clamp(17px,1.55vw,27px)}
+article{position:relative;scroll-margin-top:106px}
+.plate{display:block;width:100%;text-align:left;border-radius:0}
+.plate:hover{background:none;color:var(--hot)}
+.plate:hover canvas{border-color:var(--hot)}
+canvas{display:block;width:100%;aspect-ratio:3;min-height:104px;border-bottom:1px solid var(--cut);transition:border-color .16s}
+.caption{gap:14px;height:50px;padding-right:40px}
+.caption strong{font-size:clamp(16px,1.3vw,24px);font-weight:500;letter-spacing:-.04em;line-height:1.15}
+.large strong{font-size:clamp(18px,1.65vw,29px)}
+.caption .number{color:var(--hot)}
+.caption em{color:var(--dim);font-weight:400;font-size:12px;font-style:normal}
+.star{color:var(--subtle)}
+article .star{position:absolute;bottom:3px;right:-10px}
+.star[aria-pressed=true]{color:var(--hot)}
+.star[aria-pressed=true] svg{fill:currentColor}
+.star:hover{color:var(--hot)}
+footer{min-height:72px;border-top:1px solid var(--cut);color:var(--dim);font-size:13px;gap:20px}
+footer .line{gap:22px}
+a{text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--cut)}
+a:hover{color:var(--ink);text-decoration-color:var(--hot)}
+#empty{display:grid;place-content:center;text-align:center}
+#empty h2{font-size:24px;letter-spacing:-.05em;margin:0}
+#empty p{color:var(--dim)}
+#empty button{color:var(--hot)}
+#previewBar{padding-inline:clamp(12px,2.4vw,48px)}
+#back{padding-right:10px}
+#previewBar .line{gap:3px}
+#selected{min-width:min(245px,28vw);text-align:center;font-size:16px;font-weight:540;letter-spacing:-.03em}
+#selected .number{margin-right:12px;color:var(--hot)}
+iframe{display:block;width:100%;height:calc(100dvh - 72px);border:0}
+@media(min-width:1860px){#gallery{grid-template-columns:repeat(4,minmax(0,1fr))}#gallery.large{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1100px){
+  #gallery{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #gallery.large{grid-template-columns:1fr;max-width:970px;margin:auto}
+  h1 span{font-size:16px;margin-left:8px}
+  nav{gap:16px}
+}
+@media(max-width:820px){
+  #browseBar{flex-wrap:wrap;min-height:0;gap:0;padding-top:6px}
+  h1{font-size:20px}
+  nav{height:46px;order:3;width:100%;gap:24px}
+  #previewBar{display:grid;grid-template-columns:1fr auto;gap:2px;padding:4px 12px}
+  #previewBar .browsing{order:3;grid-column:1/-1;justify-content:center}
+  #selected{flex:1}
+  #back{justify-self:start}
+  iframe{height:calc(100dvh - 99px)}
+  #gallery{column-gap:20px}
+  footer{flex-direction:column;gap:0;padding-top:13px}
+}
+@media(max-width:660px){
+  #gallery{grid-template-columns:1fr;gap:15px}
+  #size{display:none}
+  .caption strong,.large strong{font-size:18px}
+  .caption{height:46px;gap:12px}
+  article .star{bottom:1px}
+  .caption .number{font-size:12px}
+  h1 span{font-size:15px}
+  #themes{max-width:118px}
+  #gallery,#empty{min-height:calc(100dvh - 150px)}
+  #gallery.collection:not(.large){row-gap:15px}
+  #gallery.collection:not(.large) canvas{aspect-ratio:3}
+  #gallery.collection:not(.large) strong{font-size:18px}
+  nav{gap:20px}
+  nav button{font-size:14px}
+  footer{font-size:12px}
+  footer>span{display:none}
+  footer{padding-block:2px;min-height:52px}
+  #selected{font-size:15px}
+  #selected .number{font-size:11px;margin-right:8px}
+  #back{padding-right:0;gap:5px}
+  #previewBar .line{gap:0}
+}
+@media(max-width:365px){h1 span,.caption em{display:none}#selected{font-size:14px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<body>
+<svg hidden aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="star" viewBox="0 0 24 24"><path d="m12 2 3.1 6.5 7.2 1.1-5.2 5.1 1.2 7.1-6.3-3.4-6.3 3.4 1.2-7.1-5.2-5.1 7.2-1.1z"/></symbol>
+  <symbol id="appear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.25"/><path d="M12 2.75a9.25 9.25 0 0 1 0 18.5Z" fill="currentColor"/></symbol>
+  <symbol id="prev" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+</svg>
+<header id="browseBar">
+  <h1>Cantrip <span>Print room</span></h1>
+  <nav aria-label="Collection" data-primary-task>
+    <button id="all" aria-pressed="true">All prints <small>42</small></button>
+    <button id="mist" aria-pressed="false">Mist <small>6</small></button>
+    <button id="shortlist" aria-pressed="false">Shortlist <small>0</small></button>
+  </nav>
+  <div id="tools" class="line">
+    <select id="themes" aria-label="Filter prints by subject"><option value="">All subjects</option></select>
+    <button class="icon" id="size" aria-label="Larger prints" title="Larger prints" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg>
+    </button>
+    <button class="icon appearance" aria-label="Switch appearance" title="Switch appearance"><svg aria-hidden="true"><use href="#appear"/></svg></button>
+  </div>
+</header>
+<header id="previewBar" hidden>
+  <button id="back" title="Return to prints (Esc)"><svg aria-hidden="true"><use href="#prev"/></svg>Print room</button>
+  <div class="line browsing">
+    <button id="previous" class="icon" aria-label="Previous print" title="Previous print"><svg aria-hidden="true"><use href="#prev"/></svg></button>
+    <span id="selected" aria-live="polite"></span>
+    <button id="nextPrint" class="icon" aria-label="Next print" title="Next print"><svg aria-hidden="true"><use href="#next"/></svg></button>
+    <button id="save" class="icon star" aria-label="Shortlist this print" title="Shortlist this print (S)"><svg aria-hidden="true"><use href="#star"/></svg></button>
+  </div>
+  <div class="line">
+    <select id="state" aria-label="Preview state">
+      <option value="ready">Ready</option><option value="recording">Recording</option>
+      <option value="missing">Missing keys</option><option value="recovery">Cleanup recovery</option>
+    </select>
+    <button class="icon appearance" aria-label="Switch appearance" title="Switch appearance"><svg aria-hidden="true"><use href="#appear"/></svg></button>
+  </div>
+</header>
+<main id="gallery" aria-label="Paper Radio prints"></main>
+<div id="empty" hidden>
+  <h2>Compare your favourites</h2>
+  <p>Star prints to see them together here.</p>
+  <button id="return">Explore all prints</button>
+</div>
+<iframe title="Paper Radio settings preview" hidden></iframe>
+<footer>
+  <span>Select a print to try it in Paper Radio. Star a few to compare.</span>
+  <div class="line"><a href="cantrip-hud.mp4">Watch the Mac meter</a><a href="iphone.html">Try the iPhone concept</a></div>
+</footer>
+<script src="landscapes.js"></script>
+<script src="prints.js"></script>
+<script>
+const {library,press}=cantripPrint
+const find=sel=>document.querySelector(sel)
+const gallery=find('#gallery'), frame=find('iframe'), state=find('#state'), filter=find('#themes')
+const url=new URL(location.href), q=url.searchParams
+let theme=q.get('theme')==='light'?'light':'dark'
+let large=q.has('large'), savedView=q.has('shortlist')
+let selected=null, saved=new Set(), scrollPosition=0
+const storage='cantrip-print-choices-v1'
+const number=i=>String(i+1).padStart(2,'0')
+const hasIndex=i=>Number.isInteger(i)&&i>=0&&i<library.length
+try{saved=new Set(JSON.parse(localStorage.getItem(storage)||'[]').filter(hasIndex))}catch{}
+if(q.has('picks')) saved=new Set(q.get('picks').split(',').map(n=>Number(n)-1).filter(hasIndex))
+if(Array.from(state.options).some(o=>o.value===q.get('scene')))state.value=q.get('scene')
+for(const subject of new Set(library.map(p=>p[1])))filter.add(new Option(subject,subject))
+if(library.some(([,name])=>name===q.get('subject')))filter.value=q.get('subject')
+const observer=new ResizeObserver(entries=>{
+  for(const {target} of entries)press(target,Number(target.dataset.index),theme,true)
+})
+const cards=library.map(([name],i)=>{
+  const article=document.createElement('article')
+  article.innerHTML='<button class="plate" aria-label="Preview '+name+' in Paper Radio"><canvas aria-hidden="true" data-index="'+i+'"></canvas><span class="caption"><span class="number">'+number(i)+'</span><strong>'+name+'</strong>'+(i?'':'<em>Reference</em>')+'</span></button><button class="star icon" aria-label="Shortlist '+name+'" title="Shortlist '+name+'"><svg aria-hidden="true"><use href="#star"/></svg></button>'
+  article.querySelector('.plate').onclick=()=>preview(i)
+  article.querySelector('.star').onclick=()=>toggle(i)
+  gallery.append(article)
+  observer.observe(article.querySelector('canvas'))
+  return article
+})
+function syncUrl(){
+  const param=(key,value)=>value?q.set(key,value):q.delete(key)
+  param('print',selected===null?null:selected+1)
+  param('theme',theme==='dark'?null:theme)
+  param('scene',selected===null||state.value==='ready'?null:state.value)
+  param('subject',filter.value)
+  param('shortlist',savedView?'1':null)
+  param('picks',savedView?[...saved].map(i=>i+1).join(','):null)
+  param('large',large?'1':null)
+  try{history.replaceState(null,'',url)}catch(e){if(location.protocol!=='file:')throw e}
+}
+function visible(){return cards.map((_,i)=>i).filter(i=>savedView?saved.has(i):!filter.value||library[i][1]===filter.value)}
+function toggle(i){
+  if(saved.has(i))saved.delete(i)
+  else saved.add(i)
+  try{localStorage.setItem(storage,JSON.stringify([...saved]))}catch{}
+  sync()
+}
+function sync(){
+  const previewing=selected!==null
+  const changed=document.documentElement.dataset.theme!==theme
+  const scope=visible()
+  document.documentElement.dataset.theme=theme
+  find('#browseBar').hidden=find('footer').hidden=previewing
+  find('#previewBar').hidden=frame.hidden=!previewing
+  gallery.hidden=previewing||!scope.length
+  find('#empty').hidden=previewing||scope.length>0
+  find('#all').setAttribute('aria-pressed',!savedView&&filter.value!=='Mist')
+  find('#mist').setAttribute('aria-pressed',!savedView&&filter.value==='Mist')
+  find('#shortlist').setAttribute('aria-pressed',savedView)
+  find('#shortlist small').textContent=saved.size
+  filter.hidden=savedView
+  const big=savedView?!large:large
+  find('#size').setAttribute('aria-pressed',big)
+  gallery.classList.toggle('large',big)
+  gallery.classList.toggle('collection',scope.length<=6)
+  cards.forEach((el,i)=>{
+    el.hidden=!scope.includes(i)
+    const button=el.querySelector('.star')
+    button.setAttribute('aria-pressed',saved.has(i))
+    button.title=saved.has(i)?'Remove from shortlist':'Add to shortlist'
+    if(changed&&!el.hidden&&!previewing)press(el.querySelector('canvas'),i,theme,true)
+  })
+  if(previewing){
+    find('#selected').innerHTML='<span class="number">'+number(selected)+'</span> '+library[selected][0]
+    find('#save').setAttribute('aria-pressed',saved.has(selected))
+    find('#save').title=saved.has(selected)?'Remove from shortlist (S)':'Add to shortlist (S)'
+    find('#previous').disabled=find('#nextPrint').disabled=scope.length<2&&scope.includes(selected)||!scope.length
+    if(!frame.hasAttribute('src'))frame.src='paper.html?print='+selected+'&scene='+state.value+'&theme='+theme
+    else frame.contentWindow.postMessage({print:selected,theme,scene:state.value},'*')
+  }else if(frame.hasAttribute('src'))frame.contentWindow.postMessage({scene:'ready'},'*')
+  syncUrl()
+}
+function preview(i){
+  if(selected===null)scrollPosition=scrollY
+  selected=i
+  sync()
+  scrollTo(0,0)
+}
+function back(){
+  const last=selected
+  selected=null
+  sync()
+  scrollTo(0,scrollPosition)
+  if(last!==null&&!cards[last].hidden){
+    cards[last].querySelector('.plate').focus({preventScroll:true})
+    cards[last].scrollIntoView({block:'nearest'})
+  }
+}
+function step(d){
+  const list=visible()
+  if(!list.length)return
+  const next=list.indexOf(selected)
+  preview(list[next<0?0:(next+d+list.length)%list.length])
+}
+function browse(shortlist){
+  savedView=shortlist
+  if(!shortlist)filter.value=''
+  large=false
+  sync()
+  scrollTo(0,0)
+}
+function key(k){
+  if(selected===null)return
+  if(k==='Escape')back()
+  if(k==='s'||k==='S')toggle(selected)
+  if(k==='ArrowLeft')step(-1)
+  if(k==='ArrowRight')step(1)
+}
+document.addEventListener('keydown',e=>{
+  if(!e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.target.closest('input,select,textarea'))key(e.key)
+})
+addEventListener('message',e=>{
+  if(e.source!==frame.contentWindow)return
+  if(e.data?.previewStopped){state.value='ready';sync()}
+  if(e.data?.previewKey)key(e.data.previewKey)
+})
+document.querySelectorAll('.appearance').forEach(button=>button.onclick=()=>{theme=theme==='light'?'dark':'light';sync()})
+find('#size').onclick=()=>{large=!large;sync()}
+find('#all').onclick=find('#return').onclick=()=>browse(false)
+find('#mist').onclick=()=>{savedView=false;large=false;filter.value='Mist';sync();scrollTo(0,0)}
+find('#shortlist').onclick=()=>browse(true)
+filter.onchange=()=>{sync();scrollTo(0,0)}
+find('#back').onclick=back
+find('#previous').onclick=()=>step(-1)
+find('#nextPrint').onclick=()=>step(1)
+find('#save').onclick=()=>toggle(selected)
+state.onchange=sync
+frame.onload=sync
+const initial=Number(q.get('print'))-1
+if(hasIndex(initial))preview(initial)
+else sync()
+</script>
+</body>
+</html>

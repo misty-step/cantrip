@@ -120,6 +120,7 @@ struct DotUniforms {
     // island's corners less its padding in an island. With the notch
     // indicator's ears (y 1): the notch's half width, the mode, the voice's
     // 0–1 level, and seconds into the stage.
+    // For the freeform overlay: motion time, -1, level and work seconds.
     field: vec4f,
     // The notch indicator's done and failed, 0 to 1, then how far right of
     // the plate's middle the dots' middle sits, pt: a field held by one end
@@ -285,6 +286,9 @@ fn dot_scope_fragment(in: Varyings) -> @location(0) vec4f {
     let window_point = (uv * u.resolution - u.resolution * 0.5) / u.backing_scale;
     let point = (window_point - u.plate_layout.xy) / scale;
     let pixel = 1.0 / (u.backing_scale * scale);
+    if (!dots_only && u.field.y < -0.5) {
+        return for_target(dithered(wisp(point, pixel), position));
+    }
     let softness = max(u.softness, 0.0);
     let aa = pixel * 0.75 + softness * 0.72;
     let half_size = vec2f(u.width, u.height) * 0.5;
@@ -302,7 +306,7 @@ fn dot_scope_fragment(in: Varyings) -> @location(0) vec4f {
         }
     }
 
-    let glass_hud = !in_island && u.field.w > 0.5;
+    let glass_hud = !in_island && u.field.y == 0.0 && u.field.w > 0.5;
     // Glass meets what is behind it a device pixel sharp; stock keeps its
     // own softer edge.
     let edge_aa = select(aa, pixel * 0.5 + softness * 0.72, glass_hud);

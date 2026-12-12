@@ -21,6 +21,11 @@ if [[ "$(uname -s)" == Darwin ]]; then
     # zbus depends on the crates.io `hex`, so the root package is named with its
     # version. Not the full `cargo pkgid`: its path URL names this checkout,
     # which matches nothing once HiveMind runs cargo in a copy on another Mac.
+    # CLT-only installs keep Swift compatibility libraries outside Xcode.
+    swift_lib="$(xcode-select -p)/usr/lib/swift/macosx"
+    if [[ -d "$swift_lib" ]]; then
+        export LIBRARY_PATH="$swift_lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
+    fi
     pkgid="$(cargo pkgid)"
     packages=(-p "hex@${pkgid##*[#@]}" -p scrawl-router -p scrawl-capture -p capture-core)
 fi
@@ -53,5 +58,7 @@ else
     stage "test (cargo test${1:+: $*})"
     echo "cargo-nextest is not installed, so a hung test stalls the run without" >&2
     echo "a name. Install it with: brew install cargo-nextest" >&2
+    # Several tests manipulate process-scoped settings. nextest normally isolates them.
+    export RUST_TEST_THREADS="${RUST_TEST_THREADS:-1}"
     cargo test --locked "${packages[@]}" -- "$@" || exit 12
 fi

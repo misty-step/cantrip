@@ -16,6 +16,8 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
+pub(super) use crate::desktop::background_process::ProcessTree;
+
 /// Node's default `maxBuffer`.
 const DEFAULT_MAX_BUFFER: usize = 1024 * 1024;
 /// The most output of either stream a script can ask to keep.
@@ -108,24 +110,12 @@ pub fn start(
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    own_process_group(&mut command);
-    let mut child = match command.spawn() {
+    #[cfg(target_os = "linux")]
+    stop_with_script_worker(&mut command);
+    let (mut child, tree) = match ProcessTree::spawn(&mut command) {
         Ok(child) => child,
         Err(error) => {
             tracing::warn!(target: "hex_config", program, error = %error, "exec could not start");
-            done(ExecResult {
-                spawn_error: Some(error_code(&error).into()),
-                ..ExecResult::default()
-            });
-            return None;
-        }
-    };
-    let tree = match ProcessTree::of(&child) {
-        Ok(tree) => tree,
-        Err(error) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            tracing::warn!(target: "hex_config", program, error = %error, "exec could not own its process tree");
             done(ExecResult {
                 spawn_error: Some(error_code(&error).into()),
                 ..ExecResult::default()
@@ -311,13 +301,11 @@ fn windows_shell_arguments(command_line: &str) -> String {
     format!("/d /s /c \"{command_line}\"")
 }
 
-#[cfg(unix)]
-fn own_process_group(command: &mut Command) {
+#[cfg(target_os = "linux")]
+fn stop_with_script_worker(command: &mut Command) {
     use std::os::unix::process::CommandExt;
-    command.process_group(0);
     // The direct child also ends with the thread that starts it (the script
     // worker), so it never outlives a Hex that stopped without cleaning up.
-    #[cfg(target_os = "linux")]
     // SAFETY: `prctl` is async-signal-safe and touches only the child.
     unsafe {
         command.pre_exec(|| {
@@ -326,9 +314,6 @@ fn own_process_group(command: &mut Command) {
         });
     }
 }
-
-#[cfg(windows)]
-fn own_process_group(_command: &mut Command) {}
 
 #[cfg(unix)]
 fn exit_signal(status: &std::process::ExitStatus) -> Option<String> {
@@ -359,128 +344,6 @@ fn exit_signal(status: &std::process::ExitStatus) -> Option<String> {
 #[cfg(windows)]
 fn exit_signal(_status: &std::process::ExitStatus) -> Option<String> {
     None
-}
-
-/// Everything one `exec` started. Ending it reaches the program's own
-/// children too.
-#[derive(Clone)]
-pub struct ProcessTree {
-    #[cfg(unix)]
-    group: libc::pid_t,
-    #[cfg(windows)]
-    job: std::sync::Arc<windows_job::Job>,
-}
-
-impl ProcessTree {
-    #[cfg(unix)]
-    fn of(child: &Child) -> std::io::Result<Self> {
-        Ok(Self {
-            group: child.id() as libc::pid_t,
-        })
-    }
-
-    #[cfg(windows)]
-    fn of(child: &Child) -> std::io::Result<Self> {
-        let job = windows_job::Job::new()?;
-        job.assign(child)?;
-        Ok(Self {
-            job: std::sync::Arc::new(job),
-        })
-    }
-
-    /// Asks the tree to stop: SIGTERM on Unix, as Node's `timeout` and
-    /// `kill()` send. Windows has no gentler way than ending the job.
-    pub fn terminate(&self) {
-        #[cfg(unix)]
-        self.signal(libc::SIGTERM);
-        #[cfg(windows)]
-        self.job.terminate();
-    }
-
-    /// Ends the tree at once.
-    pub fn kill(&self) {
-        #[cfg(unix)]
-        self.signal(libc::SIGKILL);
-        #[cfg(windows)]
-        self.job.terminate();
-    }
-
-    #[cfg(unix)]
-    fn signal(&self, signal: libc::c_int) {
-        if self.group > 0 {
-            // SAFETY: a negative pid signals the group this tree created.
-            unsafe { libc::kill(-self.group, signal) };
-        }
-    }
-}
-
-#[cfg(windows)]
-mod windows_job {
-    use std::os::windows::io::AsRawHandle;
-    use std::process::Child;
-
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-        SetInformationJobObject, TerminateJobObject,
-    };
-
-    /// A job object that ends its processes when Hex closes it, or exits.
-    pub struct Job(HANDLE);
-
-    // SAFETY: a job handle may be used and closed from any thread.
-    unsafe impl Send for Job {}
-    // SAFETY: as above; the job functions used here are thread-safe.
-    unsafe impl Sync for Job {}
-
-    impl Job {
-        pub fn new() -> std::io::Result<Self> {
-            // SAFETY: null attributes and name create an anonymous job.
-            let handle = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
-            if handle.is_null() {
-                return Err(std::io::Error::last_os_error());
-            }
-            let job = Self(handle);
-            let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION =
-                // SAFETY: the structure is plain data; zero is its empty value.
-                unsafe { std::mem::zeroed() };
-            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            // SAFETY: `limits` is the structure this information class reads.
-            let set = unsafe {
-                SetInformationJobObject(
-                    job.0,
-                    JobObjectExtendedLimitInformation,
-                    (&raw const limits).cast(),
-                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-                )
-            };
-            if set == 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(job)
-        }
-
-        pub fn assign(&self, child: &Child) -> std::io::Result<()> {
-            // SAFETY: both handles are open for the duration of the call.
-            if unsafe { AssignProcessToJobObject(self.0, child.as_raw_handle() as HANDLE) } == 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        }
-
-        pub fn terminate(&self) {
-            // SAFETY: the handle is open until drop.
-            unsafe { TerminateJobObject(self.0, 1) };
-        }
-    }
-
-    impl Drop for Job {
-        fn drop(&mut self) {
-            // SAFETY: the handle is open and closed only here.
-            unsafe { CloseHandle(self.0) };
-        }
-    }
 }
 
 #[cfg(test)]

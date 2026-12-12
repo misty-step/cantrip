@@ -57,6 +57,7 @@ mod onboarding;
 mod onboarding_kit;
 mod output;
 mod overlays;
+mod paper;
 mod paste_access;
 #[cfg(all(hex_capture, target_os = "macos"))]
 pub(crate) mod paste_picker;
@@ -455,7 +456,7 @@ pub(crate) fn fixed_window() -> rune::WindowOptions {
 
 fn spec() -> AppSpec<Ui> {
     AppSpec {
-        title: "Hex",
+        title: "Cantrip",
         size: WINDOW_SIZE,
         min_size: Some(MIN_WINDOW_SIZE),
         init: Ui::fixture_base,
@@ -500,6 +501,12 @@ struct ServiceView {
 }
 
 pub(crate) struct Ui {
+    /// Upstream layout fixtures still exercise the inherited panes. New Cantrip
+    /// scenes always use the live pane, theme and navigation in test builds too.
+    #[cfg(test)]
+    cantrip_fixture: bool,
+    cantrip_preview: scenes::CantripPreview,
+    preview_style: crate::cantrip::config::PostProcMode,
     settings: AppSettings,
     /// A test's preferred system language, instead of the host locale.
     #[cfg(test)]
@@ -689,6 +696,10 @@ impl Ui {
             settings,
             #[cfg(test)]
             preferred_language: None,
+            #[cfg(test)]
+            cantrip_fixture: false,
+            cantrip_preview: Default::default(),
+            preview_style: Default::default(),
             service,
             view: None,
             error: None,
@@ -751,6 +762,24 @@ impl Ui {
             window: None,
             on_screen: true,
             tick_at: 0.0,
+        }
+    }
+
+    fn cantrip_shell(&self) -> bool {
+        #[cfg(test)]
+        if !self.live() {
+            return self.cantrip_fixture;
+        }
+        true
+    }
+
+    fn cantrip_config(&self) -> crate::cantrip::config::Config {
+        if self.live() {
+            crate::cantrip::config::Config::load_cached_for_ui()
+        } else {
+            let mut config = crate::cantrip::config::Config::default();
+            config.post_processing.mode = self.preview_style;
+            config
         }
     }
 
@@ -1356,6 +1385,7 @@ fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     changed |= ui.modes.poll(ui.live());
     changed |= modes::poll_chooser(ui);
     changed |= model_import::poll(ui);
+    changed |= picker::poll(ui);
     changed |= meetings::poll_import(ui);
     changed |= meetings::audio_source::poll(ui, clock);
     changed |= vocabulary::poll(ui);
@@ -1479,8 +1509,18 @@ fn leave_hidden_pane(ui: &mut Ui) -> bool {
 // View
 
 fn view(ui: &Ui, cx: &mut Cx<Ui>) -> El {
+    #[cfg(test)]
+    let _brand = crate::desktop::i18n::fixture_brand(ui.cantrip_shell());
     let dark = crate::labs::window_dark(&ui.settings.labs, cx.system_dark());
     let p = Paint::new(dark, cx.env().scale);
+    let p = if ui.cantrip_shell() {
+        Paint {
+            k: cantrip_theme::paper(dark),
+            ..p
+        }
+    } else {
+        p
+    };
     // The native title bar takes the window's background and light/dark mode,
     // so its text and buttons stay readable while Labs › Appearance forces a
     // theme. winit repaints the frame from the OS theme on every settings
@@ -1490,12 +1530,13 @@ fn view(ui: &Ui, cx: &mut Cx<Ui>) -> El {
     crate::windows::rune::match_title_bar(p.k.c.bg_deep, dark, cx.system_dark());
     // Menus and popovers mount above the page (rune-kit overlays).
     let mut layer = Vec::new();
+    let sheet = paper::Sheet::new(cx.window_size());
     let (actions, body) = match ui.pane {
         _ if ui.labs_open => (
             vec![labs::search_field(ui, p)],
             labs::page(ui, p, cx, &mut layer),
         ),
-        Pane::General => (Vec::new(), general::pane(ui, p, &mut layer)),
+        Pane::General => (Vec::new(), general::pane(ui, p, sheet, &mut layer)),
         Pane::Output => (
             Vec::new(),
             output::pane(ui, p, cx.is_reduced_motion(), &mut layer),
@@ -1522,60 +1563,7 @@ fn view(ui: &Ui, cx: &mut Cx<Ui>) -> El {
             Pane::Annotate => scrawl::setup_shown(ui),
             _ => false,
         };
-    let mut panel = col()
-        .key("panel")
-        .role("main")
-        .grow(1.0)
-        .shrink()
-        .mt(8.0)
-        .mr(8.0)
-        .mb(8.0)
-        .radius(p.k.radius.lg)
-        .fill(p.k.c.bg_base)
-        .border(p.hair, p.k.c.border_weak)
-        // Children sit inside the border, so their fills never paint over it.
-        .padding(p.hair)
-        .clip_soft(0.0);
-    if !setup {
-        panel = panel
-            .child(pane_header(
-                p,
-                if ui.labs_open {
-                    tr("Labs")
-                } else {
-                    ui.pane.title()
-                },
-                // A pane's views switch beside its title, in every pane.
-                if ui.labs_open {
-                    Some(labs::tabs(ui, p))
-                } else {
-                    match ui.pane {
-                        Pane::Meetings => meetings::view_switch(ui, p),
-                        #[cfg(hex_capture)]
-                        Pane::Annotate => scrawl::view_switch(ui, p),
-                        _ => None,
-                    }
-                },
-                actions,
-            ))
-            .child(pane_header_rule(p));
-    }
-    // With no header, the setup screen's empty top still moves the window.
-    let body = if setup {
-        sidebar::title_bar(body)
-    } else {
-        body
-    };
-    let panel = panel.child(body);
-    // The OS window is the accessibility tree's root; this box adds nothing
-    // to it.
-    let window = row()
-        .key("window")
-        .role("none")
-        .fill(p.k.c.bg_deep)
-        .hover_motion_within(Anim::INSTANT, Anim::INSTANT)
-        .child(sidebar(ui, p))
-        .child(panel);
+    let window = paper::window(ui, p, sheet, body, actions, setup);
     explainer::sync_reduced_motion(ui, cx);
     match ui.modal {
         Some(Modal::Picker) => layer.extend(picker::modal(ui, p)),
