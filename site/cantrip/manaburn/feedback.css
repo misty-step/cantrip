@@ -1,0 +1,60 @@
+/* Opt in per region. Inherit the active kit's timing, including pre-rename
+   Umber Gable tokens. Native elements still own focus and open state. */
+:where(.mb-feedback) {
+  --mb-feedback-tint: var(--mb-tint-time, var(--ug-tint-time, 120ms));
+  --mb-feedback-press: var(--mb-press-time, var(--ug-press-time, 160ms));
+  --mb-feedback-lift: var(--mb-lift-time, var(--ug-lift-time, 220ms));
+  --mb-feedback-ease: var(--mb-ease-out, var(--ug-ease-out, ease-out));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(.mb-feedback) :where(a, button, summary, label, [role="button"]) {
+    transition: color var(--mb-feedback-tint), background-color var(--mb-feedback-tint),
+      border-color var(--mb-feedback-tint), box-shadow var(--mb-feedback-tint),
+      scale var(--mb-feedback-press) var(--mb-feedback-ease);
+  }
+  :where(.mb-feedback) :where(button:enabled:not(.ug-pill, .ug-lift, [role="tab"]), [role="button"]:not([aria-disabled="true"])):active {
+    scale: .97;
+  }
+  :where(.mb-feedback) :where(dialog:not(.ug-dialog), [popover]) {
+    transition: opacity var(--mb-feedback-press), translate var(--mb-feedback-lift) var(--mb-feedback-ease);
+    transition-behavior: allow-discrete;
+  }
+  :where(.mb-feedback) :where(dialog)::backdrop {
+    transition: opacity var(--mb-feedback-press);
+  }
+  @supports (transition-behavior: allow-discrete) {
+    :where(.mb-feedback) :where(dialog:not(.ug-dialog), [popover]),
+    :where(.mb-feedback) :where(dialog)::backdrop {
+      transition-property: opacity, translate, display, overlay;
+      transition-behavior: allow-discrete;
+    }
+    :where(.mb-feedback) :where(dialog:not([open]), [popover]:not(:popover-open)) {
+      opacity: 0;
+      translate: 0 6px;
+    }
+    :where(.mb-feedback) :where(dialog:not([open]))::backdrop { opacity: 0; }
+    @starting-style {
+      :where(.mb-feedback) :where(dialog[open]:not(.ug-dialog), [popover]:popover-open) {
+        opacity: 0;
+        translate: 0 6px;
+      }
+      :where(.mb-feedback) :where(dialog[open])::backdrop { opacity: 0; }
+    }
+  }
+  @supports (interpolate-size: allow-keywords) and selector(details::details-content) {
+    :where(.mb-feedback) details::details-content {
+      interpolate-size: allow-keywords;
+      overflow: clip;
+      block-size: 0;
+      opacity: 0;
+      transition: block-size var(--mb-feedback-lift) var(--mb-feedback-ease),
+        opacity var(--mb-feedback-press), content-visibility var(--mb-feedback-lift) allow-discrete;
+    }
+    :where(.mb-feedback) details[open]::details-content {
+      block-size: auto;
+      opacity: 1;
+      overflow-clip-margin: 6px;
+    }
+  }
+}

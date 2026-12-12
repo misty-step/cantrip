@@ -4,9 +4,6 @@ const repo = "https://github.com/misty-step/cantrip"
 const paths = {
   play: "M6 4l13 8-13 8Z",
   pause: "M8 5v14m8-14v14",
-  arrow: "M5 12h14m-6-6 6 6-6 6",
-  up: "M12 20V4m-7 7 7-7 7 7",
-  code: "m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18",
   copy: "M9 9h12v12H9zM15 6V3H3v12h3",
   save: "M12 3v12m-5-5 5 5 5-5M3 15v6h18v-6",
   light: "M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0",
@@ -46,7 +43,7 @@ export function layout(html, file) {
         <a href="${repo}">GitHub</a>
         <a href="${repo}/tree/master/docs">Documentation</a>
         <a href="${repo}/issues">Report an issue</a>
-        <a href="#top">Back to top ${icon("up")}</a>
+        <a href="#top">Back to top</a>
       </div>
       <div class="signature" aria-hidden="true">Cantrip${icon("star")}</div>
     </div>
@@ -55,14 +52,16 @@ export function layout(html, file) {
   <script type="module" src="page.mjs"></script>`
   const player = `<div class="player">
     <video width="640" height="256" aria-label="Cantrip recording, switching from Audio to Clean, transcribing, editing and saving a second take as audio" playsinline controls muted preload="none" poster="listening.png" src="cantrip-hud.mp4"></video>
-    <p role="status" hidden>The preview couldn’t play. <a href="listening.png">View the still frame</a> or <button class="retry">try again</button>.</p>
+    <p role="status" hidden>Video unavailable. <a href="listening.png">View the still frame</a> or <button class="retry">try again</button>.</p>
   </div>`
   const base = file === "404.html" ? "/" : ""
   return html.replace('<meta name="color-scheme" content="light dark">', `<meta name="color-scheme" content="light dark">
   <script src="${base}manaburn/theme-init.js"></script>
   <link rel="preload" href="${base}manaburn/fonts/instrument-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="${base}manaburn/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="${base}manaburn/umber-gable.css">`)
+  <link rel="stylesheet" href="${base}manaburn/umber-gable.css">
+  <link rel="stylesheet" href="${base}manaburn/feedback.css">`)
+    .replace('<html lang="en">', '<html lang="en" class="mb-feedback">')
     .replace("<!-- masthead -->", nav).replace("<!-- footer -->", footer)
     .replace("<!-- player -->", player).replace(/<!-- icon:(\w+) -->/g, (_, name) => icon(name))
 }

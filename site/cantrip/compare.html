@@ -23,13 +23,13 @@
 <main class="comparison">
   <div class="release-title wrap">
     <h1>Why not <em>Hex?</em></h1>
-    <p class="pitch"><a href="https://github.com/anomalyco/hex">Hex</a> is excellent at local dictation. We wanted to use cloud models without risking a whole morning’s dictation on one request.</p>
+    <p class="pitch"><a href="https://github.com/anomalyco/hex">Hex</a> is excellent at local dictation. We forked it for long takes, cloud models and a way to recover when a request fails.</p>
   </div>
   <section class="wrap choice">
     <div>
       <h2>Keep the take.</h2>
-      <p>Say you’ve just talked through a proposal for half an hour. Your editor times out. In Cantrip, open History and retry cleanup from the saved transcript. The audio stays put.</p>
-      <p>Hex can keep recordings, too. Its Labs option ties them to History and a storage cap. Cantrip saves audio, transcripts and edits in a separate local archive by default. Clearing History leaves the originals intact.</p>
+      <p>Half an hour into a proposal, your editor times out. Open History and retry cleanup from the saved transcript.</p>
+      <p>Hex’s optional recording storage follows History’s retention settings and has a size limit. Cantrip saves audio, transcripts and edits in a separate local archive by default. Clearing History leaves the originals intact.</p>
       <p>Budget about 115 MB per hour of audio. You can turn archiving off. Back up the folder to protect against disk failure.</p>
     </div>
     <a href="history-fallback.png"><img src="history-fallback.png" width="1960" height="1520" alt="Cantrip History with a saved take and Retry cleanup"></a>
@@ -37,10 +37,10 @@
   <section class="tour">
     <div class="wrap choice">
       <div>
-        <h2>Pick speech and cleanup separately.</h2>
+        <h2>Mix local and cloud.</h2>
         <p>Hex runs speech recognition on your computer. Its Output steps can apply your own scripts or an OpenCode rewrite, even with different rules per app or website.</p>
-        <p>In Cantrip, choose Gemini for speech and an editor through OpenRouter right in General. Add your own keys. Cloud speech sends audio. Cloud cleanup sends text. Each step can also run locally.</p>
-        <p>Cantrip splits long jobs into parts and saves completed work. If a provider fails, it tries a local backup. Without a working editor, you still get basic cleanup of the words it recognized.</p>
+        <p>In Cantrip, use your own keys to pick Gemini for speech and OpenRouter for editing. Speech sends audio. Cleanup sends text. Either step can run locally.</p>
+        <p>Cantrip saves long jobs in parts and tries a local backup if a request fails. If every editor fails, basic cleanup preserves the recognized words.</p>
       </div>
       <a href="settings.png"><img src="settings.png" width="1960" height="1520" loading="lazy" alt="Speech and Cleanup side by side in Cantrip General"></a>
     </div>
@@ -48,7 +48,7 @@
   <section class="wrap choice">
     <h2>Change your mind mid-sentence.</h2>
     <div>
-      <p>You start a message, then realize the laugh is the whole point. On Mac, switch a hands-free recording to Audio. Finish and paste the WAV wherever attachments are welcome.</p>
+      <p>Halfway through a message, you realize the laugh is the whole point. On Mac, switch a hands-free take to Audio and paste the WAV as an attachment.</p>
       <p>For text, switch between the raw transcript, a light edit and a rewrite. The choice lasts for one take.</p>
       <p><a href="index.html#demo">Compare all four outputs</a></p>
     </div>
@@ -57,7 +57,7 @@
     <h2>Which should I use?</h2>
     <div>
       <p>We’d pick <a href="https://github.com/anomalyco/hex#how-it-works">Hex</a> for ready-to-install local dictation and per-app automation. <a href="index.html#get">Build Cantrip</a> if you want cloud models and a recording you can come back to after History expires.</p>
-      <p>This comparison covers current source. See <a href="https://github.com/anomalyco/hex/blob/88f6e3bb/src/history.rs">how Hex keeps recordings</a> and <a href="https://github.com/misty-step/cantrip#long-dictation-and-recovery">how Cantrip handles recovery</a>.</p>
+      <p>For details, see <a href="https://github.com/anomalyco/hex/blob/88f6e3bb/src/history.rs">how Hex keeps recordings</a> and <a href="https://github.com/misty-step/cantrip#long-dictation-and-recovery">how Cantrip handles recovery</a>.</p>
     </div>
   </section>
 </main>

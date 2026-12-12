@@ -40,7 +40,7 @@ Render light and dark, smallest supported width and normal desktop size. Inspect
 
 ## Website
 
-Use Manaburn’s paper and slate, Instrument Serif display type, IBM Plex Sans body text, tabular Plex Mono time, ink pill actions and System, Light and Dark preferences. The heading “Talk until the thought is done.” ends in vermilion italic. Keep the star and flowing dithered strands on the page material. Provide a pause control and respect reduced motion. Use the Cantrip mark throughout and the official GitHub mark for the repository.
+Use Manaburn’s paper and slate, Instrument Serif display type, IBM Plex Sans body text, tabular Plex Mono time, ink pill actions and System, Light and Dark preferences. The heading “Say it once.” ends in vermilion italic. Keep the star and flowing dithered strands on the page material. Provide a pause control and respect reduced motion. Use the shared Manaburn feedback stylesheet for native controls. Move the ink behind the selected output and ease each new example into place. Reveal the current phrase and elapsed sound together. Give copy, retry and failure a visible response even when motion is off. Use the Cantrip mark throughout and the official GitHub mark for the repository.
 
 Pair the playable synthetic voice and its waveform with the paste result. Make the four modes the controls for one example. Show the native indicator separately in the guide. Lead each section with its own heading, free of category labels, numbers and decorative preambles. Use a direct editorial comparison with Hex and put package versions first on the release page.
 

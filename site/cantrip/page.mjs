@@ -9,7 +9,12 @@ function updateTheme() {
   switcher.dataset.mode = theme.preference
   switcher.title = `Theme is ${theme.preference}. Switch to ${next}.`
   switcher.setAttribute("aria-label", switcher.title)
-  switcher.onclick = () => theme.set(next)
+  switcher.onclick = () => {
+    const apply = () => theme.set(next)
+    if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      document.startViewTransition(apply)
+    } else apply()
+  }
   switcher.hidden = false
 }
 theme.subscribe(updateTheme)
@@ -149,6 +154,7 @@ function sample(audio) {
   const message = copy.querySelector("span")
   const selected = () => document.querySelector(".modes input:checked").value
   function choose() {
+    delete copy.dataset.feedback
     copy.hidden = selected() === "audio"
     message.textContent = "Copy text"
   }
@@ -159,9 +165,13 @@ function sample(audio) {
     const result = document.querySelector(`[data-mode="${mode}"]`)
     try {
       await navigator.clipboard.writeText(result.textContent)
-      if (selected() === mode) message.textContent = "Copied"
+      if (selected() === mode) {
+        message.textContent = "Copied"
+        copy.dataset.feedback = "copied"
+      }
     } catch {
       if (selected() !== mode) return
+      copy.dataset.feedback = "manual"
       window.getSelection().selectAllChildren(result)
       message.textContent = "Text selected. Copy manually."
     }
