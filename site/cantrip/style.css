@@ -113,3 +113,25 @@ footer span { margin-right: auto }
   header, nav { gap: 10px; font-size: 13px }
   .brand img { display: none }
 }
+
+nav [aria-current] { color: var(--red); text-decoration: underline }
+.comparison .release-title h1 { font-size: min(8.2vw, 124px) }
+.comparison .release-title .pitch { max-width: min(49vw, 24em) }
+.choice { display: grid; grid-template-columns: 39% 55%; gap: 6%; align-items: start; padding-block: clamp(42px, 6vw, 90px) }
+.choice + .choice { border-top: 1px solid var(--rule) }
+.choice h2 { font-size: clamp(36px, 4.3vw, 64px); margin-top: 0 }
+.choice p + p { margin-top: 1em }
+.choice img { display: block; width: 100%; height: auto; border-radius: 10px }
+.choice > a { align-self: center }
+.comparison .tour { padding: 0 }
+.comparison strong { display: block; margin-bottom: 18px }
+@media (max-width: 760px) {
+  .comparison .release-title h1 { font-size: 13vw }
+  .comparison .release-title .pitch { max-width: 24em }
+  .choice { display: block }
+  .choice > a { display: block; margin-top: 28px }
+}
+@media (max-width: 430px) {
+  header.wrap { flex-wrap: wrap; padding-block: 10px; gap: 0 10px }
+  header nav { gap: 10px; font-size: 13px }
+}

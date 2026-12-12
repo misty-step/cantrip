@@ -22,7 +22,7 @@ copyFileSync(new URL("design/cantrip-gallery/cantrip-hud.mp4", root), new URL("c
 writeFileSync(new URL("health.json", out), JSON.stringify({
   status: "ok", service: "cantrip-site", environment, revision, release,
 }) + "\n")
-const pages = ["index.html", "releases.html"]
+const pages = ["index.html", "releases.html", "compare.html"]
 for (const file of pages) {
   const html = readFileSync(new URL("site/cantrip/" + file, root), "utf8")
     .replace("</head>", `  <meta name="cantrip-site-release" content="${release}">\n</head>`)
@@ -39,7 +39,11 @@ assert.deepEqual(readdirSync(out, { recursive: true }).sort(), expected.sort())
 const read = file => readFileSync(new URL(file, out), "utf8")
 for (const file of [...pages, "style.css"]) {
   const source = read(file)
-  assert(!/anoma\.ly|anomalyco|\/hex\//i.test(source))
+  // The comparison cites Hex directly. Keep inherited routes and assets out.
+  const checked = file === "compare.html"
+    ? source.replaceAll(/href="https:\/\/github\.com\/anomalyco\/hex(?:#how-it-works)?"/g, "")
+    : source
+  assert(!/anoma\.ly|anomalyco|\/hex\//i.test(checked))
   for (const [, link] of source.matchAll(/(?:href=|src=|url\()"([^"]+)"/g)) {
     const doc = link.match(/^https:\/\/github\.com\/misty-step\/cantrip\/blob\/master\/([^#]+)/)
     if (doc) assert(existsSync(new URL(doc[1], root)), link)
@@ -56,4 +60,4 @@ const mac = `cantrip-${tag}-aarch64-apple-darwin`
 for (const asset of [`${mac}.zip`, `${mac}.SHA256SUMS`, `cantrip-${tag}-x86_64-unknown-linux-gnu.tar.gz`, "SHA256SUMS"]) {
   assert(releases.includes(`href="https://github.com/misty-step/cantrip/releases/download/${tag}/${asset}"`), asset)
 }
-console.log(`Built and checked Cantrip home and release index (${tag})`)
+console.log(`Built and checked Cantrip home, comparison and release index (${tag})`)
