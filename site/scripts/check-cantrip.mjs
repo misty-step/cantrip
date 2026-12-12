@@ -18,8 +18,9 @@ async function check(path, status) {
 const files = readdirSync(out, { recursive: true })
   .filter(name => !name.startsWith("_") && statSync(new URL(name, out)).isFile())
 for (const relative of files) {
-  const response = await check(relative === "index.html" ? "/" : "/" + relative, 200)
-  if (relative === "index.html") {
+  const route = relative === "index.html" ? "/" : "/" + relative.replace(/\.html$/, "")
+  const response = await check(route, 200)
+  if (relative.endsWith(".html")) {
     assert.ok(response.headers.has("content-security-policy"))
     assert.equal(response.headers.get("x-content-type-options"), "nosniff")
     assert.ok(read(relative).includes(`content="${expected.release}"`))

@@ -25,6 +25,18 @@ header a, .button { text-decoration: none }
   background: url("horizon.png") center bottom / 100% auto no-repeat;
   image-rendering: pixelated;
 }
+.release-title {
+  min-height: 38vw;
+  padding: clamp(40px, 5vw, 80px) 0 15vw;
+  background: url("horizon.png") right bottom / 100% auto no-repeat;
+  image-rendering: pixelated;
+  border-bottom: 1px solid var(--ink);
+}
+.release-title h1 { font-size: min(10vw, 150px) }
+.release-title .pitch { max-width: 16em }
+.release-title .pitch a { display: block; width: fit-content; min-height: 44px }
+.packages ul + h3 { margin-top: 42px }
+.packages li:first-child a { color: var(--red); font-weight: 550 }
 .label, small, strong, code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace }
 .label, small, strong { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; font-weight: 500 }
 .label { color: var(--red); margin-bottom: 18px }
@@ -81,6 +93,8 @@ footer span { margin-right: auto }
   .brand img { width: 26px; height: 26px }
   nav { gap: 14px }
   .hero { min-height: 0; padding: 46px 0 58vw; background-size: 158% auto; background-position: right bottom }
+  .release-title { padding-bottom: 35vw }
+  .release-title h1 { font-size: 19vw }
   .label, small { font-size: 11px }
   h1 { font-size: min(24vw, 124px); margin: 8px 0 16px -.045em }
   .pitch { max-width: 20em }
