@@ -4572,11 +4572,18 @@ fn goldens() {
     for dark in [true, false] {
         check_golden("portal", dark, GOLDEN_SIZE);
         check_golden("cantrip-advanced", dark, GOLDEN_SIZE);
+        // The shorter name is already used for the standalone HUD proof.
+        check_render(
+            "cantrip-settings-transcribing",
+            dark,
+            render("cantrip-transcribing", dark, PANE_SIZE),
+        );
         for scene in [
             "history",
             "history-stats-strip",
             "cantrip-onboarding",
             "cantrip-settings",
+            "cantrip-settings-recording",
             "cantrip-settings-recovery",
             "cantrip-setup-required",
             "cantrip-cloud-picker",

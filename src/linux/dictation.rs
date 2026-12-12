@@ -686,6 +686,7 @@ pub(crate) fn run(
                 context,
                 stop_phrase,
             )?;
+            indicator.update(false, pending, flavour);
             if silent
                 && reopen_silent_stream(
                     &mut input,
@@ -1071,7 +1072,11 @@ pub(crate) fn run(
             pending,
             input.is_recovering(),
         ));
-        indicator.update(capture.is_recording() || start_pending, pending);
+        indicator.update(
+            capture.is_recording() || start_pending,
+            pending,
+            recording_flavour,
+        );
         match input.recv_timeout(
             UPDATE_INTERVAL,
             crate::audio::capture_idle(
@@ -1346,6 +1351,7 @@ pub(crate) fn run(
                         Default::default(),
                         None,
                     )?;
+                    indicator.update(false, pending, recording_flavour);
                 } else if capture.is_recording() && finishing.is_none() {
                     let tentative = capture.tentative_start().is_some();
                     capture.cancel();
@@ -1433,7 +1439,7 @@ pub(crate) fn run(
     if let Some(mut host) = capture_host.take() {
         host.shutdown(&timeline);
     }
-    indicator.update(false, pending);
+    indicator.update(false, pending, recording_flavour);
     suppressor.restore();
     emit_state(&mut events, VoiceState::Stopping, &device_label)?;
     output.stop.store(true, Ordering::Release);

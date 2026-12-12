@@ -26,6 +26,9 @@ use crate::app_settings::IndicatorPosition;
 use crate::rune_hud::hud_placement;
 use crate::rune_ui::live_text::Spot;
 
+#[cfg(test)]
+mod tests;
+
 /// `NSStatusWindowLevel`: over other apps' windows, under the menu bar.
 const STATUS_LEVEL: isize = 25;
 
@@ -264,11 +267,11 @@ impl DictationIndicatorUi {
         if !animating {
             return;
         }
-        let pointer =
-            (crate::labs::liquid_glass_hud() && !crate::labs::classic_indicator()).then(|| {
-                let p = NSEvent::mouseLocation();
-                (p.x, p.y)
-            });
+        let recording = self.hud.recording.load(Ordering::Acquire);
+        let pointer = (recording && !crate::labs::classic_indicator()).then(|| {
+            let p = NSEvent::mouseLocation();
+            (p.x, p.y)
+        });
         self.hud.overlay.update_if(move |hud, _| {
             hud.sync_placement();
             hud.sync_pointer_hover(pointer)
@@ -425,6 +428,26 @@ impl DictationIndicatorUi {
     }
 }
 
+/// Invert the Wisp transform from `DotUniforms` and `dot_scope_fragment`.
+/// Keep the target steady as the voice moves the strands, and continuous
+/// from the spark down to the narrower caption, even while it fades in.
+fn wisp_contains(placed: hud_placement::Placed, pose_scale: f32, pointer: (f64, f64)) -> bool {
+    let layout = placed.layout;
+    if layout.island.is_some_and(|island| island.ears) {
+        return false;
+    }
+    let (wx, wy) = super::hover_lock::screen_to_window(placed.top_left, pointer);
+    let mut center = layout.center;
+    if layout.anchor_left {
+        center[0] += super::wisp::WIDTH * layout.fit / 2.0;
+    }
+    let scale = pose_scale.max(0.001) * layout.fit.max(0.01);
+    let x = (wx - WINDOW.0 / 2.0 - center[0]) / scale;
+    let y = (wy - WINDOW.1 / 2.0 - center[1]) / scale;
+    (x.abs() <= 124.0 && (-26.0..=16.0).contains(&y))
+        || (x.abs() <= 84.0 && (16.0..=super::wisp::HEIGHT / 2.0).contains(&y))
+}
+
 impl Hud {
     pub(super) fn placed(&self) -> Option<hud_placement::Placed> {
         match self.presence {
@@ -439,13 +462,22 @@ impl Hud {
         }
     }
 
-    /// Keeps `OverlayInput::None` on every normal press while Labs › Liquid Glass
-    /// HUD is off or the pointer is outside the pill, flipping to
-    /// `OverlayInput::Regions` and requesting one `view()` update only while
-    /// recording with the lab on and the pointer inside the ~8 pt halo.
+    /// The Wisp reveals its readout without taking input. Only the Liquid
+    /// Glass lab's Lock / Submit button can arm `OverlayInput::Regions`.
     pub(super) fn sync_pointer_hover(&mut self, pointer: Option<(f64, f64)>) -> bool {
+        let over_wisp = !crate::labs::liquid_glass_hud()
+            && !crate::labs::classic_indicator()
+            && pointer.is_some_and(|point| {
+                let (Some(placed), Some(drawn)) = (self.placed(), self.drawn.as_ref()) else {
+                    return false;
+                };
+                drawn.pose.opacity > 0.15 && wisp_contains(placed, drawn.pose.scale, point)
+            });
+        let readout_changed = self.model.set_readout_hovered(over_wisp);
         let Some(pointer) = pointer.filter(|_| self.can_hover_lock()) else {
-            let changed = self.hover.hovered || self.hover.input_mode != rune::OverlayInput::None;
+            let changed = readout_changed
+                || self.hover.hovered
+                || self.hover.input_mode != rune::OverlayInput::None;
             self.hover.disarm(self.this.as_ref());
             if changed {
                 self.animating.store(true, Ordering::Release);
@@ -462,7 +494,7 @@ impl Hud {
         let input_changed = self.hover.set_input(want_input, self.this.as_ref());
         self.hover.hovered = inside;
         super::hover_lock::set_pointer_over_hud(inside);
-        if inside != was_hovered || input_changed {
+        if readout_changed || inside != was_hovered || input_changed {
             self.animating.store(true, Ordering::Release);
             return true;
         }

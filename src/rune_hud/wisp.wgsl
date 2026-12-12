@@ -1,38 +1,86 @@
-// Unframed four-by-seven captions. Each hex digit is a row, top first.
-// Drawing the clock on this pass keeps the native overlay input-free.
-fn wisp_letter(index: u32, value: i32, long_clock: bool) -> u32 {
-    if (value < 0) {
-        // TEXT · EDIT · DONE · FAIL
-        let labels = array<u32, 16>(
-            0xf222222u, 0xf88e88fu, 0x9996999u, 0xf222222u,
-            0xf88e88fu, 0xe99999eu, 0x7222227u, 0xf222222u,
-            0xe99999eu, 0x6999996u, 0x9ddbb99u, 0xf88e88fu,
-            0xf88e888u, 0x699f999u, 0x7222227u, 0x888888fu);
-        return labels[u32(-value - 1) * 4u + index];
+// Five by seven. Read four columns low byte first, then the fifth column.
+// Keep a tabular advance for all digits and a narrower colon.
+const GLYPH_A = vec2u(0x0909097eu, 0x7eu);
+const GLYPH_C = vec2u(0x4141413eu, 0x22u);
+const GLYPH_D = vec2u(0x4141417fu, 0x3eu);
+const GLYPH_E = vec2u(0x4949497fu, 0x41u);
+const GLYPH_F = vec2u(0x0909097fu, 0x01u);
+const GLYPH_I = vec2u(0x417f4100u, 0x00u);
+const GLYPH_L = vec2u(0x4040407fu, 0x40u);
+const GLYPH_N = vec2u(0x3008067fu, 0x7fu);
+const GLYPH_O = vec2u(0x4141413eu, 0x3eu);
+const GLYPH_R = vec2u(0x2919097fu, 0x46u);
+const GLYPH_S = vec2u(0x49494946u, 0x31u);
+const GLYPH_T = vec2u(0x017f0101u, 0x01u);
+const GLYPH_U = vec2u(0x4040403fu, 0x3fu);
+const GLYPH_V = vec2u(0x3040300fu, 0x0fu);
+const GLYPH_W = vec2u(0x4038403fu, 0x3fu);
+const GLYPH_X = vec2u(0x14081463u, 0x63u);
+
+fn wisp_length(value: i32) -> f32 {
+    if (value >= 360000) { return 47.0; }
+    if (value >= 36000) { return 41.0; }
+    if (value >= 3600) { return 35.0; }
+    if (value >= 0) { return 26.0; }
+    switch value {
+        case -5, -7: { return 29.0; } // AUDIO, CLEAN
+        case -6: { return 17.0; } // RAW
+        case -8: { return 41.0; } // ELEVATE
+        default: { return 23.0; } // Processing stage
     }
-    let digits = array<u32, 10>(
-        0x6999996u, 0x2622227u, 0x691248fu, 0xe11611eu, 0x999f111u,
-        0xf88e11eu, 0x688e996u, 0xf112244u, 0x6996996u, 0x6997116u);
-    let n = u32(select(value, value / 60, value >= 60000));
-    let m = n / 60u;
-    let stamp = array<u32, 6>(digits[(m / 100u) % 10u], digits[(m / 10u) % 10u],
-        digits[m % 10u], select(0x0020020u, 0x888e999u, value >= 60000), digits[n % 60u / 10u], digits[n % 10u]);
-    return stamp[index + select(1u, 0u, long_clock)];
 }
 
-fn wisp_type(p: vec2f, value: i32) -> f32 {
-    let long_clock = (value >= 6000 && value < 60000) || value >= 360000;
-    let count = select(select(5u, 6u, long_clock), 4u, value < 0);
-    let scale = select(1.5, 1.35, long_clock);
-    let pos = p / scale + vec2f((f32(count) * 5.0 - 1.0) / 2.0, 3.5);
-    if (any(pos < vec2f(0.0)) || pos.x >= f32(count) * 5.0 || pos.y >= 7.0) {
-        return 0.0;
+// Readout and field codes from wisp.rs. Whole seconds display as MM:SS,
+// H:MM:SS or HH:MM:SS. The clock's origin stays put through mode changes.
+fn wisp_glyph(cell: u32, value: i32) -> vec2u {
+    let colon = vec2u(0x00220000u, 0x00u);
+    if (value < 0) {
+        let labels = array<vec2u, 40>(
+            GLYPH_T, GLYPH_E, GLYPH_X, GLYPH_T,
+            GLYPH_E, GLYPH_D, GLYPH_I, GLYPH_T,
+            GLYPH_D, GLYPH_O, GLYPH_N, GLYPH_E,
+            GLYPH_F, GLYPH_A, GLYPH_I, GLYPH_L,
+            GLYPH_A, GLYPH_U, GLYPH_D, GLYPH_I, GLYPH_O,
+            GLYPH_R, GLYPH_A, GLYPH_W,
+            GLYPH_C, GLYPH_L, GLYPH_E, GLYPH_A, GLYPH_N,
+            GLYPH_E, GLYPH_L, GLYPH_E, GLYPH_V, GLYPH_A, GLYPH_T, GLYPH_E,
+            GLYPH_S, GLYPH_A, GLYPH_V, GLYPH_E);
+        let base = array<u32, 9>(0u, 4u, 8u, 12u, 16u, 21u, 24u, 29u, 36u);
+        return labels[base[u32(-1 - value)] + cell];
     }
-    let cell = vec2u(pos);
-    if (cell.x % 5u == 4u) { return 0.0; }
-    let mask = wisp_letter(cell.x / 5u, value, long_clock);
-    let bit = 27u - cell.y * 4u - cell.x % 5u;
-    return f32((mask >> bit) & 1u);
+    let digits = array<vec2u, 10>(
+        GLYPH_O, vec2u(0x407f4200u, 0x00u), vec2u(0x49516142u, 0x46u),
+        vec2u(0x49494941u, 0x36u), vec2u(0x7f121418u, 0x10u),
+        vec2u(0x4949494fu, 0x31u), vec2u(0x4949493eu, 0x30u),
+        vec2u(0x05097101u, 0x03u), vec2u(0x49494936u, 0x36u),
+        vec2u(0x49494906u, 0x3eu));
+    let n = u32(value);
+    let h = n / 3600u;
+    let m = n / 60u % 60u;
+    let stamp = array<vec2u, 9>(
+        digits[h / 100u % 10u], digits[h / 10u % 10u], digits[h % 10u], colon,
+        digits[m / 10u], digits[m % 10u], colon, digits[n / 10u % 6u], digits[n % 10u]);
+    return stamp[cell];
+}
+
+// Retrieve one vertical strip. The two spare bits above and below the
+// seven rows are space for the dark ink following the contours.
+fn wisp_column(px: f32, value: i32) -> u32 {
+    let width = wisp_length(value);
+    if (px < 0.0 || px >= width) { return 0u; }
+    var x = u32(px);
+    if (value >= 0) {
+        // Right-align the time in HHH:MM:SS, skipping three empty
+        // columns per colon to give punctuation a narrower advance.
+        x += u32(47.0 - width);
+        if (x >= 18u) { x += select(3u, 1u, x < 21u); }
+        if (x >= 36u) { x += select(3u, 1u, x < 39u); }
+    }
+    let column = x % 6u;
+    if (column == 5u) { return 0u; }
+    let glyph = wisp_glyph(x / 6u, value);
+    if (column == 4u) { return glyph.y << 2u; }
+    return ((glyph.x >> (column * 8u)) & 127u) << 2u;
 }
 
 // Contrast travels with each glyph, so a bright editor and a dark desktop
@@ -43,17 +91,17 @@ const FIRE: vec3f = vec3f(1.0, 0.326, 0.147);
 const GOLD: vec3f = vec3f(1.0, 0.704, 0.289);
 const IRIS: vec3f = vec3f(0.601, 0.541, 1.0);
 
-fn caption(dst: ptr<function, vec4f>, p: vec2f, value: i32, alpha: f32) {
-    if (abs(p.x) > 24.0 || abs(p.y) > 8.0) { return; }
-    let face = wisp_type(p, value);
-    var stroke = face;
-    for (var i = -1; i <= 1; i++) {
-        for (var j = -1; j <= 1; j++) {
-            stroke = max(stroke, wisp_type(p + vec2f(f32(i), f32(j)), value));
-        }
-    }
-    composite(dst, INK, alpha * stroke * 0.90);
-    composite(dst, PEARL, alpha * face);
+fn caption(dst: ptr<function, vec4f>, p: vec2f, value: i32, color: vec3f) {
+    if (p.x < -2.0 || p.x >= wisp_length(value) + 2.0 || p.y < -2.0 || p.y >= 9.0) { return; }
+    let bit = 1u << u32(p.y + 2.0);
+    let face = wisp_column(p.x, value);
+    let sides = wisp_column(p.x - 1.0, value) | face | wisp_column(p.x + 1.0, value);
+    let stroke = sides | (sides >> 1u) | (sides << 1u);
+    let outer = wisp_column(p.x - 2.0, value) | stroke | wisp_column(p.x + 2.0, value);
+    let shade = outer | (outer >> 1u) | (outer << 1u);
+    // A second, softer step keeps editor text out of the counters.
+    composite(dst, INK, select(0.60 * f32((shade & bit) != 0u), 0.98, (stroke & bit) != 0u));
+    composite(dst, color, f32((face & bit) != 0u));
 }
 
 // Continuous light falling on a stationary ordered screen. The gap of a
@@ -97,14 +145,20 @@ fn wisp(point: vec2f, pixel: f32) -> vec4f {
     let t = max(0.0, u.field.x);
     let level = u.field.z;
     let voice = select(sqrt(level), 0.22, still);
-    let work = select(u.cool, f32(state < 0 && state != -4), still);
+    let work = sstep(0.0, 1.0, u.glass.y);
     let edit = u.glow;
-    let done = u.ears.x * sstep(1.0, 0.16, u.opacity);
+    // Contract from the last visible shape, even if the job was shorter
+    // than its formation time. The stage clock continues through the fade.
+    let done = sstep(0.0, 0.29, u.glass.z);
+    let gather = 1.0 - 0.93 * done;
+    let saving = u.glass.w > 0.5;
     let fail = f32(state == -4);
-    let processing = state == -1 || state == -2;
+    let processing = state == -1 || state == -2 || state == -9;
     let work_time = select(0.0, u.field.w, processing);
-    let show_time = state >= 5 || work_time >= 5.0;
-    // Reserve room below the wisps for a quiet caption on longer takes.
+    let output = i32(u.field.y);
+    let hands_free = state >= 0 && output <= -5;
+    let show_time = (state >= 0 && u.glass.x > 0.0) || work_time >= 5.0;
+    // Keep the spark still as the caption comes and goes.
     let p = point + vec2f(0.0, 4.0);
     if (abs(p.x) > 143.0 || abs(point.y) > 31.0) { return vec4f(0.0); }
     // Smaller screens use two whole pixels per square. Retina displays
@@ -113,7 +167,8 @@ fn wisp(point: vec2f, pixel: f32) -> vec4f {
     let cell = vec2i(round(p / pitch));
     let q = vec2f(cell) * pitch;
     let gate = threshold(cell);
-    let radius = mix(91.0 + 22.0 * voice, 41.0 + 13.0 * edit, work) * (1.0 - 0.80 * done - 0.56 * fail);
+    let reach = select(41.0 + 13.0 * edit, 32.0, saving);
+    let radius = mix(91.0 + 22.0 * voice, reach, work) * gather * (1.0 - 0.56 * fail);
     let x = q.x / radius;
     let a = abs(x);
     let trail = select(wake(x), 0.0, still);
@@ -129,13 +184,16 @@ fn wisp(point: vec2f, pixel: f32) -> vec4f {
     let y3 = 0.7 * drift - 13.0 * swell * cos(5.7 * braid + 2.4 * t);
     // The trails gather into an orbit, then twist into an infinity
     // loop as cleanup begins. Distant ends taper into individual motes.
-    let arc = sqrt(max(0.0, 1.0 - x * x));
-    let slope = (9.0 - 2.5 * edit) * sin(t * 1.95);
+    // The outer tips curl in ahead of the centre. A direct file save
+    // traces a compact diamond, skipping the transcription orbit.
+    let curl = sstep(0.0, 1.0, work + 1.45 * (min(a, 1.0) - 0.5) * work * (1.0 - work));
+    let arc = select(sqrt(max(0.0, 1.0 - x * x)), 1.34 * max(0.0, 1.0 - a), saving);
+    let slope = select((9.0 - 2.5 * edit) * sin(t * 1.95), 0.0, saving);
     let tilt = slope * x;
     let turn = mix(1.0, x * 2.08, edit);
     let top = tilt - 12.0 * arc * turn;
     let bottom = tilt + 12.0 * arc * turn;
-    let paths = mix(vec3f(y1, y2, y3), vec3f(top, bottom, -tilt + 6.0 * sin(-t * 3.1 + 2.25 * x)), work);
+    let paths = mix(vec3f(y1, y2, y3), vec3f(top, bottom, -tilt + 6.0 * sin(-t * 3.1 + 2.25 * x)), curl) * gather;
     let dist = abs(paths - q.y);
     let ring = min(dist.x, dist.y) + 0.4 * work;
     let d = min(ring, dist.z + 0.54 + work * sstep(0.24, 1.0, a) * 6.0);
@@ -147,21 +205,22 @@ fn wisp(point: vec2f, pixel: f32) -> vec4f {
     let body = sstep(width, 0.0, d) * (0.50 + 0.42 * front);
     let mist = sstep(width * 2.4, 0.0, d) * (0.08 + 0.25 * fold);
     let line = sstep(1.6, 0.0, d) * 0.76;
-    let density = (line + body + mist) * extent * volume * (1.0 - 0.85 * fail);
+    let density = (line + body + mist) * extent * volume * (1.0 - 0.85 * fail) * (1.0 - done);
     let tile = sstep(gate - 0.13, gate + 0.16, density) * sstep(0.0, 0.10, density);
     let edge = max(abs(p.x - q.x), abs(p.y - q.y));
     let block = coverage(edge - pitch * min(0.51, 0.253 + density * 0.24), pixel * 0.38);
     var result = vec4f(0.0);
     let aura = min(1.0, (mist + 0.55 * body + 0.27 * line) * extent);
     let color = mix(FIRE, IRIS, sstep(0.49, 1.07, fold + (dist.x - dist.y) * 0.074));
-    let tone = mix(color, mix(IRIS, GOLD, edit), work * 0.74);
+    let work_hue = select(mix(IRIS, GOLD, edit), GOLD, saving);
+    let tone = mix(color, work_hue, work * 0.74);
     let hot = mix(tone, mix(GOLD, PEARL, sstep(0.85, 1.43, density)), sstep(0.42, 1.38, density));
     composite(&result, INK, 0.98 * aura);
     composite(&result, tone, 0.23 * aura);
     composite(&result, INK, tile * 0.64 * extent);
     composite(&result, hot, tile * block * sstep(0.0, 0.22, extent));
-    let focus = vec2f(0.0, mix(2.5 * sin(t * 1.6) - 2.5 * sin(t * 1.1), 0.0, work));
-    let core = mix(FIRE, mix(IRIS, GOLD, edit), work);
+    let focus = vec2f(0.0, mix(2.5 * sin(t * 1.6) - 2.5 * sin(t * 1.1), 0.0, work)) * gather;
+    let core = mix(mix(FIRE, work_hue, work), PEARL, done);
     let light = length(p - focus);
     composite(&result, INK, 0.42 * sstep(12.0, 2.0, light));
     composite(&result, core, 0.55 * sstep(12.0, 0.0, light));
@@ -181,10 +240,12 @@ fn wisp(point: vec2f, pixel: f32) -> vec4f {
         let origin = vec2f(s * (12.0 + 104.0 * pos), (11.0 + 6.0 * sin(phi)) * cos(phi * 1.71 + f));
         let angle = f * 1.570796 + t * 2.85;
         let ox = sin(angle);
-        let orbit = vec2f(radius * ox, slope * ox + 12.0 * cos(angle) * mix(1.0, ox * 2.08, edit));
-        let at = mix(origin, orbit, work);
+        let oy = select(cos(angle) * mix(1.0, ox * 2.08, edit),
+                        sign(cos(angle)) * 1.34 * (1.0 - abs(ox)), saving);
+        let orbit = vec2f(reach * ox, slope * ox + 12.0 * oy);
+        let at = mix(origin, orbit, work) * gather;
         if (state == -4) { break; }
-        let amount = (0.56 + 0.44 * sin(phi * 2.7)) * mix(sin(pos * 3.14159), 1.0, work);
+        let amount = (0.56 + 0.44 * sin(phi * 2.7)) * mix(sin(pos * 3.14159), 1.0, work) * (1.0 - done);
         if (amount < 0.05) { continue; }
         flare(&result, p - at, 0.8 + 3.6 * amount, mix(GOLD, PEARL, amount), pixel);
     }
@@ -192,12 +253,24 @@ fn wisp(point: vec2f, pixel: f32) -> vec4f {
     // long jobs, errors and people who prefer a stationary animation.
     let show_stage = state == -4 || work_time >= 2.0 || (still && processing);
     if (show_stage || show_time) {
-        let offset = select(0.0, 22.0, work_time >= 5.0);
-        let pos = point - vec2f(offset, 23.0);
-        caption(&result, pos, state, 1.0);
-        if (work_time >= 5.0) {
-            caption(&result, point + vec2f(19.0, -23.0), i32(work_time), 1.0);
+        let under = result;
+        let label = select(state, output, hands_free);
+        let clock = select(state, i32(work_time), processing);
+        let line_pos = (point - vec2f(0.0, 16.5)) / 1.5;
+        if ((hands_free || show_stage) && show_time) {
+            // Align the seam with the spark. The glint and digits never
+            // jitter sideways when the speaker chooses a different output.
+            caption(&result, line_pos + vec2f(wisp_length(label) + 6.0, 0.0), label, GOLD);
+            caption(&result, line_pos - vec2f(6.0, 0.0), clock, PEARL);
+            let spark = abs(line_pos - vec2f(0.0, 3.5));
+            composite(&result, INK, coverage(spark.x + spark.y - 2.25, pixel));
+            composite(&result, PEARL, coverage(spark.x + spark.y - 1.25, pixel));
+        } else if (show_time) {
+            caption(&result, line_pos + vec2f(wisp_length(clock) * 0.5, 0.0), clock, PEARL);
+        } else {
+            caption(&result, line_pos + vec2f(wisp_length(label) * 0.5, 0.0), label, PEARL);
         }
+        if (state >= 0) { result = mix(under, result, u.glass.x); }
     }
     // The real surface is transparent. Fade the last scattered pixels before
     // the camera clearance or overlay boundary can cut a straight edge.

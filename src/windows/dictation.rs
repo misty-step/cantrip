@@ -583,9 +583,7 @@ pub fn run(
             }
             if let Some(indicator) = &indicator {
                 indicator.send(if submitted {
-                    crate::rune_hud::HudEvent::Submitted {
-                        job_id: next_job_id,
-                    }
+                    crate::rune_hud::HudEvent::submitted(next_job_id, flavour)
                 } else {
                     crate::rune_hud::HudEvent::Discarded
                 });
@@ -1168,9 +1166,10 @@ pub fn run(
                                 next_job_id += 1;
                                 job_ids.push_back(next_job_id);
                                 if let Some(indicator) = &indicator {
-                                    indicator.send(crate::rune_hud::HudEvent::Submitted {
-                                        job_id: next_job_id,
-                                    });
+                                    indicator.send(crate::rune_hud::HudEvent::submitted(
+                                        next_job_id,
+                                        active.flavour,
+                                    ));
                                 }
                             }
                             Salvaged::Rejected => {

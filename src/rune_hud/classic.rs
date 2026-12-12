@@ -237,7 +237,7 @@ impl ClassicModel {
                     self.handle(&DictationIndicatorEvent::DemoVoice, now, reduce);
                 }
             }
-            Some("Transcribing" | "Processing") => {
+            Some("Transcribing" | "Processing" | "Saving…") => {
                 self.handle(&DictationIndicatorEvent::Started, now, reduce);
                 self.handle(
                     &DictationIndicatorEvent::Submitted { job_id: 0 },
@@ -258,14 +258,18 @@ impl ClassicModel {
 
     pub(crate) fn handle(&mut self, event: &DictationIndicatorEvent, now: Instant, reduce: bool) {
         match event {
-            DictationIndicatorEvent::Holding(_) | DictationIndicatorEvent::ConfigureDotScope(_) => {
+            DictationIndicatorEvent::Holding(_)
+            | DictationIndicatorEvent::ListeningOutput(_)
+            | DictationIndicatorEvent::ConfigureDotScope(_) => {
                 return;
             }
             _ => {}
         }
         self.active = true;
         match event {
-            DictationIndicatorEvent::Holding(_) | DictationIndicatorEvent::ConfigureDotScope(_) => {
+            DictationIndicatorEvent::Holding(_)
+            | DictationIndicatorEvent::ListeningOutput(_)
+            | DictationIndicatorEvent::ConfigureDotScope(_) => {
                 unreachable!()
             }
             DictationIndicatorEvent::Reset => {
@@ -318,7 +322,8 @@ impl ClassicModel {
                     self.target_peak = self.auto.level(peak, CAPSULE_NOISE_FLOOR);
                 }
             }
-            DictationIndicatorEvent::Submitted { job_id } => {
+            DictationIndicatorEvent::Submitted { job_id }
+            | DictationIndicatorEvent::AudioSubmitted { job_id } => {
                 self.capturing = false;
                 self.editing = false;
                 self.jobs.insert(*job_id, JobPhase::Queued);

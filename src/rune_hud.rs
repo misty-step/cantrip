@@ -128,6 +128,7 @@ impl HudSender {
         } else if matches!(
             &event,
             HudEvent::Submitted { .. }
+                | HudEvent::AudioSubmitted { .. }
                 | HudEvent::Discarded
                 | HudEvent::Cancelled
                 | HudEvent::Failed { .. }
@@ -1073,13 +1074,13 @@ impl DotUniforms {
                 .map_or([0.0; 4], |island| island_shape(island, pose)),
             // The ears draw glyphs, not the field: the notch's half width,
             // the mode, the voice, and the stage's clock. Otherwise carry
-            // the glass gate in `w`. The wisps use time, -1, voice level and work seconds.
+            // the glass gate in `w`. The wisps use time, caption, voice level and work seconds.
             field: match layout.island {
                 Some(island) if island.ears => [island.notch[0] / 2.0, 1.0, pose.level, pose.clock],
                 _ if glass_hud => [field_radius(layout, pose), 0.0, pose.level, 1.0],
                 _ => [
                     frame.flow_seconds,
-                    -1.0,
+                    wisp::field_marker(frame),
                     pose.level,
                     frame.work_seconds as f32,
                 ],
@@ -1098,7 +1099,7 @@ impl DotUniforms {
                     tuning.glass_shadow,
                 ]
             } else {
-                [0.0; 4]
+                wisp::motion(frame)
             },
             wing: if widened {
                 [-pill_dx, pose.width * 0.5, 0.0, 0.0]

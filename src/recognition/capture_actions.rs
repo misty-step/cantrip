@@ -1,6 +1,109 @@
 //! Shortcut and control transitions for dictation. Capture boundaries belong to the audio owner.
 use super::*;
 
+/// Handle an edge, including latching on a release that emits no Start.
+/// Choosing an output changes the destination of this one capture. It
+/// must never replay the press, move its boundary or restart the HUD.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn keyboard_event(
+    input_event: crate::suppression::InputEvent,
+    capture_at: CaptureInstant,
+    hotkeys: &mut Hotkeys,
+    input: &DictationAudio,
+    dictation_worker: &DictationWorker,
+    context: &mut ContextWatch,
+    events: &mut EventLog,
+    indicator: DictationSink<'_>,
+    release: &mut Release,
+    #[cfg(hex_capture)] paste_lab: &mut paste_picker::Lab,
+) -> Result<()> {
+    // An Annotate capture never takes the dictation shortcut: it
+    // dictates as usual while the capture records, the capture's own
+    // narration hearing the same microphone timeline.
+    let before = hotkeys.listening_output();
+    for (shortcut, action) in hotkeys.process(input_event, capture_at) {
+        let (raw, print) = hotkeys.resolve_action(shortcut, action);
+        // Only a physical edge from the owner of a shortcut recording.
+        // Control requests also use CancelShortcut, but never come here.
+        #[cfg(hex_capture)]
+        if action == HotkeyAction::CancelShortcut
+            && !context.is_audio()
+            && dictation_worker.started_by_shortcut()
+            && let Some(writer) = paste_lab.writer()
+        {
+            writer.cancel(input, capture_at)?;
+            context.cancel();
+            feedback::retract_start();
+            crate::screenshots::narration::ended();
+            feedback::play(Tone::Cancel);
+            report_capture_end(
+                CaptureEnd::Cancelled,
+                &input.device_name(),
+                events,
+                indicator,
+            )?;
+            continue;
+        }
+        #[cfg(hex_capture)]
+        if action == HotkeyAction::PasteLast
+            && let Some(binding) = crate::app_settings::runtime_hotkeys().paste_last
+        {
+            context.cancel();
+            feedback::retract_start();
+            input.cancel()?;
+            if let Err(error) = paste_lab
+                .picker()
+                .press(binding, capture_at, dictation_worker)
+            {
+                events.dictation(DictationPhase::Failed(error.into()), "")?;
+            }
+            emit_engine_state(events, false, dictation_worker, &input.device_name())?;
+            continue;
+        }
+        let accepted = handle_hotkey_action(
+            action,
+            raw,
+            print,
+            Some(hotkeys.keyboard().unwrap_or(hotkeys::KeyboardTake {
+                output: shortcut,
+                allow_audio: false,
+            })),
+            capture_at,
+            input,
+            dictation_worker,
+            context,
+            &input.device_name(),
+            events,
+            indicator,
+            release,
+        )?;
+        if !accepted {
+            hotkeys.suspend(shortcut);
+        }
+    }
+    if let Some(selected) = hotkeys.listening_output()
+        && Some(selected) != before
+    {
+        let flavour = selected.flavour();
+        if before.is_none() {
+            context.intend();
+            make_control_capture_intentional(input, release.capture)?;
+        } else {
+            if context.is_audio() {
+                crate::dictation::cleanup::prepare();
+                crate::voice_remote::prepare();
+            }
+            #[cfg(hex_capture)]
+            if selected == Shortcut::Audio {
+                crate::screenshots::narration::ended();
+            }
+            context.switch_output(flavour);
+        }
+        indicator.send(DictationIndicatorEvent::ListeningOutput(flavour));
+    }
+    Ok(())
+}
+
 /// Brings the HUD and the Caps Lock light up with the press, then starts the
 /// capture. `start` waits until the microphone delivers audio through the
 /// press, which is its input latency plus up to a buffer (about 30 to 60 ms
@@ -23,7 +126,7 @@ pub(super) fn handle_hotkey_action(
     action: HotkeyAction,
     raw: bool,
     print: Option<PrintReply>,
-    shortcut: Option<Shortcut>,
+    take: Option<hotkeys::KeyboardTake>,
     action_at: CaptureInstant,
     dictation: &DictationAudio,
     worker: &DictationWorker,
@@ -34,11 +137,16 @@ pub(super) fn handle_hotkey_action(
     release: &mut Release,
 ) -> Result<bool> {
     match action {
+        HotkeyAction::CycleOutput => unreachable!("handled by the shortcut owner"),
         HotkeyAction::Start => {
+            let shortcut = take.map(|take| take.output);
             let flavour = shortcut.map(Shortcut::flavour).unwrap_or_default();
+            let switchable_to_audio = take.is_some_and(|take| take.allow_audio);
             let audio = flavour == crate::dictation::DictationFlavour::Audio;
             if !start_with_hud(indicator, || {
-                if audio {
+                // Never stream a switchable take or expose pre-press audio.
+                // The final snapshot chooses the recipient and output once.
+                if audio || switchable_to_audio {
                     dictation.start_audio_file(action_at)
                 } else {
                     dictation.start(action_at)
@@ -70,7 +178,7 @@ pub(super) fn handle_hotkey_action(
                 }
                 _ => None,
             });
-            context.choose_output(flavour);
+            context.choose_output(flavour, switchable_to_audio);
             // The tone confirms the press at once; a chord or short tap
             // retracts it. A released microphone confirms only once it
             // delivers audio, and its output opens only then: opening a slow
@@ -219,7 +327,7 @@ pub(super) fn finish_hotkey_dictation(
         )?,
         Some(print) => finish_dictation_with(
             dictation,
-            false,
+            crate::dictation::DictationFlavour::Normal,
             action_at,
             POST_RELEASE_TAIL,
             // Narration lands on its screenshot either way, never pasted.
@@ -407,18 +515,10 @@ pub(super) fn control_dictation(
                 ControlReply::error("busy", "the microphone is busy; try again")
             }
         }
-        false
-            if print.is_some()
-                && hotkeys
-                    .active
-                    .as_ref()
-                    .is_some_and(|active| active.shortcut == Shortcut::Audio) =>
-        {
-            ControlReply::error(
-                "audio-only",
-                "The audio shortcut records a file. Stop it without --print.",
-            )
-        }
+        false if print.is_some() && context.is_audio() => ControlReply::error(
+            "audio-only",
+            "The audio shortcut records a file. Stop it without --print.",
+        ),
         false if !recording && print.is_some() => ControlReply::error(
             "not-recording",
             "dictation isn't recording; nothing to print",

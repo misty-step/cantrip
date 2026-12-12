@@ -17,6 +17,7 @@ use std::sync::{Mutex, OnceLock};
 use rune::Availability;
 
 use crate::app_settings::IndicatorPosition;
+use crate::dictation::DictationFlavour;
 use crate::rune_hud::{HudEvent, HudSender};
 
 /// The newest listener's generation: an older listener's reports stop counting.
@@ -67,9 +68,9 @@ impl LinuxIndicator {
         }
     }
 
-    /// The listener's state after each turn: whether it records, and how
-    /// many dictations it submitted that have not finished.
-    pub(crate) fn update(&mut self, recording: bool, pending: usize) {
+    /// Report an increase in pending jobs immediately, before another
+    /// shortcut can change the flavour or the worker finishes the new job.
+    pub(crate) fn update(&mut self, recording: bool, pending: usize, flavour: DictationFlavour) {
         if recording && !self.recording {
             self.send(HudEvent::Started);
         }
@@ -77,9 +78,7 @@ impl LinuxIndicator {
         while pending > self.jobs.len() {
             self.next_job += 1;
             self.jobs.push_back(self.next_job);
-            self.send(HudEvent::Submitted {
-                job_id: self.next_job,
-            });
+            self.send(HudEvent::submitted(self.next_job, flavour));
         }
         if !recording && self.recording && !submitted {
             self.send(HudEvent::Cancelled);

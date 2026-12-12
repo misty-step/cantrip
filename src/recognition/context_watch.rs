@@ -6,9 +6,11 @@ use color_eyre::Result;
 
 use crate::continuation::InputActivity;
 use crate::desktop::events::{EventLog, VoiceEvent, now_ms};
+use crate::dictation::DictationFlavour;
 use crate::dictation::caret_text::CaretTextRead;
 use crate::dictation::context::{CaptureRefresh, ContextMonitor, ContextSnapshot};
 use crate::dictation::screen_vocabulary::ScreenVocabulary;
+use crate::paste::AudioTarget;
 
 pub(super) struct ContextWatch {
     monitor: ContextMonitor,
@@ -23,8 +25,8 @@ pub(super) struct ContextWatch {
     /// Labs › Each shortcut picks a mode: the mode the shortcut that started
     /// this capture names, set only on the snapshot it finishes with.
     mode: Option<String>,
-    flavour: crate::dictation::DictationFlavour,
-    audio_target: Option<crate::paste::AudioTarget>,
+    flavour: DictationFlavour,
+    audio_target: Option<AudioTarget>,
 }
 
 impl ContextWatch {
@@ -82,12 +84,44 @@ impl ContextWatch {
         self.audio_target = None;
     }
 
-    pub(super) fn choose_output(&mut self, flavour: crate::dictation::DictationFlavour) {
+    /// Snapshot the destination at the original press. If it is unavailable,
+    /// even a later switch to audio must leave the file for manual paste.
+    pub(super) fn choose_output(&mut self, flavour: DictationFlavour, switchable_to_audio: bool) {
+        self.choose_output_with(flavour, switchable_to_audio, AudioTarget::capture);
+    }
+
+    fn choose_output_with(
+        &mut self,
+        flavour: DictationFlavour,
+        switchable_to_audio: bool,
+        capture_target: impl FnOnce() -> Option<AudioTarget>,
+    ) {
         self.flavour = flavour;
-        if flavour == crate::dictation::DictationFlavour::Audio {
-            self.capture.cancel();
-            self.audio_target = crate::paste::AudioTarget::capture();
+        if switchable_to_audio || self.is_audio() {
+            self.audio_target = capture_target();
         }
+        if self.is_audio() {
+            self.capture.cancel();
+        }
+    }
+
+    /// Only a latched recording can switch. Keep the same press and target
+    /// throughout, even as the user works in other windows.
+    pub(super) fn switch_output(&mut self, flavour: DictationFlavour) {
+        let was_audio = self.is_audio();
+        self.flavour = flavour;
+        if self.is_audio() {
+            self.screen.cancel();
+            self.caret.cancel();
+            self.capture.cancel();
+        } else if was_audio {
+            self.capture.begin();
+            self.intend();
+        }
+    }
+
+    pub(super) fn is_audio(&self) -> bool {
+        self.flavour == DictationFlavour::Audio
     }
 
     /// The capture became real: a control start (no hold to judge), a hold
@@ -95,6 +129,9 @@ impl ContextWatch {
     /// its page and its screen's vocabulary now, once per capture, and never
     /// for an intend without a pending capture.
     pub(super) fn intend(&mut self) {
+        if self.is_audio() {
+            return;
+        }
         let pending = self.capture.pending();
         self.screen.start(pending);
         self.caret.start(pending);
@@ -120,7 +157,10 @@ impl ContextWatch {
         let mut snapshot = self.finish_snapshot(events)?;
         snapshot.mode = self.mode.take();
         snapshot.flavour = std::mem::take(&mut self.flavour);
-        snapshot.audio_target = self.audio_target.take();
+        snapshot.audio_target = self
+            .audio_target
+            .take()
+            .filter(|_| snapshot.flavour == DictationFlavour::Audio);
         let terms = self.screen.take();
         if !terms.is_empty() {
             snapshot.screen_terms = terms;
@@ -155,6 +195,52 @@ mod tests {
             now_ms()
         ));
         (EventLog::create(&path).unwrap(), path)
+    }
+
+    #[test]
+    fn switchable_audio_uses_only_the_original_target_and_resets_on_finish() {
+        use DictationFlavour::{Audio, Clean, Normal, Raw};
+        let (mut events, path) = test_events("switch-output");
+        let monitor =
+            ContextMonitor::scripted_for_test("Editor", 42, || None, Duration::from_secs(60));
+        let mut watch = ContextWatch::with_monitor(monitor, InputActivity::default());
+        let mut captures = 0;
+        watch.begin(None);
+        watch.choose_output_with(Normal, true, || {
+            captures += 1;
+            None
+        });
+        watch.switch_output(Audio);
+        assert!(watch.is_audio());
+        assert!(!watch.capture.pending());
+        watch.intend();
+        let audio = watch.finish(&mut events).unwrap();
+        assert_eq!(captures, 1);
+        assert_eq!(audio.flavour, Audio);
+        assert!(audio.audio_target.is_none());
+        assert_eq!(watch.monitor.request_refresh(), 1, "audio asked for a page");
+        assert!(!watch.is_audio());
+
+        watch.begin(None);
+        watch.choose_output_with(Audio, false, || {
+            captures += 1;
+            None
+        });
+        watch.switch_output(Raw);
+        assert!(watch.capture.pending());
+        watch.switch_output(Clean);
+        let text = watch.finish(&mut events).unwrap();
+        assert_eq!(captures, 2);
+        assert_eq!(text.flavour, Clean);
+        assert!(text.audio_target.is_none());
+        assert_eq!(watch.monitor.request_refresh(), 3, "text owes one refresh");
+
+        watch.begin(None);
+        watch.choose_output_with(Normal, false, || panic!("unexpected AX read"));
+        assert_eq!(watch.flavour, Normal);
+        watch.cancel();
+        drop(events);
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]

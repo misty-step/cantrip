@@ -560,11 +560,7 @@ fn cantrip_production_panels_show_archive_progress_and_recovery() {
     assert!(copy.contains("Setup required"), "{copy}");
     assert_eq!(name(&node(&setup, "dictation-hotkey")), "Set shortcut");
     let transcribing = runtime("cantrip-transcribing");
-    assert!(
-        texts(&transcribing)
-            .iter()
-            .any(|line| line == "Transcribing…")
-    );
+    assert!(texts(&transcribing).iter().any(|line| line == "Processing"));
     let picker = runtime("cantrip-cloud-picker");
     assert!(
         texts(&picker)
@@ -591,6 +587,10 @@ fn cantrip_output_shortcuts_have_named_recorders_and_distinct_targets() {
             .join(" ")
             .contains("The app must accept WAV files.")
     );
+    let hint = texts(&rt).join(" ");
+    assert!(hint.contains("Press once to record hands-free."));
+    #[cfg(target_os = "macos")]
+    assert!(hint.contains("Tap both Option keys together"));
     for (key, label, target) in [
         (
             "audio-dictation-hotkey",
