@@ -17,7 +17,7 @@ The [intents](../PRODUCT.md) describe the product a replacement must deliver. Th
 
 The [print room](../design/cantrip-gallery/prints.html) includes Ember Field and 41 new studies. Star several to compare or inspect one in the Paper Radio layout. The [native General pane](../tests/golden/rune-cantrip-settings-dark.png) uses Ember Field. Check [missing setup](../tests/golden/rune-cantrip-setup-required-dark.png) and [recovery](../tests/golden/rune-cantrip-settings-recovery-light.png) separately. The [first gallery](../design/cantrip-gallery/index.html) preserves the earlier concepts.
 
-The debug build reproduced all 18 light and dark desktop reference images byte for byte. Both model fields were exercised at 860 × 560, including provider filters, multi-word search, refresh, dismissal and the Raw state. The signed release omits Rune snapshot tooling. The installed window showed Ready and Offline backup ready after upgrade. Opening both pickers returned the expected counts and active models. Closing them preserved both selections.
+The debug build reproduced all 24 light and dark Cantrip desktop reference images byte for byte. Both model fields were exercised at 860 × 560, including provider filters, multi-word search, refresh, dismissal and the Raw state. The signed release omits Rune snapshot tooling. The installed window showed Ready and Offline backup ready after upgrade. Opening both pickers returned the expected counts and active models. Closing them preserved both selections.
 
 Tests cover model choice, preservation of existing configuration, equivalent model name spellings, rejection of altered numbers, private rejected drafts and continued editing after a batch of rejected edits. Simulated backup requests verify that lost negations and changed numbers produce distinct instructions. An unsafe cloud edit leaves the original available to the next editor. The precise edit that triggered the old numeric warning cannot be reconstructed from a version that discarded both candidates.
 
@@ -27,21 +27,20 @@ An authenticated, read-only catalog request succeeded for Gemini and OpenRouter 
 
 ## Floating indicator
 
-The [native motion clip](../design/cantrip-gallery/cantrip-hud.mp4) uses simulated speech at 60 frames per second. Compare [recording](../tests/golden/rune-cantrip-recording-dark.png), [transcription](../tests/golden/rune-cantrip-transcribing-dark.png) and [cleanup](../tests/golden/rune-cantrip-processing-dark.png) with frames 75, 194 and 243 of the notch run. The Mac GPU rendered 330 frames each below a camera cutout, over a light editor on a flat display using the alternate buffer path, and with Reduce Motion on. The reduced-motion frames were byte-identical within transcription and within cleanup, with a distinct shape and label in each stage.
+The [native motion clip](../design/cantrip-gallery/cantrip-hud.mp4) uses simulated microphone levels at 60 frames per second. The Mac GPU rendered 804 frames below a simulated camera cutout. Compare frame 110 with [recording](../tests/golden/rune-cantrip-recording-dark.png), 401 with [transcription](../tests/golden/rune-cantrip-transcribing-dark.png), 492 with [cleanup](../tests/golden/rune-cantrip-processing-dark.png) and 727 with [WAV delivery](../tests/golden/rune-cantrip-saving-dark.png). The first take switches from Audio to Clean at 2.5 seconds. A simulated hover briefly reveals the mode again.
 
-The focused Rust run passed 243 tests. These cover response to speech and silence, long clocks, overlapping jobs, late completion, placement and onboarding. A separate shader check showed 45:10 during speech and a pause. The onboarding references changed in both appearances. All 18 desktop snapshots matched after that update. Windows and Linux compositors still need a visual check.
+A second run rendered 19 samples over a light editor with Reduce Motion and the alternate buffer path. At 45 minutes the caption was hidden. On simulated hover the next frame showed RAW and 45:01. TEXT, EDIT and SAVE appeared immediately at their respective stages. After six seconds the WAV showed SAVE with 00:06. The final failed job showed a cross and FAIL.
 
-An independent macOS walkthrough drove the running app’s overlay in an isolated profile using `cantrip dev hud recording`, `transcribing` and `processing`. Window captures showed a moving spark and clock, the orbit with TEXT and the crossing loops with EDIT. The walkthrough exercised display states only. It did not open a microphone or deliver a transcript.
+Tests cover passive hover, click-through, elapsed time, duplicate output events, overlapping jobs and completion without reverting to a previous shape. The native Settings renderer also exercised [recording](../tests/golden/rune-cantrip-settings-recording-light.png) and [processing](../tests/golden/rune-cantrip-settings-transcribing-dark.png). These checks used fixtures. Physical pointer movement, a live microphone and the Windows and Linux compositors still need a visual check.
 
 During the local upgrade, macOS returned launch error −600 on the first attempt. The installer restored the earlier app and its listener. The second attempt succeeded. The installed executable matched the signed build, the listener was enabled, and existing audio, original text, final text and archive checksums were unchanged.
 
 ```sh
 ./scripts/check rune_hud dictation::indicator rune_ui::onboarding_kit rune_ui::accessibility_tests::cantrip cantrip::offline
 frames=$(mktemp -d)
-HEX_HUD_EARS=1 HEX_HUD_FRAMES="$frames/notch" ./scripts/check --ignored rune_hud_frames
+HEX_HUD_TUNING='{"placement":"notch"}' HEX_HUD_FRAMES="$frames/notch" ./scripts/check --ignored rune_hud_frames
 HEX_HUD_SCREEN=studio HEX_HUD_THEME=light HEX_HUD_BACKGROUND=editor HEX_HUD_BUFFERS=1 \
-  HEX_HUD_FRAMES="$frames/editor" ./scripts/check --ignored rune_hud_frames
-HEX_HUD_EARS=1 HEX_HUD_REDUCE_MOTION=1 HEX_HUD_FRAMES="$frames/still" ./scripts/check --ignored rune_hud_frames
+  CANTRIP_HUD_CLOCKS=1 HEX_HUD_REDUCE_MOTION=1 HEX_HUD_FRAMES="$frames/editor" ./scripts/check --ignored rune_hud_frames
 ```
 
 ## Repeat the checks

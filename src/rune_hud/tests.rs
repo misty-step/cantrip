@@ -88,18 +88,20 @@ fn the_ears_grow_from_the_housing_to_the_menu_bar() {
 const CAPTURE_DOT_WINDOW: (f32, f32) = (320.0, 128.0);
 
 /// A dictation, as the listener reports it, at 60 fps: HUD Lab's synthetic
-/// voice switching outputs for 3 s, then transcribing, processing, and done.
+/// voice switching outputs, a passive hover, recognition, cleanup, then a WAV.
 fn schedule(model: &mut IndicatorModel, start: Instant, reduce: bool) -> Vec<DotFrame> {
     use crate::dictation::DictationFlavour;
     let mut events = vec![
         (0.0, HudEvent::Started),
         (0.0, HudEvent::ListeningOutput(DictationFlavour::Audio)),
-        (0.8, HudEvent::ListeningOutput(DictationFlavour::Raw)),
-        (1.5, HudEvent::ListeningOutput(DictationFlavour::Elevate)),
-        (2.3, HudEvent::ListeningOutput(DictationFlavour::Clean)),
-        (3.0, HudEvent::Submitted { job_id: 1 }),
-        (3.6, HudEvent::Processing { job_id: 1 }),
-        (4.4, HudEvent::JobCompleted { job_id: 1 }),
+        (2.5, HudEvent::ListeningOutput(DictationFlavour::Clean)),
+        (6.0, HudEvent::Submitted { job_id: 1 }),
+        (7.4, HudEvent::Processing { job_id: 1 }),
+        (8.9, HudEvent::JobCompleted { job_id: 1 }),
+        (9.7, HudEvent::Started),
+        (9.7, HudEvent::ListeningOutput(DictationFlavour::Audio)),
+        (11.6, HudEvent::AudioSubmitted { job_id: 2 }),
+        (12.7, HudEvent::JobCompleted { job_id: 2 }),
     ];
     if std::env::var_os("CANTRIP_HUD_CLOCKS").is_some() {
         let mut frames = Vec::new();
@@ -107,6 +109,8 @@ fn schedule(model: &mut IndicatorModel, start: Instant, reduce: bool) -> Vec<Dot
             (0, HudEvent::Started),
             (4, HudEvent::ListeningOutput(DictationFlavour::Audio)),
             (147, HudEvent::ListeningOutput(DictationFlavour::Raw)),
+            (2700, HudEvent::Holding(false)),
+            (2701, HudEvent::Holding(false)),
             (2707, HudEvent::ListeningOutput(DictationFlavour::Clean)),
             (3599, HudEvent::ListeningOutput(DictationFlavour::Elevate)),
             (3600, HudEvent::ListeningOutput(DictationFlavour::Clean)),
@@ -117,9 +121,20 @@ fn schedule(model: &mut IndicatorModel, start: Instant, reduce: bool) -> Vec<Dot
             (360005, HudEvent::Transcribing { job_id: 1 }),
             (360008, HudEvent::Processing { job_id: 1 }),
             (360009, HudEvent::JobCompleted { job_id: 1 }),
+            (360010, HudEvent::Started),
+            (360011, HudEvent::AudioSubmitted { job_id: 2 }),
+            (360017, HudEvent::Holding(false)),
+            (
+                360018,
+                HudEvent::JobFailed {
+                    job_id: 2,
+                    message: None,
+                },
+            ),
         ] {
             let now = start + Duration::from_secs(seconds);
             model.handle(event, now, reduce);
+            model.set_readout_hovered(seconds == 2701);
             for _ in 0..45 {
                 model.step(now, 1.0 / 60.0, reduce);
             }
@@ -128,14 +143,15 @@ fn schedule(model: &mut IndicatorModel, start: Instant, reduce: bool) -> Vec<Dot
         return frames;
     }
     events.reverse();
-    (0..330)
+    (0..804)
         .map(|n| {
             let t = n as f32 / 60.0;
             let now = start + Duration::from_secs_f32(t);
             while events.last().is_some_and(|(at, _)| *at <= t) {
                 model.handle(events.pop().unwrap().1, now, reduce);
             }
-            if t < 3.0 {
+            model.set_readout_hovered((4.6..5.4).contains(&t));
+            if t < 6.0 || (9.7..11.6).contains(&t) {
                 // A microphone's RMS for the demo voice's loudness.
                 let rms = 10_f32.powf(dot_scope::demo_loudness(t) / 20.0);
                 let meter = HudEvent::Meter {
@@ -1156,7 +1172,7 @@ fn a_recording_asks_again_only_when_its_frames_stop() {
 /// A HUD as `install` builds it, without its overlay: the state `handle`
 /// touches, and no GPU or Rune. `shown` is what `Hud::reveal` records once Rune
 /// took the show; a HUD with no overlay can't ask it.
-fn hud(shown: bool) -> Hud {
+pub(super) fn hud(shown: bool) -> Hud {
     let presence = if shown {
         HudPresence::Shown {
             #[cfg(target_os = "macos")]

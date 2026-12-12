@@ -128,6 +128,7 @@ impl HudSender {
         } else if matches!(
             &event,
             HudEvent::Submitted { .. }
+                | HudEvent::AudioSubmitted { .. }
                 | HudEvent::Discarded
                 | HudEvent::Cancelled
                 | HudEvent::Failed { .. }
@@ -1098,7 +1099,7 @@ impl DotUniforms {
                     tuning.glass_shadow,
                 ]
             } else {
-                [0.0; 4]
+                wisp::motion(frame)
             },
             wing: if widened {
                 [-pill_dx, pose.width * 0.5, 0.0, 0.0]

@@ -10,7 +10,7 @@ use crate::desktop::events::{DictationPhase, EventLog, VoiceEvent, VoiceState, n
 use crate::dictation::audio::DictationAudio;
 use crate::dictation::context::ContextSnapshot;
 use crate::dictation::indicator::DictationIndicatorEvent;
-use crate::dictation::{DictationClip, Finish};
+use crate::dictation::{DictationClip, DictationFlavour, Finish};
 use crate::feedback::{self, Tone};
 use crate::parakeet::{DictationJobId, DictationWorker, TranscriptionTarget};
 
@@ -18,8 +18,8 @@ use super::{DictationSink, FinishResult};
 
 // Laughter, soft sounds and pauses are intentional content for an attachment.
 // A stream made entirely of digital zeros is still a broken microphone.
-fn silent(clip: &DictationClip, audio_file: bool) -> bool {
-    if audio_file {
+fn silent(clip: &DictationClip, flavour: DictationFlavour) -> bool {
+    if flavour == DictationFlavour::Audio {
         clip.is_digital_silence()
     } else {
         clip.is_near_silent()
@@ -46,13 +46,13 @@ pub(super) fn interrupted_dictation(
     };
     let mut silent = false;
     if let Some((clip, context)) = salvaged {
-        let audio_file = context.flavour == crate::dictation::DictationFlavour::Audio;
+        let flavour = context.flavour;
         let reply = print.take();
         let submit = |clip| match reply {
             Some(reply) => worker.transcribe_printed(clip, reply, raw, context, None),
             None => worker.transcribe(clip, target, context, None),
         };
-        if salvage_dictation(clip, audio_file, submit, device, events, indicator)?.is_some() {
+        if salvage_dictation(clip, flavour, submit, device, events, indicator)?.is_some() {
             // The capture ended with a job, not a failure: the HUD keeps
             // transcribing until the copy completes.
             return super::emit_engine_state(events, false, worker, device);
@@ -87,17 +87,17 @@ pub(super) fn interrupted_dictation(
 /// caller keeps the previous microphone-loss failure for it.
 pub(super) fn salvage_dictation(
     clip: DictationClip,
-    audio_file: bool,
+    flavour: DictationFlavour,
     submit: impl FnOnce(DictationClip) -> Result<DictationJobId, &'static str>,
     device: &str,
     events: &mut EventLog,
     indicator: DictationSink<'_>,
 ) -> Result<Option<FinishResult>> {
-    if silent(&clip, audio_file) {
+    if silent(&clip, flavour) {
         crate::dictation::diagnostics::persist_near_silent(&clip.into_transcription_samples());
         return Ok(None);
     }
-    submit_dictation(clip, submit, true, device, events, indicator).map(Some)
+    submit_dictation(clip, submit, true, flavour, device, events, indicator).map(Some)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -115,7 +115,7 @@ pub(super) fn finish_dictation(
 ) -> Result<FinishResult> {
     finish_dictation_with(
         capture,
-        context.flavour == crate::dictation::DictationFlavour::Audio,
+        context.flavour,
         ended_at,
         tail,
         |clip, salvaged| {
@@ -152,7 +152,7 @@ fn release_instant(at: CaptureInstant) -> Instant {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn finish_dictation_with(
     capture: &DictationAudio,
-    audio_file: bool,
+    flavour: DictationFlavour,
     ended_at: CaptureInstant,
     tail: Duration,
     submit: impl FnOnce(DictationClip, bool) -> Result<DictationJobId, &'static str>,
@@ -161,7 +161,7 @@ pub(super) fn finish_dictation_with(
     indicator: DictationSink<'_>,
 ) -> Result<FinishResult> {
     let clip = match capture.finish_with_tail(ended_at, tail)? {
-        Finish::Transcribe(clip) if !silent(&clip, audio_file) => clip,
+        Finish::Transcribe(clip) if !silent(&clip, flavour) => clip,
         // The microphone failed first and the audio owner kept what it
         // heard. Claim it now, under this capture's own target and context:
         // a press after this finish makes its loss notification stale.
@@ -170,6 +170,7 @@ pub(super) fn finish_dictation_with(
                 clip,
                 |clip| submit(clip, true),
                 true,
+                flavour,
                 device,
                 events,
                 indicator,
@@ -197,17 +198,19 @@ pub(super) fn finish_dictation_with(
         clip,
         |clip| submit(clip, false),
         false,
+        flavour,
         device,
         events,
         indicator,
     )
 }
 
-/// Reports the capture as transcribing and hands its clip to `submit`.
+/// Report the shared busy state and give the HUD the actual output phase.
 pub(super) fn submit_dictation(
     clip: DictationClip,
     submit: impl FnOnce(DictationClip) -> Result<DictationJobId, &'static str>,
     salvaged: bool,
+    flavour: DictationFlavour,
     device: &str,
     events: &mut EventLog,
     indicator: DictationSink<'_>,
@@ -224,9 +227,7 @@ pub(super) fn submit_dictation(
     }
     match submit(clip) {
         Ok(job_id) => {
-            indicator.send(DictationIndicatorEvent::Submitted {
-                job_id: job_id.value(),
-            });
+            indicator.send(DictationIndicatorEvent::submitted(job_id.value(), flavour));
             Ok(FinishResult::Submitted)
         }
         Err(error) => {

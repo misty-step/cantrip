@@ -5,6 +5,26 @@ use crate::dictation::indicator::{DotFrame, ListeningOutput, Readout};
 pub(super) const WIDTH: f32 = 288.0;
 pub(super) const HEIGHT: f32 = 62.0;
 
+/// Wisp and Glass are mutually exclusive. Reuse Glass's material slots.
+pub(super) fn motion(frame: &DotFrame) -> [f32; 4] {
+    [
+        // Non-Mac overlays have no passive pointer signal. Preserve their
+        // existing long-take clock until the host can reveal it on demand.
+        if !cfg!(target_os = "macos") && matches!(frame.readout, Readout::Recording(5..)) {
+            1.
+        } else {
+            frame.caption_alpha
+        },
+        frame.work_mix,
+        if frame.readout == Readout::Done {
+            frame.pose.clock
+        } else {
+            0.
+        },
+        f32::from(frame.saving),
+    ]
+}
+
 /// The shader's readout slot contains whole seconds or a negative stage code.
 pub(super) fn readout(frame: &DotFrame) -> f32 {
     match frame.readout {
@@ -13,6 +33,7 @@ pub(super) fn readout(frame: &DotFrame) -> f32 {
         Readout::Editing => -2.0,
         Readout::Done => -3.0,
         Readout::Failed => -4.0,
+        Readout::Saving => -9.0,
     }
 }
 

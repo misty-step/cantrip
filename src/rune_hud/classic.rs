@@ -237,7 +237,7 @@ impl ClassicModel {
                     self.handle(&DictationIndicatorEvent::DemoVoice, now, reduce);
                 }
             }
-            Some("Transcribing" | "Processing") => {
+            Some("Transcribing" | "Processing" | "Saving…") => {
                 self.handle(&DictationIndicatorEvent::Started, now, reduce);
                 self.handle(
                     &DictationIndicatorEvent::Submitted { job_id: 0 },
@@ -322,7 +322,8 @@ impl ClassicModel {
                     self.target_peak = self.auto.level(peak, CAPSULE_NOISE_FLOOR);
                 }
             }
-            DictationIndicatorEvent::Submitted { job_id } => {
+            DictationIndicatorEvent::Submitted { job_id }
+            | DictationIndicatorEvent::AudioSubmitted { job_id } => {
                 self.capturing = false;
                 self.editing = false;
                 self.jobs.insert(*job_id, JobPhase::Queued);

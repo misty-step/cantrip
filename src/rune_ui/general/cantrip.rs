@@ -124,7 +124,8 @@ fn hero(ui: &Ui, p: Paint, sheet: Sheet, problems: &SetupProblems) -> El {
     let status = match &ui.view {
         Some(view) => match view.listener.status {
             ListenerStatus::Recording => tr("Recording"),
-            ListenerStatus::Transcribing => tr("Transcribing…"),
+            // This shared host state also covers cleanup and WAV delivery.
+            ListenerStatus::Transcribing => tr("Processing"),
             ListenerStatus::Enabled if view.listener.warming => tr("Starting…"),
             ListenerStatus::Enabled if running => tr("Ready"),
             other => tr(other.name()),
@@ -207,19 +208,22 @@ fn hero(ui: &Ui, p: Paint, sheet: Sheet, problems: &SetupProblems) -> El {
                 .wrap(),
         );
     }
-    let art = cantrip_theme::dither_banner(p.k.dark, sheet.width, sheet.height);
+    let sky = match ui.view.as_ref().map(|view| view.listener.status) {
+        Some(ListenerStatus::Recording) => cantrip_theme::Sky::Recording,
+        Some(ListenerStatus::Transcribing) => cantrip_theme::Sky::Transcribing,
+        _ => cantrip_theme::Sky::Still,
+    };
     col()
         .key("cantrip-pipeline-hero")
         .min_h(sheet.height as f32)
         .justify_center()
         .clip_soft(0.)
-        .child(
-            el().key("hero-landscape")
-                .pin(Some(0.), None, Some(0.), Some(0.))
-                .h(sheet.height as f32)
-                .pixels_fit(&art, rune::SurfaceFit::Fill)
-                .a11y_hidden(),
-        )
+        .child(cantrip_theme::ember_field(
+            p.k,
+            sheet.width,
+            sheet.height,
+            sky,
+        ))
         .child(
             info.max_w(sheet.width as f32 * 0.48)
                 .py(12.)

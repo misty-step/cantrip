@@ -2244,7 +2244,7 @@ mod tests {
             // The queued edges in order: the release, then the next press.
             let finished = finish_dictation_with(
                 &input,
-                false,
+                crate::dictation::DictationFlavour::Normal,
                 released_at,
                 Duration::ZERO,
                 |clip, salvaged| {

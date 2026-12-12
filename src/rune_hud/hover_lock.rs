@@ -65,7 +65,7 @@ static SUBMIT_ICON: Icon = Icon {
 /// Hover Lock -> Submit animation and overlay input state owned by `Hud`.
 ///
 /// Defaults to `OverlayInput::None` (exact stock click-through behavior with
-/// zero AppKit event monitors or pointer polling). `OverlayInput::Regions` is
+/// no AppKit event monitors or input regions). `OverlayInput::Regions` is
 /// armed only while Labs › Liquid Glass HUD is on, recording is active, and
 /// the pointer enters the pill halo.
 pub(super) struct HoverState {
@@ -485,6 +485,9 @@ mod tests {
         DotFrame {
             readout: crate::dictation::indicator::Readout::Recording(0),
             work_seconds: 0,
+            caption_alpha: 0.,
+            work_mix: 0.,
+            saving: false,
             flow_seconds: 0.,
             edit_mix: 0.,
             pose: Pose {

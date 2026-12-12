@@ -6,7 +6,7 @@
 //! Time is passed in, never read, so a recorded schedule replays exactly
 //! (`rune_hud`'s frame captures).
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use crate::rune_hud::dot_scope::{self, Pose, Scope, Stage, Tuning};
@@ -50,10 +50,11 @@ pub enum DictationIndicatorEvent {
     Submitted {
         job_id: u64,
     },
+    /// Direct WAV delivery never enters transcription.
+    AudioSubmitted {
+        job_id: u64,
+    },
     Transcribing {
-        // `Submitted` already enters `Transcribing`; `job_id` stays on the
-        // event for listener parity and diagnostics.
-        #[allow(dead_code)]
         job_id: u64,
     },
     Processing {
@@ -81,6 +82,16 @@ pub enum DictationIndicatorEvent {
 }
 
 impl DictationIndicatorEvent {
+    /// The final delivery choice wins, including when recording was held,
+    /// switched mid-take, or cut short by a device loss.
+    pub(crate) fn submitted(job_id: u64, flavour: super::DictationFlavour) -> Self {
+        if flavour == super::DictationFlavour::Audio {
+            Self::AudioSubmitted { job_id }
+        } else {
+            Self::Submitted { job_id }
+        }
+    }
+
     /// A `Meter` event from captured samples: their RMS and absolute peak
     /// around the chunk's mean, so a microphone's DC offset never reads as
     /// loudness; `None` for no samples.
@@ -133,6 +144,19 @@ mod macos {
     }
 }
 
+#[derive(Debug, Eq, PartialEq)]
+struct PendingJob {
+    submitted: Instant,
+    step: Work,
+}
+
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+enum Work {
+    Transcribing,
+    Editing,
+    Saving,
+}
+
 /// The HUD's explicit lifecycle state: active capture, pending jobs, minimum
 /// processing dwell, and terminal outcomes live in one variant so illegal
 /// combinations are unrepresentable.
@@ -142,12 +166,13 @@ enum HudState {
     Hidden,
     /// Actively capturing audio; earlier accepted jobs may still be running.
     Recording {
-        jobs: BTreeSet<u64>,
+        jobs: BTreeMap<u64, PendingJob>,
         output: Option<ListeningOutput>,
+        revealed_at: Option<Instant>,
+        hovered: bool,
     },
-    /// No active capture, with at least one transcription/processing job in
-    /// flight.
-    Transcribing { jobs: BTreeSet<u64> },
+    /// No active capture, with at least one output in flight.
+    Working { jobs: BTreeMap<u64, PendingJob> },
     /// Showing the done look until its visible duration elapses, then hidden.
     Completed { started: Instant },
     /// Showing the failed look until [`FAILED_VISIBLE_DURATION`] elapses, then
@@ -163,30 +188,42 @@ enum JobOutcome {
 }
 
 impl HudState {
-    fn take_jobs(&mut self) -> BTreeSet<u64> {
+    fn take_jobs(&mut self) -> BTreeMap<u64, PendingJob> {
         match self {
-            Self::Recording { jobs, .. } | Self::Transcribing { jobs } => std::mem::take(jobs),
-            Self::Hidden | Self::Completed { .. } | Self::Failed { .. } => BTreeSet::new(),
+            Self::Recording { jobs, .. } | Self::Working { jobs } => std::mem::take(jobs),
+            Self::Hidden | Self::Completed { .. } | Self::Failed { .. } => BTreeMap::new(),
+        }
+    }
+
+    // Display the most recent take. Queued callbacks for an earlier job
+    // cannot change the step or the elapsed time of the current one.
+    fn current_job(&self) -> Option<&PendingJob> {
+        let Self::Working { jobs } = self else {
+            return None;
+        };
+        // Job IDs are assigned in submission order.
+        jobs.last_key_value().map(|(_, job)| job)
+    }
+
+    fn update_job(&mut self, id: u64, step: Work) {
+        if let Self::Working { jobs } | Self::Recording { jobs, .. } = self
+            && let Some(job) = jobs.get_mut(&id)
+            && job.step != Work::Saving
+        {
+            job.step = step;
         }
     }
 
     fn status(&self) -> Option<&'static str> {
         match self {
             Self::Recording { .. } => Some("Recording"),
-            Self::Transcribing { .. } => Some("Transcribing"),
+            Self::Working { .. } => Some(match self.current_job()?.step {
+                Work::Editing => "Processing",
+                Work::Transcribing => "Transcribing",
+                Work::Saving => "Saving…",
+            }),
             Self::Failed { .. } => Some("Failed"),
             Self::Hidden | Self::Completed { .. } => None,
-        }
-    }
-
-    /// The look this state shows; `None` keeps the last one as it fades.
-    fn stage(&self) -> Option<Stage> {
-        match self {
-            Self::Recording { .. } => Some(Stage::Recording),
-            Self::Transcribing { .. } => Some(Stage::Processing),
-            Self::Completed { .. } => Some(Stage::Done),
-            Self::Failed { .. } => Some(Stage::Failed),
-            Self::Hidden => None,
         }
     }
 }
@@ -228,6 +265,18 @@ impl ListeningOutput {
     }
 }
 
+/// Use elapsed time, including on a sleeping display or under Reduce Motion.
+/// Hold the caption for 1.2 seconds and dissolve it over the final 300 ms.
+fn reveal_alpha(revealed_at: Option<Instant>, now: Instant, reduce: bool) -> f32 {
+    let Some(at) = revealed_at else { return 0. };
+    let age = now.saturating_duration_since(at).as_secs_f32();
+    if reduce {
+        return f32::from(age < 1.5);
+    }
+    let fade = ((1.5 - age) / 0.3).clamp(0., 1.);
+    fade * fade * (3. - 2. * fade)
+}
+
 /// The indicator displays a monotonic capture clock or the active job stage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Readout {
@@ -235,6 +284,7 @@ pub enum Readout {
     HandsFree(u64, ListeningOutput),
     Transcribing,
     Editing,
+    Saving,
     Done,
     Failed,
 }
@@ -244,6 +294,10 @@ pub enum Readout {
 pub struct DotFrame {
     pub readout: Readout,
     pub work_seconds: u64,
+    pub caption_alpha: f32,
+    /// How far the listening strands have curled into a working shape.
+    pub work_mix: f32,
+    pub saving: bool,
     /// Time from the start of this take, continuous across stage changes.
     /// A negative time requests a stationary composition.
     pub flow_seconds: f32,
@@ -297,13 +351,14 @@ fn fill_island(tuning: Tuning, island: Option<Island>) -> Tuning {
 pub struct IndicatorModel {
     state: HudState,
     started: Instant,
-    pending_since: Option<Instant>,
+    caption_alpha: f32,
+    hover_alpha: f32,
+    work_mix: f32,
+    saving: bool,
     work_seconds: u64,
     flow_seconds: f32,
     edit_mix: f32,
     readout: Readout,
-    /// A submitted edit may outlive a subsequent capture.
-    editing: Option<u64>,
     scope: Scope,
     stage: Stage,
     /// The tuning as set, before [`fill_island`].
@@ -325,12 +380,14 @@ impl IndicatorModel {
         Self {
             state: HudState::Hidden,
             started: now,
-            pending_since: None,
+            caption_alpha: 0.,
+            hover_alpha: 0.,
+            work_mix: 0.,
+            saving: false,
             work_seconds: 0,
             flow_seconds: 0.,
             edit_mix: 0.,
             readout: Readout::Recording(0),
-            editing: None,
             scope: Scope::new(tuning),
             stage: Stage::Recording,
             tuning,
@@ -352,6 +409,18 @@ impl IndicatorModel {
     /// tap, or `hex dictation start`): its hover control is Submit.
     pub fn is_hands_free(&self) -> bool {
         !self.holding && matches!(self.state, HudState::Recording { .. })
+    }
+
+    /// Passive pointer feedback never locks a take or changes keyboard focus.
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn set_readout_hovered(&mut self, hovered: bool) -> bool {
+        let HudState::Recording {
+            hovered: current, ..
+        } = &mut self.state
+        else {
+            return false;
+        };
+        std::mem::replace(current, hovered) != hovered
     }
 
     /// Whether this is HUD Lab's demo rather than a live dictation.
@@ -384,13 +453,8 @@ impl IndicatorModel {
         self.loudness
     }
 
-    /// What the HUD says to assistive technology: Recording, Transcribing,
-    /// Processing, or Failed, in English (callers translate it); `None` while nothing
-    /// shows or the HUD fades out.
+    /// Assistive technology receives the active stage even without a caption.
     pub fn status(&self) -> Option<&'static str> {
-        if self.editing.is_some() && matches!(self.state, HudState::Transcribing { .. }) {
-            return Some("Processing");
-        }
         self.state.status()
     }
 
@@ -412,6 +476,9 @@ impl IndicatorModel {
         DotFrame {
             readout: self.readout,
             work_seconds: self.work_seconds,
+            caption_alpha: self.caption_alpha,
+            work_mix: self.work_mix,
+            saving: self.saving,
             flow_seconds: self.flow_seconds,
             edit_mix: self.edit_mix,
             pose: self.scope.pose(),
@@ -448,13 +515,19 @@ impl IndicatorModel {
         match event {
             DictationIndicatorEvent::Holding(_) => unreachable!(),
             DictationIndicatorEvent::ListeningOutput(flavour) => {
-                if let HudState::Recording { output, .. } = &mut self.state {
-                    *output = Some(ListeningOutput::resolve(flavour));
+                if let HudState::Recording {
+                    output,
+                    revealed_at,
+                    ..
+                } = &mut self.state
+                {
+                    let next = ListeningOutput::resolve(flavour);
+                    if output.replace(next) != Some(next) {
+                        *revealed_at = Some(now);
+                    }
                 }
             }
             DictationIndicatorEvent::Reset => {
-                self.editing = None;
-                self.pending_since = None;
                 self.state = HudState::Hidden;
                 self.loudness = SILENT;
                 self.demo_voice = None;
@@ -471,8 +544,17 @@ impl IndicatorModel {
                 // HUD Lab and the playground send `DemoVoice` after this.
                 self.demo_voice = None;
                 let jobs = self.state.take_jobs();
-                self.state = HudState::Recording { jobs, output: None };
+                self.state = HudState::Recording {
+                    jobs,
+                    output: None,
+                    revealed_at: None,
+                    hovered: false,
+                };
                 self.started = now;
+                self.caption_alpha = 0.;
+                self.hover_alpha = 0.;
+                self.work_mix = 0.;
+                self.saving = false;
                 self.edit_mix = 0.;
                 self.loudness = SILENT;
                 self.stage = Stage::Recording;
@@ -482,25 +564,29 @@ impl IndicatorModel {
             DictationIndicatorEvent::Meter { average, .. } => {
                 self.loudness = dot_scope::loudness(average);
             }
-            DictationIndicatorEvent::Submitted { job_id } => {
+            DictationIndicatorEvent::Submitted { job_id }
+            | DictationIndicatorEvent::AudioSubmitted { job_id } => {
                 self.holding = false;
                 let mut jobs = self.state.take_jobs();
-                if jobs.is_empty() {
-                    self.pending_since = Some(now);
-                }
-                jobs.insert(job_id);
-                self.state = HudState::Transcribing { jobs };
+                let step = if matches!(event, DictationIndicatorEvent::AudioSubmitted { .. }) {
+                    Work::Saving
+                } else {
+                    Work::Transcribing
+                };
+                jobs.insert(
+                    job_id,
+                    PendingJob {
+                        submitted: now,
+                        step,
+                    },
+                );
+                self.state = HudState::Working { jobs };
             }
             DictationIndicatorEvent::Transcribing { job_id } => {
-                if self.editing == Some(job_id) {
-                    self.editing = None;
-                }
+                self.state.update_job(job_id, Work::Transcribing);
             }
             DictationIndicatorEvent::Processing { job_id } => {
-                if matches!(&self.state, HudState::Recording { jobs, .. } | HudState::Transcribing { jobs } if jobs.contains(&job_id))
-                {
-                    self.editing = Some(job_id);
-                }
+                self.state.update_job(job_id, Work::Editing);
             }
             DictationIndicatorEvent::Discarded | DictationIndicatorEvent::Cancelled => {
                 self.finish_capture(now, false);
@@ -524,10 +610,10 @@ impl IndicatorModel {
         self.holding = false;
         match std::mem::replace(&mut self.state, HudState::Hidden) {
             HudState::Recording { jobs, .. } if !jobs.is_empty() => {
-                self.state = HudState::Transcribing { jobs };
+                self.state = HudState::Working { jobs };
             }
-            HudState::Transcribing { jobs } => {
-                self.state = HudState::Transcribing { jobs };
+            HudState::Working { jobs } => {
+                self.state = HudState::Working { jobs };
             }
             _ => {
                 self.state = if failed {
@@ -540,15 +626,12 @@ impl IndicatorModel {
     }
 
     fn finish_job(&mut self, job_id: u64, now: Instant, outcome: JobOutcome) {
-        if self.editing == Some(job_id) {
-            self.editing = None;
-        }
         match &mut self.state {
             HudState::Recording { jobs, .. } => {
                 jobs.remove(&job_id);
             }
-            HudState::Transcribing { jobs } => {
-                if !jobs.remove(&job_id) || !jobs.is_empty() {
+            HudState::Working { jobs } => {
+                if jobs.remove(&job_id).is_none() || !jobs.is_empty() {
                     return;
                 }
                 self.state = match outcome {
@@ -558,6 +641,67 @@ impl IndicatorModel {
                 };
             }
             HudState::Hidden | HudState::Completed { .. } | HudState::Failed { .. } => {}
+        }
+    }
+
+    /// Keep both the stage and its shape when hidden. Successful delivery
+    /// gathers the last visible strands, even for a very quick job.
+    fn advance_readout(&mut self, now: Instant, dt: f32, reduce: bool) {
+        match self.state {
+            HudState::Recording {
+                output,
+                revealed_at,
+                hovered,
+                ..
+            } => {
+                self.stage = Stage::Recording;
+                let elapsed = now.saturating_duration_since(self.started).as_secs();
+                self.readout = output.map_or(Readout::Recording(elapsed), |mode| {
+                    Readout::HandsFree(elapsed, mode)
+                });
+                self.work_seconds = 0;
+                self.hover_alpha = if reduce {
+                    f32::from(hovered)
+                } else {
+                    (self.hover_alpha + if hovered { dt / 0.10 } else { -dt / 0.16 }).clamp(0., 1.)
+                };
+                self.caption_alpha = self.hover_alpha.max(reveal_alpha(revealed_at, now, reduce));
+            }
+            HudState::Working { .. } => {
+                let Some(job) = self.state.current_job() else {
+                    return;
+                };
+                self.stage = Stage::Processing;
+                self.caption_alpha = 0.;
+                let age = now.saturating_duration_since(job.submitted);
+                self.work_seconds = age.as_secs();
+                self.work_mix = if reduce {
+                    1.
+                } else {
+                    (age.as_secs_f32() / 0.46).min(1.)
+                };
+                self.saving = job.step == Work::Saving;
+                let editing = f32::from(job.step == Work::Editing);
+                if reduce {
+                    self.edit_mix = editing;
+                } else {
+                    self.edit_mix += (editing - self.edit_mix) * (1. - (-dt / 0.14).exp());
+                }
+                self.readout = match job.step {
+                    Work::Editing => Readout::Editing,
+                    Work::Transcribing => Readout::Transcribing,
+                    Work::Saving => Readout::Saving,
+                };
+            }
+            HudState::Completed { .. } => {
+                self.stage = Stage::Done;
+                self.readout = Readout::Done;
+            }
+            HudState::Failed { .. } => {
+                self.stage = Stage::Failed;
+                self.readout = Readout::Failed;
+            }
+            HudState::Hidden => {}
         }
     }
 
@@ -599,28 +743,7 @@ impl IndicatorModel {
             _ => {}
         }
         let visible = !matches!(self.state, HudState::Hidden);
-        if let Some(stage) = self.state.stage() {
-            self.stage = stage;
-            self.work_seconds = self
-                .pending_since
-                .map_or(0, |start| now.saturating_duration_since(start).as_secs());
-            self.readout = match stage {
-                Stage::Recording => {
-                    let elapsed = now.saturating_duration_since(self.started).as_secs();
-                    match self.state {
-                        HudState::Recording {
-                            output: Some(output),
-                            ..
-                        } => Readout::HandsFree(elapsed, output),
-                        _ => Readout::Recording(elapsed),
-                    }
-                }
-                Stage::Processing if self.editing.is_some() => Readout::Editing,
-                Stage::Processing => Readout::Transcribing,
-                Stage::Done => Readout::Done,
-                Stage::Failed => Readout::Failed,
-            };
-        }
+        self.advance_readout(now, dt, reduce);
         // The monotonic clock in the readout continues under Reduce Motion.
         // Only the carrier and orbit are held still.
         self.flow_seconds = if reduce {
@@ -628,12 +751,6 @@ impl IndicatorModel {
         } else {
             now.saturating_duration_since(self.started).as_secs_f32()
         };
-        let editing = f32::from(self.readout == Readout::Editing);
-        if reduce {
-            self.edit_mix = editing;
-        } else {
-            self.edit_mix += (editing - self.edit_mix) * (1. - (-dt / 0.098).exp());
-        }
         let loudness = match &mut self.demo_voice {
             Some(time) => {
                 *time += dt;
@@ -658,6 +775,100 @@ impl IndicatorModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_caption_expires_without_restart_and_hover_never_resets_the_clock() {
+        use super::super::DictationFlavour::{Audio, Clean};
+        use DictationIndicatorEvent as E;
+        for reduce in [false, true] {
+            let start = Instant::now();
+            let at = |ms| start + Duration::from_millis(ms);
+            let mut m = IndicatorModel::new(Tuning::default(), start);
+            m.handle(E::Started, start, reduce);
+            m.handle(E::ListeningOutput(Audio), start, reduce);
+            assert_eq!(m.step(at(1100), 0.016, reduce).caption_alpha, 1.);
+            m.handle(E::ListeningOutput(Audio), at(1200), reduce);
+            let fading = m.step(at(1350), 0.016, reduce);
+            let expected = if reduce { 1. } else { 0.5 };
+            assert!((fading.caption_alpha - expected).abs() < 0.001);
+            assert_eq!(m.step(at(1500), 0.016, reduce).caption_alpha, 0.);
+            let late = at(2_700_000);
+            assert_eq!(m.step(late, 0.016, reduce).caption_alpha, 0.);
+            m.handle(E::ListeningOutput(Clean), late, reduce);
+            let frame = m.step(late, 0.016, reduce);
+            assert_eq!(frame.caption_alpha, 1.);
+            assert_eq!(
+                frame.readout,
+                Readout::HandsFree(2700, ListeningOutput::Clean)
+            );
+            assert_eq!(m.step(at(2_702_000), 0.016, reduce).caption_alpha, 0.);
+            assert!(m.set_readout_hovered(true));
+            for _ in 0..10 {
+                m.step(at(2_704_000), 0.016, reduce);
+            }
+            assert_eq!(m.frame().caption_alpha, 1.);
+            assert_eq!(
+                m.frame().readout,
+                Readout::HandsFree(2704, ListeningOutput::Clean)
+            );
+            m.handle(E::Started, at(2_705_000), reduce);
+            assert_eq!(m.step(at(2_705_000), 0.016, reduce).caption_alpha, 0.);
+        }
+    }
+
+    #[test]
+    fn direct_file_is_a_save_even_when_queued_behind_a_long_cleanup() {
+        use super::super::DictationFlavour::{Audio, Normal};
+        use DictationIndicatorEvent as E;
+        let start = Instant::now();
+        let mut m = IndicatorModel::new(Tuning::default(), start);
+        m.handle(E::Started, start, true);
+        m.handle(E::submitted(1, Normal), start, true);
+        m.handle(E::Processing { job_id: 1 }, start, true);
+        let now = start + Duration::from_secs(20);
+        m.handle(E::Started, now, true);
+        m.handle(E::submitted(2, Audio), now, true);
+        m.handle(E::Transcribing { job_id: 1 }, now, true);
+        m.handle(E::Processing { job_id: 2 }, now, true);
+        assert_eq!(m.status(), Some("Saving…"));
+        let save = m.step(now, 0.016, true);
+        assert_eq!(save.readout, Readout::Saving);
+        assert!(save.saving);
+        assert_eq!(save.work_seconds, 0);
+        m.handle(E::JobCompleted { job_id: 1 }, now, true);
+        let save = m.step(now + Duration::from_secs(6), 0.016, true);
+        assert_eq!(save.readout, Readout::Saving);
+        assert_eq!(save.work_seconds, 6);
+    }
+
+    #[test]
+    fn completion_keeps_the_last_weave_until_the_light_has_gathered() {
+        use DictationIndicatorEvent as E;
+        let start = Instant::now();
+        let mut m = IndicatorModel::new(Tuning::default(), start);
+        m.handle(E::Started, start, false);
+        m.handle(E::Submitted { job_id: 1 }, start, false);
+        let half = m.step(start + Duration::from_millis(230), 0.016, false);
+        assert!((half.work_mix - 0.5).abs() < 0.001);
+        m.handle(
+            E::Processing { job_id: 1 },
+            start + Duration::from_secs(1),
+            false,
+        );
+        for i in 1..60 {
+            m.step(start + Duration::from_millis(1000 + i * 16), 0.016, false);
+        }
+        let edit = m.frame();
+        assert!(edit.edit_mix > 0.99);
+        let stop = start + Duration::from_secs(2);
+        m.handle(E::JobCompleted { job_id: 1 }, stop, false);
+        for i in 0..12 {
+            let done = m.step(stop + Duration::from_millis(i * 16), 0.016, false);
+            assert_eq!(done.readout, Readout::Done);
+            assert_eq!(done.edit_mix, edit.edit_mix);
+            assert_eq!(done.work_mix, edit.work_mix);
+        }
+    }
 
     #[test]
     fn clock_follows_actual_capture_time_and_an_older_edit_never_masks_recording() {

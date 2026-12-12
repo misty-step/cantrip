@@ -4,7 +4,7 @@
 use std::sync::OnceLock;
 
 use rune::color::srgb_decode;
-use rune::{Color, Pixels};
+use rune::{Color, El, Pixels, Spring, SurfaceFit, el};
 use rune_kit::{Kit, Radius};
 
 const BAYER_8X8: [[u8; 8]; 8] = [
@@ -267,7 +267,7 @@ pub(super) const MODEL: rune::TextStyle = rune::TextStyle::new(18.0, 530.0).lh(2
 
 /// One cached image per UI thread. Resizing reprints the landscape instead
 /// of stretching a fixed image, so the sun stays round and the dots square.
-pub(super) fn dither_banner(dark: bool, w: u32, h: u32) -> Pixels {
+fn dither_banner(dark: bool, w: u32, h: u32) -> Pixels {
     struct Print {
         dark: bool,
         w: u32,
@@ -310,12 +310,16 @@ fn ridge(x: f64, seed: f64) -> f64 {
         .sum()
 }
 
-fn render_dither_banner(dark: bool, w: u32, h: u32) -> Pixels {
-    let (ink, sun) = if dark {
+fn pigments(dark: bool) -> ([u8; 4], [u8; 4]) {
+    if dark {
         ([245, 240, 223, 255], [255, 116, 68, 255])
     } else {
         ([34, 37, 30, 255], [235, 82, 33, 255])
-    };
+    }
+}
+
+fn render_dither_banner(dark: bool, w: u32, h: u32) -> Pixels {
+    let (ink, sun) = pigments(dark);
     let (w, h) = (w * 2, h * 2);
     let mut rgba = vec![0; (w * h * 4) as usize];
     let clamp = |x: f64| x.clamp(0.0, 1.0);
@@ -371,6 +375,118 @@ fn render_dither_banner(dark: bool, w: u32, h: u32) -> Pixels {
     Pixels::from_rgba(w, h, rgba)
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Sky {
+    Still,
+    Recording,
+    Transcribing,
+}
+
+/// A few sparks lead into the sun. In flight they trace a wave, then draw
+/// together into the top of an orbit. Fractions of the printed sky, from top left.
+impl Sky {
+    fn sparks(self) -> [(f32, f32, f32); 6] {
+        match self {
+            Self::Still => [
+                (0.523, 0.41, 0.72),
+                (0.565, 0.30, 1.),
+                (0.59, 0.21, 0.86),
+                (0.62, 0.31, 0.),
+                (0.89, 0.25, 0.95),
+                (0.928, 0.34, 0.),
+            ],
+            Self::Recording => [
+                (0.514, 0.38, 1.),
+                (0.556, 0.23, 1.),
+                (0.592, 0.34, 1.),
+                (0.632, 0.27, 1.),
+                (0.875, 0.31, 1.),
+                (0.922, 0.18, 1.),
+            ],
+            Self::Transcribing => [
+                (0.625, 0.41, 1.),
+                (0.65, 0.24, 1.),
+                (0.692, 0.135, 1.),
+                (0.758, 0.08, 1.),
+                (0.825, 0.19, 1.),
+                (0.86, 0.34, 1.),
+            ],
+        }
+    }
+}
+
+/// Each cell is a 3×3 print dot, matching the dither in the hills.
+/// The two detached dots keep the sun's ink in both versions.
+fn glints(dark: bool) -> &'static [Pixels; 2] {
+    const CUT: [&[u8; 11]; 11] = [
+        b"     +     ",
+        b"     +     ",
+        b"     +  .  ",
+        b"    +++    ",
+        b"   +++++   ",
+        b" +++++++++ ",
+        b"   +++++   ",
+        b"    +++    ",
+        b"  .  +     ",
+        b"     +     ",
+        b"     +     ",
+    ];
+    const SIDE: usize = 3 * CUT.len();
+    static DARK: OnceLock<[Pixels; 2]> = OnceLock::new();
+    static LIGHT: OnceLock<[Pixels; 2]> = OnceLock::new();
+    let cache = if dark { &DARK } else { &LIGHT };
+    cache.get_or_init(|| {
+        let (ink, sun) = pigments(dark);
+        [ink, sun].map(|color| {
+            let mut rgba = vec![0; SIDE * SIDE * 4];
+            for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                match CUT[i / SIDE / 3][i % SIDE / 3] {
+                    b'+' => *pixel = color,
+                    b'.' => *pixel = sun,
+                    _ => {}
+                }
+            }
+            Pixels::from_rgba(SIDE as u32, SIDE as u32, rgba)
+        })
+    })
+}
+
+pub(super) fn ember_field(k: &Kit, w: u32, h: u32, sky: Sky) -> El {
+    let print = dither_banner(k.dark, w, h);
+    let [ink, sun] = glints(k.dark);
+    let lights = [
+        ("trail", sun, 8.),
+        ("ember", ink, 20.),
+        ("mote", sun, 12.),
+        ("tip", ink, 8.),
+        ("glow", sun, 14.),
+        ("tail", ink, 8.),
+    ];
+    // Rune interpolates only these offsets on state changes. No playback
+    // clock, redraw loop, or new landscape print. Reduce Motion lands at once.
+    let sparks =
+        lights
+            .into_iter()
+            .zip(sky.sparks())
+            .map(|((key, pixels, size), (x, y, alpha))| {
+                el().key(key)
+                    .absolute(-size * 0.5, -size * 0.5)
+                    .size(size, size)
+                    .offset((x * w as f32).round(), (y * h as f32).round())
+                    .offset_motion(Spring::new(0.32, 0.))
+                    .opacity(alpha)
+                    .opacity_motion(k.motion.overlay)
+                    .pixels_fit(pixels, SurfaceFit::Fill)
+                    .a11y_hidden()
+            });
+    el().key("hero-landscape")
+        .pin(Some(0.), None, Some(0.), Some(0.))
+        .h(h as f32)
+        .pixels_fit(&print, SurfaceFit::Fill)
+        .children(sparks)
+        .a11y_hidden()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -384,6 +500,43 @@ mod tests {
                 let banner = dither_banner(dark, w, h);
                 assert!(format!("{banner:?}").contains(&format!("{}x{}", w * 2, h * 2)));
             }
+        }
+    }
+
+    #[test]
+    fn cantrip_ember_follows_the_listener_then_comes_to_rest() {
+        use crate::desktop::host::ListenerStatus;
+
+        fn ember(rt: &rune::Runtime<super::super::Ui>) -> rune::ElementInfo {
+            rt.elements()
+                .into_iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some("ember"))
+                .unwrap()
+        }
+        for reduced in [false, true] {
+            let mut rt = super::super::accessibility_tests::runtime("cantrip-settings");
+            rt.set_system_reduced_motion(reduced);
+            let still = ember(&rt).rect;
+            let mut previous = still;
+            for status in [
+                ListenerStatus::Recording,
+                ListenerStatus::Transcribing,
+                ListenerStatus::Enabled,
+            ] {
+                rt.state.view.as_mut().unwrap().listener.status = status;
+                rt.invalidate();
+                rt.frame(1. / 60.);
+                let start = ember(&rt);
+                for _ in 0..60 {
+                    rt.frame(1. / 60.);
+                }
+                let end = ember(&rt);
+                assert_ne!(previous, end.rect);
+                assert_eq!(start.rect == end.rect, reduced);
+                assert!(!end.moving);
+                previous = end.rect;
+            }
+            assert_eq!(previous, still);
         }
     }
 }

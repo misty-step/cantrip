@@ -560,11 +560,7 @@ fn cantrip_production_panels_show_archive_progress_and_recovery() {
     assert!(copy.contains("Setup required"), "{copy}");
     assert_eq!(name(&node(&setup, "dictation-hotkey")), "Set shortcut");
     let transcribing = runtime("cantrip-transcribing");
-    assert!(
-        texts(&transcribing)
-            .iter()
-            .any(|line| line == "Transcribing…")
-    );
+    assert!(texts(&transcribing).iter().any(|line| line == "Processing"));
     let picker = runtime("cantrip-cloud-picker");
     assert!(
         texts(&picker)

@@ -157,7 +157,8 @@ impl LedModel {
             }
             // Only submission accepts a job. A stage event for an older or
             // unknown job must not flip a newer capture back to blinking.
-            DictationIndicatorEvent::Submitted { job_id } => {
+            DictationIndicatorEvent::Submitted { job_id }
+            | DictationIndicatorEvent::AudioSubmitted { job_id } => {
                 self.capture = CaptureState::Idle;
                 self.jobs.insert(job_id);
             }

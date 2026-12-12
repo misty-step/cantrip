@@ -461,6 +461,10 @@ pub(super) const SCENES: &[Scene] = &[
         }
     }),
     ("cantrip-settings", cantrip_fixture),
+    ("cantrip-settings-recording", |ui| {
+        cantrip_fixture(ui);
+        ui.view.as_mut().unwrap().listener.status = crate::desktop::host::ListenerStatus::Recording;
+    }),
     ("cantrip-setup-required", |ui| {
         cantrip_fixture(ui);
         ui.cantrip_preview = CantripPreview::SetupRequired;

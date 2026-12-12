@@ -127,7 +127,8 @@ struct DotUniforms {
     // keeps its dots where they are while the plate widens between columns.
     ears: vec4f,
     // The Liquid Glass capsule's rim, top glint, a spare, and shadow, 0–1
-    // (Labs › Liquid Glass HUD).
+    // (Labs › Liquid Glass HUD). Wisp reuses these slots for reveal,
+    // release, completion time and direct audio delivery.
     glass: vec4f,
     // Hover Lock -> Submit's widened pill: the dots' own plate middle from the
     // pill's (pt) and its half width; zero when not widened.

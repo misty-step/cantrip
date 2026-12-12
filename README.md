@@ -52,7 +52,7 @@ General checks for a key without contacting the provider. Opening **Speech model
 
 ## Paste audio or text
 
-In **General → More settings → Recording shortcuts**, assign only the outputs you use. On Mac, tap a key combination once to record hands-free and again to finish. During a take, choose another shortcut to switch the output for the whole recording. With the standard Option shortcut, double-tap either Option to start, tap both together to cycle through assigned outputs, then tap one to finish. Your default mode stays the same.
+In **General → More settings → Recording shortcuts**, assign only the outputs you use. On Mac, tap a key combination once to record hands-free and again to finish. During a take, choose another shortcut to switch the output for the whole recording. With the standard Option shortcut, double-tap either Option to start, tap both together to cycle through assigned outputs, then tap one to finish. Your default mode stays the same. The current output and timer appear briefly. Hover over the spark to see them again.
 
 | Shortcut | What lands in the focused app |
 | --- | --- |

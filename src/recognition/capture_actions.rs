@@ -327,7 +327,7 @@ pub(super) fn finish_hotkey_dictation(
         )?,
         Some(print) => finish_dictation_with(
             dictation,
-            false,
+            crate::dictation::DictationFlavour::Normal,
             action_at,
             POST_RELEASE_TAIL,
             // Narration lands on its screenshot either way, never pasted.
