@@ -22,23 +22,38 @@ copyFileSync(new URL("design/cantrip-gallery/cantrip-hud.mp4", root), new URL("c
 writeFileSync(new URL("health.json", out), JSON.stringify({
   status: "ok", service: "cantrip-site", environment, revision, release,
 }) + "\n")
-const html = readFileSync(new URL("site/cantrip/index.html", root), "utf8")
-  .replace("</head>", `  <meta name="cantrip-site-release" content="${release}">\n</head>`)
-writeFileSync(new URL("index.html", out), html)
+const pages = ["index.html", "releases.html"]
+for (const file of pages) {
+  const html = readFileSync(new URL("site/cantrip/" + file, root), "utf8")
+    .replace("</head>", `  <meta name="cantrip-site-release" content="${release}">\n</head>`)
+  writeFileSync(new URL(file, out), html)
+}
 for (const scene of ["settings", "cloud-picker", "history-fallback"]) {
   const theme = scene === "cloud-picker" ? "light" : "dark"
   copyFileSync(new URL(`tests/golden/rune-cantrip-${scene}-${theme}.png`, root), new URL(scene + ".png", out))
 }
 
 // Refuse to publish leftover previews or unexpected files from earlier builds.
-const expected = [...assets, "evals", "cantrip-hud.mp4", "health.json", "index.html", "settings.png", "cloud-picker.png", "history-fallback.png"]
+const expected = [...assets, ...pages, "evals", "cantrip-hud.mp4", "health.json", "settings.png", "cloud-picker.png", "history-fallback.png"]
 assert.deepEqual(readdirSync(out, { recursive: true }).sort(), expected.sort())
-const css = readFileSync(new URL("style.css", out), "utf8")
-for (const [, link] of (html + css).matchAll(/(?:href=|src=|url\()"([^"]+)"/g)) {
-  const doc = link.match(/^https:\/\/github.com\/misty-step\/cantrip\/blob\/master\/([^#]+)/)
-  if (doc) assert(existsSync(new URL(doc[1], root)), link)
-  else if (link.startsWith("#")) assert(html.includes(`id="${link.slice(1)}"`), link)
-  else if (!link.startsWith("https://")) assert(existsSync(new URL(link, out)), link)
+const read = file => readFileSync(new URL(file, out), "utf8")
+for (const file of [...pages, "style.css"]) {
+  const source = read(file)
+  assert(!/anoma\.ly|anomalyco|\/hex\//i.test(source))
+  for (const [, link] of source.matchAll(/(?:href=|src=|url\()"([^"]+)"/g)) {
+    const doc = link.match(/^https:\/\/github\.com\/misty-step\/cantrip\/blob\/master\/([^#]+)/)
+    if (doc) assert(existsSync(new URL(doc[1], root)), link)
+    if (link.startsWith("https://")) continue
+    const [name, anchor] = link.split("#")
+    assert(existsSync(new URL(name || file, out)), link)
+    if (anchor) assert(read(name || file).includes(`id="${anchor}"`), link)
+  }
 }
-assert(!/anoma\.ly|anomalyco|\/hex\//i.test(html))
-console.log("Built and checked dist/cantrip-site/index.html")
+const releases = read("releases.html")
+const tag = releases.match(/href="https:\/\/github\.com\/misty-step\/cantrip\/releases\/tag\/(v\d+\.\d+\.\d+)"/)?.[1]
+assert(tag, "The release index must link directly to a published GitHub tag")
+const mac = `cantrip-${tag}-aarch64-apple-darwin`
+for (const asset of [`${mac}.zip`, `${mac}.SHA256SUMS`, `cantrip-${tag}-x86_64-unknown-linux-gnu.tar.gz`, "SHA256SUMS"]) {
+  assert(releases.includes(`href="https://github.com/misty-step/cantrip/releases/download/${tag}/${asset}"`), asset)
+}
+console.log(`Built and checked Cantrip home and release index (${tag})`)

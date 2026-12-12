@@ -10,6 +10,7 @@ python3 -m http.server 4321 --bind 127.0.0.1 --directory dist/cantrip-site
 Open [the local preview](http://127.0.0.1:4321/). From `site/`, `bun run build:cantrip` and `bun run preview:cantrip` provide the same build and preview. The static page also opens directly from `dist/cantrip-site/index.html`.
 
 - Edit [the landing page](cantrip/index.html) and [styles](cantrip/style.css). The guide uses three native desktop fixtures from `tests/golden/`. Click a step or use the arrow keys to switch the screenshot, then open the image to inspect it at full size.
+- Keep the [release index](cantrip/releases.html) at [`/releases`](https://cantrip.mistystep.io/releases). The studio catalog checks for a direct link to a published GitHub tag. Update each package and checksum link alongside its release notes.
 - Regenerate the original two-ink illustration shared with the repository README using `node site/scripts/horizon.mjs`. Commit the resulting [horizon](cantrip/horizon.png) when the drawing changes.
 - The build verifies internal links, local assets and referenced documentation. Check the desktop and phone layouts, keyboard focus, platform disclosures and versioned downloads before publication.
 

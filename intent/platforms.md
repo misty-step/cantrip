@@ -14,7 +14,7 @@ An optional keyboard can insert the chosen result once in the intended field. Ne
 
 Describe availability separately for each OS, architecture and version. The website, GitHub description, release notes and install guide must agree. Distinguish a source build from a verified package and a proposed platform from an available app. Link each published build to its own checksums, installation instructions and known limitations. Keep older downloads identifiable after redesigns.
 
-Someone following a link from a previous release should still reach its own instructions, checksums and evidence. Preserve the published evaluation report at its original address. The public page and the site's health response must identify the same source revision so an operator can verify a deployment or rollback.
+Keep a public index at `https://cantrip.mistystep.io/releases`. It must link directly to the published version on GitHub and pair each download with the correct checksum. Someone following a link from a previous release should still reach its own instructions, checksums and evidence. Preserve the published evaluation report at its original address. The public pages and the site's health response must identify the same source revision so an operator can verify a deployment or rollback.
 
 ## Verification
 

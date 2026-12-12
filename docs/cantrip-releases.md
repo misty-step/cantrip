@@ -2,7 +2,7 @@
 
 ## Current desktop source · unreleased
 
-The [source build](cantrip-desktop.md) targets macOS and Linux. The macOS bundle and upgrade path have been exercised on Apple silicon. Linux still needs build and desktop validation. The inherited Windows code and [iOS plan](cantrip-ios-plan.md) have no Cantrip package in this release line.
+The [source build](cantrip-desktop.md) targets macOS and Linux. The macOS bundle and upgrade path have been exercised on Apple silicon. Linux still needs testing on real X11 and Wayland desktops. The inherited Windows code and [iOS plan](cantrip-ios-plan.md) have no Cantrip package in this release line.
 
 ### What changes
 
@@ -19,7 +19,7 @@ Before changing versions, back up previous recordings and settings. The archive 
 
 ## Published v0.1.15
 
-The [GitHub release](https://github.com/misty-step/cantrip/releases/tag/v0.1.15) contains both downloads. Its release summary and [binary installation guide](https://github.com/misty-step/cantrip/blob/v0.1.15/docs/INSTALLATION.md) cover Linux. For the Mac ZIP, consult its separate [build manifest](https://github.com/misty-step/cantrip/releases/download/v0.1.15/cantrip-v0.1.15-aarch64-apple-darwin.manifest.json).
+The [release index](https://cantrip.mistystep.io/releases) and [GitHub release](https://github.com/misty-step/cantrip/releases/tag/v0.1.15) list both downloads. See the [Linux installation guide](https://github.com/misty-step/cantrip/blob/v0.1.15/docs/INSTALLATION.md) or the [Mac build manifest](https://github.com/misty-step/cantrip/releases/download/v0.1.15/cantrip-v0.1.15-aarch64-apple-darwin.manifest.json).
 
 | Platform | Download | Verify against the release |
 | --- | --- | --- |
