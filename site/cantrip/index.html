@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Cantrip · Voice dictation for macOS and Linux</title>
-  <meta name="description" content="Dictate a quick reply or a 45-minute brief. Keep your recordings, transcripts and edits together. Choose local or cloud speech recognition.">
+  <meta name="description" content="Open-source dictation for macOS and Linux. Keep the recording and retry a failed edit from the saved transcript.">
   <meta name="color-scheme" content="light dark">
   <link rel="canonical" href="https://cantrip.mistystep.io/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Cantrip">
   <meta property="og:title" content="Cantrip · Voice dictation for macOS and Linux">
-  <meta property="og:description" content="Dictate into any app. Keep the recording and retry an edit without repeating yourself.">
+  <meta property="og:description" content="Say it once. Retry a failed edit from the saved transcript.">
   <meta property="og:url" content="https://cantrip.mistystep.io/">
   <meta property="og:image" content="https://cantrip.mistystep.io/horizon.png">
   <meta property="og:image:alt" content="The Cantrip spark between dithered waves of sound">
@@ -23,11 +23,11 @@
 <main>
   <section class="hero" aria-labelledby="title">
     <div class="wrap">
-      <h1 id="title">Talk until the thought is <em>done.</em></h1>
-      <p class="pitch">Dictation for macOS and Linux. Cantrip saves the recording and transcript, so you can retry an edit without repeating yourself.</p>
+      <h1 id="title">Say it <em>once.</em></h1>
+      <p class="pitch">Dictation for macOS and Linux. Retry a failed edit from the saved transcript.</p>
       <div class="actions">
         <a class="button" href="#demo"><!-- icon:play --><span>Play sample</span></a>
-        <a class="button secondary" href="#get">Build from source<!-- icon:arrow --></a>
+        <a class="button secondary" href="#get">Build from source</a>
       </div>
     </div>
     <div class="print">
@@ -41,7 +41,7 @@
   </section>
   <section id="demo" class="wrap" aria-labelledby="example">
     <div class="sample">
-      <h2 id="example">Hear the original.</h2>
+      <h2 id="example">What you said.</h2>
       <div class="transport" hidden>
         <button class="listen" aria-label="Play sample"><!-- icon:play --><!-- icon:pause --></button>
         <div class="wave">
@@ -51,11 +51,11 @@
         <time>0:06</time>
       </div>
       <audio controls preload="none" src="review.wav" aria-label="Sample voice message"></audio>
-      <p role="status" class="problem" hidden>The audio couldn’t play. Try again or read the transcript below.</p>
+      <p role="status" class="problem" hidden>Audio unavailable. Try again or read the transcript.</p>
       <blockquote>“<span data-at="0">Hey Sam,</span> <span data-at="0.72">can we move the <i>uh the</i></span> <span data-at="1.96">design review to Friday?</span> <span data-at="3.81">I wanna test the new build</span> <span data-at="5.18">on my phone first.</span>”</blockquote>
     </div>
     <div class="paste">
-      <h2>Choose what to paste.</h2>
+      <h2>What you paste.</h2>
       <fieldset class="modes">
         <legend>What to paste</legend>
         <label><input type="radio" name="output" value="raw">Raw</label>
@@ -71,25 +71,25 @@
       </fieldset>
       <button class="copy" hidden><!-- icon:copy --><span aria-live="polite">Copy text</span></button>
     </div>
-    <p class="credit">Cantrip processed this synthetic sample offline. On Mac, switch modes while you talk.</p>
+    <p class="credit">Synthetic sample processed offline by Cantrip. On Mac, switch modes mid-take.</p>
   </section>
 
   <section id="guide" class="tour">
     <div class="wrap">
-      <h2>From shortcut to saved take.</h2>
+      <h2>How it works.</h2>
       <fieldset>
         <legend>Preview the desktop app</legend>
         <input id="general" type="radio" name="view" checked>
-        <label for="general"><!-- icon:voice --> Start with a shortcut
-          <span>Hold to speak. Double-tap to go hands-free. Cantrip prepares local backups for speech and cleanup.</span>
+        <label for="general"><!-- icon:voice --> Start talking
+          <span>Hold your shortcut to speak. Double-tap to go hands-free.</span>
         </label>
         <input id="models" type="radio" name="view">
         <label for="models"><!-- icon:layers --> Choose your models
-          <span>Choose speech and cleanup separately. Use your own Gemini or OpenRouter keys, or keep both steps on your device.</span>
+          <span>Pick speech and cleanup separately. Bring Gemini or OpenRouter keys, or run both locally.</span>
         </label>
         <input id="history" type="radio" name="view">
         <label for="history"><!-- icon:history --> Retry from History
-          <span>If a cloud request fails, Cantrip tries that part locally. If the edit still fails, retry from the saved transcript.</span>
+          <span>Cantrip tries a local backup if the cloud fails. If you still need a better edit, retry from saved text.</span>
         </label>
         <figure>
           <a class="general" href="settings.png"><img width="1960" height="1520" loading="lazy" src="settings.png" alt="Enlarge the Cantrip General window with dictation and archive controls"></a>
@@ -99,13 +99,13 @@
       </fieldset>
       <div class="guide-links">
         <div>
-          <p>Cantrip keeps a local archive by default. Even if you clear History, you still have the audio, transcript and edits.</p>
-          <a href="compare.html">Why fork Hex? <!-- icon:arrow --></a>
+          <p>By default, your audio, transcript and edits stay on disk even after you clear History.</p>
+          <a href="compare.html">Why fork Hex?</a>
         </div>
         <details class="indicator" id="indicator">
           <summary>See the Mac recording indicator</summary>
           <!-- player -->
-          <p>The spark follows your voice. Hover to see the mode and timer. This clip shows a switch from Audio to Clean and a second take saved as a WAV.</p>
+          <p>Hover over the spark on your Mac to see the mode and timer. Here, Audio switches to Clean. A second take saves as a WAV.</p>
         </details>
       </div>
     </div>
@@ -114,14 +114,14 @@
   <section class="wrap index" id="get">
     <div>
       <h2>Build from source.</h2>
-      <p>The edition shown here is available as <a href="https://github.com/misty-step/cantrip">source code</a>. The <a href="releases.html">older downloads</a> use a different interface and storage format.</p>
+      <p>Build the current edition from <a href="https://github.com/misty-step/cantrip">GitHub</a>. Older downloads use a different interface and storage format.</p>
     </div>
     <div>
       <details open>
         <summary>macOS <small>Apple silicon</small></summary>
         <p>Runs on macOS 15 or later. Build with Rust, Python 3, CMake and Xcode 26 or later with the macOS 26 SDK and Metal toolchain.</p>
         <pre><code>./scripts/install-cantrip.sh --build-only</code></pre>
-        <p>Find it in <code>target/app/Cantrip.app</code>. Microphone access lets you record. Accessibility access lets Cantrip insert text.</p>
+        <p>Open <code>target/app/Cantrip.app</code>. Allow Microphone to record and Accessibility to paste.</p>
         <a href="https://github.com/misty-step/cantrip#start">Installation and rollback</a>
       </details>
       <details>
@@ -134,28 +134,28 @@
       </details>
       <details>
         <summary>Windows <small>Unverified</small></summary>
-        <p>The repository includes Windows code for x64 and ARM64. There’s no verified Cantrip build or installer for Windows yet.</p>
+        <p>Windows x64 and ARM64 code is in the repository. There’s no verified installer yet.</p>
       </details>
       <details>
         <summary>iPhone <small>Planned</small></summary>
-        <p>The first goal is to record a long take in Cantrip, then review, copy or share the result. An optional keyboard could insert the draft in another app. There’s no Cantrip iOS download yet.</p>
+        <p>We plan to support recording, review and sharing. There’s no iOS download yet.</p>
         <a href="https://github.com/misty-step/cantrip/blob/master/docs/cantrip-ios-plan.md">Read the iOS plan</a>
       </details>
       <details>
         <summary>Recording shortcuts</summary>
-        <p>Hold to talk or double-tap for a longer take. Set an Audio shortcut to paste a WAV into apps that accept files. Audio skips transcription and editing.</p>
+        <p>Audio pastes a WAV into apps that accept files. It skips transcription and editing.</p>
         <p>Raw keeps the transcript. Clean removes stumbles. Elevate rewrites the message. Each can have its own shortcut.</p>
         <a href="https://github.com/misty-step/cantrip/blob/master/docs/cantrip-desktop.md#recording-shortcuts">Set up recording shortcuts</a>
       </details>
       <details>
         <summary>Storage and privacy</summary>
-        <p>The app saves new recordings and text locally by default, even after you clear History. Allow about 115 MB per hour of audio. Back up the archive separately. Cloud services receive the audio or text you choose to process with them.</p>
+        <p>Allow about 115 MB per hour of audio. Back up your archive separately. You can turn archiving off. Cloud speech sends audio to your provider. Cloud cleanup sends text.</p>
         <a href="https://github.com/misty-step/cantrip#long-dictation-and-recovery">Back up, retry or remove a take</a>
       </details>
     </div>
   </section>
 
-  <div id="releases" class="wrap previous"><a href="releases.html">Previous releases and checksums <!-- icon:arrow --></a></div>
+  <div id="releases" class="wrap previous"><a href="releases.html">Previous releases and checksums</a></div>
 </main>
 <!-- footer -->
 </body>

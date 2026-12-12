@@ -18,13 +18,13 @@ body, p, h1, h2, h3, figure, fieldset, ul, blockquote { margin: 0 }
 a, button { color: inherit; text-underline-offset: .22em; text-decoration-thickness: 1px }
 a:hover, summary:hover, .copy:hover { color: var(--accent) }
 button { font: inherit; padding: 0; border: none; background: none; cursor: pointer }
-button, .button { transition: transform var(--ug-press-time) var(--ug-ease-out) }
-button:active, .button:active { transform: scale(.96) }
 :focus-visible, input:focus-visible + label, label:has(input:focus-visible), .wave:focus-within { outline: 2px solid var(--accent); outline-offset: 4px }
 img, video { display: block; max-width: 100%; height: auto }
 svg { flex: none }
 h1, h2, h3 { text-wrap: balance; font: 400 1em/1 var(--ug-display); letter-spacing: var(--ug-display-tracking) }
 h1 { font-size: clamp(64px, 7.75vw, 120px); line-height: .99 }
+.hero h1 { font-size: clamp(88px, 9.7vw, 164px) }
+.hero { padding-top: clamp(18px, 1.4vw, 32px) }
 em { color: var(--ug-accent); font-weight: 400 }
 h2 { font-size: clamp(44px, 5vw, 74px) }
 h3 { font-size: 38px }
@@ -49,7 +49,7 @@ nav [aria-current] { box-shadow: 0 1px 4px #0001 }
 #theme, .print button, dialog button, .listen { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 50% }
 #theme svg { display: none }
 #theme[data-mode=system] svg:first-child, #theme[data-mode=light] svg:nth-child(2), #theme[data-mode=dark] svg:last-child { display: block }
-.hero, .release-title { text-align: center; overflow: hidden; padding-top: clamp(40px, 3.4vw, 80px) }
+.hero, .release-title { text-align: center; overflow: hidden }
 .hero .wrap { width: 94%; max-width: 1400px }
 .pitch { max-width: 610px; font-size: clamp(18px, 1.45vw, 21px); line-height: 1.46; margin: 20px auto 0; text-wrap: balance }
 .actions { justify-content: center; gap: 16px; margin-top: 24px }
@@ -97,7 +97,15 @@ blockquote .speaking { background: color-mix(in srgb, var(--ug-accent) 13%, tran
 .modes { padding: 0; border: 0; min-width: 0; display: grid; grid-template-columns: repeat(4,1fr); position: relative }
 .modes label { position: relative; display: grid; place-items: center; font-weight: 500; height: 44px; margin: 4px 0; cursor: pointer; border-radius: 99px }
 .modes label:hover { color: var(--accent) }
-.modes label:has(:checked) { color: var(--ug-cta-fg); background: var(--ug-cta-bg) }
+.modes::before {
+  content: ""; pointer-events: none; position: absolute; inset: 4px auto auto 0;
+  width: 25%; height: 44px; border-radius: 99px; background: var(--ug-cta-bg);
+  transform: translateX(100%);
+}
+.modes:has([value=raw]:checked)::before { transform: translateX(0) }
+.modes:has([value=elevate]:checked)::before { transform: translateX(200%) }
+.modes:has([value=audio]:checked)::before { transform: translateX(300%) }
+.modes label:has(:checked) { color: var(--ug-cta-fg) }
 .modes input { position: absolute; inset: 0 }
 .result { grid-column: 1 / -1; min-height: 8em }
 .result p { display: none }
@@ -145,8 +153,8 @@ details { border-top: 1px solid var(--line); padding: 0 0 22px }
 details:last-child { border-bottom: 1px solid var(--line) }
 summary { list-style: none; cursor: pointer; font-size: 21px; font-weight: 600; letter-spacing: -.03em; padding: 20px 0 0 }
 summary::-webkit-details-marker { display: none }
-summary::after { content: "+"; float: right; color: var(--accent) }
-details[open] summary::after { content: "−" }
+summary::after { content: ""; float: right; width: 10px; height: 10px; margin: .25em 4px 0; border: solid var(--accent); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) }
+details[open] summary::after { transform: translateY(5px) rotate(225deg) }
 summary:hover { color: var(--accent) }
 small { font-size: 15px; color: var(--soft); font-weight: 450; letter-spacing: normal; margin-left: 6px }
 details p, details a { display: block; margin-top: 16px }
@@ -180,6 +188,7 @@ footer { overflow: hidden; padding: 36px 0 4vw; border-top: var(--ug-hairline) }
   nav { position: static; transform: none; order: 3; width: 100%; justify-content: space-between; padding: 0; border: 0 }
   nav a { min-width: 44px; padding: 0 6px }
   .hero { padding-top: 20px }
+  .hero h1 { font-size: clamp(63px, 19vw, 90px) }
   h1 { font-size: clamp(46px, 12.3vw, 76px) }
   .pitch { margin-top: 14px; max-width: 94%; font-size: 16px; line-height: 1.4 }
   .button { padding: 11px 16px; font-size: 15px; gap: 6px }
@@ -196,6 +205,30 @@ footer { overflow: hidden; padding: 36px 0 4vw; border-top: var(--ug-hairline) }
   .secondary svg { display: none }
   nav a { font-size: 14px }
 }
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto }
+  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--ug-lift-time) }
+  .modes::before, summary::after, .source::before, .links svg, .brand img, .button svg, #guide label svg, .copy svg {
+    transition: transform var(--ug-lift-time) var(--ug-ease-out);
+  }
+  .button:active, .modes label:active { scale: .97 }
+  .wave path { transition: stroke var(--ug-tint-time) }
+  blockquote span { transition: background-color var(--ug-tint-time) }
+  .problem, .player p, .copy:not([hidden]) { animation: enter var(--ug-lift-time) var(--ug-ease-out) }
+  .listen svg, .print button svg, #theme svg { animation: switch-icon var(--ug-lift-time) var(--ug-ease-out) }
+  .listen[aria-busy] { animation: wait .7s alternate infinite }
+  .copy[data-feedback] span { animation: enter var(--ug-press-time) var(--ug-ease-out) }
+  .copy[data-feedback] svg { transform: scale(1.12) rotate(-8deg) }
+  .copy[data-feedback] { color: var(--accent) }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .brand:hover img, .source:hover::before, .brand:hover svg { transform: rotate(-6deg) scale(1.08) }
+  #guide label:hover svg, .button:hover svg { transform: scale(1.15) }
+  .choice a:has(img), figure img { transition: transform var(--ug-lift-time) var(--ug-ease-out) }
+  .choice a:has(img):hover, figure a:hover img { transform: translateY(-3px) }
+}
+@keyframes switch-icon { from { opacity: .4; transform: rotate(-22deg) scale(.8) } }
+@keyframes wait { from { opacity: .55 } to { opacity: .9 } }
 @media (prefers-reduced-motion: reduce) {
   :root { scroll-behavior: auto }
   *, #guide figure a, .result p[data-mode] { animation: none !important; transition: none }

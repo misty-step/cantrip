@@ -17,3 +17,5 @@ Install on a clean machine and upgrade over an existing Cantrip installation con
 A visitor to the public site can hear a synthetic take, compare the actual transcript and edits, copy a result or explicitly save the WAV. Keep the recording indicator available in context. Use examples processed in advance. No visitor speech, clipboard writes, downloads or playback without an explicit action. Keep the output examples readable if audio or scripts fail.
 
 Explain where the fork changes the experience beyond settings. Give Hex credit for local dictation, optional recordings and per-app automation. Show how cloud choice, an independent archive and recovery work together. Name the limits of local fallback and storage. Distinguish source builds from older packages.
+
+Lead with “Say it once.” Show how to retry an edit from saved text, without asking the speaker to dictate again. Let each action and state change give immediate visible feedback. Keep the result, keyboard focus and the current choice clear during rapid switches. Respect reduced motion throughout the site.

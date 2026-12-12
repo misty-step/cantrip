@@ -16,7 +16,7 @@ if (production) {
 const release = "cantrip-site@" + revision
 const environment = production ? "production" : "preview"
 mkdirSync(new URL("evals/", out), { recursive: true })
-const kit = ["theme-init.js", "theme.mjs", "umber-gable.css", "LICENSE.txt",
+const kit = ["feedback.css", "theme-init.js", "theme.mjs", "umber-gable.css", "LICENSE.txt",
   "fonts/OFL-IBMPlex.txt", "fonts/OFL-InstrumentSerif.txt",
   "fonts/instrument-serif-latin-400-normal.woff2", "fonts/instrument-serif-latin-400-italic.woff2",
   ...[400,500,600].map(weight => `fonts/ibm-plex-sans-latin-${weight}-normal.woff2`),
