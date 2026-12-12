@@ -540,11 +540,30 @@ fn output_section(ui: &Ui, p: Paint) -> El {
             Some(output.purpose),
         ));
     }
-    section(
+    let group = section(
         p,
         "cantrip-output-shortcuts",
         tr("Recording shortcuts"),
         rows,
+    );
+    if ui.platform.caps.os != super::super::platform::Os::Macos {
+        return group;
+    }
+    let trigger = &ui.settings.dictation_hotkey;
+    let mut hint = tr("Press once to record hands-free. Press again to finish or use another shortcut to switch outputs.").to_owned();
+    if trigger.key.is_none() && trigger.modifiers == crate::app_settings::HotkeyModifiers::option()
+    {
+        hint.push(' ');
+        hint.push_str(tr(
+            "Tap both Option keys together to cycle through assigned outputs.",
+        ));
+    }
+    group.child(
+        text(hint)
+            .key("hands-free-hint")
+            .font(p.description())
+            .color(p.muted())
+            .wrap(),
     )
 }
 

@@ -932,66 +932,19 @@ pub fn listen(
             {
                 continue;
             }
-            // An Annotate capture never takes the dictation shortcut: it
-            // dictates as usual while the capture records, the capture's own
-            // narration hearing the same microphone timeline.
-            for (shortcut, action) in hotkeys.process(input_event, capture_at) {
-                let (raw, print) = hotkeys.resolve_action(shortcut, action);
-                // Only a physical edge from the owner of a shortcut recording.
-                // Control requests also use CancelShortcut, but never come here.
+            capture_actions::keyboard_event(
+                input_event,
+                capture_at,
+                &mut hotkeys,
+                &input,
+                &dictation_worker,
+                &mut context,
+                &mut events,
+                indicator,
+                &mut release,
                 #[cfg(hex_capture)]
-                if action == HotkeyAction::CancelShortcut
-                    && dictation_worker.started_by_shortcut()
-                    && let Some(writer) = paste_lab.writer()
-                {
-                    writer.cancel(&input, capture_at)?;
-                    context.cancel();
-                    feedback::retract_start();
-                    crate::screenshots::narration::ended();
-                    feedback::play(Tone::Cancel);
-                    report_capture_end(
-                        CaptureEnd::Cancelled,
-                        &input.device_name(),
-                        &mut events,
-                        indicator,
-                    )?;
-                    continue;
-                }
-                #[cfg(hex_capture)]
-                if action == HotkeyAction::PasteLast
-                    && let Some(binding) = crate::app_settings::runtime_hotkeys().paste_last
-                {
-                    context.cancel();
-                    feedback::retract_start();
-                    input.cancel()?;
-                    if let Err(error) =
-                        paste_lab
-                            .picker()
-                            .press(binding, capture_at, &dictation_worker)
-                    {
-                        events.dictation(DictationPhase::Failed(error.into()), "")?;
-                    }
-                    emit_engine_state(&mut events, false, &dictation_worker, &input.device_name())?;
-                    continue;
-                }
-                let accepted = handle_hotkey_action(
-                    action,
-                    raw,
-                    print,
-                    Some(shortcut),
-                    capture_at,
-                    &input,
-                    &dictation_worker,
-                    &mut context,
-                    &input.device_name(),
-                    &mut events,
-                    indicator,
-                    &mut release,
-                )?;
-                if !accepted {
-                    hotkeys.suspend(shortcut);
-                }
-            }
+                &mut paste_lab,
+            )?;
         }
         if programmatic.is_none()
             && !hotkey_capture_suspended

@@ -2,6 +2,8 @@
 /// Polish, Simplified Chinese, Japanese, German, Spanish, Ukrainian.
 #[rustfmt::skip]
 pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
+    ("Press once to record hands-free. Press again to finish or use another shortcut to switch outputs.", ["Naciśnij raz, aby nagrywać bez przytrzymywania. Naciśnij ponownie, aby zakończyć, lub użyj innego skrótu, aby zmienić wynik.", "按一次即可免按住录音。再按一次结束，或用其他快捷键切换输出。", "一度押すとハンズフリー録音が始まります。もう一度押すと終了し、別のショートカットで出力が切り替わります。", "Einmal drücken, um freihändig aufzunehmen. Erneut drücken, um zu beenden, oder die Ausgabe mit einem anderen Kürzel wechseln.", "Pulsa una vez para grabar sin mantener pulsado. Vuelve a pulsar para terminar o usa otro atajo para cambiar la salida.", "Натисніть один раз, щоб записувати без утримання. Натисніть знову, щоб завершити, або змініть формат іншою комбінацією."]),
+    ("Tap both Option keys together to cycle through assigned outputs.", ["Naciśnij oba klawisze Option jednocześnie, aby przełączać przypisane wyniki.", "同时轻按左右 Option 键，依次切换已分配快捷键的输出。", "左右の Option キーを同時に押すと、割り当て済みの出力を順に切り替えられます。", "Beide Wahltasten gleichzeitig antippen, um durch die zugewiesenen Ausgaben zu wechseln.", "Pulsa ambas teclas Opción a la vez para recorrer las salidas asignadas.", "Натисніть обидві клавіші Option одночасно для перебору призначених форматів."]),
     ("Recording shortcuts", ["Skróty nagrywania", "录音快捷键", "録音のショートカット", "Tastenkürzel für Aufnahmen", "Atajos de grabación", "Комбінації клавіш для запису"]),
     ("Audio file", ["Plik audio", "音频文件", "音声ファイル", "Audiodatei", "Archivo de audio", "Аудіофайл"]),
     ("Skip transcription. The app must accept WAV files.", ["Bez transkrypcji. Aplikacja musi obsługiwać pliki WAV.", "跳过转写。目标应用必须支持 WAV 文件。", "文字起こしを省略します。WAV ファイルに対応したアプリが必要です。", "Ohne Transkription. Die App muss WAV-Dateien annehmen können.", "Sin transcripción. La aplicación debe admitir archivos WAV.", "Без транскрипції. Застосунок має приймати файли WAV."]),
@@ -59,6 +61,8 @@ pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
 
 #[rustfmt::skip]
 pub(super) const FRENCH: &[(&str, &str)] = &[
+    ("Press once to record hands-free. Press again to finish or use another shortcut to switch outputs.", "Appuyez une fois pour enregistrer les mains libres. Appuyez à nouveau pour terminer ou changez de sortie avec un autre raccourci."),
+    ("Tap both Option keys together to cycle through assigned outputs.", "Appuyez sur les deux touches Option en même temps pour parcourir les sorties attribuées."),
     ("Recording shortcuts", "Raccourcis d’enregistrement"),
     ("Audio file", "Fichier audio"),
     ("Skip transcription. The app must accept WAV files.", "Sans transcription. L’application doit accepter les fichiers WAV."),
@@ -116,6 +120,8 @@ pub(super) const FRENCH: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const PORTUGUESE: &[(&str, &str)] = &[
+    ("Press once to record hands-free. Press again to finish or use another shortcut to switch outputs.", "Prima uma vez para gravar sem manter as teclas premidas. Prima novamente para terminar ou use outro atalho para mudar a saída."),
+    ("Tap both Option keys together to cycle through assigned outputs.", "Prima as duas teclas Opção em simultâneo para percorrer as saídas atribuídas."),
     ("Recording shortcuts", "Atalhos de gravação"),
     ("Audio file", "Ficheiro de áudio"),
     ("Skip transcription. The app must accept WAV files.", "Sem transcrição. A aplicação tem de aceitar ficheiros WAV."),
@@ -173,6 +179,8 @@ pub(super) const PORTUGUESE: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const RUSSIAN: &[(&str, &str)] = &[
+    ("Press once to record hands-free. Press again to finish or use another shortcut to switch outputs.", "Нажмите один раз, чтобы записывать без удержания клавиш. Нажмите ещё раз для завершения или выберите другой формат сочетанием клавиш."),
+    ("Tap both Option keys together to cycle through assigned outputs.", "Нажмите обе клавиши Option одновременно для переключения назначенных форматов."),
     ("Recording shortcuts", "Сочетания клавиш для записи"),
     ("Audio file", "Аудиофайл"),
     ("Skip transcription. The app must accept WAV files.", "Без расшифровки. Приложение должно принимать файлы WAV."),
@@ -230,6 +238,8 @@ pub(super) const RUSSIAN: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const HUNGARIAN: &[(&str, &str)] = &[
+    ("Press once to record hands-free. Press again to finish or use another shortcut to switch outputs.", "Nyomja meg egyszer a kéz nélküli felvételhez. Nyomja meg újra a befejezéshez, vagy váltson kimenetet másik gyorsbillentyűvel."),
+    ("Tap both Option keys together to cycle through assigned outputs.", "A hozzárendelt kimenetek közötti váltáshoz nyomja le egyszerre mindkét Option billentyűt."),
     ("Recording shortcuts", "Felvételi billentyűparancsok"),
     ("Audio file", "Hangfájl"),
     ("Skip transcription. The app must accept WAV files.", "Átírás nélkül. Az alkalmazásnak fogadnia kell a WAV-fájlokat."),
@@ -287,6 +297,8 @@ pub(super) const HUNGARIAN: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const TURKISH: &[(&str, &str)] = &[
+    ("Press once to record hands-free. Press again to finish or use another shortcut to switch outputs.", "Kaydı tuşu basılı tutmadan başlatmak için bir kez basın. Bitirmek için tekrar basın veya başka bir kısayolla çıktıyı değiştirin."),
+    ("Tap both Option keys together to cycle through assigned outputs.", "Atanmış çıktılar arasında geçiş yapmak için iki Option tuşuna aynı anda basın."),
     ("Recording shortcuts", "Kayıt kısayolları"),
     ("Audio file", "Ses dosyası"),
     ("Skip transcription. The app must accept WAV files.", "Metne dönüştürülmez. Uygulama WAV dosyalarını kabul etmelidir."),

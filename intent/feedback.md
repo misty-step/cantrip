@@ -6,7 +6,7 @@ A transient notice explains the outcome in ordinary language, dismisses on reque
 
 A speaker glancing away from their text can see that the mic is open and tell when it closes. While listening, a four-point spark holds between loose strands of dithered light. Speech moves the strands and raises their brightness. Pauses let them settle. The graphic floats directly above the desktop, free of any enclosing shape, fixed grid, recording lamp or control panel. Recognition pulls the strands into an orbit. Editing twists it into two crossing loops. The distinction remains visible without color or motion.
 
-Keep a monotonic recording clock for long takes. Leave the first five seconds of a recording free of text. If work lasts two seconds, identify the stage below the graphic. At five seconds of work also show time spent waiting. Keep the entire shape below a laptop camera cutout when the notch preference is active. An older job finishing must never hide a new capture. With reduced motion, hold each silhouette still, vary intensity with speech and show the processing label immediately.
+Keep a monotonic recording clock for long takes. For hands-free keyboard dictation show the selected output and elapsed time together from the start. Update the choice in place without moving the clock or taking focus. Keep the first five seconds of ordinary held dictation quiet. If work lasts two seconds, identify the stage below the graphic. At five seconds of work also show time spent waiting. Keep the entire shape below a laptop camera cutout when the notch preference is active. An older job finishing must never hide a new capture. With reduced motion, hold each silhouette still, vary intensity with speech and show the processing label immediately.
 
 ## Verification
 

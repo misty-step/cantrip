@@ -4,9 +4,11 @@ Remember the application and editable target at the press. When the text is read
 
 If focus changes during a long wait, the target becomes inaccessible, permissions disappear or paste fails, retain the result and offer a safe copy or explicit paste. Resolve cancellation before delivery. Completing a retry must never insert text twice. Keep the last valid result available even when the next attempt fails.
 
-## Choose the output before speaking
+## Choose the output before or while speaking
 
 Keep the ordinary dictation shortcut and its current settings. Offer four optional shortcuts that each start a new take. Audio file delivers the recorded WAV as a file attachment, including pauses and nonverbal sound, without speech recognition or editing. Raw transcript delivers recognition as heard. Clean and Elevate apply the chosen editing mode just to this take. Preserve the stored raw shortcut and leave unassigned keys free. Never change the default mode, even when recordings overlap or processing fails.
+
+On macOS, while dictating hands-free from the keyboard, choose an output with its assigned shortcut. With either Option key assigned as the main shortcut, a clean tap of both Option keys together cycles through assigned outputs in settings order. Press the selected shortcut again to finish. Resolve the choice once for the whole take, preserving its start, original destination and elapsed time. A switch cannot insert, restart capture, expose pre-press sound or send audio for transcription before the final choice. Leave programmatic and print requests alone.
 
 For audio, finish the file before sharing it. Never type a path, send Return or upload it to a provider. Keep the file available to the recipient after paste. If automatic paste is unavailable, leave the file ready for manual paste. Respect the archive and clipboard preferences. Explain that the receiving app must accept files and controls what it does with them. Audio delivery must leave the previous text available to Paste last.
 

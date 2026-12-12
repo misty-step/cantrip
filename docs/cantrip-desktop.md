@@ -42,7 +42,17 @@ For an interrupted session or failed cleanup, follow [long dictation and recover
 
 ## Recording shortcuts
 
-Open **General → More settings → Recording shortcuts**. Click **Set shortcut** beside any output and press a distinct key combination. New slots start unassigned. Your existing raw binding and usual dictation shortcut still work. Each shortcut starts a new recording and uses the usual hold or toggle behavior. Paste last keeps the previous text.
+Open **General → More settings → Recording shortcuts**. Click **Set shortcut** beside any output and press a distinct key combination. New slots start unassigned. Your existing raw binding and usual dictation shortcut still work. Paste last keeps the previous text.
+
+On macOS, press an output shortcut with a letter or other key once to start hands-free. Press the same shortcut again to finish. During any hands-free keyboard take, a different output shortcut changes what the entire recording will produce. The clock keeps running. Escape stays with your editor. Modifier-only shortcuts keep their usual activation behavior.
+
+If your main shortcut is **Option** with either side enabled, try this with Hold or double-tap selected.
+
+1. Double-tap right or left Option to start.
+2. Tap both Option keys together to cycle through the assigned outputs below. You can also use an output shortcut directly.
+3. Tap Option once to finish. Check the result in the original app.
+
+When an Audio file key is assigned, recordings that can switch to audio defer recognition until you finish. This keeps the whole take out of transcription if you choose Audio. Live text and spoken stop phrases need streaming and are unavailable on those takes. Ordinary holds keep their normal behavior.
 
 | Output | Settings key | Result |
 | --- | --- | --- |
@@ -63,7 +73,7 @@ If the list is incomplete, check the status beside each provider and use Refresh
 
 ## Follow a dictation
 
-While the microphone is open, [a floating spark](../design/cantrip-gallery/cantrip-hud.mp4) trails small squares of light. The trails swell as you speak and settle during pauses. After five seconds a clock shows the length of the recording. On a Mac with the notch indicator enabled, look just below the camera.
+While the microphone is open, [a floating spark](../design/cantrip-gallery/cantrip-hud.mp4) trails small squares of light. The trails swell as you speak and settle during pauses. Hands-free keyboard recordings on Mac show the current output and elapsed time from the start. The clock appears after five seconds on a regular hold. On a Mac with the notch indicator enabled, look just below the camera.
 
 When recording stops, the trails form an orbit for transcription and a figure eight for cleanup. After two seconds of processing, **TEXT** or **EDIT** identifies the current step. After five seconds, a clock shows how long you’ve been waiting. With Reduce Motion on, the shapes hold still, brightness follows your voice and the step appears immediately.
 

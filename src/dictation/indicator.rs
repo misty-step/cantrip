@@ -36,6 +36,9 @@ pub enum DictationIndicatorEvent {
     /// Whether the active dictation is currently held (finger down in Hold
     /// mode) rather than hands-free locked/toggle.
     Holding(bool),
+    /// The selected output of a hands-free keyboard take. Starts and switches
+    /// arrive on the same channel as the clock and the end of that take.
+    ListeningOutput(super::DictationFlavour),
     Started,
     Meter {
         average: f32,
@@ -138,7 +141,10 @@ enum HudState {
     /// Idle and hidden; the scope may still be fading out its last look.
     Hidden,
     /// Actively capturing audio; earlier accepted jobs may still be running.
-    Recording { jobs: BTreeSet<u64> },
+    Recording {
+        jobs: BTreeSet<u64>,
+        output: Option<ListeningOutput>,
+    },
     /// No active capture, with at least one transcription/processing job in
     /// flight.
     Transcribing { jobs: BTreeSet<u64> },
@@ -159,7 +165,7 @@ enum JobOutcome {
 impl HudState {
     fn take_jobs(&mut self) -> BTreeSet<u64> {
         match self {
-            Self::Recording { jobs } | Self::Transcribing { jobs } => std::mem::take(jobs),
+            Self::Recording { jobs, .. } | Self::Transcribing { jobs } => std::mem::take(jobs),
             Self::Hidden | Self::Completed { .. } | Self::Failed { .. } => BTreeSet::new(),
         }
     }
@@ -185,10 +191,48 @@ impl HudState {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListeningOutput {
+    Audio,
+    Raw,
+    Clean,
+    Elevate,
+}
+
+impl ListeningOutput {
+    fn resolve(flavour: super::DictationFlavour) -> Self {
+        use super::DictationFlavour;
+        match flavour {
+            DictationFlavour::Audio => Self::Audio,
+            DictationFlavour::Raw => Self::Raw,
+            DictationFlavour::Clean => Self::Clean,
+            DictationFlavour::Elevate => Self::Elevate,
+            // Snapshot the normal choice once in the UI, never on the audio
+            // or keyboard thread and never once per frame.
+            _ => Self::configured(
+                &crate::cantrip::config::Config::load_cached_for_ui().post_processing,
+            ),
+        }
+    }
+
+    fn configured(config: &crate::cantrip::config::PostProcessingConfig) -> Self {
+        use crate::cantrip::config::{PostProcMode, PostProcProvider};
+        if !config.enabled || config.provider == PostProcProvider::None {
+            return Self::Raw;
+        }
+        match config.mode {
+            PostProcMode::Clean => Self::Clean,
+            PostProcMode::Elevate => Self::Elevate,
+            PostProcMode::Raw => Self::Raw,
+        }
+    }
+}
+
 /// The indicator displays a monotonic capture clock or the active job stage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Readout {
     Recording(u64),
+    HandsFree(u64, ListeningOutput),
     Transcribing,
     Editing,
     Done,
@@ -403,6 +447,11 @@ impl IndicatorModel {
         self.active = true;
         match event {
             DictationIndicatorEvent::Holding(_) => unreachable!(),
+            DictationIndicatorEvent::ListeningOutput(flavour) => {
+                if let HudState::Recording { output, .. } = &mut self.state {
+                    *output = Some(ListeningOutput::resolve(flavour));
+                }
+            }
             DictationIndicatorEvent::Reset => {
                 self.editing = None;
                 self.pending_since = None;
@@ -422,7 +471,7 @@ impl IndicatorModel {
                 // HUD Lab and the playground send `DemoVoice` after this.
                 self.demo_voice = None;
                 let jobs = self.state.take_jobs();
-                self.state = HudState::Recording { jobs };
+                self.state = HudState::Recording { jobs, output: None };
                 self.started = now;
                 self.edit_mix = 0.;
                 self.loudness = SILENT;
@@ -448,7 +497,7 @@ impl IndicatorModel {
                 }
             }
             DictationIndicatorEvent::Processing { job_id } => {
-                if matches!(&self.state, HudState::Recording { jobs } | HudState::Transcribing { jobs } if jobs.contains(&job_id))
+                if matches!(&self.state, HudState::Recording { jobs, .. } | HudState::Transcribing { jobs } if jobs.contains(&job_id))
                 {
                     self.editing = Some(job_id);
                 }
@@ -474,7 +523,7 @@ impl IndicatorModel {
     fn finish_capture(&mut self, now: Instant, failed: bool) {
         self.holding = false;
         match std::mem::replace(&mut self.state, HudState::Hidden) {
-            HudState::Recording { jobs } if !jobs.is_empty() => {
+            HudState::Recording { jobs, .. } if !jobs.is_empty() => {
                 self.state = HudState::Transcribing { jobs };
             }
             HudState::Transcribing { jobs } => {
@@ -495,7 +544,7 @@ impl IndicatorModel {
             self.editing = None;
         }
         match &mut self.state {
-            HudState::Recording { jobs } => {
+            HudState::Recording { jobs, .. } => {
                 jobs.remove(&job_id);
             }
             HudState::Transcribing { jobs } => {
@@ -557,7 +606,14 @@ impl IndicatorModel {
                 .map_or(0, |start| now.saturating_duration_since(start).as_secs());
             self.readout = match stage {
                 Stage::Recording => {
-                    Readout::Recording(now.saturating_duration_since(self.started).as_secs())
+                    let elapsed = now.saturating_duration_since(self.started).as_secs();
+                    match self.state {
+                        HudState::Recording {
+                            output: Some(output),
+                            ..
+                        } => Readout::HandsFree(elapsed, output),
+                        _ => Readout::Recording(elapsed),
+                    }
                 }
                 Stage::Processing if self.editing.is_some() => Readout::Editing,
                 Stage::Processing => Readout::Transcribing,
@@ -625,6 +681,26 @@ mod tests {
         assert_eq!(m.step(now, 0.016, true).readout, Readout::Editing);
         m.handle(E::JobCompleted { job_id: 1 }, now, true);
         assert_eq!(m.step(now, 0.016, true).readout, Readout::Done);
+    }
+
+    #[test]
+    fn ordinary_hands_free_uses_the_configured_output_when_active() {
+        use crate::cantrip::config::{Config, PostProcMode, PostProcProvider};
+        let mut config = Config::default().post_processing;
+        config.enabled = true;
+        for (mode, expected) in [
+            (PostProcMode::Raw, ListeningOutput::Raw),
+            (PostProcMode::Clean, ListeningOutput::Clean),
+            (PostProcMode::Elevate, ListeningOutput::Elevate),
+        ] {
+            config.mode = mode;
+            assert_eq!(ListeningOutput::configured(&config), expected);
+        }
+        config.enabled = false;
+        assert_eq!(ListeningOutput::configured(&config), ListeningOutput::Raw);
+        config.enabled = true;
+        config.provider = PostProcProvider::None;
+        assert_eq!(ListeningOutput::configured(&config), ListeningOutput::Raw);
     }
 
     #[test]

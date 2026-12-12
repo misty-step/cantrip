@@ -172,6 +172,7 @@ impl LedModel {
             DictationIndicatorEvent::ConfigureDotScope(_)
             | DictationIndicatorEvent::DemoVoice
             | DictationIndicatorEvent::Holding(_)
+            | DictationIndicatorEvent::ListeningOutput(_)
             | DictationIndicatorEvent::Transcribing { .. }
             | DictationIndicatorEvent::Processing { .. } => {}
         }

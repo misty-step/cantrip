@@ -38,6 +38,10 @@ impl Shortcut {
         }
     }
 
+    fn is_output(self) -> bool {
+        matches!(self, Self::Raw | Self::Audio | Self::Clean | Self::Elevate)
+    }
+
     /// Every machine in matching order: the fixed shortcuts first, then the
     /// extra dictation rows.
     fn all() -> impl Iterator<Item = Self> {
@@ -66,13 +70,21 @@ pub(super) struct ActiveCapture {
     pub(super) shortcut: Shortcut,
     pub(super) raw: bool,
     pub(super) print: Option<PrintReply>,
+    // A command, mouse button or other Lab may share the primary machine,
+    // but only a physical keyboard take accepts output changes.
+    keyboard: Option<KeyboardTake>,
 }
 
-/// The dictation shortcut machines: dictation, Labs › Second dictation
-/// shortcut while it is on and bound, Dictate without processing while it is
-/// bound, Labs › More dictation shortcuts' rows, and Labs › Caps Lock
-/// dictation's machine. One records at a time, and the one that started a
-/// capture finishes or cancels it.
+/// Freeze eligibility at the press. Assigning an Audio key mid-take must
+/// never expose sound already being streamed to a recognizer.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct KeyboardTake {
+    pub(super) output: Shortcut,
+    pub(super) allow_audio: bool,
+}
+
+/// Exactly one machine owns a capture. Keyed output bindings are selectors
+/// and latch the main machine, leaving the main shortcut available to stop.
 pub(super) struct Hotkeys {
     pub(super) dictation: DictationHotkey,
     pub(super) second: Option<DictationHotkey>,
@@ -284,6 +296,11 @@ impl Hotkeys {
 
     /// Stands `shortcut`'s machine down, as when its start was refused.
     pub(super) fn suspend(&mut self, shortcut: Shortcut) {
+        let shortcut = if self.keyboard().is_some_and(|take| take.output == shortcut) {
+            Shortcut::Dictation
+        } else {
+            shortcut
+        };
         if self.active.as_ref().is_some_and(|a| a.shortcut == shortcut) {
             self.fail_print("its recording already ended");
         }
@@ -375,6 +392,19 @@ impl Hotkeys {
             // Labs › Cancel in any mode: a held Hold capture and a
             // double-tap lock take the cancel shortcut a toggled one does.
             machine.set_cancel_in_any_mode(hotkeys.cancel_any_mode);
+        }
+        for machine in [
+            &mut self.audio,
+            &mut self.raw,
+            &mut self.clean,
+            &mut self.elevate,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if machine.binding().key_code.is_some() {
+                machine.set_double_tap_only(false);
+            }
         }
         // Caps Lock is hands-free by definition: its own machine always
         // treats a press as Toggle, and Escape cancels it in every mode.
@@ -502,13 +532,15 @@ impl Hotkeys {
     /// Records a newly started capture's owning shortcut and `raw` mode. Any
     /// leftover print reply from an older recording is failed immediately so
     /// it can never answer this capture.
-    pub(super) fn begin_capture(&mut self, shortcut: Shortcut, raw: bool) {
+    pub(super) fn begin_capture(&mut self, shortcut: Shortcut, raw: bool) -> &mut ActiveCapture {
         self.fail_print("its recording already ended");
-        self.active = Some(ActiveCapture {
+        self.dictation.set_keyboard_lock(false);
+        self.active.insert(ActiveCapture {
             shortcut,
             raw,
             print: None,
-        });
+            keyboard: None,
+        })
     }
 
     /// Attaches a `hex dictation start --print`'s reply to the recording it
@@ -529,6 +561,7 @@ impl Hotkeys {
                     shortcut: Shortcut::Dictation,
                     raw: false,
                     print: Some(print),
+                    keyboard: None,
                 });
             }
         }
@@ -551,7 +584,22 @@ impl Hotkeys {
     ) -> (bool, Option<PrintReply>) {
         if action == HotkeyAction::Start {
             let raw = shortcut == Shortcut::Raw;
-            self.begin_capture(shortcut, raw);
+            let owner = if shortcut.is_output() && self.dictation.is_locked() {
+                Shortcut::Dictation
+            } else {
+                shortcut
+            };
+            let keyboard = owner == Shortcut::Dictation;
+            let take = keyboard.then(|| KeyboardTake {
+                output: shortcut,
+                allow_audio: self.dictation.can_latch()
+                    && self
+                        .audio
+                        .as_ref()
+                        .is_some_and(|m| m.binding().key_code.is_some()),
+            });
+            self.begin_capture(owner, raw).keyboard = take;
+            self.dictation.set_keyboard_lock(keyboard);
             return (raw, None);
         }
         // Labs › Model switch shortcut: it switches no capture, so it never
@@ -587,7 +635,7 @@ impl Hotkeys {
                 }
                 (active.raw, None)
             }
-            HotkeyAction::Start => unreachable!("handled above"),
+            HotkeyAction::Start | HotkeyAction::CycleOutput => unreachable!("handled above"),
         }
     }
 
@@ -605,6 +653,68 @@ impl Hotkeys {
     pub(super) fn cancel_capture(&mut self) {
         if let Some(print) = self.active.take().and_then(|active| active.print) {
             print.send(PrintedTranscript::Cancelled);
+        }
+    }
+
+    pub(super) fn keyboard(&self) -> Option<KeyboardTake> {
+        self.active.as_ref()?.keyboard
+    }
+
+    pub(super) fn listening_output(&self) -> Option<Shortcut> {
+        self.dictation
+            .is_locked()
+            .then_some(self.keyboard()?.output)
+    }
+
+    /// Follow the order in Settings. A cycle can never submit, even if only
+    /// one output has a shortcut. Bare modifier bindings keep their gestures.
+    fn next_output(&self) -> Option<Shortcut> {
+        use Shortcut::{Audio, Clean, Elevate, Raw};
+        let take = self.keyboard()?;
+        let choices = [Audio, Raw, Clean, Elevate];
+        let offset = choices
+            .iter()
+            .position(|s| *s == take.output)
+            .map_or(0, |i| i + 1);
+        choices
+            .into_iter()
+            .cycle()
+            .skip(offset)
+            .take(choices.len())
+            .find(|&s| {
+                s != take.output
+                    && (s != Audio || take.allow_audio)
+                    && self
+                        .machine(s)
+                        .is_some_and(|m| m.binding().key_code.is_some())
+            })
+    }
+
+    // The selector has already swallowed this exact key down. Its own
+    // machine stays idle and tracks repeats. The primary owns every stop.
+    fn select_output(&mut self, shortcut: Shortcut, actions: &mut Vec<(Shortcut, HotkeyAction)>) {
+        if !self.any_recording() {
+            if self.dictation.lock_preserving_keys() {
+                actions.push((shortcut, HotkeyAction::Start));
+            }
+            return;
+        }
+        if !self.dictation.is_locked() {
+            return;
+        }
+        let Some(active) = self.active.as_mut() else {
+            return;
+        };
+        let Some(take) = active.keyboard.as_mut() else {
+            return;
+        };
+        if take.output == shortcut {
+            if let Some(end) = self.dictation.finish_hands_free() {
+                actions.push((Shortcut::Dictation, end));
+            }
+        } else if shortcut != Shortcut::Audio || take.allow_audio {
+            take.output = shortcut;
+            active.raw = shortcut == Shortcut::Raw;
         }
     }
 
@@ -628,6 +738,17 @@ impl Hotkeys {
                 continue;
             };
             match machine.process(event, at) {
+                Some(HotkeyAction::CycleOutput) => {
+                    if let Some(next) = self.next_output() {
+                        self.select_output(next, &mut actions);
+                    }
+                }
+                Some(HotkeyAction::Start)
+                    if shortcut.is_output() && machine.binding().key_code.is_some() =>
+                {
+                    machine.release_selector();
+                    self.select_output(shortcut, &mut actions);
+                }
                 Some(HotkeyAction::Start) if others_recording => {
                     machine.suspend();
                 }
@@ -682,13 +803,16 @@ pub(super) fn rebind(
 }
 
 #[cfg(test)]
+mod output_tests;
+
+#[cfg(test)]
 mod tests {
     use std::time::Duration;
 
     use super::*;
     use crate::app_settings::RuntimeHotkey;
 
-    fn hotkeys() -> Hotkeys {
+    pub(super) fn hotkeys() -> Hotkeys {
         let base = CaptureInstant::ZERO;
         let option = RuntimeHotkey {
             modifiers: crate::app_settings::HotkeyModifiers::option(),
@@ -740,12 +864,27 @@ mod tests {
             );
             let (raw, _) = keys.resolve_action(owner, HotkeyAction::Start);
             assert_eq!(raw, expected == F::Raw);
-            assert_eq!(keys.active.as_ref().unwrap().shortcut.flavour(), expected);
+            assert_eq!(keys.keyboard().unwrap().output.flavour(), expected);
+            let release = keys.process(press(false), at + Duration::from_secs(1));
+            let finish = if owner == Shortcut::Dictation {
+                release
+            } else {
+                assert!(release.is_empty());
+                assert_eq!(keys.listening_output(), Some(owner));
+                keys.process(press(true), at + Duration::from_millis(1100))
+            };
+            assert_eq!(finish, [(Shortcut::Dictation, HotkeyAction::Finish)]);
             assert_eq!(
-                keys.process(press(false), at + Duration::from_secs(1)),
-                [(owner, HotkeyAction::Finish)]
+                keys.resolve_action(Shortcut::Dictation, HotkeyAction::Finish)
+                    .0,
+                raw
             );
-            assert_eq!(keys.resolve_action(owner, HotkeyAction::Finish).0, raw);
+            if owner != Shortcut::Dictation {
+                assert!(
+                    keys.process(press(false), at + Duration::from_millis(1200))
+                        .is_empty()
+                );
+            }
             assert!(keys.active.is_none());
         }
     }

@@ -1652,7 +1652,11 @@ pub(crate) mod tests {
     #[test]
     fn hotkey_captures_stream_once_intentional_and_others_do_not() {
         use crate::transcription::engine::Command as EngineCommand;
-        for kind in [CaptureKind::Hotkey, CaptureKind::Programmatic] {
+        for kind in [
+            CaptureKind::Hotkey,
+            CaptureKind::AudioFile,
+            CaptureKind::Programmatic,
+        ] {
             for cancel in [false, true] {
                 let hotkey = matches!(kind, CaptureKind::Hotkey);
                 let (engine, commands) = TranscriptionEngine::for_test();
@@ -1698,6 +1702,9 @@ pub(crate) mod tests {
                     stream = clip.take_stream();
                 }
                 let received = commands.try_iter().collect::<Vec<_>>();
+                if matches!(kind, CaptureKind::AudioFile) {
+                    assert!(received.is_empty(), "a switchable take reached the engine");
+                }
                 let count = |matches: fn(&EngineCommand) -> bool| {
                     received.iter().filter(|command| matches(command)).count()
                 };
@@ -1709,6 +1716,47 @@ pub(crate) mod tests {
                 assert_eq!(cancels, usize::from(hotkey && cancel), "{cancel}");
                 assert_eq!(stream.is_some(), hotkey && !cancel, "{cancel}");
             }
+        }
+    }
+
+    #[test]
+    fn switchable_capture_keeps_the_full_take_without_warm_microphone_audio() {
+        let (mut owner, _input, _samples) = owner_for_test(true);
+        let at = capture_time();
+        owner.handle_input(RecoveringAudioInputEvent::Chunk {
+            samples: vec![-0.5; 21_600],
+            captured_through: at,
+        });
+        assert!(control(&mut owner, |reply| Command::Start {
+            at,
+            kind: CaptureKind::AudioFile,
+            reply,
+        }));
+        assert!(control(&mut owner, |reply| Command::MarkIntentional {
+            reply
+        }));
+        let mut through = at;
+        for level in [0.25, 0.0, 0.5] {
+            through = through + Duration::from_millis(200);
+            owner.handle_input(RecoveringAudioInputEvent::Chunk {
+                samples: vec![level; 9_600],
+                captured_through: through,
+            });
+        }
+        let Finish::Transcribe(mut clip) = control(&mut owner, |reply| Command::Finish {
+            tail: Duration::ZERO,
+            at: through,
+            reply,
+        }) else {
+            panic!("expected a complete take");
+        };
+        assert_eq!(clip.press_samples, 0);
+        assert!(clip.take_stream().is_none());
+        assert!(clip.take_pause_chunks().is_none());
+        let samples = clip.into_transcription_samples();
+        assert_eq!(samples.len(), 9_600);
+        for (index, level) in [(1_600, 0.25), (4_800, 0.0), (8_000, 0.5)] {
+            assert!((samples[index] - level).abs() < 0.01);
         }
     }
 

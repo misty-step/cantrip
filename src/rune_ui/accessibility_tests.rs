@@ -591,6 +591,10 @@ fn cantrip_output_shortcuts_have_named_recorders_and_distinct_targets() {
             .join(" ")
             .contains("The app must accept WAV files.")
     );
+    let hint = texts(&rt).join(" ");
+    assert!(hint.contains("Press once to record hands-free."));
+    #[cfg(target_os = "macos")]
+    assert!(hint.contains("Tap both Option keys together"));
     for (key, label, target) in [
         (
             "audio-dictation-hotkey",

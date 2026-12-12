@@ -120,7 +120,7 @@ struct DotUniforms {
     // island's corners less its padding in an island. With the notch
     // indicator's ears (y 1): the notch's half width, the mode, the voice's
     // 0–1 level, and seconds into the stage.
-    // For the freeform overlay: motion time, -1, level and work seconds.
+    // For the freeform overlay: motion time, negative caption code, level and work seconds.
     field: vec4f,
     // The notch indicator's done and failed, 0 to 1, then how far right of
     // the plate's middle the dots' middle sits, pt: a field held by one end

@@ -88,14 +88,45 @@ fn the_ears_grow_from_the_housing_to_the_menu_bar() {
 const CAPTURE_DOT_WINDOW: (f32, f32) = (320.0, 128.0);
 
 /// A dictation, as the listener reports it, at 60 fps: HUD Lab's synthetic
-/// voice for 3 s, then transcribing, processing, and done.
+/// voice switching outputs for 3 s, then transcribing, processing, and done.
 fn schedule(model: &mut IndicatorModel, start: Instant, reduce: bool) -> Vec<DotFrame> {
+    use crate::dictation::DictationFlavour;
     let mut events = vec![
         (0.0, HudEvent::Started),
+        (0.0, HudEvent::ListeningOutput(DictationFlavour::Audio)),
+        (0.8, HudEvent::ListeningOutput(DictationFlavour::Raw)),
+        (1.5, HudEvent::ListeningOutput(DictationFlavour::Elevate)),
+        (2.3, HudEvent::ListeningOutput(DictationFlavour::Clean)),
         (3.0, HudEvent::Submitted { job_id: 1 }),
         (3.6, HudEvent::Processing { job_id: 1 }),
         (4.4, HudEvent::JobCompleted { job_id: 1 }),
     ];
+    if std::env::var_os("CANTRIP_HUD_CLOCKS").is_some() {
+        let mut frames = Vec::new();
+        for (seconds, event) in [
+            (0, HudEvent::Started),
+            (4, HudEvent::ListeningOutput(DictationFlavour::Audio)),
+            (147, HudEvent::ListeningOutput(DictationFlavour::Raw)),
+            (2707, HudEvent::ListeningOutput(DictationFlavour::Clean)),
+            (3599, HudEvent::ListeningOutput(DictationFlavour::Elevate)),
+            (3600, HudEvent::ListeningOutput(DictationFlavour::Clean)),
+            (6202, HudEvent::ListeningOutput(DictationFlavour::Elevate)),
+            (45296, HudEvent::ListeningOutput(DictationFlavour::Audio)),
+            (360000, HudEvent::ListeningOutput(DictationFlavour::Raw)),
+            (360001, HudEvent::Submitted { job_id: 1 }),
+            (360005, HudEvent::Transcribing { job_id: 1 }),
+            (360008, HudEvent::Processing { job_id: 1 }),
+            (360009, HudEvent::JobCompleted { job_id: 1 }),
+        ] {
+            let now = start + Duration::from_secs(seconds);
+            model.handle(event, now, reduce);
+            for _ in 0..45 {
+                model.step(now, 1.0 / 60.0, reduce);
+            }
+            frames.push(model.frame());
+        }
+        return frames;
+    }
     events.reverse();
     (0..330)
         .map(|n| {
@@ -255,6 +286,35 @@ fn cantrip_indicator_responds_to_samples_and_keeps_time_with_motion_reduced() {
 }
 
 #[test]
+fn cantrip_output_changes_in_place_and_expires_with_the_recording() {
+    use crate::dictation::DictationFlavour::*;
+    for reduce in [true, false] {
+        let start = Instant::now();
+        let mut model = IndicatorModel::new(Tuning::default(), start);
+        let mut read = |seconds, event| {
+            let now = start + Duration::from_secs(seconds);
+            model.handle(event, now, reduce);
+            let frame = model.step(now, 0.016, reduce);
+            let uniforms =
+                DotUniforms::new(&frame, Layout::default(), Target::whole((640, 256), 2.));
+            (uniforms.field[1], uniforms.ears[3])
+        };
+        assert_eq!(read(0, HudEvent::Started), (-1., 0.));
+        assert_eq!(read(0, HudEvent::ListeningOutput(Audio)), (-5., 0.));
+        assert_eq!(read(147, HudEvent::ListeningOutput(Raw)), (-6., 147.));
+        assert_eq!(read(3599, HudEvent::ListeningOutput(Clean)), (-7., 3599.));
+        assert_eq!(read(3600, HudEvent::ListeningOutput(Elevate)), (-8., 3600.));
+        assert_eq!(read(3601, HudEvent::Submitted { job_id: 1 }), (-1., -1.));
+        assert_eq!(read(3602, HudEvent::ListeningOutput(Audio)), (-1., -1.));
+        assert_eq!(read(3603, HudEvent::Started), (-1., 0.));
+        assert_eq!(read(3604, HudEvent::ListeningOutput(Clean)), (-7., 1.));
+        assert_eq!(read(3605, HudEvent::JobCompleted { job_id: 1 }), (-7., 2.));
+        read(3606, HudEvent::Cancelled);
+        assert_eq!(read(3607, HudEvent::Started), (-1., 0.));
+    }
+}
+
+#[test]
 fn cantrip_indicator_tracks_work_during_overlapping_jobs_and_ignores_late_events() {
     use crate::dictation::indicator::Readout;
     let start = Instant::now();
@@ -326,7 +386,8 @@ fn backdrop(
 /// notch). `HEX_HUD_EARS=1` enables the notch indicator. `HEX_HUD_THEME=light`
 /// draws over a light desktop. `HEX_HUD_BACKGROUND=editor` adds synthetic code
 /// in either theme. `HEX_HUD_REDUCE_MOTION=1` renders the same timeline with
-/// reduced motion. `HEX_HUD_DUMP=<file>` also writes
+/// reduced motion. `CANTRIP_HUD_CLOCKS=1` samples output changes and
+/// multi-hour durations. `HEX_HUD_DUMP=<file>` also writes
 /// every frame's shader inputs, for rendering the same frames elsewhere.
 #[test]
 #[ignore = "writes frames for a review clip"]
