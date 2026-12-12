@@ -1,0 +1,106 @@
+@font-face {
+  font-family: 'Instrument Serif';
+  src: url('./fonts/instrument-serif-latin-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Instrument Serif';
+  src: url('./fonts/instrument-serif-latin-400-italic.woff2') format('woff2');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('./fonts/ibm-plex-sans-latin-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('./fonts/ibm-plex-sans-latin-500-normal.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('./fonts/ibm-plex-sans-latin-600-normal.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('./fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('./fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* These roles follow the system before JS runs, except for a head-bootstrapped
+   explicit preference. There is deliberately no palette transition on the root. */
+:root {
+  color-scheme: light dark;
+  --ug-canvas: light-dark(#ECE7DB, #0E1115);
+  --ug-surface: light-dark(#F3EFE5, #13171C);
+  --ug-ink: light-dark(#1B1A16, #ECE8DE);
+  --ug-muted: light-dark(#5E5A4F, #9AA2AB);
+  --ug-line: light-dark(#1B1A1626, #ECE8DE1F);
+  --ug-accent: light-dark(#D23F1E, #E85B3A);
+  --ug-accent-secondary: light-dark(#D23F1E, #7EA2FF);
+  --ug-cta-bg: light-dark(#1B1A16, #ECE8DE);
+  --ug-cta-fg: light-dark(#F3EFE5, #0E1115);
+
+  --ug-display: 'Instrument Serif', serif;
+  --ug-sans: 'IBM Plex Sans', sans-serif;
+  --ug-mono: 'IBM Plex Mono', monospace;
+  --ug-display-weight: 400;
+  --ug-display-leading: 0.96;
+  --ug-display-tracking: -0.015em;
+  --ug-body-weight: 400;
+  --ug-body-leading: 1.55;
+  --ug-mono-weight: 400;
+  --ug-mono-leading: 1.45;
+  --ug-figures: tabular-nums;
+
+  --ug-space-1: 4px;
+  --ug-space-2: 8px;
+  --ug-space-3: 12px;
+  --ug-space-4: 16px;
+  --ug-space-5: 20px;
+  --ug-space-6: 24px;
+  --ug-space-8: 32px;
+  --ug-space-12: 48px;
+  --ug-gutter: clamp(var(--ug-space-5), 3.4vw, var(--ug-space-12));
+  --ug-card-radius: 16px;
+  --ug-drawer-radius: 20px;
+  --ug-pill-radius: 9999px;
+  --ug-hairline: 1px solid var(--ug-line);
+  --ug-tap: 44px;
+
+  --ug-tint-time: 120ms;
+  --ug-press-time: 160ms;
+  --ug-lift-time: 220ms;
+  --ug-drawer-time: 280ms;
+  --ug-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ug-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+:root[data-ug-theme='light'] { color-scheme: light; }
+:root[data-ug-theme='dark'] { color-scheme: dark; }

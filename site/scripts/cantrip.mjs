@@ -16,7 +16,13 @@ if (production) {
 const release = "cantrip-site@" + revision
 const environment = production ? "production" : "preview"
 mkdirSync(new URL("evals/", out), { recursive: true })
-const assets = ["mark.svg", "horizon.png", "page.mjs", "strands.mjs", "listening.png", "style.css", "_redirects", "_headers", "evals/latest.json"]
+const kit = ["theme-init.js", "theme.mjs", "umber-gable.css", "LICENSE.txt",
+  "fonts/OFL-IBMPlex.txt", "fonts/OFL-InstrumentSerif.txt",
+  "fonts/instrument-serif-latin-400-normal.woff2", "fonts/instrument-serif-latin-400-italic.woff2",
+  ...[400,500,600].map(weight => `fonts/ibm-plex-sans-latin-${weight}-normal.woff2`),
+  ...[400,500].map(weight => `fonts/ibm-plex-mono-latin-${weight}-normal.woff2`)]
+mkdirSync(new URL("manaburn/fonts/", out), { recursive: true })
+const assets = [...kit.map(file => "manaburn/" + file), "github.svg", "github-license.txt", "review.wav", "mark.svg", "horizon.png", "paper.png", "page.mjs", "strands.mjs", "listening.png", "style.css", "_redirects", "_headers", "evals/latest.json"]
 for (const file of assets) {
   copyFileSync(new URL("site/cantrip/" + file, root), new URL(file, out))
 }
@@ -24,17 +30,43 @@ copyFileSync(new URL("design/cantrip-gallery/cantrip-hud.mp4", root), new URL("c
 writeFileSync(new URL("health.json", out), JSON.stringify({
   status: "ok", service: "cantrip-site", environment, revision, release,
 }) + "\n")
-const pages = ["index.html", "releases.html", "compare.html"]
+// A static peak envelope from the same mono PCM sample the visitor hears.
+function waveform(wav) {
+  assert.equal(wav.toString("ascii", 8, 12), "WAVE")
+  assert.equal(wav.readUInt16LE(20), 1)
+  assert.equal(wav.readUInt16LE(22), 1)
+  assert.equal(wav.readUInt16LE(34), 16)
+  const data = wav.indexOf("data")
+  assert(data >= 36)
+  const frames = wav.readUInt32LE(data + 4) / 2
+  const bins = 94
+  const bars = Array.from({length: bins}, (_, i) => {
+    let peak = 0
+    for (let j = Math.floor(frames*i/bins); j < Math.floor(frames*(i+1)/bins); j++) {
+      peak = Math.max(peak, Math.abs(wav.readInt16LE(data + 8 + j*2)))
+    }
+    const h = Math.max(1, Math.round(19 * Math.sqrt(peak / 32768)))
+    return `<path d="M${i*4+2} ${22-h}v${2*h}"/>`
+  })
+  return `<svg viewBox="0 0 ${bins*4} 44" preserveAspectRatio="none" aria-hidden="true">${bars.join("")}</svg>`
+}
+const pages = ["index.html", "releases.html", "compare.html", "404.html"]
 for (const file of pages) {
   const html = readFileSync(new URL("site/cantrip/" + file, root), "utf8")
     .replace("</head>", `  <meta name="cantrip-site-release" content="${release}">\n</head>`)
   const page = layout(html, file)
   assert(!/href="[^"]*\.mp4"/.test(page))
-  if (file !== "releases.html") {
+  if (file === "index.html") {
+    assert(page.includes('src="review.wav"') && page.includes('id="demo"'))
+    for (const mode of ["audio", "raw", "clean", "elevate"]) {
+      assert(page.includes(`data-mode="${mode}"`) && page.includes(`value="${mode}"`))
+    }
     assert(/<video [^>]*playsinline controls[^>]*src="cantrip-hud.mp4"/.test(page))
     assert(page.includes('poster="listening.png"'))
   }
-  writeFileSync(new URL(file, out), page)
+  writeFileSync(new URL(file, out), file === "index.html"
+    ? page.replace("<!-- waveform -->", waveform(readFileSync(new URL("review.wav", out))))
+    : page)
 }
 for (const scene of ["settings", "cloud-picker", "history-fallback"]) {
   const theme = scene === "cloud-picker" ? "light" : "dark"
@@ -42,21 +74,21 @@ for (const scene of ["settings", "cloud-picker", "history-fallback"]) {
 }
 
 // Refuse to publish leftover previews or unexpected files from earlier builds.
-const expected = [...assets, ...pages, "evals", "cantrip-hud.mp4", "health.json", "settings.png", "cloud-picker.png", "history-fallback.png"]
+const expected = [...assets, ...pages, "manaburn", "manaburn/fonts", "evals", "cantrip-hud.mp4", "health.json", "settings.png", "cloud-picker.png", "history-fallback.png"]
 assert.deepEqual(readdirSync(out, { recursive: true }).sort(), expected.sort())
 const read = file => readFileSync(new URL(file, out), "utf8")
 for (const file of [...pages, "style.css"]) {
   const source = read(file)
   // The comparison cites Hex directly. Keep inherited routes and assets out.
   const checked = file === "compare.html"
-    ? source.replaceAll(/href="https:\/\/github\.com\/anomalyco\/hex(?:#how-it-works)?"/g, "")
+    ? source.replaceAll(/href="https:\/\/github\.com\/anomalyco\/hex(?:#how-it-works|\/blob\/[a-f0-9]+\/src\/history\.rs)?"/g, "")
     : source
   assert(!/anoma\.ly|anomalyco|\/hex\//i.test(checked))
-  for (const [, link] of source.matchAll(/(?:href=|src=|url\()"([^"]+)"/g)) {
+  for (const [, link] of source.matchAll(/(?:href=|src=|srcset=|url\()"([^"]+)"/g)) {
     const doc = link.match(/^https:\/\/github\.com\/misty-step\/cantrip\/blob\/master\/([^#]+)/)
     if (doc) assert(existsSync(new URL(doc[1], root)), link)
     if (link.startsWith("https://")) continue
-    const [name, anchor] = link.split("#")
+    const [name, anchor] = link.replace(/^\//, "").split("#")
     assert(existsSync(new URL(name || file, out)), link)
     if (anchor) assert(read(name || file).includes(`id="${anchor}"`), link)
   }

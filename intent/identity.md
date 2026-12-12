@@ -14,4 +14,6 @@ The website and installed app share one mark. It must remain recognizable withou
 
 Install on a clean machine and upgrade over an existing Cantrip installation containing a saved take. Exercise login launch, Quit, relaunch, permission renewal and command discovery. Confirm the other app's process, shortcut, preferences, credentials and data remain untouched. Inspect all user-visible names and update targets.
 
-The public site shows the listening spark in context. A visitor can play the native recording sequence in place, understand the four possible outputs and find the current build instructions or previous packages. Watching the example never asks for a microphone, leaves the page or starts a download.
+A visitor to the public site can hear a synthetic take, compare the actual transcript and edits, copy a result or explicitly save the WAV. Keep the recording indicator available in context. Use examples processed in advance. No visitor speech, clipboard writes, downloads or playback without an explicit action. Keep the output examples readable if audio or scripts fail.
+
+Explain where the fork changes the experience beyond settings. Give Hex credit for local dictation, optional recordings and per-app automation. Show how cloud choice, an independent archive and recovery work together. Name the limits of local fallback and storage. Distinguish source builds from older packages.

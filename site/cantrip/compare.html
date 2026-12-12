@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Cantrip vs. Hex · Why Cantrip?</title>
   <meta name="description" content="Why we forked Hex, what we kept, and how Cantrip handles long dictation, cloud models, audio attachments and recovery.">
-  <meta name="theme-color" content="#12111b">
+  <meta name="color-scheme" content="light dark">
   <link rel="canonical" href="https://cantrip.mistystep.io/compare">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Cantrip">
@@ -13,7 +13,7 @@
   <meta property="og:description" content="Why we forked Hex, what we kept, and how Cantrip handles long dictation, cloud models, audio attachments and recovery.">
   <meta property="og:url" content="https://cantrip.mistystep.io/compare">
   <meta property="og:image" content="https://cantrip.mistystep.io/horizon.png">
-  <meta property="og:image:alt" content="A four-point star at the center of dithered orange, gold and violet waves">
+  <meta property="og:image:alt" content="The Cantrip spark between dithered waves of sound">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="mark.svg">
   <link rel="stylesheet" href="style.css">
@@ -21,63 +21,43 @@
 <body>
 <!-- masthead -->
 <main class="comparison">
-  <div class="release-title">
-    <div class="wrap">
-      <p class="label">Cantrip vs. Hex</p>
-      <h1>Why not Hex?</h1>
-      <p class="pitch">Hex is great. We forked it because we wanted to talk for 45 minutes, then decide what to do with the recording.</p>
-    </div>
+  <div class="release-title wrap">
+    <h1>Why not <em>Hex?</em></h1>
+    <p class="pitch"><a href="https://github.com/anomalyco/hex">Hex</a> is excellent at local dictation. We wanted to use cloud models without risking a whole morning’s dictation on one request.</p>
   </div>
   <section class="wrap choice">
     <div>
-      <p class="label">The shared starting point</p>
-      <h2>Hold a key, speak, let go.</h2>
+      <h2>Keep the take.</h2>
+      <p>Say you’ve just talked through a proposal for half an hour. Your editor times out. In Cantrip, open History and retry cleanup from the saved transcript. The audio stays put.</p>
+      <p>Hex can keep recordings, too. Its Labs option ties them to History and a storage cap. Cantrip saves audio, transcripts and edits in a separate local archive by default. Clearing History leaves the originals intact.</p>
+      <p>Budget about 115 MB per hour of audio. You can turn archiving off. Back up the folder to protect against disk failure.</p>
     </div>
-    <div>
-      <p><a href="https://github.com/anomalyco/hex">Hex</a> gets that interaction right. Your words land at the cursor, and speech recognition runs on your computer. We kept that rhythm in Cantrip.</p>
-      <p>If you want on-device dictation with a ready-to-install app for Mac, Windows or Linux, we’d start with Hex. Its Output settings are especially good if you want different replacements, scripts or rewrites for each app or website.</p>
-      <p>We built Cantrip for the times when the recording itself matters as much as the words. Here’s where that led us.</p>
-    </div>
+    <a href="history-fallback.png"><img src="history-fallback.png" width="1960" height="1520" alt="Cantrip History with a saved take and Retry cleanup"></a>
   </section>
   <section class="tour">
     <div class="wrap choice">
       <div>
-        <strong>01 / Model choice</strong>
-        <h2>Two decisions, side by side.</h2>
-        <p>Hex downloads a speech model and runs it locally. You can also add an OpenCode rewrite to its Output steps.</p>
-        <p>In Cantrip, Speech and Cleanup share the first screen. Try Gemini for transcription, then change the editor through OpenRouter without touching your speech model. Or keep both steps local.</p>
-        <p>Cloud speech sends audio to the provider. Cloud cleanup sends text. You supply the keys and pay for any usage.</p>
+        <h2>Pick speech and cleanup separately.</h2>
+        <p>Hex runs speech recognition on your computer. Its Output steps can apply your own scripts or an OpenCode rewrite, even with different rules per app or website.</p>
+        <p>In Cantrip, choose Gemini for speech and an editor through OpenRouter right in General. Add your own keys. Cloud speech sends audio. Cloud cleanup sends text. Each step can also run locally.</p>
+        <p>Cantrip splits long jobs into parts and saves completed work. If a provider fails, it tries a local backup. Without a working editor, you still get basic cleanup of the words it recognized.</p>
       </div>
-      <a href="settings.png"><img src="settings.png" width="1960" height="1520" alt="Cantrip General with speech and cleanup model pickers beside each other under the dithered sunset"></a>
+      <a href="settings.png"><img src="settings.png" width="1960" height="1520" loading="lazy" alt="Speech and Cleanup side by side in Cantrip General"></a>
     </div>
   </section>
   <section class="wrap choice">
+    <h2>Change your mind mid-sentence.</h2>
     <div>
-      <p class="label">02 / While you speak</p>
-      <h2>Change your mind mid-sentence.</h2>
-    </div>
-    <div>
-      <p>You start dictating a message. Halfway through, you realize the laugh is the whole point. On Mac, switch a hands-free take to Audio and finish. Cantrip pastes the WAV into an app that accepts files, pauses and all.</p>
-      <p>For text, choose Raw for the transcript, Clean for a light edit, or Elevate for a rewrite. The choice applies to the whole take. Your usual setting stays put.</p>
-      <p>A floating spark follows your voice. The mode and timer fade away until you switch again or hover.</p>
-      <!-- player -->
+      <p>You start a message, then realize the laugh is the whole point. On Mac, switch a hands-free recording to Audio. Finish and paste the WAV wherever attachments are welcome.</p>
+      <p>For text, switch between the raw transcript, a light edit and a rewrite. The choice lasts for one take.</p>
+      <p><a href="index.html#demo">Compare all four outputs</a></p>
     </div>
   </section>
   <section class="wrap choice">
+    <h2>Which should I use?</h2>
     <div>
-      <p class="label">03 / After you finish</p>
-      <h2>Keep the take.</h2>
-      <p>Hex gives you seven days of searchable dictation history by default. Cantrip keeps a separate local archive of intentional recordings, transcripts and edits indefinitely by default.</p>
-      <p>If cloud cleanup fails after 45 minutes, Cantrip can try a local backup. If you still get basic cleanup, retry from the saved transcript in History. You can also transcribe the original audio again.</p>
-      <p>That safety net costs about 115 MB per hour of audio. Clearing History leaves the archive on disk. <a href="https://github.com/misty-step/cantrip/blob/master/docs/cantrip-desktop.md">Read about storage and recovery</a>.</p>
-    </div>
-    <a href="history-fallback.png"><img src="history-fallback.png" width="1960" height="1520" loading="lazy" alt="Cantrip History showing a saved take and recovery options after cleanup fell back"></a>
-  </section>
-  <section class="wrap choice">
-    <h2>Try either.</h2>
-    <div>
-      <p>This comparison covers <a href="https://github.com/anomalyco/hex#how-it-works">Hex’s documented defaults</a> and the current Cantrip source for macOS and Linux. Our older v0.1.15 downloads have a different interface and storage format.</p>
-      <p><a href="index.html#get">Build Cantrip from source</a> · <a href="https://github.com/anomalyco/hex">Explore Hex</a></p>
+      <p>We’d pick <a href="https://github.com/anomalyco/hex#how-it-works">Hex</a> for ready-to-install local dictation and per-app automation. <a href="index.html#get">Build Cantrip</a> if you want cloud models and a recording you can come back to after History expires.</p>
+      <p>This comparison covers current source. See <a href="https://github.com/anomalyco/hex/blob/88f6e3bb/src/history.rs">how Hex keeps recordings</a> and <a href="https://github.com/misty-step/cantrip#long-dictation-and-recovery">how Cantrip handles recovery</a>.</p>
     </div>
   </section>
 </main>

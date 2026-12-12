@@ -73,7 +73,7 @@ If the list is incomplete, check the status beside each provider and use Refresh
 
 ## Follow a dictation
 
-While the microphone is open, [a floating spark](https://cantrip.mistystep.io/#demo) trails small squares of light. The trails swell as you speak and settle during pauses. On Mac, the mode and timer appear for about a second and a half when you start hands-free from the keyboard or change output. Hover over the spark to see them again. For a held shortcut, hovering shows just the time. Clicks and typing still go to the app underneath. On a Mac with the notch indicator enabled, look just below the camera.
+While the microphone is open, [a floating spark](https://cantrip.mistystep.io/#indicator) trails small squares of light. The trails swell as you speak and settle during pauses. On Mac, the mode and timer appear for about a second and a half when you start hands-free from the keyboard or change output. Hover over the spark to see them again. For a held shortcut, hovering shows just the time. Clicks and typing still go to the app underneath. On a Mac with the notch indicator enabled, look just below the camera.
 
 When recording stops, the star stays in place. The trails spread into parallel lines during transcription, form fine bands during cleanup and warm to amber when saving a WAV. After two seconds, **Speech**, **Editing** or **Saving** identifies the current step. On long takes, a small meter shows the active parts and total count. After five seconds, a clock shows how long you’ve been waiting. With Reduce Motion on, the shapes hold still, brightness follows your voice and the step appears immediately.
 

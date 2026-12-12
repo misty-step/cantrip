@@ -1,12 +1,16 @@
 // A stationary print screen keeps the dots still while the voice moves.
 // Node prints the first frame for links, reduced motion and script-free visits.
 export const width = 960, height = 248
+export const paper = [
+  0xece7db, 0xdcd5c6, 0xb8b2a4, 0x6d675d, 0x1b1a16, 0xe4c5ab,
+  0xd8936b, 0xc83819, 0xdf7545, 0xe24c26, 0xb83116, 0xd23f1e,
+]
 export const colors = [
-  0x12111b, 0x302548, 0x54457f, 0x9278eb, 0xcdb4ff, 0x772633,
+  0x0e1115, 0x232832, 0x494961, 0x8990b5, 0xece8de, 0x772633,
   0xb63a31, 0xff572d, 0xe38941, 0xffb764, 0xfff3cb, 0xfffaf1,
 ]
 const bayer = [0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5]
-const inks = [[5,6,7,9,10], [1,2,3,4,10], [5,6,8,9,10]]
+const inks = [[5,6,7,9,10], [1,2,3,4,4], [5,6,8,9,10]]
 const { sin, cos, exp, abs, min, floor, round } = Math
 
 export function printScreen() {
