@@ -6,6 +6,8 @@ A new user finds Cantrip in the launcher, permission prompts, running processes,
 
 A person can upgrade in place with the listener stopped safely, restart, find their previous takes and settings, and run the original upstream product alongside it. Never fetch or install an upstream product as an update to Cantrip. An interrupted installation leaves a launchable previous version or clear recovery instructions. Removing the executable leaves personal data intact unless deliberately removed.
 
+The public comparison credits Hex and helps a speaker choose between the two projects. Explain practical differences in defaults, recovery, model choice and interface, including privacy and storage costs. Distinguish current source from published downloads.
+
 ## Verification
 
 Install on a clean machine and upgrade over an existing Cantrip installation containing a saved take. Exercise login launch, Quit, relaunch, permission renewal and command discovery. Confirm the other app's process, shortcut, preferences, credentials and data remain untouched. Inspect all user-visible names and update targets.
