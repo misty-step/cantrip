@@ -1,10 +1,6 @@
 name: Compile
 
-# What a pull request runs, besides hex-agent-policy: a fast compile of the app
-# on Linux, macOS, and Windows x64 (cargo clippy, warnings as errors). Pull
-# requests merge without waiting for it, and a breakage on dev goes to the CI
-# failure pipeline. The full suites (check-linux.yml, check-macos.yml,
-# check-windows.yml) run in Release's check and stable channels, and by hand.
+# Compile the Cantrip executable on each desktop platform before packaging.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -66,7 +62,7 @@ jobs:
             libfontconfig1-dev libfreetype-dev libxcursor-dev libxi-dev \
             libxrandr-dev libopenblas-dev libvulkan-dev glslc libshaderc-dev
       - run: cargo fmt --all --check
-      - run: cargo clippy --locked --bin hex -- -D warnings
+      - run: cargo clippy --locked --bin cantrip -- -D warnings
 
   macos:
     name: macOS
@@ -88,7 +84,7 @@ jobs:
           cache-on-failure: true
       - name: Install the Metal toolchain
         run: xcrun --sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
-      - run: cargo clippy --locked --bin hex -- -D warnings
+      - run: cargo clippy --locked --bin cantrip -- -D warnings
 
   windows:
     name: Windows x64
@@ -121,7 +117,7 @@ jobs:
           $prefix = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows" -replace '\\','/'
           $combined = if ($env:CMAKE_PREFIX_PATH) { "$prefix;$env:CMAKE_PREFIX_PATH" } else { $prefix }
           Add-Content $env:GITHUB_ENV "CMAKE_PREFIX_PATH=$combined"
-      - run: cargo clippy --locked --bin hex -- -D warnings
+      - run: cargo clippy --locked --bin cantrip -- -D warnings
       # hex.com, the console entry point beside the GUI hex.exe.
       - run: cargo clippy --locked -p hex-console --all-targets -- -D warnings
       - run: cargo test --locked -p hex-console

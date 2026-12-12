@@ -50,14 +50,15 @@ use serde::{Deserialize, Serialize};
 use crate::apple_speech::AppleSpeech;
 #[cfg(target_os = "macos")]
 use crate::parakeet::Parakeet;
-#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 use crate::transcription::models::TranscriptionModelId;
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-use crate::transcription::models::{
-    CloudRuntime, ModelRuntime, TranscriptionModelId, TranscriptionSelection, validate,
-};
+use crate::transcription::models::{CloudRuntime, TranscriptionSelection};
+#[cfg(target_os = "macos")]
+use crate::transcription::models::{ModelRuntime, validate};
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-pub use crate::transcription::transcript::{Transcript, TranscriptSegment};
+pub use crate::transcription::transcript::Transcript;
+#[cfg(target_os = "macos")]
+pub use crate::transcription::transcript::TranscriptSegment;
 
 /// Silence after a Unified English clip (400 ms at 16 kHz), so the model
 /// has the context to emit the final word and its closing punctuation

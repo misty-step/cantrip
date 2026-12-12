@@ -132,6 +132,18 @@ pub fn create_private_dir(directory: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Create a fresh take or retry under a private parent. Never reuse an
+/// existing directory, even if two requests picked the same name.
+pub fn create_new_private_dir(directory: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new().mode(0o700).create(directory)
+    }
+    #[cfg(not(unix))]
+    fs::create_dir(directory)
+}
+
 /// Opens `path` to append, readable only by this user, tightening a file an
 /// older Hex created open (best-effort, as `create_private_dir`).
 pub fn open_private_append(path: &Path) -> std::io::Result<fs::File> {

@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest an improvement to Hex.
+description: Suggest an improvement to Cantrip.
 body:
   - type: markdown
     attributes:

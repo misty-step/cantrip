@@ -1,5 +1,7 @@
 # Install one recognizable application
 
+Misty Step maintains Cantrip. People installing it, filing issues, reporting a vulnerability or reviewing a release must reach Cantrip’s maintainers and documentation. Keep the original Hex attribution and license. Preserve the distinction between inherited upstream infrastructure and Cantrip’s own build, website and release paths.
+
 A new user finds Cantrip in the launcher, permission prompts, running processes, menu bar or tray, settings, help, CLI examples and removal instructions. The macOS app is Cantrip.app with executable Cantrip and bundle identifier io.mistystep.cantrip. The shell command is cantrip. Use an independent application data root, settings, lock, startup registration, URL handling and update identity. Preserve legal attribution.
 
 A person can upgrade in place with the listener stopped safely, restart, find their previous takes and settings, and run the original upstream product alongside it. Never fetch or install an upstream product as an update to Cantrip. An interrupted installation leaves a launchable previous version or clear recovery instructions. Removing the executable leaves personal data intact unless deliberately removed.

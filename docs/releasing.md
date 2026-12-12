@@ -1,4 +1,6 @@
-# Releasing Hex
+# Releasing Hex · upstream reference
+
+Misty Step maintains Cantrip separately. For this repository use the [Cantrip release guide](cantrip-releases.md) and [Cantrip site deployment instructions](../site/README.md). The owners, services and approvals described below belong to the upstream Hex project.
 
 One run of the **Release** workflow (`.github/workflows/release.yml`)
 builds, signs, and publishes every platform from one commit to the Anomaly

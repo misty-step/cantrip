@@ -116,10 +116,7 @@ pub(super) fn resume(
         crate::history::now_ms(),
         std::process::id()
     ));
-    let mut builder = std::fs::DirBuilder::new();
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(&run)?;
+    crate::app_paths::create_new_private_dir(&run)?;
     crate::durable::sync_directory(dir)?;
     with_dir(Some(dir), || {
         let raw = super::transcribe::resume_audio(&audio, language, &config, provider)?;

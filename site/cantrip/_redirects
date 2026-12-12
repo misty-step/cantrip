@@ -6,6 +6,7 @@
 /docs/use https://github.com/misty-step/cantrip/blob/v0.1.15/docs/USAGE.md 302
 /evals https://github.com/misty-step/cantrip/blob/v0.1.15/docs/EVALUATION.md 302
 /favicon.svg /mark.svg 302
+/favicon.ico /mark.svg 302
 /changelog https://github.com/misty-step/cantrip/releases 302
 /releases https://github.com/misty-step/cantrip/releases 302
 /evals/runs/* https://raw.githubusercontent.com/misty-step/cantrip/v0.1.15/site/public/evals/runs/:splat 302

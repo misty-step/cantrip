@@ -1,28 +1,25 @@
 name: Bug report
-description: Report something that does not work as expected in Hex.
+description: Report a problem with Cantrip.
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping improve Hex. Please search existing issues first.
-        Do not share private dictation, audio recordings, credentials, or full logs.
-        Review and redact any diagnostic excerpts or screenshots before attaching them.
-        Diagnoses and proposed fixes are welcome here. We don't accept outside pull
-        requests, but we credit your analysis in the pull request that fixes it.
+        Search existing issues first. Use a made-up example if you need to reproduce a problem.
+        Keep recordings, private transcripts, API keys, configuration files and full logs out of public issues.
+        [Report security issues privately](https://github.com/misty-step/cantrip/blob/master/SECURITY.md).
   - type: input
     id: version
     attributes:
-      label: Hex version
-      description: Include the commit if you built from source, or the package version for an SDK issue.
-      placeholder: "2.1.13, installed from the signed DMG"
+      label: Cantrip version
+      description: Include the commit for a source build or the release tag for a download.
+      placeholder: "v0.1.15, installed from the Mac ZIP"
     validations:
       required: true
   - type: input
     id: platform
     attributes:
       label: Platform
-      description: Which Hex you're reporting on.
-      placeholder: "macOS, Windows, Linux X11, Linux Wayland, iOS, Android, TypeScript SDK, or other"
+      placeholder: "macOS, Linux X11, Linux Wayland, Windows or another environment"
     validations:
       required: true
   - type: input
@@ -43,7 +40,7 @@ body:
     id: reproduction
     attributes:
       label: Steps to reproduce
-      description: Include relevant shortcut, microphone, model/language, or Mode settings. If intermittent, describe when it happens.
+      description: Include relevant shortcut, microphone, language, speech and cleanup settings. If intermittent, describe when it happens.
     validations:
       required: true
   - type: textarea
