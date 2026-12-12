@@ -1,32 +1,38 @@
 {
-  "name": "cantrip-site",
+  "name": "hex-site",
   "private": true,
+  "version": "0.0.0",
   "type": "module",
-  "engines": {
-    "node": ">=24.0.0 <27"
-  },
   "scripts": {
-    "dev": "astro dev",
-    "build": "astro build",
-    "check": "astro check",
-    "preview": "astro preview",
-    "deploy": "wrangler deploy",
-    "sync:releases": "node scripts/sync-releases.mjs"
+    "dev": "bun scripts/release-data.ts --mode dev && vite",
+    "build": "bun scripts/build.ts",
+    "test": "bun test",
+    "preview": "vite preview",
+    "check:downloads": "bun scripts/check-downloads.ts",
+    "generate:og": "bun scripts/generate/og.ts",
+    "generate:og-meetings": "bun scripts/generate/og-meetings.ts",
+    "import:meetings": "bun scripts/meetings/import.ts",
+    "generate:poster": "bun scripts/generate/poster.ts",
+    "generate:og-video": "node scripts/og-video/capture.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
   },
   "devDependencies": {
-    "@astrojs/check": "0.9.12",
-    "@astrojs/markdown-satteri": "0.4.10",
-    "@fontsource/ibm-plex-mono": "5.3.0",
-    "@fontsource/ibm-plex-sans": "5.3.0",
-    "@types/node": "24.19.1",
-    "@sentry/browser": "11.23.0",
-    "astro": "7.4.14",
-    "typescript": "6.0.3",
-    "wrangler": "4.171.0"
-  },
-  "allowScripts": {
-    "esbuild@0.28.2": true,
-    "esbuild@0.28.1": true,
-    "workerd@1.20260907.1": true
+    "@cloudflare/build-output-utils": "0.8.5",
+    "@cloudflare/vite-plugin": "2.0.0-beta.v.4",
+    "@fontsource/inter": "^5.3.0",
+    "@resvg/resvg-js": "^2.6.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "cf": "1.0.0-beta.12",
+    "matter-js": "0.20.0",
+    "playwright": "^1.63.0",
+    "satori": "^0.63.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.3"
   }
 }

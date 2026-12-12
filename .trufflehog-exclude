@@ -1,6 +1,0 @@
-^\.git/
-^target/
-^\.opencode/
-^eval/results/
-^\.forest/
-^\.env$

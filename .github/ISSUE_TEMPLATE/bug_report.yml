@@ -1,0 +1,53 @@
+name: Bug report
+description: Report something that does not work as expected in Hex.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve Hex. Please search existing issues first.
+        Do not share private dictation, audio recordings, credentials, or full logs.
+        Review and redact any diagnostic excerpts or screenshots before attaching them.
+        Diagnoses and proposed fixes are welcome here. We don't accept outside pull
+        requests, but we credit your analysis in the pull request that fixes it.
+  - type: input
+    id: version
+    attributes:
+      label: Hex version
+      description: Include the commit if you built from source, or the package version for an SDK issue.
+      placeholder: "2.1.13, installed from the signed DMG"
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: Which Hex you're reporting on.
+      placeholder: "macOS, Windows, Linux X11, Linux Wayland, iOS, Android, TypeScript SDK, or other"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: System details
+      description: OS version and hardware; on Linux, include your distribution and desktop/compositor.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened?
+      description: Describe the actual behavior and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include relevant shortcut, microphone, model/language, or Mode settings. If intermittent, describe when it happens.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Additional context
+      description: Optional redacted errors, screenshots, or workarounds. Please do not upload your full settings file or logs.
