@@ -17,7 +17,7 @@ This checkout contains the next desktop version. [Release v0.1.15](https://githu
 | Windows x64 and ARM64 | The repository includes upstream Windows code. No verified Cantrip build or installer is available. |
 | [iPhone](docs/cantrip-ios-plan.md) | Planned. The first goal is a standalone recorder with recovery and explicit sharing, followed by an optional keyboard. |
 
-[Watch the recording indicator](https://cantrip.mistystep.io/#demo) follow a voice and change its rhythm through transcription, cleanup and WAV delivery.
+[Hear a sample](https://cantrip.mistystep.io/#demo) and compare the transcript, cleanup, rewrite and original WAV. [Watch the recording indicator](https://cantrip.mistystep.io/#indicator) respond as you speak and change modes.
 
 <details>
 <summary>See the desktop app and a recovered take</summary>

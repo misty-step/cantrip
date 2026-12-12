@@ -1,24 +1,46 @@
-import { printScreen, colors, width, height } from "./strands.mjs"
+import { createTheme } from "./manaburn/theme.mjs"
+import { printScreen, colors, paper, width, height } from "./strands.mjs"
+
+const theme = createTheme()
+const switcher = document.querySelector("#theme")
+const modes = ["system", "light", "dark"]
+function updateTheme() {
+  const next = modes[(modes.indexOf(theme.preference) + 1) % modes.length]
+  switcher.dataset.mode = theme.preference
+  switcher.title = `Theme is ${theme.preference}. Switch to ${next}.`
+  switcher.setAttribute("aria-label", switcher.title)
+  switcher.onclick = () => theme.set(next)
+  switcher.hidden = false
+}
+theme.subscribe(updateTheme)
+updateTheme()
 
 function animate(canvas, button) {
   const context = canvas.getContext("2d", { alpha: false })
   if (!context) return
   const reduced = matchMedia("(prefers-reduced-motion: reduce)")
   const draw = printScreen()
-  const palette = new Uint32Array(Uint8Array.from(colors.flatMap(rgb =>
+  const paletteFor = inks => new Uint32Array(Uint8Array.from(inks.flatMap(rgb =>
     [rgb >> 16, rgb >> 8, rgb, 255])).buffer)
+  const palettes = { light: paletteFor(paper), dark: paletteFor(colors) }
   const frame = context.createImageData(width, height)
   const pixels = new Uint32Array(frame.data.buffer)
   let paused = reduced.matches, visible = false, elapsed = 0, last = 0, request
 
+  function render() {
+    const dots = draw(elapsed / 1000)
+    const palette = palettes[theme.resolved]
+    for (let i = 0; i < pixels.length; i++) pixels[i] = palette[dots[i]]
+    context.putImageData(frame, 0, 0)
+    canvas.hidden = false
+  }
+  theme.subscribe(render)
+  render()
   function paint(now) {
     if (now - last >= 1000 / 24) {
       elapsed += Math.min(80, now - last)
       last = now
-      const dots = draw(elapsed / 1000)
-      for (let i = 0; i < pixels.length; i++) pixels[i] = palette[dots[i]]
-      context.putImageData(frame, 0, 0)
-      canvas.hidden = false
+      render()
     }
     request = requestAnimationFrame(paint)
   }
@@ -40,51 +62,114 @@ function animate(canvas, button) {
 
 function player(video) {
   const error = document.querySelector(".player [role=status]")
-  const chapters = document.querySelector(".chapters")
-  const moments = [...document.querySelectorAll("[data-time]")]
-  // Some static hosts serve the entire movie even for range requests.
-  // Give those browsers a seekable source on the first chapter jump.
-  let movie
-  let selection = 0
-  async function play(time) {
-    const id = ++selection
-    error.hidden = true
-    if (video.error) video.load()
-    try {
-      if (time && !video.src.startsWith("blob:") &&
-          (!video.seekable.length || video.seekable.end(0) < time)) {
-        movie ??= fetch(video.src).then(response => {
-          if (!response.ok) throw Error("Movie unavailable")
-          return response.blob()
-        })
-        const blob = await movie
-        if (id !== selection) return
-        video.src = URL.createObjectURL(blob)
-      }
-      video.currentTime = time
-      await video.play()
-    } catch (e) {
-      if (id !== selection || e.name === "AbortError") return
-      movie = undefined
-      error.hidden = false
-    }
-  }
   video.onerror = () => { error.hidden = false }
   video.onplaying = () => { error.hidden = true }
-  document.querySelector(".retry").onclick = () => play(0)
-  if (!chapters) return
-  chapters.hidden = false
-  document.querySelector('[href="#demo"]').onclick = () => play(0)
-  for (const button of moments) button.onclick = () => play(Number(button.dataset.time))
-  video.ontimeupdate = () => {
-    const active = moments.findLast(button => video.currentTime >= Number(button.dataset.time))
-    for (const button of moments) {
-      if (button === active && !video.ended) button.setAttribute("aria-current", "step")
-      else button.removeAttribute("aria-current")
+  document.querySelector(".retry").onclick = () => {
+    video.load()
+    video.play().catch(() => { error.hidden = false })
+  }
+  video.closest("details").ontoggle = event => { if (!event.target.open) video.pause() }
+}
+
+function sample(audio) {
+  const transport = document.querySelector(".transport")
+  const listen = transport.querySelector(".listen")
+  const seek = transport.querySelector("input")
+  const clock = transport.querySelector("time")
+  const bars = transport.querySelectorAll(".wave path")
+  const phrases = [...document.querySelectorAll("blockquote [data-at]")]
+  const problem = document.querySelector(".problem")
+  const format = seconds => "0:" + String(Math.floor(seconds)).padStart(2, "0")
+  function update() {
+    const playing = !audio.paused
+    listen.setAttribute("aria-label", playing ? "Pause sample" : "Play sample")
+    listen.classList.toggle("playing", playing)
+    const duration = audio.duration || Number(seek.max)
+    seek.value = audio.currentTime
+    seek.setAttribute("aria-valuetext", `${format(audio.currentTime)} of ${format(duration)}`)
+    clock.textContent = format(audio.currentTime || duration)
+    const current = phrases.findLast(phrase => audio.currentTime >= Number(phrase.dataset.at))
+    phrases.forEach(phrase => phrase.classList.toggle("speaking", playing && current === phrase))
+    const end = bars.length * audio.currentTime / duration
+    bars.forEach((bar, i) => bar.classList.toggle("played", i < end))
+  }
+  // Load this short WAV once, on demand. A blob can seek even on hosts
+  // that ignore byte ranges. Native controls keep the original URL without JS.
+  const url = audio.src
+  let loading
+  function prepare() {
+    if (!loading) {
+      loading = fetch(url).then(response => {
+        if (!response.ok) throw Error("Sample unavailable")
+        return response.blob()
+      }).then(blob => {
+        audio.src = URL.createObjectURL(blob)
+        audio.preload = "auto"
+        audio.load()
+      })
+    }
+    return loading
+  }
+  function failed() {
+    if (audio.src.startsWith("blob:")) URL.revokeObjectURL(audio.src)
+    loading = undefined
+    problem.hidden = false
+    listen.removeAttribute("aria-busy")
+    update()
+  }
+  listen.onclick = async () => {
+    if (!audio.paused) return audio.pause()
+    problem.hidden = true
+    listen.setAttribute("aria-busy", "true")
+    try { await prepare(); await audio.play() }
+    catch (error) { if (error.name !== "AbortError") failed() }
+    finally { listen.removeAttribute("aria-busy") }
+  }
+  audio.onloadedmetadata = () => { problem.hidden = true; seek.max = audio.duration; update() }
+  audio.onerror = failed
+  audio.ontimeupdate = audio.onplay = audio.onpause = audio.onended = update
+  seek.oninput = async () => {
+    const time = Number(seek.value)
+    try {
+      await prepare()
+      audio.currentTime = time
+      update()
+    } catch { failed() }
+  }
+  const launch = document.querySelector('a[href="#demo"]')
+  launch.onclick = event => {
+    if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && audio.paused) listen.click()
+  }
+  if (location.hash === "#indicator") document.querySelector("#indicator").open = true
+  audio.hidden = true
+  transport.hidden = false
+  update()
+
+  const copy = document.querySelector(".copy")
+  const message = copy.querySelector("span")
+  const selected = () => document.querySelector(".modes input:checked").value
+  function choose() {
+    copy.hidden = selected() === "audio"
+    message.textContent = "Copy text"
+  }
+  document.querySelector(".modes").onchange = choose
+  choose()
+  copy.onclick = async () => {
+    const mode = selected()
+    const result = document.querySelector(`[data-mode="${mode}"]`)
+    try {
+      await navigator.clipboard.writeText(result.textContent)
+      if (selected() === mode) message.textContent = "Copied"
+    } catch {
+      if (selected() !== mode) return
+      window.getSelection().selectAllChildren(result)
+      message.textContent = "Text selected. Copy manually."
     }
   }
 }
 
+const audio = document.querySelector("audio")
+if (audio) sample(audio)
 const dialog = document.querySelector("dialog")
 if (dialog.showModal) {
   for (const link of document.querySelectorAll('a[href$=".png"]')) {

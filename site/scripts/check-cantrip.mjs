@@ -40,5 +40,6 @@ for (const line of read("_redirects").toString().split("\n")) {
   assert.equal(target.href, new URL(to.replace(":splat", suffix), base).href)
   redirects++
 }
-await check("/missing-cantrip-page", 404)
+const missing = await check("/missing-cantrip-page", 404)
+assert.ok(Buffer.from(await missing.arrayBuffer()).equals(read("404.html")), "Unexpected 404 page")
 console.log(`${expected.release} matched ${files.length} files, ${redirects} redirects and the missing-page response`)
