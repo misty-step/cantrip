@@ -41,6 +41,10 @@ static TRANSCRIBE_LOGGING: Once = Once::new();
 const MAX_PENDING_OUTPUTS: usize = 16;
 
 pub enum WorkerEvent {
+    Audio {
+        job_id: DictationJobId,
+        delivery: crate::paste::AudioDelivery,
+    },
     ModelFailed(String),
     Completed {
         job_id: DictationJobId,
@@ -154,6 +158,10 @@ struct CompletedTranscript {
 }
 
 enum OutputJob {
+    Audio {
+        ticket: OutputTicket,
+        job: crate::cantrip::audio_file::AudioJob,
+    },
     PreparePaste,
     Skipped {
         sequence: u64,
@@ -198,7 +206,7 @@ impl OutputJob {
             #[cfg(hex_capture)]
             Self::Recent { ticket, .. } => ticket.sequence(),
             Self::Completed { ticket, .. } | Self::Failed { ticket, .. } => ticket.sequence(),
-            Self::Paste { ticket, .. } => ticket.sequence(),
+            Self::Audio { ticket, .. } | Self::Paste { ticket, .. } => ticket.sequence(),
         }
     }
 
@@ -208,7 +216,7 @@ impl OutputJob {
             #[cfg(hex_capture)]
             Self::Recent { ticket, .. } => ticket.disarm(),
             Self::Completed { ticket, .. } | Self::Failed { ticket, .. } => ticket.disarm(),
-            Self::Paste { ticket, .. } => ticket.disarm(),
+            Self::Audio { ticket, .. } | Self::Paste { ticket, .. } => ticket.disarm(),
         }
     }
 }
@@ -454,6 +462,22 @@ impl DictationWorker {
         )
         .then(|| state.return_to.take())
         .flatten();
+        if context.flavour == crate::dictation::DictationFlavour::Audio {
+            if let Some(reply) = print {
+                reply.send(crate::control::PrintedTranscript::Failed(
+                    "Audio recordings have no transcript".into(),
+                ));
+                return Err("Audio recordings have no transcript");
+            }
+            let destination = context
+                .audio_target
+                .filter(|_| !target.is_rescued_copy_only() && !crate::labs::copy_only());
+            return self.enqueue_audio(
+                &mut state,
+                job_id,
+                crate::cantrip::audio_file::AudioJob::from_clip(clip, destination),
+            );
+        }
         let (Some(engine), Some(jobs), Some(output)) =
             (&self.engine, &self.inference_jobs, &self.output_jobs)
         else {
@@ -635,46 +659,6 @@ impl DictationWorker {
         })
     }
 
-    fn enqueue_paste(
-        &self,
-        kind: PasteKind,
-        job: impl FnOnce(OutputTicket) -> OutputJob,
-    ) -> Result<(), &'static str> {
-        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
-        let sequence = state.next_output_sequence()?;
-        let output = self
-            .output_jobs
-            .as_ref()
-            .ok_or("dictation worker is unavailable")?;
-        let ticket = OutputTicket::new(
-            sequence,
-            TicketKind::Paste(kind),
-            self.state.clone(),
-            output.clone(),
-            self.event_sender.clone(),
-        );
-        match output.try_send(job(ticket)) {
-            Ok(()) => {
-                state.next_sequence += 1;
-                state.pending_pastes += 1;
-                Ok(())
-            }
-            Err(error) => {
-                let message = match error {
-                    TrySendError::Full(job) => {
-                        job.disarm_ticket();
-                        "dictation queue is full"
-                    }
-                    TrySendError::Disconnected(job) => {
-                        job.disarm_ticket();
-                        "dictation worker is unavailable"
-                    }
-                };
-                Err(message)
-            }
-        }
-    }
-
     pub fn try_recv(&self) -> Option<WorkerEvent> {
         self.events.try_recv().ok()
     }
@@ -761,6 +745,25 @@ fn run_output_worker(
         for job in ready {
             let event = match job {
                 OutputJob::PreparePaste | OutputJob::Skipped { .. } => continue,
+                OutputJob::Audio { ticket, job } => {
+                    let job_id = DictationJobId(ticket.sequence());
+                    let result = job.deliver(history.as_ref(), |path, target| {
+                        paster.paste_audio(path, target)
+                    });
+                    ticket.settle();
+                    match result {
+                        Ok(delivery) => WorkerEvent::Audio { job_id, delivery },
+                        Err(_) => WorkerEvent::Completed {
+                            job_id,
+                            target: TranscriptionTarget::RawPaste,
+                            result: Err(
+                                "Could not share the WAV. Check History and clipboard access."
+                                    .into(),
+                            ),
+                            processing: None,
+                        },
+                    }
+                }
                 #[cfg(hex_capture)]
                 OutputJob::Recent { ticket, request } => {
                     let result = request
@@ -876,7 +879,8 @@ fn process_job_text(
     let profiles = profiles();
     // A voice prompt can run a request even when the mode's own rewrite and
     // transformations are off, so the HUD shows its stage too.
-    if crate::cantrip::cleanup_enabled()
+    if job.context.flavour.edit().is_some()
+        || crate::cantrip::cleanup_enabled()
         || profiles.processes(&job.context)
         || profiles.voice_prompts(
             &job.text,
@@ -1119,6 +1123,7 @@ fn finish_output(
     pending: &mut PendingSend,
 ) -> WorkerEvent {
     match job {
+        OutputJob::Audio { .. } => unreachable!("audio uses the file paste adapter"),
         OutputJob::PreparePaste => unreachable!("paste preparation bypasses ordered output"),
         OutputJob::Skipped { .. } => unreachable!("skipped sequences never reach finish_output"),
         #[cfg(hex_capture)]

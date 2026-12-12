@@ -12,6 +12,9 @@ pub(super) enum Shortcut {
     TypedText,
     Capture,
     RawDictation,
+    AudioDictation,
+    CleanDictation,
+    ElevateDictation,
     TerminalPaste,
     /// Labs › Second dictation shortcut.
     SecondDictation,
@@ -26,12 +29,15 @@ const _: () = assert!(Shortcut::ALL.len() <= u16::BITS as usize);
 
 impl Shortcut {
     /// Every shortcut, in declaration order: `index` is its place here.
-    pub(super) const ALL: [Self; 9] = [
+    pub(super) const ALL: [Self; 12] = [
         Self::Dictation,
         Self::PasteLast,
         Self::TypedText,
         Self::Capture,
         Self::RawDictation,
+        Self::AudioDictation,
+        Self::CleanDictation,
+        Self::ElevateDictation,
         Self::TerminalPaste,
         Self::SecondDictation,
         Self::ModelSwitch,
@@ -48,6 +54,9 @@ impl Shortcut {
         match self {
             Self::Dictation => Some(DictationFlavour::Normal),
             Self::RawDictation => Some(DictationFlavour::Raw),
+            Self::AudioDictation => Some(DictationFlavour::Audio),
+            Self::CleanDictation => Some(DictationFlavour::Clean),
+            Self::ElevateDictation => Some(DictationFlavour::Elevate),
             Self::TerminalPaste => Some(DictationFlavour::TerminalPaste),
             Self::SecondDictation => Some(DictationFlavour::Second),
             Self::PasteLast
@@ -63,13 +72,16 @@ impl Shortcut {
     pub(super) fn requested<'a>(
         binding: &'a LinuxHotkey,
         options: &'a HotkeyOptions,
-    ) -> [Option<(Self, &'a LinuxHotkey)>; 9] {
+    ) -> [Option<(Self, &'a LinuxHotkey)>; Self::ALL.len()] {
         let key = |shortcut, key: &'a Option<LinuxHotkey>| key.as_ref().map(|key| (shortcut, key));
         [
             Some((Self::Dictation, binding)),
             key(Self::PasteLast, &options.paste_last),
             key(Self::Capture, &options.capture),
             key(Self::RawDictation, &options.raw_dictation),
+            key(Self::AudioDictation, &options.audio_dictation),
+            key(Self::CleanDictation, &options.clean_dictation),
+            key(Self::ElevateDictation, &options.elevate_dictation),
             key(Self::TypedText, &options.typed_text),
             key(Self::TerminalPaste, &options.terminal_paste),
             key(Self::SecondDictation, &options.second_dictation),
@@ -83,6 +95,9 @@ impl Shortcut {
         match flavour {
             DictationFlavour::Normal => Self::Dictation,
             DictationFlavour::Raw => Self::RawDictation,
+            DictationFlavour::Audio => Self::AudioDictation,
+            DictationFlavour::Clean => Self::CleanDictation,
+            DictationFlavour::Elevate => Self::ElevateDictation,
             DictationFlavour::TerminalPaste => Self::TerminalPaste,
             DictationFlavour::Second => Self::SecondDictation,
         }
@@ -96,6 +111,9 @@ impl Shortcut {
             Self::TypedText => ("typed-text", "Transform typed text"),
             Self::Capture => ("capture", "Annotate"),
             Self::RawDictation => ("raw-dictation", "Dictate without processing"),
+            Self::AudioDictation => ("audio-dictation", "Audio file"),
+            Self::CleanDictation => ("clean-dictation", "Clean"),
+            Self::ElevateDictation => ("elevate-dictation", "Elevate"),
             Self::TerminalPaste => ("terminal-paste", "Terminal paste shortcut"),
             Self::SecondDictation => ("second-dictation", "Second dictation shortcut"),
             Self::ModelSwitch => ("model-switch", "Model switch shortcut"),

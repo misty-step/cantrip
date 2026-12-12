@@ -23,6 +23,8 @@ pub(super) struct ContextWatch {
     /// Labs › Each shortcut picks a mode: the mode the shortcut that started
     /// this capture names, set only on the snapshot it finishes with.
     mode: Option<String>,
+    flavour: crate::dictation::DictationFlavour,
+    audio_target: Option<crate::paste::AudioTarget>,
 }
 
 impl ContextWatch {
@@ -39,6 +41,8 @@ impl ContextWatch {
             screen: ScreenVocabulary::default(),
             caret: CaretTextRead::default(),
             mode: None,
+            flavour: Default::default(),
+            audio_target: None,
         }
     }
 
@@ -74,6 +78,16 @@ impl ContextWatch {
         self.caret.cancel();
         self.capture.begin();
         self.mode = mode;
+        self.flavour = Default::default();
+        self.audio_target = None;
+    }
+
+    pub(super) fn choose_output(&mut self, flavour: crate::dictation::DictationFlavour) {
+        self.flavour = flavour;
+        if flavour == crate::dictation::DictationFlavour::Audio {
+            self.capture.cancel();
+            self.audio_target = crate::paste::AudioTarget::capture();
+        }
     }
 
     /// The capture became real: a control start (no hold to judge), a hold
@@ -95,6 +109,8 @@ impl ContextWatch {
         self.caret.cancel();
         self.capture.cancel();
         self.mode = None;
+        self.flavour = Default::default();
+        self.audio_target = None;
     }
 
     /// The context to hand a finished capture: drains any published update and
@@ -103,6 +119,8 @@ impl ContextWatch {
     pub(super) fn finish(&mut self, events: &mut EventLog) -> Result<ContextSnapshot> {
         let mut snapshot = self.finish_snapshot(events)?;
         snapshot.mode = self.mode.take();
+        snapshot.flavour = std::mem::take(&mut self.flavour);
+        snapshot.audio_target = self.audio_target.take();
         let terms = self.screen.take();
         if !terms.is_empty() {
             snapshot.screen_terms = terms;

@@ -15,7 +15,8 @@ const INCOMPLETE: u8 = 3;
 
 static STATUS: AtomicU8 = AtomicU8::new(ON_DEMAND);
 static WORKER: OnceLock<mpsc::SyncSender<()>> = OnceLock::new();
-static DESIRED: Mutex<Option<TranscriptionSelection>> = Mutex::new(None);
+type BackupRequest = (TranscriptionSelection, Option<PostProcMode>);
+static DESIRED: Mutex<Option<BackupRequest>> = Mutex::new(None);
 
 pub(crate) fn forced() -> bool {
     std::env::var_os("CANTRIP_OFFLINE").is_some_and(|v| v == "1")
@@ -58,7 +59,16 @@ pub(crate) fn settings_changed(settings: &AppSettings) {
     if WORKER.get().is_none() {
         return;
     }
-    *DESIRED.lock().unwrap_or_else(|e| e.into_inner()) = Some(settings.transcription.clone());
+    let edit = if settings.elevate_dictation_hotkey.is_some() {
+        Some(PostProcMode::Elevate)
+    } else {
+        settings
+            .clean_dictation_hotkey
+            .as_ref()
+            .map(|_| PostProcMode::Clean)
+    };
+    *DESIRED.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some((settings.transcription.clone(), edit));
     refresh();
 }
 
@@ -89,7 +99,9 @@ fn run(rx: mpsc::Receiver<()>) {
         {
             return;
         }
-        let Some(selection) = DESIRED.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+        super::audio_file::remove_old_exports();
+        let Some((selection, shortcut)) = DESIRED.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        else {
             continue;
         };
         let config = Config::load_for_runtime_hook();
@@ -97,6 +109,11 @@ fn run(rx: mpsc::Receiver<()>) {
             .as_ref()
             .filter(|cfg| active(cfg))
             .map(|cfg| cfg.post_processing.mode);
+        // Elevate needs a generative editor. Preparing it covers Clean too.
+        let edit = match (shortcut, edit) {
+            (Some(PostProcMode::Elevate), _) => shortcut,
+            _ => edit.or(shortcut),
+        };
         let desired = (selection, edit);
         if previous.as_ref() == Some(&desired) && Instant::now() < retry {
             continue;

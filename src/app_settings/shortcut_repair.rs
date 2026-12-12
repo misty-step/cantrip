@@ -8,7 +8,7 @@
 //! Globe, macOS), and the persisted double-tap mode those need.
 
 use super::hotkeys::{ISO_SECTION_KEY_CODE, MICROPHONE_KEY_CODE};
-use super::{AppSettings, HotkeyBinding, HotkeyKey, MAX_EXTRA_DICTATION_SHORTCUTS};
+use super::{AppSettings, HotkeyBinding, HotkeyKey, HotkeySlot, MAX_EXTRA_DICTATION_SHORTCUTS};
 
 impl HotkeyKey {
     /// Menu, Pause, or Scroll Lock: keys that type nothing, which Labs ›
@@ -243,11 +243,8 @@ impl AppSettings {
         }
     }
 
-    /// Clears a saved Dictate without processing or Paste last dictation
-    /// shortcut that shares the dictation shortcut's chord. Neither is
-    /// filtered at runtime the way the Lab shortcuts' `active_*` accessors
-    /// are ([`AppSettings::hotkey_in_use`]), so a shared chord would start
-    /// both captures.
+    /// Repair output shortcuts after loading or merging settings. An older
+    /// binding always wins over a new one, especially one that shares audio.
     pub(crate) fn clear_shortcuts_sharing_dictation(&mut self) {
         let dictation = self.dictation_hotkey.clone();
         clear_shared_shortcut(
@@ -260,6 +257,35 @@ impl AppSettings {
             &mut self.paste_last_hotkey,
             "Paste last dictation",
         );
+        // Remove the new slots before checking them so a duplicate chord
+        // keeps its first binding instead of clearing both or running twice.
+        let outputs = [
+            (
+                HotkeySlot::CleanDictation,
+                self.clean_dictation_hotkey.take(),
+            ),
+            (
+                HotkeySlot::ElevateDictation,
+                self.elevate_dictation_hotkey.take(),
+            ),
+            (
+                HotkeySlot::AudioDictation,
+                self.audio_dictation_hotkey.take(),
+            ),
+        ];
+        for (slot, saved) in outputs {
+            let Some(binding) = saved else { continue };
+            let unsupported = binding.key.is_none()
+                && (!cfg!(target_os = "macos") || binding.modifiers.is_empty());
+            if unsupported
+                || super::slots::check_shortcut_policy(self, slot, &binding).is_err()
+                || self.hotkey_in_use(slot, &binding)
+            {
+                tracing::warn!(?slot, "cleared an unavailable output shortcut");
+            } else {
+                slot.set(self, binding);
+            }
+        }
     }
 }
 

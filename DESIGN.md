@@ -24,6 +24,10 @@ The [native indicator](design/cantrip-gallery/cantrip-hud.mp4) feels like a smal
 
 Reserve 288 × 62 points, with the full height clear of the camera when applicable. On release the strands turn into a violet orbit. Cleanup twists the orbit into a gold figure eight. A completed take gathers back into the spark and fades. Failure shows a vermilion cross and FAIL. The standard animation is copy-free on short takes. A small elapsed clock appears below after five seconds of capture. For longer processing show TEXT or EDIT after two seconds, adding elapsed waiting time after five. In Reduce Motion hold each stage still and show its processing label immediately. Keep the window click-through. Explicit Glass and Classic preferences retain their own shapes.
 
+## Output shortcuts
+
+Group Audio file, Raw transcript, Clean and Elevate in More settings. Use the same shortcut recorder and conflict feedback as the ordinary dictation key. Distinguish them from Paste last. Explain that Audio file bypasses transcription and requires a destination that accepts WAV attachments. Keep unassigned shortcuts quiet and optional.
+
 ## Acceptance
 
 Render light and dark, smallest supported width and normal desktop size. Inspect idle, listening, missing access, unavailable provider, active processing, partial recovery, empty History, long transcript, search miss and meeting setup. Check keyboard traversal, accessible labels, high contrast, reduced motion, long translated labels and display scaling. Keep reference images free of account names, local paths, window titles and real speech.

@@ -44,7 +44,7 @@ mod shortcuts;
 mod extra_shortcuts;
 
 pub(super) use self::page::pane;
-pub(super) use self::shortcuts::shortcut_rows;
+pub(super) use self::shortcuts::{output_shortcuts, shortcut_rows};
 
 // ---------------------------------------------------------------------------
 // The basics
@@ -1446,10 +1446,16 @@ pub(super) fn keys_button(ui: &Ui, p: Paint, target: ShortcutTarget) -> El {
                     )
                 }
                 None => row().key("off").h(24.0).px(OFF_PX).center().child(
-                    text(tr("Off"))
-                        .key("label")
-                        .font(value_font(p))
-                        .color(p.faint()),
+                    text(
+                        if ui.cantrip_shell() && shortcuts::is_output_shortcut(target) {
+                            tr("Set shortcut")
+                        } else {
+                            tr("Off")
+                        },
+                    )
+                    .key("label")
+                    .font(value_font(p))
+                    .color(p.faint()),
                 ),
             };
             row()

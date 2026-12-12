@@ -40,6 +40,21 @@ Use ALSA or PipeWire with ALSA compatibility. The window requires a Vulkan drive
 
 For an interrupted session or failed cleanup, follow [long dictation and recovery](../README.md#long-dictation-and-recovery). It covers text-only retries, audio recovery, retention settings and deleting stored copies.
 
+## Recording shortcuts
+
+Open **General → More settings → Recording shortcuts**. Click **Set shortcut** beside any output and press a distinct key combination. New slots start unassigned. Your existing raw binding and usual dictation shortcut still work. Each shortcut starts a new recording and uses the usual hold or toggle behavior. Paste last keeps the previous text.
+
+| Output | Settings key | Result |
+| --- | --- | --- |
+| Audio file | `audio_dictation_hotkey` | Attach a 16 kHz mono WAV directly, with no speech or editing request. |
+| Raw transcript | `raw_dictation_hotkey` | Paste the recognizer’s words without processing. |
+| Clean | `clean_dictation_hotkey` | Use Clean for this take. |
+| Elevate | `elevate_dictation_hotkey` | Use Elevate for this take. |
+
+Choose a receiving app that accepts pasted files. Cantrip never presses Return for a file. If the destination changes or automatic paste is unavailable, look for the copied-file notice and paste manually. A successful paste keystroke cannot tell Cantrip whether an app accepted the attachment. Check the composer before sending. A receiving app or clipboard manager can keep or upload a copy.
+
+For an earlier recording, open History and choose **Copy audio**. An audio-only entry can be transcribed later. The receiver gets a separate file so changes to it leave your original intact. Even with the archive off, file transfer needs a temporary WAV. Cantrip removes copies in its private `attachments` directory after 24 hours on a subsequent background sweep while running. Deleting an archive or History entry does not revoke copies already shared.
+
 ## Choose a model
 
 Open **Speech model** or, with Clean or Elevate selected, **Cleanup model**. Cantrip checks Gemini and OpenRouter independently using your configured keys. Opening the list sends no recording, transcript or search query. Search by model name or ID, or select a provider to narrow the list. Look at the provider alongside the name, since the same model can be available directly and through OpenRouter. Choose a row to apply it or press Escape to keep your settings. Clean and Elevate remember separate choices.

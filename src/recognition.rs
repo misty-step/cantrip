@@ -978,15 +978,7 @@ pub fn listen(
                     action,
                     raw,
                     print,
-                    match shortcut {
-                        // Labs › Each shortcut picks a mode (macOS: the extra
-                        // shortcuts' own Lab).
-                        #[cfg(target_os = "macos")]
-                        Shortcut::Extra(index) if action == HotkeyAction::Start => {
-                            crate::app_settings::extra_dictation_picked_mode(index)
-                        }
-                        _ => None,
-                    },
+                    Some(shortcut),
                     capture_at,
                     &input,
                     &dictation_worker,
@@ -1520,6 +1512,9 @@ mod tests {
             dictation: DictationHotkey::new(base, true, option),
             second: Some(DictationHotkey::new(base, true, control)),
             raw: None,
+            audio: None,
+            clean: None,
+            elevate: None,
             extra: std::array::from_fn(|_| None),
             caps_lock: DictationHotkey::new(base, false, RuntimeHotkey::default()),
             caps_lock_enabled: false,
@@ -1570,6 +1565,9 @@ mod tests {
             dictation: DictationHotkey::new(base, true, dictation),
             second: None,
             raw: None,
+            audio: None,
+            clean: None,
+            elevate: None,
             extra: std::array::from_fn(|_| None),
             caps_lock: DictationHotkey::new(base, false, RuntimeHotkey::default()),
             caps_lock_enabled: false,
@@ -1831,6 +1829,9 @@ mod tests {
             dictation: DictationHotkey::new(base, false, dictation),
             second: None,
             raw: None,
+            audio: None,
+            clean: None,
+            elevate: None,
             extra: std::array::from_fn(|_| None),
             caps_lock,
             caps_lock_enabled: true,
@@ -2290,6 +2291,7 @@ mod tests {
             // The queued edges in order: the release, then the next press.
             let finished = finish_dictation_with(
                 &input,
+                false,
                 released_at,
                 Duration::ZERO,
                 |clip, salvaged| {

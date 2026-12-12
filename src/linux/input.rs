@@ -331,6 +331,9 @@ pub(crate) struct HotkeyOptions {
     pub(crate) paste_last: Option<LinuxHotkey>,
     /// Dictate without processing, while it is bound.
     pub(crate) raw_dictation: Option<LinuxHotkey>,
+    pub(crate) audio_dictation: Option<LinuxHotkey>,
+    pub(crate) clean_dictation: Option<LinuxHotkey>,
+    pub(crate) elevate_dictation: Option<LinuxHotkey>,
     /// Labs › Transform typed text, while its lab is on and it is bound.
     pub(crate) typed_text: Option<LinuxHotkey>,
     /// Labs › Terminal paste shortcut, while the lab is on and it is bound.
@@ -792,6 +795,9 @@ impl ShortcutState {
             Input::Pressed(
                 shortcut @ (Shortcut::Dictation
                 | Shortcut::RawDictation
+                | Shortcut::AudioDictation
+                | Shortcut::CleanDictation
+                | Shortcut::ElevateDictation
                 | Shortcut::TerminalPaste
                 | Shortcut::SecondDictation),
             ) => {
@@ -856,6 +862,9 @@ impl ShortcutState {
             Input::Released(
                 shortcut @ (Shortcut::Dictation
                 | Shortcut::RawDictation
+                | Shortcut::AudioDictation
+                | Shortcut::CleanDictation
+                | Shortcut::ElevateDictation
                 | Shortcut::TerminalPaste
                 | Shortcut::SecondDictation),
             ) => {
@@ -1597,6 +1606,34 @@ mod tests {
         toggle.release(Shortcut::Dictation);
         assert_eq!(toggle.state.capture, Capture::Locked);
         assert_eq!(toggle.state.finish_hands_free(), Some(Finish));
+    }
+
+    #[test]
+    fn output_shortcuts_own_only_the_recording_they_start() {
+        for (shortcut, flavour) in [
+            (Shortcut::AudioDictation, DictationFlavour::Audio),
+            (Shortcut::CleanDictation, DictationFlavour::Clean),
+            (Shortcut::ElevateDictation, DictationFlavour::Elevate),
+        ] {
+            assert_eq!(Shortcut::for_flavour(flavour), shortcut);
+            let mut test = Test::new(true);
+            test.press(shortcut);
+            test.press(Shortcut::RawDictation);
+            test.release(Shortcut::RawDictation);
+            test.tap();
+            test.release(shortcut);
+            assert_eq!(
+                test.events,
+                [
+                    HotkeyEvent::Start {
+                        flavour,
+                        command: false
+                    },
+                    Finish
+                ]
+            );
+            assert_eq!(test.state.capture, Capture::Idle);
+        }
     }
 
     #[test]

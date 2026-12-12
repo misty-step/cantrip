@@ -26,6 +26,9 @@ use crate::paste::clipboard_restore::{
     CLIPBOARD_RESTORE_DELAY, ClipboardRestore as SharedClipboardRestore, RestoreDecision,
 };
 
+mod audio;
+pub(crate) use audio::AudioTarget;
+
 /// How long a paste waits for the window its capture started in to come back
 /// to the front, and how often it asks.
 const RETURN_TIMEOUT: Duration = Duration::from_millis(200);
@@ -473,14 +476,16 @@ fn restore_clipboard_generation(clipboard_restore: &Arc<Mutex<ClipboardRestore>>
 fn wait_for_conflicting_modifiers() {
     wait_for_modifiers(
         MODIFIER_WAIT_LIMIT,
-        || {
-            [VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN]
-                .into_iter()
-                .any(key_down)
-        },
+        conflicting_modifiers,
         crate::windows::input::dictation_held,
         Duration::from_millis(10),
     );
+}
+
+fn conflicting_modifiers() -> bool {
+    [VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN]
+        .into_iter()
+        .any(key_down)
 }
 
 /// How long a paste waits for Shift, Alt, or Windows to come up when no

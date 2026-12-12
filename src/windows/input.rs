@@ -255,6 +255,28 @@ impl HotkeyEvent {
     }
 }
 
+/// Each alternate dictation owns its own trigger, including the release
+/// after an auto-repeat or a change to the held modifiers.
+struct Alternate {
+    flavour: DictationFlavour,
+    binding: WindowsHotkey,
+    vk: u32,
+    down: bool,
+}
+
+impl Alternate {
+    fn new((flavour, binding): (DictationFlavour, WindowsHotkey)) -> Result<Self> {
+        let vk = chord_virtual_key(Some(&binding), "Dictation shortcut")?
+            .expect("a bound shortcut has a trigger");
+        Ok(Self {
+            flavour,
+            binding,
+            vk,
+            down: false,
+        })
+    }
+}
+
 struct CallbackState {
     events: SyncSender<HotkeyEvent>,
     errors: mpsc::Sender<String>,
@@ -265,18 +287,7 @@ struct CallbackState {
     trigger_vk: Option<u32>,
     paste_last: Option<WindowsHotkey>,
     paste_trigger_vk: Option<u32>,
-    /// Dictate without processing, while it is bound.
-    raw: Option<WindowsHotkey>,
-    raw_trigger_vk: Option<u32>,
-    raw_trigger_down: bool,
-    /// Labs › Terminal paste shortcut, while the lab is on and it is bound.
-    terminal_paste: Option<WindowsHotkey>,
-    terminal_paste_trigger_vk: Option<u32>,
-    terminal_paste_trigger_down: bool,
-    /// Labs › Second dictation shortcut, while the lab is on and it is bound.
-    second: Option<WindowsHotkey>,
-    second_trigger_vk: Option<u32>,
-    second_trigger_down: bool,
+    alternates: Vec<Alternate>,
     /// Labs › Model switch shortcut, while the lab is on and it is bound.
     model_switch: Option<WindowsHotkey>,
     model_switch_vk: Option<u32>,
@@ -339,36 +350,20 @@ impl CallbackState {
             .holds_any_required(binding, &self.raw_modifiers)
     }
 
-    /// Dictate without processing, Labs › Terminal paste, and Labs › Second
-    /// dictation: each key held, locked, and finished like the dictation
-    /// key, owning the capture it starts. `None` when the key is not its
-    /// trigger.
-    fn second_dictation(
-        &mut self,
-        vk: u32,
-        is_down: bool,
-        is_up: bool,
-        time: u32,
-        flavour: DictationFlavour,
-    ) -> Option<Disposition> {
-        let (trigger_vk, binding) = match flavour {
-            DictationFlavour::Raw => (self.raw_trigger_vk, self.raw.as_ref()),
-            DictationFlavour::TerminalPaste => {
-                (self.terminal_paste_trigger_vk, self.terminal_paste.as_ref())
-            }
-            DictationFlavour::Second => (self.second_trigger_vk, self.second.as_ref()),
-            DictationFlavour::Normal => return None,
-        };
-        let trigger_down = self.second_trigger_down(flavour);
-        let matches = binding.is_some_and(|binding| self.holds(binding));
-        let triggered = trigger_vk == Some(vk)
-            && (trigger_down
-                || (is_down && !self.dirty && !self.capture.owned_by_other(flavour) && matches));
-        if !triggered {
-            return None;
-        }
-        let menu = binding.is_some_and(WindowsHotkey::holds_menu_modifier);
-        let required_down = binding.is_some_and(|binding| self.holds_any_required(binding));
+    fn alternate_dictation(&mut self, vk: u32, is_down: bool, time: u32) -> Option<Disposition> {
+        let index = self.alternates.iter().position(|key| {
+            key.vk == vk
+                && (key.down
+                    || (is_down
+                        && !self.dirty
+                        && !self.capture.owned_by_other(key.flavour)
+                        && self.holds(&key.binding)))
+        })?;
+        let key = &self.alternates[index];
+        let trigger_down = key.down;
+        let flavour = key.flavour;
+        let menu = key.binding.holds_menu_modifier();
+        let required_down = self.holds_any_required(&key.binding);
         // Every key-down of the trigger masks its menu modifier's release,
         // auto-repeats included: `process_button` clears the flag on each
         // non-modifier key-down before this runs, and a held capture over
@@ -376,7 +371,7 @@ impl CallbackState {
         // and Paste Last do the same before their first-press checks.
         self.mask_release |= is_down && menu;
         if is_down && !trigger_down {
-            self.set_second_trigger_down(flavour, true);
+            self.alternates[index].down = true;
             self.capture.claim(flavour);
             let was_locked = self.capture.is_locked();
             if let Some(action) =
@@ -388,8 +383,8 @@ impl CallbackState {
                 }
                 send_event(self, action, time);
             }
-        } else if is_up && trigger_down {
-            self.set_second_trigger_down(flavour, false);
+        } else if !is_down && trigger_down {
+            self.alternates[index].down = false;
             if let Some(action) = self.capture.release(self.double_tap_enabled, time) {
                 send_event(self, action, time);
             }
@@ -398,24 +393,6 @@ impl CallbackState {
             }
         }
         Some(Disposition::Suppress)
-    }
-
-    fn second_trigger_down(&self, flavour: DictationFlavour) -> bool {
-        match flavour {
-            DictationFlavour::Raw => self.raw_trigger_down,
-            DictationFlavour::TerminalPaste => self.terminal_paste_trigger_down,
-            DictationFlavour::Second => self.second_trigger_down,
-            DictationFlavour::Normal => false,
-        }
-    }
-
-    fn set_second_trigger_down(&mut self, flavour: DictationFlavour, down: bool) {
-        match flavour {
-            DictationFlavour::Raw => self.raw_trigger_down = down,
-            DictationFlavour::TerminalPaste => self.terminal_paste_trigger_down = down,
-            DictationFlavour::Second => self.second_trigger_down = down,
-            DictationFlavour::Normal => {}
-        }
     }
 }
 
@@ -444,9 +421,9 @@ pub(crate) fn set_capture_inhibited(inhibited: bool) {
         let now = unsafe { GetTickCount() };
         state.trigger_down = false;
         state.paste_trigger_down = false;
-        state.raw_trigger_down = false;
-        state.terminal_paste_trigger_down = false;
-        state.second_trigger_down = false;
+        for key in &mut state.alternates {
+            key.down = false;
+        }
         // The hook passes every key while inhibited, so a release during the
         // capture never reaches these flags: left set, the next press would
         // read as that release and be swallowed (#3253).
@@ -509,9 +486,7 @@ impl WindowsHotkeyMonitor {
         activity: InputActivity,
         binding: WindowsHotkey,
         paste_last: Option<WindowsHotkey>,
-        raw: Option<WindowsHotkey>,
-        terminal_paste: Option<WindowsHotkey>,
-        second: Option<WindowsHotkey>,
+        alternates: Vec<(DictationFlavour, WindowsHotkey)>,
         model_switch: Option<WindowsHotkey>,
         meeting: Option<WindowsHotkey>,
         annotate: Option<WindowsHotkey>,
@@ -530,10 +505,10 @@ impl WindowsHotkeyMonitor {
             .transpose()?;
         let trigger_vk = binding.key.as_deref().map(virtual_key).transpose()?;
         let paste_trigger_vk = chord_virtual_key(paste_last.as_ref(), "Paste Last")?;
-        let raw_trigger_vk = chord_virtual_key(raw.as_ref(), "Dictate without processing")?;
-        let terminal_paste_trigger_vk =
-            chord_virtual_key(terminal_paste.as_ref(), "Terminal paste shortcut")?;
-        let second_trigger_vk = chord_virtual_key(second.as_ref(), "Second dictation shortcut")?;
+        let alternates = alternates
+            .into_iter()
+            .map(Alternate::new)
+            .collect::<Result<Vec<_>>>()?;
         let model_switch_vk = chord_virtual_key(model_switch.as_ref(), "Model switch shortcut")?;
         let meeting_vk = chord_virtual_key(meeting.as_ref(), "Meeting shortcut")?;
         let annotate_trigger_vk = chord_virtual_key(annotate.as_ref(), "Annotate")?;
@@ -549,15 +524,7 @@ impl WindowsHotkeyMonitor {
             trigger_vk,
             paste_last,
             paste_trigger_vk,
-            raw,
-            raw_trigger_vk,
-            raw_trigger_down: false,
-            terminal_paste,
-            terminal_paste_trigger_vk,
-            terminal_paste_trigger_down: false,
-            second,
-            second_trigger_vk,
-            second_trigger_down: false,
+            alternates,
             model_switch,
             model_switch_vk,
             model_switch_down: false,
@@ -984,15 +951,8 @@ fn process_button(
             if modifier_event
                 && is_down
                 && !state.capture.is_down()
-                && [
-                    Some(&state.binding),
-                    state.raw.as_ref(),
-                    state.terminal_paste.as_ref(),
-                    state.second.as_ref(),
-                ]
-                .into_iter()
-                .flatten()
-                .any(|binding| state.holds(binding))
+                && (state.holds(&state.binding)
+                    || state.alternates.iter().any(|key| state.holds(&key.binding)))
             {
                 rune::warm_gpu_with(
                     crate::rune_hud::Painter::FEATURES,
@@ -1061,18 +1021,8 @@ fn process_button(
                 state.drawing_escape_down = is_down;
                 return Handled::own(Disposition::Suppress);
             }
-            // Dictate without processing, Labs › Terminal paste, and Labs ›
-            // Second dictation: key chords held, locked, and finished like the
-            // dictation key, each owning the capture it starts.
-            for flavour in [
-                DictationFlavour::Raw,
-                DictationFlavour::TerminalPaste,
-                DictationFlavour::Second,
-            ] {
-                if let Some(disposition) = state.second_dictation(vk, is_down, is_up, time, flavour)
-                {
-                    return Handled::own(disposition);
-                }
+            if let Some(disposition) = state.alternate_dictation(vk, is_down, time) {
+                return Handled::own(disposition);
             }
             let paste_event = state.paste_trigger_vk == Some(vk)
                 && (state.paste_trigger_down
@@ -1555,15 +1505,7 @@ mod tests {
             trigger_vk: Some(u32::from(VK_SPACE)),
             paste_last: None,
             paste_trigger_vk: None,
-            raw: None,
-            raw_trigger_vk: None,
-            raw_trigger_down: false,
-            terminal_paste: None,
-            terminal_paste_trigger_vk: None,
-            terminal_paste_trigger_down: false,
-            second: None,
-            second_trigger_vk: None,
-            second_trigger_down: false,
+            alternates: Vec::new(),
             model_switch: None,
             model_switch_vk: None,
             model_switch_down: false,
@@ -1591,6 +1533,37 @@ mod tests {
             mask_release: false,
         };
         (state, receiver)
+    }
+
+    #[test]
+    fn output_shortcuts_preserve_flavour_through_key_repeat_and_release() {
+        for flavour in [
+            DictationFlavour::Audio,
+            DictationFlavour::Clean,
+            DictationFlavour::Elevate,
+            DictationFlavour::Raw,
+        ] {
+            let (mut state, events) = callback_state_value(ctrl_space(), false);
+            let binding = WindowsHotkey {
+                key: Some("F9".into()),
+                alt: None,
+                ..Default::default()
+            };
+            state
+                .alternates
+                .push(Alternate::new((flavour, binding)).unwrap());
+            let key = virtual_key("F9").unwrap();
+            assert!(state.alternate_dictation(key, true, 100).is_some());
+            assert!(state.alternate_dictation(key, true, 250).is_some());
+            assert!(state.alternate_dictation(key, false, 600).is_some());
+            let start = events.try_recv().unwrap();
+            assert_eq!(
+                (start.action, start.flavour),
+                (HotkeyAction::Start, flavour)
+            );
+            assert_eq!(events.try_recv().unwrap().action, HotkeyAction::Finish);
+            assert!(events.try_recv().is_err());
+        }
     }
 
     #[test]

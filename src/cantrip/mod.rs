@@ -4,6 +4,7 @@
 //! - Deterministic Stage-1 cleanup + OpenRouter post-processing with mangle guard
 
 pub mod archive;
+pub(crate) mod audio_file;
 pub(crate) mod catalog;
 pub mod checkpoints;
 pub mod config;

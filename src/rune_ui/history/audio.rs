@@ -1,13 +1,13 @@
-//! Labs › Copy dictation audio: one kept History recording on the clipboard
-//! as a file. The clipboard write runs on a worker like Transcribe again,
+//! History clipboard actions. A recording is copied as a file on a worker,
 //! since another app can hold it for a while, and its answer lands back
 //! through the window's waker.
 
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use super::super::Ui;
-use super::HistoryPane;
+use super::{HistoryEntry, HistoryPane, Paint, cantrip, ld};
 use crate::desktop::i18n::tr;
+use rune::{El, Tx};
 
 /// One entry's kept recording going to the clipboard, on a worker: the copy
 /// can wait on another app's clipboard, so the window never does.
@@ -67,12 +67,19 @@ impl HistoryPane {
     }
 }
 
-/// Labs › Copy dictation audio: entry `id`'s kept WAV goes on the clipboard
+/// Archive users can copy a saved WAV without enabling the legacy Labs.
+/// Keep the explicit Labs path available when the archive is disabled.
+pub(super) fn can_copy(ui: &Ui) -> bool {
+    (ui.cantrip_shell() && ui.cantrip_config().recording.keep_audio)
+        || crate::labs::copy_dictation_audio_enabled(&ui.settings)
+}
+
+/// Entry `id`'s kept WAV goes on the clipboard
 /// as a file, on a worker, since another app can hold the clipboard for a
 /// while. A missing file or a refused clipboard says so under the row, as a
 /// failed Play does; nothing is copied without a recording.
 pub(super) fn copy_audio(ui: &mut Ui, id: u64) {
-    if !crate::labs::copy_dictation_audio_enabled(&ui.settings) {
+    if !can_copy(ui) {
         return;
     }
     if ui.history.audio_copy_pending() {
@@ -95,10 +102,16 @@ pub(super) fn copy_audio(ui: &mut Ui, id: u64) {
     let (sender, receiver) = channel();
     let waker = ui.modes.waker.clone();
     let started = std::thread::Builder::new()
-        .name("hex-copy-audio".into())
+        .name("cantrip-copy-audio".into())
         .spawn(move || {
-            let copied = crate::history::recordings::copy_to_clipboard(&path)
-                .map_err(|error| format!("{error:#}"));
+            // History may hard-link the archive. Editing an attachment in
+            // another app must never alter the user's original recording.
+            let copied = crate::cantrip::audio_file::export_saved(&path)
+                .map_err(|error| error.to_string())
+                .and_then(|file| {
+                    crate::history::recordings::copy_to_clipboard(&file)
+                        .map_err(|error| format!("{error:#}"))
+                });
             let _ = sender.send(copied);
             if let Some(waker) = &waker {
                 waker();
@@ -109,4 +122,51 @@ pub(super) fn copy_audio(ui: &mut Ui, id: u64) {
         worker: started.is_ok().then_some(receiver),
         result: started.err().map(|error| Err(error.to_string())),
     });
+}
+
+pub(super) fn row_copy_actions(ui: &Ui, p: Paint, entry: &HistoryEntry) -> Vec<El> {
+    let id = entry.id;
+    if cantrip::audio_only(entry) && can_copy(ui) {
+        return vec![ld::row_action(
+            p,
+            "row-copy-audio",
+            ld::COPY_ICON,
+            tr("Copy audio"),
+            move |ui: &mut Ui, _| copy_audio(ui, id),
+        )];
+    }
+    if entry.final_text.trim().is_empty() {
+        return Vec::new();
+    }
+    vec![copy_action(ui, p, id, true)]
+}
+
+/// Copy as an icon: a row's hover action, or the card's.
+pub(super) fn copy_action(ui: &Ui, p: Paint, id: u64, in_row: bool) -> El {
+    let glyph = if ui.history.copied == Some(id) {
+        p.k.glyph.check_small
+    } else {
+        ld::COPY_ICON
+    };
+    let press = move |ui: &mut Ui, tx: &mut Tx| {
+        // A pending Copy audio still lands on the clipboard when it
+        // finishes, so it wins over a text Copy until then.
+        if ui.history.audio_copy_pending() {
+            return;
+        }
+        if let Some(entry) = ui.history.entry(id)
+            && !entry.final_text.trim().is_empty()
+        {
+            tx.copy(entry.final_text.clone());
+            ui.history.copied = Some(id);
+            // One "Copied" at a time: this replaces Copy audio's check.
+            ui.history.audio = None;
+            ui.history.error = None;
+        }
+    };
+    if in_row {
+        ld::row_action(p, "row-copy", glyph, tr("Copy"), press)
+    } else {
+        ld::ghost_icon(p, "history-copy", glyph, tr("Copy"), press)
+    }
 }

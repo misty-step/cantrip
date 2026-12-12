@@ -28,6 +28,10 @@ use objc2_app_kit::NSWorkspace;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ContextSnapshot {
+    /// A one-take choice, independent of application matching and saved preferences.
+    pub flavour: crate::dictation::DictationFlavour,
+    #[cfg(target_os = "macos")]
+    pub audio_target: Option<crate::paste::AudioTarget>,
     pub stt_fallback: Option<String>,
     /// The model that actually transcribed this clip; never read from mutable settings.
     pub transcription_model: Option<crate::transcription::models::TranscriptionModelId>,
@@ -326,6 +330,9 @@ fn snapshot_of(front: &Frontmost, page: Option<Url>) -> ContextSnapshot {
         caret_text: None,
         bundle_name: front.bundle_name.clone(),
         mode: None,
+        flavour: Default::default(),
+        #[cfg(target_os = "macos")]
+        audio_target: None,
     }
 }
 
@@ -398,6 +405,9 @@ impl ContextSnapshot {
                     caret_text: None,
                     bundle_name: None,
                     mode: None,
+                    flavour: Default::default(),
+                    #[cfg(target_os = "macos")]
+                    audio_target: None,
                 });
             }
             // The dictionary didn't answer (Automation not allowed, a
@@ -425,6 +435,9 @@ impl ContextSnapshot {
                     caret_text: None,
                     bundle_name: None,
                     mode: None,
+                    flavour: Default::default(),
+                    #[cfg(target_os = "macos")]
+                    audio_target: None,
                 });
             }
         }

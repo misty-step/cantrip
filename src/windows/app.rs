@@ -631,7 +631,7 @@ impl WindowsDesktopHost {
             return;
         }
         let selection = self.runtime_selection();
-        if !self.model_ready() {
+        if self.settings.audio_dictation_hotkey.is_none() && !self.model_ready() {
             // Only a preparation for the selected model (its check, or a
             // download of it) is worth waiting for. Anything else keeps the
             // old answer and is left running.
@@ -796,8 +796,12 @@ impl WindowsDesktopHost {
         // for a settings change.
         if let Some(listener) = &self.listener {
             let _ = listener.updates.send(Box::new(current.clone()));
-        } else if model_changed && self.listen_when_ready {
-            // A listener waiting for a model starts once one is chosen.
+        } else if self.listen_when_ready
+            && (model_changed
+                || (previous.audio_dictation_hotkey.is_none()
+                    && current.audio_dictation_hotkey.is_some()))
+        {
+            // A file-only shortcut can start even while the model is missing.
             self.start();
         }
     }

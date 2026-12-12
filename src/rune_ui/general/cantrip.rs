@@ -45,6 +45,9 @@ pub(super) fn pane(ui: &Ui, p: Paint, sheet: Sheet, layer: &mut Vec<El>) -> El {
         .child(rule(p, "deck-rule"))
         .child(footer(ui, p));
     if super::advanced_open(ui, Pane::General) {
+        if ui.records_shortcuts() {
+            content = content.child(output_section(ui, p).mb(16.));
+        }
         content = content
             .child(app_section(ui, p, layer, &problems))
             .child(sidebar::footer(ui, p).mt(16.));
@@ -524,14 +527,33 @@ fn shortcut_rows(ui: &Ui, p: Paint) -> Vec<CardRow> {
     rows
 }
 
+fn output_section(ui: &Ui, p: Paint) -> El {
+    let mut rows = Vec::new();
+    for output in super::output_shortcuts() {
+        rows.extend(super::shortcut_rows(
+            ui,
+            p,
+            output.key,
+            output.glyph,
+            output.title,
+            output.target,
+            Some(output.purpose),
+        ));
+    }
+    section(
+        p,
+        "cantrip-output-shortcuts",
+        tr("Recording shortcuts"),
+        rows,
+    )
+}
+
 fn app_section(ui: &Ui, p: Paint, layer: &mut Vec<El>, problems: &SetupProblems) -> El {
     let mut rows = if problems.shortcut {
         Vec::new()
     } else {
         shortcut_rows(ui, p)
     };
-    rows.push(super::language_row(ui, p, layer).into());
-    rows.push(super::page::configuration_row(ui, p).into());
     if ui.records_shortcuts() {
         rows.push(super::super::shortcut_mode::row(ui, p).into());
         if ui.settings.shortcut_mode == ShortcutMode::Toggle {
@@ -547,16 +569,9 @@ fn app_section(ui: &Ui, p: Paint, layer: &mut Vec<El>, problems: &SetupProblems)
             ShortcutTarget::PasteLast,
             None,
         ));
-        rows.extend(super::shortcut_rows(
-            ui,
-            p,
-            "raw-dictation",
-            &MIC,
-            tr("Dictate without processing"),
-            ShortcutTarget::RawDictation,
-            None,
-        ));
     }
+    rows.push(super::language_row(ui, p, layer).into());
+    rows.push(super::page::configuration_row(ui, p).into());
     rows.push(super::sounds_row(ui, p));
     if ui.cantrip_config().recording.keep_audio {
         let location = if ui.live() {

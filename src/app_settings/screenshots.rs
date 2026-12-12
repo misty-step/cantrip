@@ -624,14 +624,14 @@ mod tests {
     }
 
     #[test]
-    fn default_folder_resolves_to_pictures_hex_and_custom_folder_overrides() {
+    fn default_folder_resolves_to_pictures_cantrip_and_custom_folder_overrides() {
         let mut settings = ScreenshotSettings::default();
         assert_eq!(settings.folder, None);
         let default_folder = settings.folder();
         assert_eq!(default_folder, crate::app_paths::screenshots_dir());
         assert_eq!(
             default_folder.file_name().and_then(|n| n.to_str()),
-            Some("Hex")
+            Some("Cantrip")
         );
         assert_eq!(
             default_folder

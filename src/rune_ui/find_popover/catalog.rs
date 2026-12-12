@@ -87,13 +87,19 @@ pub(super) fn entries(ui: &Ui) -> Vec<Entry> {
             tr("Paste last dictation"),
             tr("Shortcut to paste your last dictation again"),
         );
-        add(
-            if ui.cantrip_shell() { g } else { Pane::Output },
-            "raw-dictation",
-            ui.cantrip_shell(),
-            tr("Dictate without processing"),
-            tr("Pastes your words as Hex heard them"),
-        );
+        if ui.cantrip_shell() {
+            for output in crate::rune_ui::general::output_shortcuts() {
+                add(g, output.key, true, output.title, output.purpose);
+            }
+        } else {
+            add(
+                Pane::Output,
+                "raw-dictation",
+                false,
+                tr("Dictate without processing"),
+                tr("Pastes your words as Hex heard them"),
+            );
+        }
     }
     add(
         Pane::Output,

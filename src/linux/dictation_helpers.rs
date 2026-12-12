@@ -316,7 +316,9 @@ pub(super) fn enter_finishing(
     Finishing {
         flavour,
         by_shortcut,
-        context: if capture.would_transcribe(released_at) {
+        context: if flavour != crate::dictation::DictationFlavour::Audio
+            && capture.would_transcribe(released_at)
+        {
             crate::linux::context::begin_capture(
                 !flavour.raw()
                     && (crate::dictation::modes::uses_page(&settings.dictation_processing)

@@ -5,6 +5,58 @@
 use super::*;
 use crate::app_settings::HotkeyBinding;
 
+/// Keep Find and the shortcut rows in sync, including their scroll targets.
+pub(in crate::rune_ui) struct OutputShortcut {
+    pub key: &'static str,
+    pub title: &'static str,
+    pub purpose: &'static str,
+    pub glyph: &'static rune::Icon,
+    pub target: ShortcutTarget,
+}
+
+pub(super) fn is_output_shortcut(target: ShortcutTarget) -> bool {
+    matches!(
+        target,
+        ShortcutTarget::AudioDictation
+            | ShortcutTarget::RawDictation
+            | ShortcutTarget::CleanDictation
+            | ShortcutTarget::ElevateDictation
+    )
+}
+
+pub(in crate::rune_ui) fn output_shortcuts() -> [OutputShortcut; 4] {
+    [
+        OutputShortcut {
+            key: "audio-dictation",
+            title: tr("Audio file"),
+            purpose: tr("Skip transcription. The app must accept WAV files."),
+            glyph: &WAVE,
+            target: ShortcutTarget::AudioDictation,
+        },
+        OutputShortcut {
+            key: "raw-dictation",
+            title: tr("Raw transcript"),
+            purpose: tr("Keep the transcript without AI edits."),
+            glyph: &MIC,
+            target: ShortcutTarget::RawDictation,
+        },
+        OutputShortcut {
+            key: "clean-dictation",
+            title: tr("Clean"),
+            purpose: tr("Fix punctuation and remove filler words."),
+            glyph: &PEN,
+            target: ShortcutTarget::CleanDictation,
+        },
+        OutputShortcut {
+            key: "elevate-dictation",
+            title: tr("Elevate"),
+            purpose: tr("Rewrite for clarity while preserving meaning."),
+            glyph: &SPARKLES_OUTLINE,
+            target: ShortcutTarget::ElevateDictation,
+        },
+    ]
+}
+
 /// A shortcut's row with what a shortcuts portal granted, and the note when
 /// the desktop kept it.
 pub(in crate::rune_ui) fn shortcut_rows(
@@ -28,6 +80,16 @@ pub(in crate::rune_ui) fn shortcut_rows(
             ButtonKind::Secondary,
             move |ui, _| s::begin_capture(ui, target),
         )
+    } else if ui.cantrip_shell()
+        && is_output_shortcut(target)
+        && matches!(s::face(ui, target), Face::Shortcut { saved: false })
+    {
+        let action = if s::binding(&ui.settings, target).is_some() {
+            tr("Change shortcut")
+        } else {
+            tr("Set shortcut")
+        };
+        keys_button(ui, p, target).label(format!("{action} · {title}"))
     } else {
         keys_button(ui, p, target)
     };

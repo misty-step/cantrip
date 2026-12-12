@@ -134,7 +134,7 @@ pub fn saved(directory: &Path, entry: &HistoryEntry) -> Option<PathBuf> {
 }
 
 /// Writes entry `id`'s audio atomically and owner-only; returns its size.
-pub(super) fn write(directory: &Path, id: u64, recording: &Recording) -> io::Result<u64> {
+pub(crate) fn write(directory: &Path, id: u64, recording: &Recording) -> io::Result<u64> {
     fs::create_dir_all(directory)?;
     restrict_directory(directory)?;
     let target = path(directory, id);

@@ -6,6 +6,7 @@ The [source build](cantrip-desktop.md) targets macOS and Linux. The macOS bundle
 
 ### What changes
 
+- Assign separate recording shortcuts for a WAV attachment, raw transcript, Clean or Elevate. Audio file skips both providers. Copy a saved WAV from History or transcribe it later.
 - Pick a local model or a cloud speech provider. Choose Raw, Clean or Elevate separately for the resulting text.
 - Keep new intentional recordings, original speech recognition and edits in a local archive by default. History is a separate recent index. Clearing History leaves the archive intact.
 - Process long dictation in ordered sections. If editing fails, recover the basic result, retry from saved text or transcribe the audio again. The desktop recorder currently stops at two hours.

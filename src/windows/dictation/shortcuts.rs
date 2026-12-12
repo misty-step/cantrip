@@ -57,14 +57,29 @@ pub(super) fn next_action(
     Some((action, captured_through, true, flavour))
 }
 
+pub(super) fn alternate_dictations(
+    settings: &crate::app_settings::AppSettings,
+) -> Vec<(crate::dictation::DictationFlavour, WindowsHotkey)> {
+    use crate::dictation::DictationFlavour::*;
+    [
+        (Raw, settings.raw_dictation_hotkey.as_ref()),
+        (Audio, settings.audio_dictation_hotkey.as_ref()),
+        (Clean, settings.clean_dictation_hotkey.as_ref()),
+        (Elevate, settings.elevate_dictation_hotkey.as_ref()),
+        (TerminalPaste, settings.active_terminal_paste_hotkey()),
+        (Second, settings.active_second_dictation_hotkey()),
+    ]
+    .into_iter()
+    .filter_map(|(flavour, binding)| binding.map(|key| (flavour, WindowsHotkey::from(key))))
+    .collect()
+}
+
 /// The shortcuts a listener's keyboard hook registers.
 #[derive(PartialEq)]
 pub(super) struct Shortcuts {
     pub(super) hotkey: WindowsHotkey,
     pub(super) paste_last_hotkey: Option<WindowsHotkey>,
-    pub(super) raw_dictation_hotkey: Option<WindowsHotkey>,
-    pub(super) terminal_paste_hotkey: Option<WindowsHotkey>,
-    pub(super) second_dictation_hotkey: Option<WindowsHotkey>,
+    alternates: Vec<(crate::dictation::DictationFlavour, WindowsHotkey)>,
     pub(super) model_switch_hotkey: Option<WindowsHotkey>,
     pub(super) meeting_hotkey: Option<WindowsHotkey>,
     pub(super) annotate_hotkey: Option<WindowsHotkey>,
@@ -83,9 +98,7 @@ impl Shortcuts {
         Self {
             hotkey: config.hotkey.clone(),
             paste_last_hotkey: config.paste_last_hotkey.clone(),
-            raw_dictation_hotkey: config.raw_dictation_hotkey.clone(),
-            terminal_paste_hotkey: config.terminal_paste_hotkey.clone(),
-            second_dictation_hotkey: config.second_dictation_hotkey.clone(),
+            alternates: config.alternates.clone(),
             model_switch_hotkey: config.model_switch_hotkey.clone(),
             meeting_hotkey: config.meeting_hotkey.clone(),
             annotate_hotkey: config.annotate_hotkey.clone(),
@@ -105,9 +118,7 @@ impl Shortcuts {
             activity,
             self.hotkey.clone(),
             self.paste_last_hotkey.clone(),
-            self.raw_dictation_hotkey.clone(),
-            self.terminal_paste_hotkey.clone(),
-            self.second_dictation_hotkey.clone(),
+            self.alternates.clone(),
             self.model_switch_hotkey.clone(),
             self.meeting_hotkey.clone(),
             self.annotate_hotkey.clone(),

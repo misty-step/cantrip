@@ -16,6 +16,17 @@ pub(super) fn handle_dictation_event(
     indicator: DictationSink<'_>,
 ) -> Result<()> {
     match event {
+        WorkerEvent::Audio { job_id, delivery } => {
+            let phase = match delivery {
+                crate::paste::AudioDelivery::Pasted => DictationPhase::Pasted,
+                crate::paste::AudioDelivery::Copied => DictationPhase::Copied,
+            };
+            events.dictation(phase, "")?;
+            feedback::play(Tone::DictationDone);
+            indicator.send(DictationIndicatorEvent::JobCompleted {
+                job_id: job_id.value(),
+            });
+        }
         WorkerEvent::Completed {
             job_id,
             result: Ok(text),

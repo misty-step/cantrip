@@ -20,6 +20,8 @@ use super::settle::PasteSettleGate;
 use crate::continuation::{Continuation, InputActivity};
 use crate::keyboard;
 
+mod audio;
+pub(crate) use audio::AudioTarget;
 mod chromium;
 mod promise;
 
@@ -488,61 +490,66 @@ impl Paster {
                 let Some((generation, lazy)) = generation else {
                     return;
                 };
-                let deadline = Instant::now() + promise::PASTE_READ_DEADLINE;
-                thread::spawn(move || {
-                    thread::sleep(CLIPBOARD_RESTORE_DELAY);
-                    let after = after_paste(posted, lazy.is_some(), || {
-                        lazy.as_ref().is_some_and(|(paste, _)| {
-                            promise::await_read(
-                                &paste.asked,
-                                deadline,
-                                promise::reads_can_be_served,
-                            )
-                        })
-                    });
-                    let mut restore = clipboard_restore
-                        .lock()
-                        .unwrap_or_else(|error| error.into_inner());
-                    let mut clipboard = None;
-                    let decision = restore.decide_restore(generation, |&count| {
-                        let pb = clipboard.get_or_insert_with(NSPasteboard::generalPasteboard);
-                        pb.changeCount() == count
-                    });
-                    let ours_is_gone = match decision {
-                        RestoreDecision::Restore(previous) => {
-                            let pb = clipboard.unwrap_or_else(NSPasteboard::generalPasteboard);
-                            match (after, &lazy) {
-                                (AfterPaste::KeepDictation, Some((_, text))) => {
-                                    // Written out, not left lazy: the text then
-                                    // outlives Hex, and the next paste snapshots
-                                    // it without asking Hex's main thread.
-                                    tracing::warn!(
-                                        "nothing read the paste; left the dictation on the clipboard"
-                                    );
-                                    if let Err(error) = write_clipboard_text(&pb, text, true) {
-                                        tracing::warn!(%error, "could not leave the dictation on the clipboard");
-                                    }
-                                }
-                                _ => {
-                                    if let Err(error) = restore_clipboard(&pb, &previous) {
-                                        tracing::warn!(%error, "could not restore clipboard after paste");
-                                    }
-                                }
-                            }
-                            true
-                        }
-                        RestoreDecision::ChangedExternally => true,
-                        // A newer paste or capture owns the clipboard now; a
-                        // newer lazy paste replaces this supplier itself.
-                        RestoreDecision::Superseded | RestoreDecision::NothingToRestore => false,
-                    };
-                    if ours_is_gone && let Some((paste, _)) = &lazy {
-                        paste.release();
-                    }
-                });
+                schedule_restore(clipboard_restore, generation, posted, lazy);
             },
         )
     }
+}
+
+fn schedule_restore(
+    clipboard_restore: Arc<Mutex<ClipboardRestore>>,
+    generation: u64,
+    posted: bool,
+    lazy: Option<(promise::LazyPaste, String)>,
+) {
+    let deadline = Instant::now() + promise::PASTE_READ_DEADLINE;
+    thread::spawn(move || {
+        thread::sleep(CLIPBOARD_RESTORE_DELAY);
+        let after = after_paste(posted, lazy.is_some(), || {
+            lazy.as_ref().is_some_and(|(paste, _)| {
+                promise::await_read(&paste.asked, deadline, promise::reads_can_be_served)
+            })
+        });
+        let mut restore = clipboard_restore
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let mut clipboard = None;
+        let decision = restore.decide_restore(generation, |&count| {
+            let pb = clipboard.get_or_insert_with(NSPasteboard::generalPasteboard);
+            pb.changeCount() == count
+        });
+        let ours_is_gone = match decision {
+            RestoreDecision::Restore(previous) => {
+                let pb = clipboard.unwrap_or_else(NSPasteboard::generalPasteboard);
+                match (after, &lazy) {
+                    (AfterPaste::KeepDictation, Some((_, text))) => {
+                        // Written out, not left lazy: the text then
+                        // outlives Hex, and the next paste snapshots
+                        // it without asking Hex's main thread.
+                        tracing::warn!(
+                            "nothing read the paste; left the dictation on the clipboard"
+                        );
+                        if let Err(error) = write_clipboard_text(&pb, text, true) {
+                            tracing::warn!(%error, "could not leave the dictation on the clipboard");
+                        }
+                    }
+                    _ => {
+                        if let Err(error) = restore_clipboard(&pb, &previous) {
+                            tracing::warn!(%error, "could not restore clipboard after paste");
+                        }
+                    }
+                }
+                true
+            }
+            RestoreDecision::ChangedExternally => true,
+            // A newer paste or capture owns the clipboard now; a
+            // newer lazy paste replaces this supplier itself.
+            RestoreDecision::Superseded | RestoreDecision::NothingToRestore => false,
+        };
+        if ours_is_gone && let Some((paste, _)) = &lazy {
+            paste.release();
+        }
+    });
 }
 
 /// How this paste inserts the text, or `None` for a clipboard paste. The
@@ -1315,6 +1322,112 @@ mod tests {
             || true
         ));
         lazy.release();
+    }
+
+    #[test]
+    fn audio_copy_exposes_one_real_wav_and_no_text_on_a_private_pasteboard() {
+        use crate::paste::AudioDelivery;
+        use objc2_app_kit::NSURLNSPasteboardSupport;
+        use objc2_foundation::NSURL;
+
+        let _test = PASTEBOARD_TEST.lock().unwrap();
+        let clipboard = NSPasteboard::pasteboardWithUniqueName();
+        write_clipboard_text(&clipboard, "before", false).unwrap();
+        let mut paster = Paster {
+            clipboard: clipboard.clone(),
+            activity: InputActivity::default(),
+            continuation: continuation_of(0, "earlier"),
+            clipboard_restore: Arc::default(),
+            prepared_clipboard: None,
+            settle: PasteSettleGate::default(),
+        };
+        let directory = std::env::temp_dir().join(format!(
+            "cantrip audio #{} {}",
+            std::process::id(),
+            crate::desktop::events::now_ms()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let path = directory.join("1.wav");
+        let previous = clipboard.changeCount();
+        assert!(paster.paste_audio(&path, None).is_err());
+        assert_eq!(clipboard.changeCount(), previous);
+        let audio = crate::history::Recording::from_samples(vec![0.25; 16_000]);
+        crate::history::recordings::write(&directory, 1, &audio).unwrap();
+        // Exercise the actual file offer and receiver on the named board.
+        // Only the action that would send ⌘V is replaced by the recipient.
+        let receive = || {
+            let received = NSURL::URLFromPasteboard(&clipboard)
+                .and_then(|url| url.to_file_path())
+                .unwrap();
+            assert_eq!(received, path);
+            assert_eq!(hound::WavReader::open(received).unwrap().duration(), 16_000);
+            let items = clipboard.pasteboardItems().unwrap();
+            assert_eq!(items.len(), 1);
+            assert!(
+                items
+                    .objectAtIndex(0)
+                    .stringForType(unsafe { NSPasteboardTypeString })
+                    .is_none()
+            );
+        };
+        let (delivered, generation) = paster
+            .offer_audio(
+                &path,
+                || true,
+                false,
+                || {
+                    receive();
+                    Ok(())
+                },
+            )
+            .unwrap();
+        assert_eq!(delivered, AudioDelivery::Pasted);
+        let RestoreDecision::Restore(original) = paster
+            .clipboard_restore
+            .lock()
+            .unwrap()
+            .decide_restore(generation.unwrap(), |&count| {
+                count == clipboard.changeCount()
+            })
+        else {
+            panic!("audio did not preserve the previous clipboard")
+        };
+        restore_clipboard(&clipboard, &original).unwrap();
+        assert_eq!(
+            clipboard
+                .stringForType(unsafe { NSPasteboardTypeString })
+                .unwrap()
+                .to_string(),
+            "before"
+        );
+        let focused = Cell::new(true);
+        let result = paster
+            .offer_audio(
+                &path,
+                || focused.replace(false),
+                false,
+                || panic!("focus changed"),
+            )
+            .unwrap();
+        assert_eq!(result, (AudioDelivery::Copied, None));
+        receive();
+        assert_eq!(
+            paster.paste_audio(&path, None).unwrap(),
+            AudioDelivery::Copied
+        );
+        receive();
+        assert_eq!(paster.continuation.join(0, true, "next"), None);
+        let previous = clipboard.changeCount();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(45)
+            .unwrap();
+        assert!(paster.paste_audio(&path, None).is_err());
+        assert_eq!(clipboard.changeCount(), previous);
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_dir(directory).unwrap();
     }
 
     #[test]

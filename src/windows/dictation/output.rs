@@ -72,6 +72,31 @@ impl OutputAdapter for WindowsOutputAdapter<'_> {
     }
 }
 
+pub(super) fn process_audio_job(
+    job: crate::cantrip::audio_file::AudioJob,
+    paster: &mut Result<WindowsPaster>,
+    history: Option<&crate::history::History>,
+) -> JobResult {
+    let result = job.deliver(history, |path, target| {
+        let target = target.filter(|_| !crate::labs::copy_only());
+        paster
+            .as_mut()
+            .map_err(|_| color_eyre::eyre::eyre!("Clipboard unavailable"))?
+            .paste_audio(path, target)
+            .map_err(|_| {
+                color_eyre::eyre::eyre!("Could not copy the recording. Check clipboard access.")
+            })
+    });
+    JobResult {
+        kind: OutputKind::Audio,
+        text: None,
+        latency_ms: 0,
+        copied: matches!(result, Ok(crate::paste::AudioDelivery::Copied)),
+        result: result.map(|_| ()).map_err(|error| error.to_string()),
+        stop_phrase_only: false,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn process_dictation_job(
     mut job: Job,
@@ -106,6 +131,7 @@ pub(super) fn process_dictation_job(
     });
     let inference_ms = inference_started.elapsed().as_millis() as u64;
     let mut context = job.context.finish();
+    context.flavour = job.flavour;
     context.transcription_model = transcription_model;
     context.stt_fallback = stt_fallback;
     let mut copied = false;

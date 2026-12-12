@@ -723,6 +723,7 @@ impl Profiles {
             && let Some(processed) = crate::cantrip::postproc::try_dictation_hook(
                 &corrected,
                 language,
+                context.flavour,
                 context.application.as_deref(),
                 context.window_title.as_deref(),
                 &profile.transformations,
@@ -1559,6 +1560,9 @@ mod tests {
             caret_text: None,
             bundle_name: None,
             mode: None,
+            flavour: Default::default(),
+            #[cfg(target_os = "macos")]
+            audio_target: None,
         }
     }
 

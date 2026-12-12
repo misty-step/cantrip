@@ -33,6 +33,9 @@ pub(super) fn slot_of(target: ShortcutTarget) -> HotkeySlot {
         ShortcutTarget::Dictation => HotkeySlot::Dictation,
         ShortcutTarget::PasteLast => HotkeySlot::PasteLast,
         ShortcutTarget::RawDictation => HotkeySlot::RawDictation,
+        ShortcutTarget::AudioDictation => HotkeySlot::AudioDictation,
+        ShortcutTarget::CleanDictation => HotkeySlot::CleanDictation,
+        ShortcutTarget::ElevateDictation => HotkeySlot::ElevateDictation,
         #[cfg(target_os = "linux")]
         ShortcutTarget::TypedText => HotkeySlot::TypedText,
         ShortcutTarget::Cancel => HotkeySlot::Cancel,
@@ -59,6 +62,9 @@ pub(crate) fn shortcut_rule(slot: HotkeySlot, binding: &HotkeyBinding) -> Result
         HotkeySlot::Dictation => ShortcutTarget::Dictation,
         HotkeySlot::PasteLast => ShortcutTarget::PasteLast,
         HotkeySlot::RawDictation => ShortcutTarget::RawDictation,
+        HotkeySlot::AudioDictation => ShortcutTarget::AudioDictation,
+        HotkeySlot::CleanDictation => ShortcutTarget::CleanDictation,
+        HotkeySlot::ElevateDictation => ShortcutTarget::ElevateDictation,
         HotkeySlot::Cancel => ShortcutTarget::Cancel,
         #[cfg(hex_capture)]
         HotkeySlot::Capture => ShortcutTarget::Capture,

@@ -624,7 +624,7 @@ pub(super) fn view(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> (Vec<El>, El) {
                         meta,
                         meta_ink,
                         time: event_age(e.timestamp_ms),
-                        hover: vec![copy_action(ui, p, id, true)],
+                        hover: row_copy_actions(ui, p, e),
                         selected: ui.history.is_selected(id),
                     },
                     move |el| selection::gesture(el, id, primary),

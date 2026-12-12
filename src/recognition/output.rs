@@ -16,6 +16,16 @@ use crate::parakeet::{DictationJobId, DictationWorker, TranscriptionTarget};
 
 use super::{DictationSink, FinishResult};
 
+// Laughter, soft sounds and pauses are intentional content for an attachment.
+// A stream made entirely of digital zeros is still a broken microphone.
+fn silent(clip: &DictationClip, audio_file: bool) -> bool {
+    if audio_file {
+        clip.is_digital_silence()
+    } else {
+        clip.is_near_silent()
+    }
+}
+
 /// Finishes a recording capture the microphone cut short. A kept clip becomes
 /// a copy-only dictation, or answers a print-only one; anything else keeps
 /// the previous failure, with its error tone and Failed HUD, and tells a
@@ -36,12 +46,13 @@ pub(super) fn interrupted_dictation(
     };
     let mut silent = false;
     if let Some((clip, context)) = salvaged {
+        let audio_file = context.flavour == crate::dictation::DictationFlavour::Audio;
         let reply = print.take();
         let submit = |clip| match reply {
             Some(reply) => worker.transcribe_printed(clip, reply, raw, context, None),
             None => worker.transcribe(clip, target, context, None),
         };
-        if salvage_dictation(clip, submit, device, events, indicator)?.is_some() {
+        if salvage_dictation(clip, audio_file, submit, device, events, indicator)?.is_some() {
             // The capture ended with a job, not a failure: the HUD keeps
             // transcribing until the copy completes.
             return super::emit_engine_state(events, false, worker, device);
@@ -76,12 +87,13 @@ pub(super) fn interrupted_dictation(
 /// caller keeps the previous microphone-loss failure for it.
 pub(super) fn salvage_dictation(
     clip: DictationClip,
+    audio_file: bool,
     submit: impl FnOnce(DictationClip) -> Result<DictationJobId, &'static str>,
     device: &str,
     events: &mut EventLog,
     indicator: DictationSink<'_>,
 ) -> Result<Option<FinishResult>> {
-    if clip.is_near_silent() {
+    if silent(&clip, audio_file) {
         crate::dictation::diagnostics::persist_near_silent(&clip.into_transcription_samples());
         return Ok(None);
     }
@@ -103,6 +115,7 @@ pub(super) fn finish_dictation(
 ) -> Result<FinishResult> {
     finish_dictation_with(
         capture,
+        context.flavour == crate::dictation::DictationFlavour::Audio,
         ended_at,
         tail,
         |clip, salvaged| {
@@ -136,8 +149,10 @@ fn release_instant(at: CaptureInstant) -> Instant {
 
 /// Finishes the capture and hands its clip to `submit`, which is told
 /// whether the microphone cut the capture short.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn finish_dictation_with(
     capture: &DictationAudio,
+    audio_file: bool,
     ended_at: CaptureInstant,
     tail: Duration,
     submit: impl FnOnce(DictationClip, bool) -> Result<DictationJobId, &'static str>,
@@ -146,7 +161,7 @@ pub(super) fn finish_dictation_with(
     indicator: DictationSink<'_>,
 ) -> Result<FinishResult> {
     let clip = match capture.finish_with_tail(ended_at, tail)? {
-        Finish::Transcribe(clip) if !clip.is_near_silent() => clip,
+        Finish::Transcribe(clip) if !silent(&clip, audio_file) => clip,
         // The microphone failed first and the audio owner kept what it
         // heard. Claim it now, under this capture's own target and context:
         // a press after this finish makes its loss notification stale.

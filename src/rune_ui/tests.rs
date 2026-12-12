@@ -4571,7 +4571,7 @@ fn goldens() {
     let _goldens = Goldens::collect();
     for dark in [true, false] {
         check_golden("portal", dark, GOLDEN_SIZE);
-        check_golden("cantrip-advanced", dark, (980.0, 1520.0));
+        check_golden("cantrip-advanced", dark, GOLDEN_SIZE);
         for scene in [
             "history",
             "history-stats-strip",
@@ -4583,6 +4583,7 @@ fn goldens() {
             "cantrip-cleanup-picker",
             "cantrip-meetings",
             "cantrip-history-fallback",
+            "cantrip-history-audio",
             "captures",
             "mac-labs",
             "mac-labs-link",

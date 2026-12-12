@@ -28,6 +28,7 @@ pub(super) fn submit_capture(
     context: crate::windows::context::PendingContext,
     stop_phrase: Option<String>,
     return_to: Option<crate::windows::paste::CaptureWindow>,
+    audio_target: Option<crate::paste::AudioTarget>,
 ) -> Result<Submitted> {
     let mut submitted = Submitted::default();
     let no_speech = |print: Option<PrintReply>| {
@@ -40,13 +41,23 @@ pub(super) fn submit_capture(
             no_speech(print);
             events.dictation(DictationPhase::Discarded, "")?
         }
-        Finish::Transcribe(clip) if clip.is_near_silent() => {
+        Finish::Transcribe(clip) if silent(&clip, flavour) => {
             submitted.digital_silence = clip.is_digital_silence();
             no_speech(print);
             events.dictation(DictationPhase::Discarded, "")?
         }
         Finish::Transcribe(clip) => {
+            if flavour == DictationFlavour::Audio
+                && let Some(reply) = print
+            {
+                reply.send(PrintedTranscript::Failed(
+                    "Audio files cannot be printed as text".into(),
+                ));
+                fail(events, "Audio files cannot be printed as text")?;
+                return Ok(submitted);
+            }
             let job = ClipJob {
+                audio_target,
                 print,
                 flavour,
                 by_shortcut,
@@ -65,6 +76,15 @@ pub(super) fn submit_capture(
         }
     }
     Ok(submitted)
+}
+
+// Preserve quiet non-speech in file mode. A dead input still needs recovery.
+fn silent(clip: &crate::dictation::DictationClip, flavour: DictationFlavour) -> bool {
+    if flavour == DictationFlavour::Audio {
+        clip.is_digital_silence()
+    } else {
+        clip.is_near_silent()
+    }
 }
 
 /// What a recording whose microphone stopped mid-dictation became.
@@ -96,14 +116,19 @@ pub(super) fn salvage_capture(
     return_to: Option<crate::windows::paste::CaptureWindow>,
 ) -> Result<Salvaged> {
     let clip = match capture.finish_with_tail(through, Duration::ZERO) {
-        Finish::Transcribe(clip) if !clip.is_near_silent() => clip,
+        Finish::Transcribe(clip) if !silent(&clip, flavour) => clip,
         _ => return Ok(Salvaged::Nothing),
     };
     let job = ClipJob {
+        audio_target: None,
         print: None,
         flavour,
         by_shortcut,
-        context: crate::windows::context::begin_capture(!flavour.raw() && reads_page),
+        context: if flavour == DictationFlavour::Audio {
+            Default::default()
+        } else {
+            crate::windows::context::begin_capture(!flavour.raw() && reads_page)
+        },
         stop_phrase: None,
         return_to,
         salvaged: true,
@@ -122,6 +147,7 @@ pub(super) fn salvage_capture(
 
 /// A finished clip's job fields besides its audio.
 struct ClipJob {
+    audio_target: Option<crate::paste::AudioTarget>,
     print: Option<PrintReply>,
     flavour: crate::dictation::DictationFlavour,
     by_shortcut: bool,
@@ -137,12 +163,35 @@ enum Queued {
 }
 
 fn queue_clip(
-    mut clip: crate::dictation::DictationClip,
+    clip: crate::dictation::DictationClip,
     job: ClipJob,
     engine: &TranscriptionEngine,
     jobs: &SyncSender<OutputJob>,
     pending: &mut usize,
 ) -> Result<Queued> {
+    let job = if job.flavour == DictationFlavour::Audio {
+        OutputJob::Audio(crate::cantrip::audio_file::AudioJob::from_clip(
+            clip,
+            job.audio_target,
+        ))
+    } else {
+        text_job(clip, job, engine)?
+    };
+    match jobs.try_send(job) {
+        Ok(()) => {
+            *pending += 1;
+            Ok(Queued::Job)
+        }
+        Err(TrySendError::Full(_)) => Ok(Queued::Full),
+        Err(TrySendError::Disconnected(_)) => Err(eyre!("Windows dictation worker is unavailable")),
+    }
+}
+
+fn text_job(
+    mut clip: crate::dictation::DictationClip,
+    job: ClipJob,
+    engine: &TranscriptionEngine,
+) -> Result<OutputJob> {
     let audio_ms = clip.duration_ms();
     let mut stream = clip.take_stream();
     let pause_chunks = clip.take_pause_chunks();
@@ -159,7 +208,7 @@ fn queue_clip(
         ));
     }
     let recording = archived.or_else(|| crate::history::Recording::keep(&samples));
-    let job = OutputJob::Dictation(Box::new(Job {
+    Ok(OutputJob::Dictation(Box::new(Job {
         context: job.context,
         transcript: crate::cantrip::checkpoints::with_dir(
             crate::history::Recording::dir(&recording),
@@ -174,13 +223,36 @@ fn queue_clip(
         stop_phrase: job.stop_phrase,
         return_to: job.return_to,
         salvaged: job.salvaged,
-    }));
-    match jobs.try_send(job) {
-        Ok(()) => {
-            *pending += 1;
-            Ok(Queued::Job)
-        }
-        Err(TrySendError::Full(_)) => Ok(Queued::Full),
-        Err(TrySendError::Disconnected(_)) => Err(eyre!("Windows dictation worker is unavailable")),
+    })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn audio_delivery_queues_the_recording_without_starting_inference() {
+        let (engine, commands) = TranscriptionEngine::for_test();
+        let (jobs, queued) = mpsc::sync_channel(2);
+        let clip = crate::dictation::DictationClip::for_test(vec![0.0005; 16_000]);
+        assert!(!silent(&clip, DictationFlavour::Audio));
+        let mut pending = 0;
+        let job = ClipJob {
+            audio_target: None,
+            print: None,
+            flavour: DictationFlavour::Audio,
+            by_shortcut: true,
+            context: Default::default(),
+            stop_phrase: None,
+            return_to: None,
+            salvaged: true,
+        };
+        assert!(matches!(
+            queue_clip(clip, job, &engine, &jobs, &mut pending).unwrap(),
+            Queued::Job
+        ));
+        assert_eq!(pending, 1);
+        assert!(matches!(queued.try_recv(), Ok(OutputJob::Audio(_))));
+        assert!(commands.try_recv().is_err());
     }
 }

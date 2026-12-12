@@ -50,6 +50,19 @@ Requests prefer the environment, then the cached credential. On a cache miss Can
 
 General checks for a key without contacting the provider. Opening **Speech model** or **Cleanup model** then requests compatible models from Google and OpenRouter using the configured keys. Search stays on your device. Discovery sends no audio or transcript and makes no generation requests. A listed model can still fail at recording time because of access, billing or provider privacy restrictions. Keys supplied only by a helper such as 1Password may initially appear missing. A rejected key clears the matching cached value so the next attempt can read a correction. For an environment variable change, restart Cantrip with the new environment.
 
+## Paste audio or text
+
+In **General → More settings → Recording shortcuts**, assign only the outputs you use. Each starts a new take and leaves your usual shortcut and default mode alone.
+
+| Shortcut | What lands in the focused app |
+| --- | --- |
+| Audio file | A WAV attachment with the pauses and laughter intact. Cantrip skips recognition and editing. |
+| Raw transcript | The words returned by the speech model, before cleanup. |
+| Clean | Lightly edited text that keeps your wording. |
+| Elevate | A rewrite for clarity. |
+
+Use Audio file in a composer that accepts pasted files. Check the attachment before sending. For a previous take, select **History → Copy audio**. [File handling and clipboard behavior](docs/cantrip-desktop.md#recording-shortcuts)
+
 ## Cloud setup and commands
 
 ```sh

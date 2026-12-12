@@ -74,8 +74,10 @@ impl HistoryEntry {
     pub fn replace(&mut self, transcript: Transcript, now_ms: u64) {
         let text = truncated(&transcript.text, MAX_TEXT_BYTES);
         let label = |label: Option<String>| label.map(|label| truncated(&label, MAX_LABEL_BYTES));
-        let previous = self.current();
-        self.push(previous);
+        // A file-only take has no earlier transcript to restore.
+        if !self.raw_text.is_empty() || !self.final_text.is_empty() {
+            self.push(self.current());
+        }
         if let Some(processing) = transcript.processing {
             self.final_text = text;
             self.text_ms = Some(now_ms);
@@ -146,6 +148,24 @@ mod tests {
             model: Some(model.into()),
             language: language.map(str::to_owned),
         }
+    }
+
+    #[test]
+    fn cantrip_audio_first_transcription_has_no_blank_previous_version() {
+        let (path, mut store) = store("cantrip-audio");
+        let mut take = draft("");
+        take.raw_text.clear();
+        take.kind = HistoryKind::Raw;
+        let id = store.record(take, 1000).unwrap().unwrap();
+        store
+            .replace_text(id, again("first", "Speech", Some("en")), 2000)
+            .unwrap();
+        assert!(store.entry(id).unwrap().versions.is_empty());
+        store
+            .replace_text(id, again("second", "Speech", Some("en")), 3000)
+            .unwrap();
+        assert_eq!(store.entry(id).unwrap().versions[0].final_text, "first");
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     #[test]

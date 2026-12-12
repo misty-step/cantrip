@@ -20,7 +20,7 @@ use crate::desktop::events::{
 use crate::desktop::host::DesktopShortcuts;
 use crate::dictation::paste_last::LastDictation;
 use crate::dictation::service::{DictationQueue, Effect, MICROPHONE_LOST, ServiceDictations};
-use crate::dictation::{DictationCapture, Finish};
+use crate::dictation::{DictationCapture, DictationFlavour, Finish};
 use crate::feedback::{self, Tone};
 use crate::linux::input::{
     CommandQueue, HotkeyEvent, HotkeyOptions, HotkeyStatus, LinuxHotkey, LinuxHotkeyMonitor,
@@ -32,6 +32,7 @@ use crate::transcription::local_transcriber::LocalTranscriber;
 
 const UPDATE_INTERVAL: Duration = Duration::from_millis(20);
 
+mod finish;
 mod gap;
 mod output;
 mod shortcuts;
@@ -45,6 +46,7 @@ use super::dictation_helpers::{
     microphone_input, readiness_message, reconcile_idle_microphone, released_label, start_capture,
     start_service_capture, start_service_capture_after_burst, stream_when_due,
 };
+use finish::submit_capture;
 use gap::{ChunkStep, StreamClock, chunk_step};
 pub(crate) use output::DictationOutput;
 use shortcuts::{reregister, shortcuts};
@@ -76,6 +78,7 @@ struct Job {
 
 enum OutputJob {
     Dictation(Box<Job>),
+    Audio(crate::cantrip::audio_file::AudioJob),
     /// Pastes the newest completed dictation again.
     PasteLast,
     /// Runs the focused field's text through its Output steps and replaces
@@ -85,6 +88,9 @@ enum OutputJob {
 
 #[derive(Clone, Copy, PartialEq)]
 enum OutputKind {
+    Audio {
+        copied: bool,
+    },
     Dictation,
     /// A dictation printed by `hex dictation stop --print`.
     Printed,
@@ -120,6 +126,15 @@ pub(crate) enum ListenerUpdate {
     SuspendShortcuts(bool),
 }
 
+/// Files are shared verbatim. Only speech recognition needs the pre-roll.
+fn shortcut_pre_roll(flavour: DictationFlavour, settings: &AppSettings) -> Duration {
+    if flavour == DictationFlavour::Audio {
+        Duration::ZERO
+    } else {
+        crate::dictation::hotkey_pre_roll(settings.recording_audio_behavior)
+    }
+}
+
 /// Runs hotkey dictation until `shutdown`. A prepared transcriber skips the
 /// model load; otherwise the supplied transcription selection is loaded here,
 /// or parked until the first dictation with Labs › Free memory when idle.
@@ -146,7 +161,12 @@ pub(crate) fn run(
     // it.
     let transcriber = match transcriber {
         Some(transcriber) => Some(transcriber),
-        None if crate::labs::unload_idle().is_some() => None,
+        // Even an unavailable speech model must not block a file-only take.
+        None if settings.audio_dictation_hotkey.is_some()
+            || crate::labs::unload_idle().is_some() =>
+        {
+            None
+        }
         None => Some(LocalTranscriber::load(
             &crate::transcription::custom_models::runnable(&settings.transcription),
         )?),
@@ -204,6 +224,17 @@ pub(crate) fn run(
             let (mut job, kind) = match job {
                 OutputJob::Dictation(job) if job.print.is_some() => (*job, OutputKind::Printed),
                 OutputJob::Dictation(job) => (*job, OutputKind::Dictation),
+                OutputJob::Audio(job) => {
+                    let result = output::process_audio_job(
+                        job,
+                        &mut paster,
+                        output_settings.history.as_ref(),
+                    );
+                    if result_sender.send(result).is_err() {
+                        break;
+                    }
+                    continue;
+                }
                 OutputJob::PasteLast => {
                     let result = output::paste_last(&mut paster, last_dictation.as_ref())
                         .map(|()| String::new())
@@ -322,6 +353,7 @@ pub(crate) fn run(
                     }
                 };
                 let mut context = job.context.finish();
+                context.flavour = job.flavour;
                 context.transcription_model = transcribed.model;
                 context.stt_fallback = transcribed.stt_fallback;
                 output_settings.deliver(
@@ -417,7 +449,8 @@ pub(crate) fn run(
     let mut finishing: Option<Finishing> = None;
     // The flavour of the shortcut that started the recording (Dictate
     // without processing, or Labs › Terminal paste).
-    let mut recording_flavour = crate::dictation::DictationFlavour::Normal;
+    let mut recording_flavour = DictationFlavour::Normal;
+    let mut audio_target = None;
     let mut recording_by_shortcut = false;
     // Labs › Stop phrase: this capture's detector, fresh for every capture.
     let mut stop_phrase = crate::dictation::stop_phrase::Detector::new();
@@ -647,6 +680,7 @@ pub(crate) fn run(
                 &mut pending,
                 print,
                 flavour,
+                audio_target.take(),
                 by_shortcut,
                 &mut active_typing,
                 context,
@@ -786,7 +820,9 @@ pub(crate) fn run(
                     }
                     // Labs › Clean up what I say v2: load the ONNX model behind
                     // the person talking when the lab is on.
-                    crate::dictation::cleanup::prepare();
+                    if flavour != DictationFlavour::Audio {
+                        crate::dictation::cleanup::prepare();
+                    }
                     recording_flavour = flavour;
                     recording_by_shortcut = !command;
                     // Labs › Stop phrase: a new capture listens for the phrase
@@ -800,20 +836,21 @@ pub(crate) fn run(
                         .at(Instant::now())
                         .filter(|_| audio_ready && !input.is_recovering() && !input.is_stalled());
                     if let Some(pressed_at) = pressed_at {
-                        let pre_roll =
-                            crate::dictation::hotkey_pre_roll(settings.recording_audio_behavior);
+                        let pre_roll = shortcut_pre_roll(flavour, &settings);
                         start_capture(&mut capture, pressed_at, pre_roll, || {
                             feedback::play_provisional_start();
                         });
-                        typing::begin(
-                            &capture,
-                            toggle,
-                            wayland,
-                            &mut live_typing,
-                            &mut next_capture_id,
-                            &mut active_typing,
-                        );
-                        stream_when_due(&mut capture, &engine, toggle);
+                        if flavour != DictationFlavour::Audio {
+                            typing::begin(
+                                &capture,
+                                toggle,
+                                wayland,
+                                &mut live_typing,
+                                &mut next_capture_id,
+                                &mut active_typing,
+                            );
+                            stream_when_due(&mut capture, &engine, toggle);
+                        }
                     } else {
                         // The microphone cannot capture yet: recording begins
                         // at its first fresh chunk.
@@ -824,6 +861,12 @@ pub(crate) fn run(
                         }
                         feedback::prepare();
                     }
+                    // Start collecting audio before consulting the display server.
+                    audio_target = if flavour == DictationFlavour::Audio {
+                        crate::paste::AudioTarget::capture()
+                    } else {
+                        None
+                    };
                     events.dictation(DictationPhase::Started, "")?;
                     emit_state(&mut events, VoiceState::Dictating, &device_label)?;
                 }
@@ -970,6 +1013,16 @@ pub(crate) fn run(
             }
             pending = pending.saturating_sub(1);
             match result {
+                Ok(_) if matches!(kind, OutputKind::Audio { .. }) => {
+                    indicator.finished(None);
+                    feedback::play(Tone::DictationDone);
+                    let phase = if matches!(kind, OutputKind::Audio { copied: true }) {
+                        DictationPhase::Copied
+                    } else {
+                        DictationPhase::Pasted
+                    };
+                    events.dictation(phase, "")?;
+                }
                 // A capture that heard only Labs › Stop phrase's words ends
                 // as any silent one: a plain discard, with no done tone.
                 Ok(text) if text.is_empty() && stop_phrase_only => {
@@ -1163,8 +1216,7 @@ pub(crate) fn run(
                 if pre_roll_burst {
                     start_pending = false;
                     let pressed = pending_pressed.take().unwrap_or(captured_through);
-                    let pre_roll =
-                        crate::dictation::hotkey_pre_roll(settings.recording_audio_behavior);
+                    let pre_roll = shortcut_pre_roll(recording_flavour, &settings);
                     let already_released = pending_release.is_some();
                     start_capture(&mut capture, pressed, pre_roll, || {
                         if !already_released {
@@ -1197,7 +1249,9 @@ pub(crate) fn run(
                 // A release in its tail never starts an input method: a
                 // short tap must stay inert even while its last audio lands.
                 // A client's dictation returns its text and types nothing.
-                if finishing.is_none() && !service.is_active() {
+                let file_only =
+                    !service.is_active() && recording_flavour == DictationFlavour::Audio;
+                if !file_only && finishing.is_none() && !service.is_active() {
                     typing::begin(
                         &capture,
                         toggle,
@@ -1207,7 +1261,9 @@ pub(crate) fn run(
                         &mut active_typing,
                     );
                 }
-                stream_when_due(&mut capture, &engine, toggle);
+                if !file_only {
+                    stream_when_due(&mut capture, &engine, toggle);
+                }
                 if let Some(partial) = capture.report_live_text() {
                     if let Some(typing) = &active_typing {
                         typing.session.preedit(&partial.stable, &partial.tentative);
@@ -1232,6 +1288,8 @@ pub(crate) fn run(
             }
             RecoveringAudioInputEvent::Timeout => {}
             RecoveringAudioInputEvent::Interrupted => {
+                audio_target = None;
+                let through = clock.through();
                 timeline.restart();
                 clock.reset();
                 last_captured_through = None;
@@ -1265,6 +1323,29 @@ pub(crate) fn run(
                     suppressor.restore();
                     service.lost(MICROPHONE_LOST);
                     lost = true;
+                } else if capture.is_intentional()
+                    && finishing.is_none()
+                    && recording_flavour == DictationFlavour::Audio
+                {
+                    // A device change can steal focus. Keep the audible prefix
+                    // and offer the file for manual paste in the same queue.
+                    suppressor.restore();
+                    submit_capture(
+                        &mut capture,
+                        through,
+                        Duration::ZERO,
+                        &engine,
+                        &jobs,
+                        &mut events,
+                        &mut pending,
+                        None,
+                        recording_flavour,
+                        None,
+                        recording_by_shortcut,
+                        &mut active_typing,
+                        Default::default(),
+                        None,
+                    )?;
                 } else if capture.is_recording() && finishing.is_none() {
                     let tentative = capture.tentative_start().is_some();
                     capture.cancel();
@@ -1371,93 +1452,6 @@ pub(crate) fn run(
     }
     println!("Stopped.");
     Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-fn submit_capture(
-    capture: &mut DictationCapture,
-    ended_at: CaptureInstant,
-    tail: Duration,
-    engine: &TranscriptionEngine,
-    jobs: &SyncSender<OutputJob>,
-    events: &mut EventLog,
-    pending: &mut usize,
-    print: Option<PrintReply>,
-    flavour: crate::dictation::DictationFlavour,
-    by_shortcut: bool,
-    typing: &mut Option<CaptureTyping>,
-    context: crate::linux::context::PendingContext,
-    stop_phrase: Option<String>,
-) -> Result<bool> {
-    // A discarded capture drops this guard without starting or ending a
-    // session; a transcribed one moves it into the job.
-    let typing = typing.take();
-    let no_speech = |print: Option<PrintReply>| {
-        if let Some(print) = print {
-            print.send(PrintedTranscript::NoSpeech);
-        }
-    };
-    match capture.finish_with_tail(ended_at, tail) {
-        Finish::Discard => {
-            // A short tap or chord withdraws the start tone of its press.
-            feedback::retract_start();
-            no_speech(print);
-            events.dictation(DictationPhase::Discarded, "")?
-        }
-        Finish::Transcribe(clip) if clip.is_near_silent() => {
-            let silent = clip.is_digital_silence();
-            no_speech(print);
-            events.dictation(DictationPhase::Discarded, "")?;
-            return Ok(silent);
-        }
-        Finish::Transcribe(mut clip) => {
-            let audio_ms = clip.duration_ms();
-            let mut stream = clip.take_stream();
-            let pause_chunks = clip.take_pause_chunks();
-            let archived = clip.archive.take().map(crate::history::Recording::Archived);
-            let samples = clip.into_transcription_samples();
-            let language = engine
-                .held_selection()
-                .unwrap_or_else(|| crate::app_settings::transcription_selection().1)
-                .language;
-            if let Some(stream) = &mut stream {
-                stream.set_punctuates_downstream(crate::dictation::cleanup::will_punctuate(
-                    !flavour.raw(),
-                    &language,
-                ));
-            }
-            let recording = archived.or_else(|| crate::history::Recording::keep(&samples));
-            let job = OutputJob::Dictation(Box::new(Job {
-                transcript: crate::cantrip::checkpoints::with_dir(
-                    crate::history::Recording::dir(&recording),
-                    || engine.finish(stream, pause_chunks, samples),
-                )?,
-                context,
-                audio_ms,
-                language,
-                recording,
-                print,
-                flavour,
-                typing: typing.map(|CaptureTyping { session, .. }| session),
-                by_shortcut,
-                stop_phrase,
-            }));
-            match jobs.try_send(job) {
-                Ok(()) => {
-                    *pending += 1;
-                    events.dictation(DictationPhase::Transcribing, "")?;
-                }
-                Err(TrySendError::Full(_)) => {
-                    // The dropped job's session guard cancels its preedit.
-                    fail(events, "dictation queue is full")?;
-                }
-                Err(TrySendError::Disconnected(_)) => {
-                    return Err(eyre!("dictation worker is unavailable"));
-                }
-            }
-        }
-    }
-    Ok(false)
 }
 
 #[cfg(test)]
@@ -1601,6 +1595,54 @@ mod tests {
     }
 
     #[test]
+    fn a_file_does_not_include_the_idle_microphone() {
+        let settings = AppSettings {
+            recording_audio_behavior: crate::app_settings::RecordingAudioBehavior::DoNothing,
+            ..AppSettings::default()
+        };
+        assert_eq!(
+            shortcut_pre_roll(DictationFlavour::Audio, &settings),
+            Duration::ZERO
+        );
+        assert!(shortcut_pre_roll(DictationFlavour::Raw, &settings) > Duration::ZERO);
+    }
+
+    #[test]
+    fn file_shortcut_queues_a_quiet_recording_without_any_speech_job() {
+        let (engine, commands) = TranscriptionEngine::for_test();
+        let (mut events, path) = event_log();
+        let (jobs, queued) = mpsc::sync_channel(2);
+        let mut capture = DictationCapture::new(16_000);
+        let start = capture_time();
+        start_capture(&mut capture, start, PRE_ROLL, || {});
+        let released = start + Duration::from_secs(1);
+        capture.ingest(&[0.0005; 16_000], released);
+        let mut pending = 0;
+        submit_capture(
+            &mut capture,
+            released,
+            Duration::ZERO,
+            &engine,
+            &jobs,
+            &mut events,
+            &mut pending,
+            None,
+            DictationFlavour::Audio,
+            None,
+            true,
+            &mut None,
+            Default::default(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(pending, 1);
+        assert!(matches!(queued.try_recv(), Ok(OutputJob::Audio(_))));
+        assert!(commands.try_recv().is_err());
+        drop(events);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
     fn submit_capture_reports_when_a_clip_is_digital_silence() {
         let (engine, _commands) = TranscriptionEngine::for_test();
         let (mut events, path) = event_log();
@@ -1621,6 +1663,7 @@ mod tests {
             &mut pending,
             None,
             crate::dictation::DictationFlavour::Normal,
+            None,
             false,
             &mut None,
             Default::default(),
@@ -1773,6 +1816,7 @@ mod tests {
             &mut pending,
             None,
             crate::dictation::DictationFlavour::Normal,
+            None,
             false,
             &mut None,
             Default::default(),
@@ -1845,6 +1889,7 @@ mod tests {
             &mut pending,
             finishing.print,
             crate::dictation::DictationFlavour::Normal,
+            None,
             false,
             &mut None,
             Default::default(),
@@ -1883,6 +1928,7 @@ mod tests {
             &mut pending,
             None,
             crate::dictation::DictationFlavour::Normal,
+            None,
             false,
             &mut None,
             Default::default(),

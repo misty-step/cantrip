@@ -23,9 +23,7 @@ pub(super) fn handle_hotkey_action(
     action: HotkeyAction,
     raw: bool,
     print: Option<PrintReply>,
-    // Labs › Each shortcut picks a mode: the mode the shortcut that started
-    // this capture names, if any.
-    picked_mode: Option<String>,
+    shortcut: Option<Shortcut>,
     action_at: CaptureInstant,
     dictation: &DictationAudio,
     worker: &DictationWorker,
@@ -37,7 +35,15 @@ pub(super) fn handle_hotkey_action(
 ) -> Result<bool> {
     match action {
         HotkeyAction::Start => {
-            if !start_with_hud(indicator, || dictation.start(action_at))? {
+            let flavour = shortcut.map(Shortcut::flavour).unwrap_or_default();
+            let audio = flavour == crate::dictation::DictationFlavour::Audio;
+            if !start_with_hud(indicator, || {
+                if audio {
+                    dictation.start_audio_file(action_at)
+                } else {
+                    dictation.start(action_at)
+                }
+            })? {
                 return Ok(false);
             }
             // This capture remembers the press it started from. The latch
@@ -49,14 +55,22 @@ pub(super) fn handle_hotkey_action(
             worker.remember_return_to_app();
             // Labs › Clean up what I say: the tagger's model downloads if
             // it is missing, and loads, while the person talks.
-            crate::dictation::cleanup::prepare();
-            crate::voice_remote::prepare();
+            if !audio {
+                crate::dictation::cleanup::prepare();
+                crate::voice_remote::prepare();
+            }
             // Labs › YOLO mode: a shortcut started this capture
             // unless a `hex dictation` command says otherwise below.
             worker.set_started_by_shortcut(true);
             // The press started a capture, but it may still be provisional:
             // no page is read until the capture is held past its threshold.
-            context.begin(picked_mode);
+            context.begin(match shortcut {
+                Some(Shortcut::Extra(index)) => {
+                    crate::app_settings::extra_dictation_picked_mode(index)
+                }
+                _ => None,
+            });
+            context.choose_output(flavour);
             // The tone confirms the press at once; a chord or short tap
             // retracts it. A released microphone confirms only once it
             // delivers audio, and its output opens only then: opening a slow
@@ -67,7 +81,9 @@ pub(super) fn handle_hotkey_action(
             }
             worker.prepare_paste();
             #[cfg(hex_capture)]
-            crate::screenshots::narration::started();
+            if !audio {
+                crate::screenshots::narration::started();
+            }
             events.dictation(DictationPhase::Started, "")?;
             emit_state(events, true, device)
         }
@@ -174,7 +190,13 @@ pub(super) fn finish_hotkey_dictation(
     #[cfg(hex_capture)]
     let print = print
         .inspect(|_| crate::screenshots::narration::ended())
-        .or_else(crate::screenshots::narration::claim);
+        .or_else(|| {
+            if context.flavour == crate::dictation::DictationFlavour::Audio {
+                None
+            } else {
+                crate::screenshots::narration::claim()
+            }
+        });
     // A discarded or silent clip never reaches transcription, so its waiter
     // still hears from it.
     let unanswered = print.clone();
@@ -197,6 +219,7 @@ pub(super) fn finish_hotkey_dictation(
         )?,
         Some(print) => finish_dictation_with(
             dictation,
+            false,
             action_at,
             POST_RELEASE_TAIL,
             // Narration lands on its screenshot either way, never pasted.
@@ -383,6 +406,18 @@ pub(super) fn control_dictation(
                 hotkeys.suspend(Shortcut::Dictation);
                 ControlReply::error("busy", "the microphone is busy; try again")
             }
+        }
+        false
+            if print.is_some()
+                && hotkeys
+                    .active
+                    .as_ref()
+                    .is_some_and(|active| active.shortcut == Shortcut::Audio) =>
+        {
+            ControlReply::error(
+                "audio-only",
+                "The audio shortcut records a file. Stop it without --print.",
+            )
         }
         false if !recording && print.is_some() => ControlReply::error(
             "not-recording",

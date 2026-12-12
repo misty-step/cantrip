@@ -105,7 +105,7 @@ pub fn hotkey_pre_roll(behavior: crate::app_settings::RecordingAudioBehavior) ->
 /// What started a dictation, and so how its transcript is handled: the
 /// dictation shortcut and a local API client dictate normally, Dictate
 /// without processing skips Output, and Labs › Terminal paste always pastes
-/// with Ctrl+Shift+V. Only the Windows and Linux listeners use it.
+/// with Ctrl+Shift+V. The chosen output travels with the recording.
 #[cfg_attr(not(any(target_os = "windows", target_os = "linux")), allow(dead_code))]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum DictationFlavour {
@@ -113,6 +113,11 @@ pub enum DictationFlavour {
     Normal,
     /// Dictate without processing: the transcript is pasted as heard.
     Raw,
+    /// Deliver the original recording without starting speech recognition.
+    Audio,
+    /// One-take overrides for Cantrip editing. Never persist them.
+    Clean,
+    Elevate,
     /// Labs › Terminal paste shortcut: processed like a normal dictation,
     /// but pasted with Ctrl+Shift+V whatever Terminal paste says.
     TerminalPaste,
@@ -124,6 +129,15 @@ pub enum DictationFlavour {
 
 #[cfg_attr(not(any(target_os = "windows", target_os = "linux")), allow(dead_code))]
 impl DictationFlavour {
+    pub(crate) fn edit(self) -> Option<crate::cantrip::config::PostProcMode> {
+        use crate::cantrip::config::PostProcMode;
+        match self {
+            Self::Clean => Some(PostProcMode::Clean),
+            Self::Elevate => Some(PostProcMode::Elevate),
+            _ => None,
+        }
+    }
+
     /// Whether Output's steps are skipped and History says Raw.
     pub fn raw(self) -> bool {
         self == Self::Raw

@@ -106,6 +106,9 @@ pub(crate) enum ShortcutTarget {
     Capture,
     /// Dictate without processing.
     RawDictation,
+    AudioDictation,
+    CleanDictation,
+    ElevateDictation,
     /// Labs › Terminal paste shortcut: dictates like dictation and always
     /// pastes with Ctrl+Shift+V.
     TerminalPaste,

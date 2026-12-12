@@ -5,6 +5,52 @@ use super::super::controls::Paint;
 use super::super::lists::{Tone, error_panel, section_label};
 use super::*;
 
+impl HistoryPane {
+    pub(in crate::rune_ui) fn audio_fixture() -> Self {
+        let mut pane = Self::fixture();
+        let entry = &mut pane.entries[0];
+        entry.kind = crate::history::HistoryKind::Raw;
+        entry.raw_text.clear();
+        entry.final_text.clear();
+        entry.application = Some("Notes".into());
+        entry.model = None;
+        entry.audio_ms = 46_000;
+        entry.inference_ms = 0;
+        entry.total_ms = 0;
+        entry.recording_bytes = 1_472_044;
+        pane.selected = Some(entry.id);
+        pane
+    }
+
+    pub(in crate::rune_ui) fn fallback_fixture() -> Self {
+        let mut pane = Self::fixture();
+        let entry = &mut pane.entries[1];
+        entry.model = Some("Gemini Transcribe 1".into());
+        entry.processing = Some(crate::desktop::events::DictationProcessing {
+            profile: "Clean".into(),
+            latency_ms: 11_000,
+            model: None,
+            fallback: Some(
+                "Both cleanup models timed out. Local cleanup kept the transcript.".into(),
+            ),
+        });
+        entry.audio_ms = 9_000;
+        entry.inference_ms = 850;
+        entry.total_ms = 11_890;
+        entry.recording_bytes = 288_044;
+        pane.selected = Some(entry.id);
+        pane
+    }
+}
+
+pub(super) fn audio_only(entry: &HistoryEntry) -> bool {
+    entry.kind == HistoryKind::Raw
+        && entry.error.is_none()
+        && entry.has_recording()
+        && entry.raw_text.trim().is_empty()
+        && entry.final_text.trim().is_empty()
+}
+
 pub(in crate::rune_ui::history) fn entry_list_fields(
     entry: &HistoryEntry,
     p: Paint,
@@ -20,6 +66,15 @@ pub(in crate::rune_ui::history) fn entry_list_fields(
             .as_ref()
             .map_or_else(|| "Failed".to_owned(), |app| format!("Failed · {app}"));
         return (title, meta, Some(p.danger()));
+    }
+    if audio_only(entry) {
+        let secs = entry.audio_ms / 1000;
+        let mut meta = format!("WAV · {}:{:02}", secs / 60, secs % 60);
+        if let Some(app) = &entry.application {
+            meta.push_str(" · ");
+            meta.push_str(app);
+        }
+        return (tr("Audio file").to_owned(), meta, None);
     }
     let has_fallback = entry
         .processing
@@ -104,7 +159,7 @@ pub(in crate::rune_ui::history) fn append_detail_body(
         ));
     } else if comparing {
         body = body.child(actions::compare(p, entry));
-    } else {
+    } else if !entry.final_text.trim().is_empty() {
         body = body.child(
             text(entry.final_text.clone())
                 .key("final")
