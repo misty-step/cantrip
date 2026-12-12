@@ -526,6 +526,7 @@ impl HistoryStore {
     }
 
     /// Record one failed dictation attempt (optionally retaining its saved audio for retry).
+    #[cfg(any(target_os = "macos", test))]
     pub fn record_failed(
         &mut self,
         draft: HistoryDraft,
@@ -535,6 +536,7 @@ impl HistoryStore {
         self.record_entry(draft, now_ms, false, Some(error))
     }
 
+    #[cfg(any(target_os = "macos", test))]
     fn record_result(
         &mut self,
         draft: HistoryDraft,

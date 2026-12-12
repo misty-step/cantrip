@@ -2,8 +2,8 @@
 
 ## Workflow
 
-- The Cantrip fork uses `master`. Branch from the current fork default branch and target it with pull requests. Upstream Hex uses `dev`. Keep the two release processes separate.
-- Upstream `dev` and `production` accept changes only through pull requests. Changes to `.github/`, `CODEOWNERS`, `src/updater*`, `app/update-requirement.txt`, `*.entitlements`, and release/signing scripts require Dax (`@thdxr`).
+- Misty Step maintains [Cantrip](https://github.com/misty-step/cantrip). Branch from `master` and target it with pull requests. Explicitly select `--repo misty-step/cantrip` with the GitHub CLI when multiple remotes exist.
+- Cantrip maintainers own CI, updater trust, entitlements and signing. See [CODEOWNERS](.github/CODEOWNERS), [Cantrip releases](docs/cantrip-releases.md) and [site deployment](site/README.md). Upstream Hex release procedures and maintainers apply only to Hex.
 - Build with `cargo build --locked --bin cantrip`. Keep the compatibility package and target available to pinned integrations. No publication, release or production deployment is implicit in development work.
 - Any change to what the window draws must update goldens in the same PR (see [`docs/design-system.md`](docs/design-system.md) §Verification).
 - Bump the Rune pin (`rune`, `rune-kit`, `rune-theme-opencode`, `rune-motion` in `Cargo.toml` and `Cargo.lock`) only in a dedicated PR or when a task needs a Rune fix: adapt to Rune's `CHANGELOG.md`, update `cargoGitDependencies."rune-0.0.1"` in `nix/package.nix`, keep `windows` at `0.62.2` for `gpu-allocator` in `Cargo.lock`, and run `scripts/check rune_ui`. Report Rune bugs upstream rather than working around them. Never run `cargo publish`.

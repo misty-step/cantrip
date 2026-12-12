@@ -31,6 +31,6 @@ These downloads use a different interface, storage layout and command set. [Brow
 ## Before publishing a new version
 
 1. Choose a fresh tag for a verified commit. Record the minimum OS and CPU, archive migration behavior, disk usage, provider disclosures, known limits and rollback instructions.
-2. Build the canonical `cantrip` target on each advertised OS. Verify the installed command, app identity, upgrade from a previous version and archive recovery. Exercise the [quality checks](../intent/quality.md) on real desktops. The inherited build job can produce development artifacts named `hex`.
+2. Build the canonical `cantrip` target on each advertised OS. Verify the installed command, app identity, upgrade from a previous version and archive recovery. Exercise the [quality checks](../intent/quality.md) on real desktops. The [Build Cantrip workflow](../.github/workflows/build-cantrip.yml) creates development binaries. Public distribution requires separate packaging and verification.
 3. Independently verify package hashes and provenance. Verify the macOS Developer ID signature, notarization and Gatekeeper acceptance on a clean Mac. Test the Linux archive from a clean account on X11 and Wayland.
 4. Publish matching packages, versioned installation notes and checksums together. Preserve previous releases. Confirm each actual download before switching the website, GitHub description and README to the new version. Keep the inherited Hex distribution feeds separate.

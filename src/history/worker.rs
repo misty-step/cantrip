@@ -231,6 +231,7 @@ impl History {
     }
 
     /// Records a failed dictation attempt (with optional saved audio) in memory for retry.
+    #[cfg(target_os = "macos")]
     pub fn record_failed(&self, draft: HistoryDraft, error: String) -> io::Result<Option<u64>> {
         self.synced().record_failed(draft, error, now_ms())
     }
