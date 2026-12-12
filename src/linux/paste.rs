@@ -28,6 +28,9 @@ use crate::linux::session::LinuxSession;
 use crate::paste::clipboard_restore::{CLIPBOARD_RESTORE_DELAY, ClipboardRestore, RestoreDecision};
 use crate::paste::settle::PasteSettleGate;
 
+mod audio;
+pub(crate) use audio::AudioTarget;
+
 const XK_A: u32 = 0x61;
 const XK_C: u32 = 0x63;
 const XK_V: u32 = 0x76;
@@ -37,6 +40,7 @@ const PORTAL_FOCUS_SETTLE: Duration = Duration::from_millis(250);
 /// How long an existing portal session waits after setting the clipboard
 /// before its paste shortcut, so the target has the new selection (#578).
 const PORTAL_CLIPBOARD_SETTLE: Duration = Duration::from_millis(150);
+const X11_CLIPBOARD_SETTLE: Duration = Duration::from_millis(60);
 /// How long a RemoteDesktop session stays open after a paste. GNOME shows its
 /// remote-control indicator while one is open (#718), and a restored grant
 /// reopens it at the next paste without a dialog. KDE keeps its session for
@@ -148,7 +152,13 @@ impl WaylandKeys {
         }
     }
 
-    fn send(&mut self, stop: &AtomicBool, chord: Chord, paste_with_shift: bool) -> Result<()> {
+    fn send(
+        &mut self,
+        stop: &AtomicBool,
+        chord: Chord,
+        paste_with_shift: bool,
+        before_post: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
         if matches!(self, Self::Unchosen) {
             *self = Self::choose();
         }
@@ -157,6 +167,7 @@ impl WaylandKeys {
             Self::Wtype => {
                 let mut keys = Command::new("wtype");
                 keys.args(chord_keys(chord, paste_with_shift));
+                before_post()?;
                 run_helper(keys, &[], stop, HELPER_TIMEOUT)
                     .wrap_err("wtype could not send the clipboard shortcut")
             }
@@ -199,6 +210,7 @@ impl WaylandKeys {
                 let Some(session) = state.session.as_ref() else {
                     unreachable!("started above")
                 };
+                before_post()?;
                 let result = session.send(chord, paste_with_shift);
                 state.last_paste = Instant::now();
                 if result.is_err() {
@@ -450,8 +462,13 @@ impl LinuxPaster {
     pub(crate) fn copy_file_uri(&mut self, path: &Path) -> Result<()> {
         let uri = file_uri(path)?;
         self.settle.wait();
-        let mut restore = self.restore.lock().unwrap_or_else(PoisonError::into_inner);
+        let state = self.restore.clone();
+        let mut restore = state.lock().unwrap_or_else(PoisonError::into_inner);
         restore.keep();
+        self.write_file_uri(&uri)
+    }
+
+    fn write_file_uri(&mut self, uri: &str) -> Result<()> {
         match &mut self.backend {
             Backend::X11(paster) => {
                 let target = paster
@@ -567,14 +584,22 @@ impl LinuxPaster {
     /// Sends Ctrl+A, Ctrl+C, Ctrl+V, or Return through this session's key
     /// path.
     fn send_chord(&mut self, chord: Chord) -> Result<()> {
+        self.send_checked_chord(chord, || Ok(()))
+    }
+
+    fn send_checked_chord(
+        &mut self,
+        chord: Chord,
+        before_post: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
         // Ctrl+A or Ctrl+C right after a paste could reach the target before
         // it read the paste.
         self.settle.wait();
         match &mut self.backend {
-            Backend::X11(paster) => paster.chord(chord, &self.stop, &self.keys),
+            Backend::X11(paster) => paster.chord(chord, &self.stop, &self.keys, before_post),
             Backend::Wayland(wayland) => {
                 self.keys.settle(&self.stop)?;
-                activity::sending(|| wayland.send(&self.stop, chord, false))
+                activity::sending(|| wayland.send(&self.stop, chord, false, before_post))
             }
         }
     }
@@ -703,8 +728,10 @@ impl LinuxPaster {
                 // wl-copy's parent exits only after the selection is installed.
                 // Never read a pipe inherited by its clipboard-serving daemon.
                 self.keys.settle(&self.stop)?;
-                activity::sending(|| wayland.send(&self.stop, Chord::Paste, paste_with_shift))
-                    .map_err(|error| copied_only(error, paste_with_shift))?;
+                activity::sending(|| {
+                    wayland.send(&self.stop, Chord::Paste, paste_with_shift, || Ok(()))
+                })
+                .map_err(|error| copied_only(error, paste_with_shift))?;
             }
         }
         Ok(())
@@ -741,6 +768,7 @@ fn schedule_restore(restore: Arc<Mutex<Restore>>, generation: u64, selection: Se
 enum Mime {
     Text,
     Png,
+    File,
 }
 
 impl Mime {
@@ -748,6 +776,7 @@ impl Mime {
         match self {
             Self::Text => "text/plain;charset=utf-8",
             Self::Png => "image/png",
+            Self::File => "text/uri-list",
         }
     }
 }
@@ -781,8 +810,15 @@ impl X11Paster {
 
     /// Sends Ctrl+A, Ctrl+C, Ctrl+V, or Return without touching the
     /// clipboard.
-    fn chord(&mut self, chord: Chord, stop: &AtomicBool, keys: &ShortcutKeys) -> Result<()> {
+    fn chord(
+        &mut self,
+        chord: Chord,
+        stop: &AtomicBool,
+        keys: &ShortcutKeys,
+        before_post: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
         self.wait_for_modifier_release(stop, keys)?;
+        before_post()?;
         let key = match chord {
             Chord::SelectAll => self.keymap.keycode(XK_A)?,
             Chord::Copy => self.keymap.keycode(XK_C)?,
@@ -812,16 +848,16 @@ impl X11Paster {
         let atoms = &self.clipboard.getter.atoms;
         let target = match mime {
             Mime::Text => atoms.utf8_string,
-            Mime::Png => self
+            Mime::Png | Mime::File => self
                 .clipboard
                 .getter
-                .get_atom("image/png")
-                .wrap_err("could not name the X11 image/png target")?,
+                .get_atom(mime.wayland())
+                .wrap_err("could not name the X11 clipboard target")?,
         };
         self.clipboard
             .store(atoms.clipboard, target, bytes)
             .wrap_err("could not own the X11 clipboard")?;
-        thread::sleep(Duration::from_millis(60));
+        thread::sleep(X11_CLIPBOARD_SETTLE);
         let mut sequence = vec![(KEY_PRESS, self.control)];
         if paste_with_shift {
             sequence.push((KEY_PRESS, self.shift));

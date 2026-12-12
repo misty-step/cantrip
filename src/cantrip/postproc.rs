@@ -69,11 +69,12 @@ impl PostProcOutcome {
 pub fn try_dictation_hook(
     corrected: &str,
     language: &str,
+    flavour: crate::dictation::DictationFlavour,
     application: Option<&str>,
     window_title: Option<&str>,
     transformations: &[String],
 ) -> Option<crate::dictation::processor::Processed> {
-    let mut cfg = super::config::Config::load_for_runtime_hook()?;
+    let (mut cfg, local_only) = for_take(super::config::Config::load_for_runtime_hook(), flavour)?;
     cfg.transcription.language = language.to_owned();
     if !cfg.post_processing.enabled {
         return None;
@@ -93,7 +94,7 @@ pub fn try_dictation_hook(
         PostProcMode::Elevate => "Elevate",
         PostProcMode::Raw => "Raw",
     };
-    let outcome = process(corrected, ctx_label.as_deref(), &cfg);
+    let outcome = process_with_policy(corrected, ctx_label.as_deref(), &cfg, local_only);
     if let Some(reason) = &outcome.fallback_reason {
         let (summary, detail) = super::health::cleanup_message(reason, outcome.basic_windows);
         super::health::record_fallback("Post-processing", summary, detail);
@@ -117,7 +118,34 @@ pub fn try_dictation_hook(
 }
 
 /// Runs deterministic cleanup, the selected editor and local recovery.
+/// A shortcut overrides editing for this job only. Never enable a new cloud
+/// route just because the speaker chose Clean or Elevate.
+fn for_take(
+    saved: Option<Config>,
+    flavour: crate::dictation::DictationFlavour,
+) -> Option<(Config, bool)> {
+    let Some(mode) = flavour.edit() else {
+        return saved.map(|cfg| (cfg, false));
+    };
+    let local_only = saved.as_ref().is_none_or(|cfg| {
+        !cfg.post_processing.enabled || cfg.post_processing.provider == PostProcProvider::None
+    });
+    let mut cfg = saved.unwrap_or_default();
+    cfg.post_processing.mode = mode;
+    cfg.post_processing.enabled = true;
+    Some((cfg, local_only))
+}
+
 pub fn process(text: &str, context_label: Option<&str>, config: &Config) -> PostProcOutcome {
+    process_with_policy(text, context_label, config, false)
+}
+
+fn process_with_policy(
+    text: &str,
+    context_label: Option<&str>,
+    config: &Config,
+    local_only: bool,
+) -> PostProcOutcome {
     let started = Instant::now();
     let stage1_out = stage1::clean(
         text,
@@ -126,7 +154,7 @@ pub fn process(text: &str, context_label: Option<&str>, config: &Config) -> Post
     );
 
     if !config.post_processing.enabled
-        || config.post_processing.provider == PostProcProvider::None
+        || (!local_only && config.post_processing.provider == PostProcProvider::None)
         || config.post_processing.mode == PostProcMode::Raw
     {
         return PostProcOutcome {
@@ -159,7 +187,7 @@ pub fn process(text: &str, context_label: Option<&str>, config: &Config) -> Post
     let system_prompt = build_system_prompt(config);
     let dir = super::checkpoints::current();
     let local = std::sync::Mutex::new(local::Session::default());
-    let offline = super::offline::forced();
+    let offline = local_only || super::offline::forced();
     let mut outcome = long_form::process_windows(&stage1_out, |index, window, skip_cloud| {
         let checkpoint = dir.as_deref().and_then(|dir| {
             super::checkpoints::Window::new(
@@ -168,6 +196,7 @@ pub fn process(text: &str, context_label: Option<&str>, config: &Config) -> Post
                 index,
                 (
                     &config.post_processing,
+                    local_only,
                     &system_prompt,
                     context_label,
                     &config.transcription.language,
@@ -581,6 +610,31 @@ pub fn validate_llm_output(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cantrip_output_modes_are_private_to_one_take() {
+        use crate::dictation::DictationFlavour as F;
+        let mut saved = Config::default();
+        saved.post_processing.mode = PostProcMode::Raw;
+        saved.post_processing.enabled = true;
+        let clean = for_take(Some(saved.clone()), F::Clean).unwrap();
+        let elevated = for_take(Some(saved.clone()), F::Elevate).unwrap();
+        assert_eq!(clean.0.post_processing.mode, PostProcMode::Clean);
+        assert_eq!(elevated.0.post_processing.mode, PostProcMode::Elevate);
+        assert!(!clean.1 && !elevated.1);
+        assert_eq!(
+            for_take(Some(saved.clone()), F::Normal),
+            Some((saved.clone(), false))
+        );
+        assert_eq!(saved.post_processing.mode, PostProcMode::Raw);
+        saved.post_processing.enabled = false;
+        assert!(for_take(Some(saved.clone()), F::Elevate).unwrap().1);
+        saved.post_processing.provider = PostProcProvider::None;
+        saved.post_processing.enabled = true;
+        assert!(for_take(Some(saved), F::Clean).unwrap().1);
+        assert!(for_take(None, F::Clean).unwrap().1);
+        assert!(for_take(None, F::Normal).is_none());
+    }
 
     #[test]
     fn backup_gets_a_specific_copyedit_instruction_after_an_unsafe_edit() {

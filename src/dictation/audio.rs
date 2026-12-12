@@ -138,11 +138,8 @@ struct State {
     capture_generation: AtomicU64,
 }
 
-#[derive(Clone, Copy)]
-enum CaptureKind {
-    Hotkey,
-    Programmatic,
-}
+mod slot;
+use slot::{CaptureKind, CaptureSlot, PendingCapture};
 
 enum Command {
     Start {
@@ -248,36 +245,6 @@ struct Owner {
     /// even with release-while-idle and switches only once it closes.
     #[cfg(hex_capture)]
     capture_sink: Option<CaptureSink>,
-}
-
-enum CaptureSlot {
-    Idle,
-    /// Press taken while the stream is closed: the capture starts when the
-    /// stream opens.
-    Pending(PendingCapture),
-    /// A live recording is running inside `Owner::capture`.
-    Recording {
-        kind: CaptureKind,
-    },
-}
-
-struct PendingCapture {
-    at: CaptureInstant,
-    kind: CaptureKind,
-    intentional_at: Option<CaptureInstant>,
-    /// Defers background work while the microphone opens; the recording
-    /// takes over with its own.
-    _capture: CaptureMarker,
-}
-
-impl PendingCapture {
-    fn mark_intentional(&mut self, at: CaptureInstant) {
-        let became_intentional = self.intentional_at.is_none()
-            && at.duration_since(self.at) >= crate::dictation::MINIMUM_HOLD_DURATION;
-        if became_intentional {
-            self.intentional_at = Some(at);
-        }
-    }
 }
 
 impl DictationAudio {
@@ -413,6 +380,10 @@ impl DictationAudio {
         let generation = self.call(|reply| Command::InvalidateRecognition { reply })?;
         while self.recognition.try_recv().is_ok() {}
         Ok(generation)
+    }
+
+    pub fn start_audio_file(&self, at: CaptureInstant) -> Result<bool> {
+        self.start_capture(at, CaptureKind::AudioFile)
     }
 
     pub fn start(&self, at: CaptureInstant) -> Result<bool> {
@@ -1211,7 +1182,7 @@ impl Owner {
                 if matches!(
                     self.slot,
                     CaptureSlot::Recording {
-                        kind: CaptureKind::Hotkey
+                        kind: CaptureKind::Hotkey | CaptureKind::AudioFile
                     }
                 ) && self.capture.take_limit_reached()
                 {
@@ -1240,6 +1211,7 @@ impl Owner {
                 // at most the press's first moments. Reopen for the same press,
                 // like any other pending cold capture, instead of failing it.
                 if self.releases_while_idle()
+                    && let CaptureSlot::Recording { kind } = self.slot
                     && let Some(at) = self.capture.tentative_start()
                 {
                     tracing::warn!(
@@ -1250,7 +1222,7 @@ impl Owner {
                     self.close_input();
                     self.enter(CaptureSlot::Pending(PendingCapture {
                         at,
-                        kind: CaptureKind::Hotkey,
+                        kind,
                         intentional_at: None,
                         _capture: capture,
                     }));
@@ -1264,7 +1236,7 @@ impl Owner {
                     && matches!(
                         self.slot,
                         CaptureSlot::Recording {
-                            kind: CaptureKind::Hotkey
+                            kind: CaptureKind::Hotkey | CaptureKind::AudioFile
                         }
                     );
                 self.capture.cancel();
@@ -1395,6 +1367,8 @@ impl Owner {
         crate::audio::airpods_stereo::note_dictation_activity();
         let while_dictating = crate::app_settings::recording_audio_behavior();
         match kind {
+            // Share only intentional audio, never the ring's pre-press warmup.
+            CaptureKind::AudioFile => self.capture.start_hotkey_at(at, Duration::ZERO),
             CaptureKind::Hotkey => self
                 .capture
                 .start_hotkey_at(at, crate::dictation::hotkey_pre_roll(while_dictating)),

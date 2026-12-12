@@ -510,14 +510,12 @@ fn voice_remote_lab_switch_is_off_by_default_and_flips_through_accessibility() {
     assert!(states(&node(&rt, "lab-voice-remote")).contains(&"checked"));
 }
 
+fn texts(rt: &Runtime<Ui>) -> Vec<String> {
+    rt.elements().into_iter().filter_map(|e| e.text).collect()
+}
+
 #[test]
 fn cantrip_production_panels_show_archive_progress_and_recovery() {
-    let texts = |rt: &Runtime<Ui>| {
-        rt.elements()
-            .into_iter()
-            .filter_map(|e| e.text)
-            .collect::<Vec<_>>()
-    };
     let tour = runtime("cantrip-onboarding");
     let tour_copy = texts(&tour).join(" ");
     assert!(tour_copy.contains("Setting up Cantrip"), "{tour_copy}");
@@ -546,7 +544,7 @@ fn cantrip_production_panels_show_archive_progress_and_recovery() {
     assert!(states(&node(&settings, "style-clean")).contains(&"checked"));
     assert!(!copy.contains("key ready") && !copy.contains("→"));
     assert!(!copy.contains("Local archive keeps audio and text"));
-    let advanced = at_size("cantrip-advanced", (980.0, 1520.0));
+    let advanced = at_size("cantrip-advanced", (980.0, 1720.0));
     let copy = texts(&advanced).join(" ");
     assert!(
         copy.contains("Local archive keeps audio and text"),
@@ -575,6 +573,7 @@ fn cantrip_production_panels_show_archive_progress_and_recovery() {
     );
     assert!(picker.find("fallback-local-row").is_none());
     let mut history = runtime("cantrip-history-fallback");
+    assert_eq!(name(&node(&history, "again-copy-audio")), "Copy audio");
     assert!(texts(&history).iter().any(|line| line == "Fallback used"));
     let (x, y) = history.find("retry-cleanup").unwrap();
     history.pointer_down(x, y);
@@ -582,6 +581,64 @@ fn cantrip_production_panels_show_archive_progress_and_recovery() {
     settle(&mut history);
     // A preview cannot send data to a provider, even via a scripted click.
     assert!(history.state.history.again.is_none());
+}
+
+#[test]
+fn cantrip_output_shortcuts_have_named_recorders_and_distinct_targets() {
+    let mut rt = at_size("cantrip-advanced", (980.0, 1720.0));
+    assert!(
+        texts(&rt)
+            .join(" ")
+            .contains("The app must accept WAV files.")
+    );
+    for (key, label, target) in [
+        (
+            "audio-dictation-hotkey",
+            "Audio file",
+            ShortcutTarget::AudioDictation,
+        ),
+        (
+            "raw-dictation-hotkey",
+            "Raw transcript",
+            ShortcutTarget::RawDictation,
+        ),
+        (
+            "clean-dictation-hotkey",
+            "Clean",
+            ShortcutTarget::CleanDictation,
+        ),
+        (
+            "elevate-dictation-hotkey",
+            "Elevate",
+            ShortcutTarget::ElevateDictation,
+        ),
+    ] {
+        assert_eq!(name(&node(&rt, key)), format!("Set shortcut · {label}"));
+        let (x, y) = rt.find(key).unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        settle(&mut rt);
+        assert!(
+            matches!(rt.state.capture, settings::Capture::Listening { target: active, .. } if active == target)
+        );
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        settle(&mut rt);
+        assert_eq!(rt.state.capture, settings::Capture::Idle);
+    }
+    assert!(rt.find("paste-last-hotkey").is_some());
+}
+
+#[test]
+fn cantrip_audio_only_history_offers_the_file_instead_of_empty_text() {
+    let rt = runtime("cantrip-history-audio");
+    assert_eq!(name(&node(&rt, "again-copy-audio")), "Copy audio");
+    assert_eq!(name(&node(&rt, "history-again-trigger")), "Transcribe");
+    assert!(texts(&rt).iter().any(|text| text == "Audio file"));
+    assert!(rt.find("history-copy").is_none());
+    assert!(rt.find("retry-cleanup").is_none());
 }
 
 #[test]

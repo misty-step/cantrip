@@ -158,23 +158,7 @@ impl Backend {
             cancel: None,
             cancel_grabbed: Vec::new(),
         };
-        let requested = [
-            Some((Shortcut::Dictation, binding)),
-            options.paste_last.map(|key| (Shortcut::PasteLast, key)),
-            options.capture.map(|key| (Shortcut::Capture, key)),
-            options
-                .raw_dictation
-                .map(|key| (Shortcut::RawDictation, key)),
-            options.typed_text.map(|key| (Shortcut::TypedText, key)),
-            options
-                .terminal_paste
-                .map(|key| (Shortcut::TerminalPaste, key)),
-            options
-                .second_dictation
-                .map(|key| (Shortcut::SecondDictation, key)),
-            options.model_switch.map(|key| (Shortcut::ModelSwitch, key)),
-            options.meeting.map(|key| (Shortcut::Meeting, key)),
-        ];
+        let requested = Shortcut::requested(&binding, &options);
         for (shortcut, key) in requested.into_iter().flatten() {
             let mouse = mouse_button(&key.key);
             let code = match mouse {

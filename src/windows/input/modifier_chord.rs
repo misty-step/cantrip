@@ -101,15 +101,13 @@ impl CallbackState {
     fn holds_another_shortcut(&self) -> bool {
         [
             &self.paste_last,
-            &self.raw,
-            &self.terminal_paste,
-            &self.second,
             &self.model_switch,
             &self.meeting,
             &self.annotate,
         ]
         .into_iter()
         .flatten()
+        .chain(self.alternates.iter().map(|key| &key.binding))
         .any(|binding| self.holds(binding))
     }
 }

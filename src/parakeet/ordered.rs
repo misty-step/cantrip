@@ -4,6 +4,83 @@ use std::sync::{Arc, Mutex};
 
 use super::{DictationJobId, OutputJob, PasteKind, TranscriptionTarget, WorkerEvent, WorkerState};
 
+impl super::DictationWorker {
+    pub(super) fn enqueue_paste(
+        &self,
+        kind: PasteKind,
+        job: impl FnOnce(OutputTicket) -> OutputJob,
+    ) -> Result<(), &'static str> {
+        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        let sequence = state.next_output_sequence()?;
+        let output = self
+            .output_jobs
+            .as_ref()
+            .ok_or("dictation worker is unavailable")?;
+        let ticket = OutputTicket::new(
+            sequence,
+            TicketKind::Paste(kind),
+            self.state.clone(),
+            output.clone(),
+            self.event_sender.clone(),
+        );
+        match output.try_send(job(ticket)) {
+            Ok(()) => {
+                state.next_sequence += 1;
+                state.pending_pastes += 1;
+                Ok(())
+            }
+            Err(error) => {
+                let message = match error {
+                    mpsc::TrySendError::Full(job) => {
+                        job.disarm_ticket();
+                        "dictation queue is full"
+                    }
+                    mpsc::TrySendError::Disconnected(job) => {
+                        job.disarm_ticket();
+                        "dictation worker is unavailable"
+                    }
+                };
+                Err(message)
+            }
+        }
+    }
+
+    // Reserve an ordinary output ticket without enqueuing inference. A quick
+    // WAV must not overtake an older dictation still being edited.
+    pub(super) fn enqueue_audio(
+        &self,
+        state: &mut WorkerState,
+        job_id: DictationJobId,
+        job: crate::cantrip::audio_file::AudioJob,
+    ) -> Result<DictationJobId, &'static str> {
+        let output = self
+            .output_jobs
+            .as_ref()
+            .ok_or("dictation worker is unavailable")?;
+        let ticket = OutputTicket::new(
+            job_id.0,
+            TicketKind::Dictation {
+                job_id,
+                target: TranscriptionTarget::RawPaste,
+            },
+            self.state.clone(),
+            output.clone(),
+            self.event_sender.clone(),
+        );
+        if let Err(error) = output.try_send(OutputJob::Audio { ticket, job }) {
+            let (job, reason) = match error {
+                mpsc::TrySendError::Full(job) => (job, "dictation queue is full"),
+                mpsc::TrySendError::Disconnected(job) => (job, "dictation worker is unavailable"),
+            };
+            job.disarm_ticket();
+            return Err(reason);
+        }
+        state.next_sequence += 1;
+        state.jobs.insert(job_id);
+        Ok(job_id)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct OrderedOutputs {
     pub(super) waiting: BTreeMap<u64, OutputJob>,
@@ -177,6 +254,51 @@ impl Drop for OutputTicket {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cantrip_audio_skips_inference_and_waits_for_the_preceding_take() {
+        use super::super::DictationWorker;
+        use crate::dictation::{DictationClip, DictationFlavour, context::ContextSnapshot};
+        let (output, rx) = mpsc::sync_channel(1);
+        let (event_sender, events) = mpsc::channel();
+        let worker = DictationWorker {
+            engine: None,
+            inference_jobs: None,
+            output_jobs: Some(output),
+            events,
+            event_sender,
+            state: Arc::new(Mutex::new(WorkerState {
+                next_sequence: 1,
+                ..Default::default()
+            })),
+            inference_worker: None,
+            processor_workers: Vec::new(),
+            output_worker: None,
+        };
+        let submit = |flavour| {
+            worker.transcribe(
+                DictationClip::for_test(vec![0.01; 16000]),
+                TranscriptionTarget::Paste,
+                ContextSnapshot {
+                    flavour,
+                    ..Default::default()
+                },
+                None,
+            )
+        };
+        let mut ordered = OrderedOutputs::default();
+        assert_eq!(submit(DictationFlavour::Audio).unwrap().value(), 1);
+        assert!(submit(DictationFlavour::Audio).is_err());
+        assert!(ordered.push(rx.recv().unwrap()).is_empty());
+        let mut outputs = ordered.skip(0);
+        let Some(OutputJob::Audio { ticket, .. }) = outputs.pop() else {
+            panic!("Expected a file")
+        };
+        ticket.settle();
+        assert_eq!(worker.pending_count(), 0);
+        assert!(submit(DictationFlavour::Normal).is_err());
+        assert!(rx.try_recv().is_err());
+    }
 
     #[test]
     fn dropping_a_ticket_skips_its_sequence_and_unblocks_later_jobs() {

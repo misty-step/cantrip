@@ -32,7 +32,7 @@ mod stats;
 pub(super) mod unified;
 
 pub(super) use self::audio::AudioCopy;
-use self::audio::copy_audio;
+use self::audio::{copy_action, copy_audio, row_copy_actions};
 pub(super) use self::stats::modal as stats_modal;
 use super::output::preview;
 
@@ -827,7 +827,7 @@ pub(super) fn pane(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> (Vec<El>, El) {
                             meta,
                             meta_ink,
                             time: event_age(entry.timestamp_ms),
-                            hover: vec![copy_action(ui, p, id, true)],
+                            hover: row_copy_actions(ui, p, entry),
                             selected,
                         },
                         move |row| {
@@ -896,34 +896,6 @@ fn header_actions(ui: &Ui, p: Paint) -> Vec<El> {
         )];
     }
     Vec::new()
-}
-
-/// Copy as an icon: a row's hover action, or the card's.
-fn copy_action(ui: &Ui, p: Paint, id: u64, in_row: bool) -> El {
-    let glyph = if ui.history.copied == Some(id) {
-        p.k.glyph.check_small
-    } else {
-        ld::COPY_ICON
-    };
-    let press = move |ui: &mut Ui, tx: &mut Tx| {
-        // A pending Copy audio still lands on the clipboard when it
-        // finishes, so it wins over a text Copy until then.
-        if ui.history.audio_copy_pending() {
-            return;
-        }
-        if let Some(entry) = ui.history.entry(id) {
-            tx.copy(entry.final_text.clone());
-            ui.history.copied = Some(id);
-            // One "Copied" at a time: this replaces Copy audio's check.
-            ui.history.audio = None;
-            ui.history.error = None;
-        }
-    };
-    if in_row {
-        ld::row_action(p, "row-copy", glyph, tr("Copy"), press)
-    } else {
-        ld::ghost_icon(p, "history-copy", glyph, tr("Copy"), press)
-    }
 }
 
 pub(super) fn entry_list_fields(
@@ -1056,7 +1028,10 @@ fn detail(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
         }
         facts.push((tr("Speech model"), model, None));
     }
-    facts.push((tr("Latency"), latency, Some(timings)));
+    let audio_only = cantrip::audio_only(entry);
+    if !audio_only {
+        facts.push((tr("Latency"), latency, Some(timings)));
+    }
     // Labs › History actions: the same entry, cleaned beside its original.
     let changed = entry.raw_text.trim() != entry.final_text.trim();
     let comparing = crate::labs::history_actions() && changed && pane.compare == Some(id);
@@ -1065,12 +1040,15 @@ fn detail(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
     if entry.has_recording()
         && (ui.settings.labs.keep_recordings || entry.error.is_some() || ui.cantrip_shell())
     {
-        body = body.child(again_section(ui, p, id, layer));
+        body = body.child(again_section(ui, p, entry, layer));
     }
     if (ui.settings.labs.keep_recordings || ui.cantrip_shell()) && !entry.versions.is_empty() {
         body = body.child(versions_section(ui, p, entry));
     }
-    if crate::labs::history_actions() && !ui.settings.dictation_processing.modes.is_empty() {
+    if !entry.raw_text.trim().is_empty()
+        && crate::labs::history_actions()
+        && !ui.settings.dictation_processing.modes.is_empty()
+    {
         body = body.child(actions::transform(ui, p, id, layer));
     }
     let armed = pane.delete_armed == Some(id);
@@ -1119,7 +1097,9 @@ fn detail(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
                 },
             ));
         }
-        actions.push(copy_action(ui, p, id, false));
+        if !entry.final_text.trim().is_empty() {
+            actions.push(copy_action(ui, p, id, false));
+        }
         actions.push(ld::ghost_icon(
             p,
             "history-delete",
@@ -1136,7 +1116,14 @@ fn detail(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
         .grow(1.0)
         .shrink()
         .child(ld::card_header(
-            ld::card_title(p, tr(entry.kind.label())),
+            ld::card_title(
+                p,
+                if audio_only {
+                    tr("Audio file")
+                } else {
+                    tr(entry.kind.label())
+                },
+            ),
             vec![ld::meta_text(p, &event_age(entry.timestamp_ms))],
             actions,
         ))
@@ -1146,7 +1133,13 @@ fn detail(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
 
 /// Labs › Keep recordings: Transcribe again's menu of installed models, and
 /// the latest run for this entry with Copy and Replace.
-fn again_section(ui: &Ui, p: Paint, id: u64, layer: &mut Vec<El>) -> El {
+fn again_section(ui: &Ui, p: Paint, entry: &HistoryEntry, layer: &mut Vec<El>) -> El {
+    let id = entry.id;
+    let label = if cantrip::audio_only(entry) {
+        tr("Transcribe")
+    } else {
+        tr("Transcribe again")
+    };
     let again = ui
         .history
         .again
@@ -1161,7 +1154,7 @@ fn again_section(ui: &Ui, p: Paint, id: u64, layer: &mut Vec<El>) -> El {
         .collect();
     let current = match again {
         Some(again) if running => tr_fill("Transcribing with {}…", &again.model),
-        _ => tr("Transcribe again").to_string(),
+        _ => label.to_string(),
     };
     let menu = Select::new("history-again", &labels)
         .appearance(SelectAppearance::Inline)
@@ -1188,7 +1181,7 @@ fn again_section(ui: &Ui, p: Paint, id: u64, layer: &mut Vec<El>) -> El {
             }
         })
         .build(p.k, layer)
-        .label(tr("Transcribe again"))
+        .label(label)
         .a11y_value(current.clone());
     let mut section = col()
         .key("again")
@@ -1199,28 +1192,24 @@ fn again_section(ui: &Ui, p: Paint, id: u64, layer: &mut Vec<El>) -> El {
                 .gap(8.0)
                 .center_y()
                 .child(section_label(p, "label", tr("Saved recording")).grow(1.0))
-                // Labs › Copy dictation audio: the kept WAV as a file on the
-                // clipboard, ready to attach.
-                .children(
-                    crate::labs::copy_dictation_audio_enabled(&ui.settings).then(|| {
-                        let audio = ui.history.audio.as_ref().filter(|audio| audio.id == id);
-                        let copying = audio.is_some_and(|audio| audio.worker.is_some());
-                        let copied =
-                            audio.is_some_and(|audio| matches!(audio.result, Some(Ok(()))));
-                        small_button(
-                            p,
-                            "again-copy-audio",
-                            if copying {
-                                tr("Copying…")
-                            } else if copied {
-                                tr("Copied")
-                            } else {
-                                tr("Copy audio")
-                            },
-                            move |ui: &mut Ui, _| copy_audio(ui, id),
-                        )
-                    }),
-                )
+                // Copy the saved WAV as a file, ready to attach.
+                .children(audio::can_copy(ui).then(|| {
+                    let audio = ui.history.audio.as_ref().filter(|audio| audio.id == id);
+                    let copying = audio.is_some_and(|audio| audio.worker.is_some());
+                    let copied = audio.is_some_and(|audio| matches!(audio.result, Some(Ok(()))));
+                    small_button(
+                        p,
+                        "again-copy-audio",
+                        if copying {
+                            tr("Copying…")
+                        } else if copied {
+                            tr("Copied")
+                        } else {
+                            tr("Copy audio")
+                        },
+                        move |ui: &mut Ui, _| copy_audio(ui, id),
+                    )
+                }))
                 .child(small_button(
                     p,
                     "again-play",

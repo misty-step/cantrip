@@ -1410,7 +1410,7 @@ mod tests {
         assert_eq!(lead[0].value, Value::String("1".into()));
         assert_eq!(get(&settings, "nope").unwrap_err().code, "unknown-setting");
         let retention = get(&settings, "history_retention").unwrap();
-        assert_eq!(retention[0].value, Value::String("week".into()));
+        assert_eq!(retention[0].value, Value::String("forever".into()));
         assert_eq!(retention[0].choices.len(), 5);
     }
 
@@ -1847,6 +1847,50 @@ mod tests {
         assert_eq!(sets, choices);
         let change = apply(&AppSettings::default(), "sound_theme", "wood", &rules()).unwrap();
         assert_eq!(change.settings.sound_theme, crate::feedback::SoundSet::Wood);
+    }
+
+    #[test]
+    fn cantrip_output_shortcuts_are_independent_clearable_and_reserved() {
+        let mut settings = AppSettings::default();
+        let normal = settings.dictation_hotkey.clone();
+        let outputs = [
+            ("audio_dictation_hotkey", "ctrl+shift+a"),
+            ("raw_dictation_hotkey", "ctrl+shift+r"),
+            ("clean_dictation_hotkey", "ctrl+shift+c"),
+            ("elevate_dictation_hotkey", "ctrl+shift+e"),
+        ];
+        for (name, chord) in outputs {
+            assert_eq!(get(&settings, name).unwrap()[0].value, Value::Null);
+            settings = apply(&settings, name, chord, &rules()).unwrap().settings;
+        }
+        let runtime = settings.runtime_hotkeys();
+        for output in [
+            runtime.audio_dictation,
+            runtime.raw_dictation,
+            runtime.clean_dictation,
+            runtime.elevate_dictation,
+        ] {
+            assert!(output.is_some());
+            assert!(runtime.all().contains(&output));
+        }
+        for (name, chord) in outputs {
+            let other = if name == "audio_dictation_hotkey" {
+                "raw_dictation_hotkey"
+            } else {
+                "audio_dictation_hotkey"
+            };
+            assert_eq!(
+                apply(&settings, other, chord, &rules()).unwrap_err().code,
+                "shortcut-in-use"
+            );
+            settings = apply(&settings, name, "none", &rules()).unwrap().settings;
+            assert_eq!(get(&settings, name).unwrap()[0].value, Value::Null);
+        }
+        assert_eq!(settings.dictation_hotkey, normal);
+        assert_eq!(
+            settings.runtime_hotkeys(),
+            AppSettings::default().runtime_hotkeys()
+        );
     }
 
     #[test]

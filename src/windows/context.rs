@@ -82,6 +82,7 @@ impl PendingContext {
             .as_deref()
             .and_then(browser_url);
         ContextSnapshot {
+            flavour: Default::default(),
             stt_fallback: None,
             transcription_model: None,
             application: self.application,

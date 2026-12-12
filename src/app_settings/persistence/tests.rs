@@ -788,6 +788,64 @@ fn a_saved_shortcut_on_the_dictation_chord_is_cleared_on_load() {
     assert_eq!(fs::read(&file.path).unwrap(), original);
 }
 
+#[test]
+fn cantrip_output_shortcuts_preserve_legacy_raw_and_repair_collisions() {
+    let raw = HotkeyBinding {
+        modifiers: HotkeyModifiers::control_option(),
+        key: Some(HotkeyKey {
+            code: 96,
+            label: "F5".into(),
+        }),
+    };
+    let mut json = serde_json::to_value(AppSettings {
+        raw_dictation_hotkey: Some(raw.clone()),
+        ..Default::default()
+    })
+    .unwrap();
+    for key in [
+        "audio_dictation_hotkey",
+        "clean_dictation_hotkey",
+        "elevate_dictation_hotkey",
+    ] {
+        json.as_object_mut().unwrap().remove(key);
+    }
+    let legacy: AppSettings = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(legacy.raw_dictation_hotkey.as_ref(), Some(&raw));
+    assert!(legacy.audio_dictation_hotkey.is_none());
+    assert!(legacy.clean_dictation_hotkey.is_none());
+    assert!(legacy.elevate_dictation_hotkey.is_none());
+
+    json["audio_dictation_hotkey"] = json["raw_dictation_hotkey"].clone();
+    json["clean_dictation_hotkey"] = json["dictation_hotkey"].clone();
+    json["elevate_dictation_hotkey"] = json["paste_last_hotkey"].clone();
+    let original = serde_json::to_vec(&json).unwrap();
+    let file = SettingsFile::new(&original);
+    let repaired = AppSettings::load_from(&file.path).unwrap();
+    assert_eq!(repaired.runtime_hotkeys(), legacy.runtime_hotkeys());
+    assert_eq!(fs::read(&file.path).unwrap(), original);
+}
+
+#[test]
+fn cantrip_output_shortcuts_keep_only_one_binding_for_a_duplicate_chord() {
+    let clean = HotkeyBinding {
+        modifiers: HotkeyModifiers::control_option(),
+        key: Some(HotkeyKey {
+            code: 96,
+            label: "F5".into(),
+        }),
+    };
+    let mut settings = AppSettings {
+        clean_dictation_hotkey: Some(clean.clone()),
+        elevate_dictation_hotkey: Some(clean.clone()),
+        audio_dictation_hotkey: Some(clean.clone()),
+        ..Default::default()
+    };
+    settings.clear_shortcuts_sharing_dictation();
+    assert_eq!(settings.clean_dictation_hotkey, Some(clean));
+    assert!(settings.elevate_dictation_hotkey.is_none());
+    assert!(settings.audio_dictation_hotkey.is_none());
+}
+
 /// A repair that puts the dictation shortcut back on its default can make it
 /// share the chord a saved optional shortcut already had; that shortcut is
 /// cleared after the repair, not left to match beside dictation.

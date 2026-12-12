@@ -29,6 +29,33 @@ pub(crate) struct DictationOutput {
 /// How a finished dictation is inserted (copy-only or paste + optional Return).
 pub(super) type Insert<'a> = &'a mut dyn FnMut(&str, InsertPlan) -> Result<InsertResult>;
 
+pub(super) fn process_audio_job(
+    job: crate::cantrip::audio_file::AudioJob,
+    paster: &mut Result<LinuxPaster>,
+    history: Option<&crate::history::History>,
+) -> super::OutputResult {
+    let result = job.deliver(history, |path, target| {
+        let target = target.filter(|_| !crate::labs::copy_only());
+        paster
+            .as_mut()
+            .map_err(|_| eyre!("Clipboard unavailable"))?
+            .paste_audio(path, target)
+            .map_err(|_| {
+                color_eyre::eyre::eyre!("Could not copy the recording. Check clipboard access.")
+            })
+    });
+    super::OutputResult {
+        kind: super::OutputKind::Audio {
+            copied: matches!(result, Ok(crate::paste::AudioDelivery::Copied)),
+        },
+        result: result
+            .map(|_| String::new())
+            .map_err(|error| error.to_string()),
+        latency_ms: 0,
+        stop_phrase_only: false,
+    }
+}
+
 /// Paste last dictation: reinsert the remembered text, standing alone when it
 /// carries the signature line so the next dictation never joins it.
 pub(super) fn paste_last(

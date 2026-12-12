@@ -185,10 +185,24 @@ pub(super) const KEYS: &[Key] = &[
          and in every trigger mode with labs.cancel_any_mode on",
     ),
     optional(
+        "audio_dictation_hotkey",
+        Kind::Shortcut(HotkeySlot::AudioDictation),
+        "Record a new take and paste a WAV file without transcription. Default is none.",
+    ),
+    optional(
         "raw_dictation_hotkey",
         Kind::Shortcut(HotkeySlot::RawDictation),
-        "Dictate without processing: dictates and pastes the words as heard, skipping \
-         the Output steps; none (the default) turns it off",
+        "Record a new take and paste the transcript as heard, skipping edits. Default is none.",
+    ),
+    optional(
+        "clean_dictation_hotkey",
+        Kind::Shortcut(HotkeySlot::CleanDictation),
+        "Record a new take using Clean without changing the default mode. Default is none.",
+    ),
+    optional(
+        "elevate_dictation_hotkey",
+        Kind::Shortcut(HotkeySlot::ElevateDictation),
+        "Record a new take using Elevate without changing the default mode. Default is none.",
     ),
     optional(
         "second_dictation_hotkey",

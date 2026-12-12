@@ -494,25 +494,15 @@ pub(super) const SCENES: &[Scene] = &[
         ui.view.as_mut().unwrap().listener.status =
             crate::desktop::host::ListenerStatus::Transcribing;
     }),
+    ("cantrip-history-audio", |ui| {
+        cantrip_fixture(ui);
+        ui.pane = Pane::History;
+        ui.history = history::HistoryPane::audio_fixture();
+    }),
     ("cantrip-history-fallback", |ui| {
         cantrip_fixture(ui);
         ui.pane = Pane::History;
-        ui.history = history::HistoryPane::fixture();
-        let entry = &mut ui.history.entries[1];
-        entry.model = Some("Gemini Transcribe 1".into());
-        entry.processing = Some(crate::desktop::events::DictationProcessing {
-            profile: "Clean".into(),
-            latency_ms: 11_000,
-            model: None,
-            fallback: Some(
-                "Both cleanup models timed out. Local cleanup kept the transcript.".into(),
-            ),
-        });
-        entry.audio_ms = 9_000;
-        entry.inference_ms = 850;
-        entry.total_ms = 11_890;
-        entry.recording_bytes = 288_044;
-        ui.history.selected = Some(entry.id);
+        ui.history = history::HistoryPane::fallback_fixture();
     }),
     ("mac-settings", |ui| *ui = mac_fixture()),
     // Paste last dictation changed from its default, then off: Reset brings

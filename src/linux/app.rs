@@ -63,6 +63,9 @@ pub(crate) enum ShortcutTarget {
     PasteLast,
     Capture,
     RawDictation,
+    AudioDictation,
+    CleanDictation,
+    ElevateDictation,
     /// Labs › Transform typed text.
     TypedText,
     /// Labs › Terminal paste shortcut: dictates like the dictation shortcut
@@ -791,7 +794,9 @@ impl LinuxDesktopHost {
             self.status = ListenerStatus::CouldNotEnable;
             return;
         }
-        if !crate::desktop::onboarding::model_ready(&self.settings.transcription) {
+        if self.settings.audio_dictation_hotkey.is_none()
+            && !crate::desktop::onboarding::model_ready(&self.settings.transcription)
+        {
             if !self.check_selected_model() {
                 self.status = ListenerStatus::ModelRequired;
             }
@@ -1132,8 +1137,7 @@ impl LinuxDesktopHost {
         {
             return;
         }
-        // A valid file clears the parse error even when it loads the settings
-        // already running (a fixed file equal to what Hex had in memory).
+        // A repaired file may be identical to the settings already in memory.
         self.settings_error = None;
         if self.settings_valid && settings == self.settings {
             self.settings.source = settings.source;
@@ -1145,13 +1149,15 @@ impl LinuxDesktopHost {
         {
             self.supersede_automatic();
         }
-        let was_valid = self.settings_valid;
+        let may_start = !self.settings_valid
+            || (self.settings.audio_dictation_hotkey.is_none()
+                && settings.audio_dictation_hotkey.is_some());
         self.settings = settings;
         self.settings_valid = true;
         self.apply_output_settings();
         if let Some(listener) = &self.listener {
             listener.update(ListenerUpdate::Settings(Box::new(self.settings.clone())));
-        } else if self.listen_when_ready && !was_valid {
+        } else if self.listen_when_ready && may_start {
             self.start();
         }
     }
@@ -1173,18 +1179,13 @@ impl LinuxDesktopHost {
         let Some(edit) = &mut self.shortcut_edit else {
             return;
         };
-        if edit
-            .worker
-            .as_ref()
-            .is_some_and(|worker| !worker.is_finished())
-        {
+        if edit.worker.as_ref().is_some_and(|w| !w.is_finished()) {
             return;
         }
         let canceled = edit.canceled.load(Ordering::Acquire);
         if let Some(worker) = edit.worker.take() {
             match worker.join() {
-                // Once persistence completed, keep the in-memory projection consistent even
-                // if Cancel raced with the final atomic save.
+                // Adopt the saved shortcut even if Cancel raced with the save.
                 Ok(Ok(settings)) => {
                     self.settings = settings;
                     self.settings_valid = true;
@@ -1238,6 +1239,8 @@ impl LinuxDesktopHost {
         if let Some(listener) = &self.listener {
             listener.update(ListenerUpdate::Settings(Box::new(self.settings.clone())));
             listener.update(ListenerUpdate::SuspendShortcuts(false));
+        } else if self.listen_when_ready && self.settings.audio_dictation_hotkey.is_some() {
+            self.start();
         }
         // A keyboard switch that arrived while recording waits for this.
         self.start_pending_preparation();

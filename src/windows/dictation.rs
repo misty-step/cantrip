@@ -16,7 +16,9 @@ use crate::desktop::events::{
     DictationPhase, EventLog, TranscriptPhase, VoiceEvent, VoiceState, now_ms,
 };
 use crate::dictation::service::{DictationQueue, Effect, MICROPHONE_LOST, ServiceDictations};
-use crate::dictation::{DictationCapture, Finish, POST_RELEASE_TAIL, ReleaseWait};
+use crate::dictation::{
+    DictationCapture, DictationFlavour, Finish, POST_RELEASE_TAIL, ReleaseWait,
+};
 use crate::transcription::engine::{PendingTranscript, TranscriptionEngine};
 use crate::transcription::local_transcriber::LocalTranscriber;
 use crate::transcription::models::TranscriptionSelection;
@@ -89,11 +91,13 @@ struct Job {
 
 enum OutputJob {
     Dictation(Box<Job>),
+    Audio(crate::cantrip::audio_file::AudioJob),
     PasteLast,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum OutputKind {
+    Audio,
     Dictation,
     Repaste,
     Printed,
@@ -116,12 +120,8 @@ pub struct WindowsDictationConfig {
     pub device: Option<String>,
     pub hotkey: WindowsHotkey,
     pub paste_last_hotkey: Option<WindowsHotkey>,
-    /// Dictate without processing, while it is bound.
-    pub raw_dictation_hotkey: Option<WindowsHotkey>,
-    /// Labs › Terminal paste shortcut, while the lab is on and it is bound.
-    pub terminal_paste_hotkey: Option<WindowsHotkey>,
-    /// Labs › Second dictation shortcut, while the lab is on and it is bound.
-    pub second_dictation_hotkey: Option<WindowsHotkey>,
+    /// All configured dictation chords besides the main shortcut.
+    pub alternates: Vec<(crate::dictation::DictationFlavour, WindowsHotkey)>,
     /// Labs › Model switch shortcut, while the lab is on and it is bound.
     pub model_switch_hotkey: Option<WindowsHotkey>,
     /// Labs › Meeting shortcut, while Meetings and the lab are on and bound.
@@ -181,16 +181,7 @@ impl WindowsDictationConfig {
             device: settings.microphone.clone(),
             hotkey: WindowsHotkey::from(&settings.dictation_hotkey),
             paste_last_hotkey: settings.paste_last_hotkey.as_ref().map(WindowsHotkey::from),
-            raw_dictation_hotkey: settings
-                .raw_dictation_hotkey
-                .as_ref()
-                .map(WindowsHotkey::from),
-            terminal_paste_hotkey: settings
-                .active_terminal_paste_hotkey()
-                .map(WindowsHotkey::from),
-            second_dictation_hotkey: settings
-                .active_second_dictation_hotkey()
-                .map(WindowsHotkey::from),
+            alternates: shortcuts::alternate_dictations(settings),
             model_switch_hotkey: settings
                 .active_model_switch_hotkey()
                 .map(WindowsHotkey::from),
@@ -239,7 +230,14 @@ pub fn run(
 ) -> Result<()> {
     // Labs › Free memory when idle: a launch stays parked until the first
     // dictation, as after an idle unload.
-    let transcriber = if crate::labs::unload_idle().is_some() {
+    // File-only recordings need no model, even when the configured
+    // recognizer cannot be loaded. Text takes can load it on demand.
+    let transcriber = if crate::labs::unload_idle().is_some()
+        || config
+            .alternates
+            .iter()
+            .any(|(kind, _)| *kind == DictationFlavour::Audio)
+    {
         None
     } else {
         Some(LocalTranscriber::load(selection)?)
@@ -354,6 +352,9 @@ pub fn run(
                         &mode_runtime,
                         transformations.as_ref(),
                     ),
+                    OutputJob::Audio(job) => {
+                        output::process_audio_job(job, &mut paster, history.as_ref())
+                    }
                     OutputJob::PasteLast => process_paste_last(&mut paster, &last_dictation),
                 };
                 if result_sender.send(result).is_err() {
@@ -541,6 +542,7 @@ pub fn run(
                 by_shortcut,
                 stop_phrase,
                 return_to,
+                audio_target,
             }) = phase.take_finishing()
             else {
                 unreachable!("checked above");
@@ -559,6 +561,7 @@ pub fn run(
                 context,
                 stop_phrase,
                 return_to,
+                audio_target,
             )?;
             if submitted.digital_silence
                 && reopen_silent_stream(
@@ -714,15 +717,19 @@ pub fn run(
                     let return_to = crate::windows::paste::CaptureWindow::read();
                     // Labs › Clean up what I say v2: load the ONNX model behind
                     // the person talking when the lab is on.
-                    crate::dictation::cleanup::prepare();
+                    if flavour != DictationFlavour::Audio {
+                        crate::dictation::cleanup::prepare();
+                    }
                     if deliberate {
                         hotkey.command_capture(Some(flavour));
                     }
                     if audio_ready && !input.is_recovering() && !input.is_stalled() {
-                        capture.start_hotkey_at(
-                            occurred_at,
-                            crate::dictation::hotkey_pre_roll(while_dictating),
-                        );
+                        let pre_roll = if flavour == DictationFlavour::Audio {
+                            Duration::ZERO
+                        } else {
+                            crate::dictation::hotkey_pre_roll(while_dictating)
+                        };
+                        capture.start_hotkey_at(occurred_at, pre_roll);
                         // A toggle press or a `hex` command is deliberate, so
                         // it streams at once.
                         let feedback_started = toggle_mode || deliberate;
@@ -817,7 +824,10 @@ pub fn run(
                         // its words, which the job removes.
                         stop_phrase: finish_phrase,
                         return_to: active.return_to,
-                        context: if capture.would_transcribe(occurred_at) {
+                        audio_target: active.audio_target,
+                        context: if active.flavour != DictationFlavour::Audio
+                            && capture.would_transcribe(occurred_at)
+                        {
                             crate::windows::context::begin_capture(
                                 !active.flavour.raw()
                                     && capture_modes
@@ -909,6 +919,16 @@ pub fn run(
                         crate::feedback::play(crate::feedback::Tone::DictationDone);
                     }
                     match result.kind {
+                        OutputKind::Audio => {
+                            events.dictation(
+                                if result.copied {
+                                    DictationPhase::Copied
+                                } else {
+                                    DictationPhase::Pasted
+                                },
+                                "",
+                            )?;
+                        }
                         OutputKind::Printed => {
                             events.dictation(DictationPhase::Printed, text)?;
                         }
@@ -1058,7 +1078,7 @@ pub fn run(
                     }
                     // Short taps and shortcut chords never reach the model;
                     // the stream starts with the backlog once the hold counts.
-                    if active.feedback_started {
+                    if active.feedback_started && active.flavour != DictationFlavour::Audio {
                         capture.begin_stream(&engine);
                     }
                     if let Some(partial) = capture.report_live_text()
@@ -1085,6 +1105,7 @@ pub fn run(
                 timeline.restart();
                 // A release still in its tail finishes with the audio it has.
                 if let Some(finish) = phase.finishing_mut() {
+                    finish.audio_target = None;
                     finish.release.stop_waiting();
                 }
                 // A press that was already waiting meets a stream that still

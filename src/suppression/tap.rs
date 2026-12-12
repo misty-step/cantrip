@@ -96,6 +96,9 @@ fn mouse_bindable(hotkeys: RuntimeHotkeys) -> impl Iterator<Item = RuntimeHotkey
     [
         Some(hotkeys.dictation),
         hotkeys.raw_dictation,
+        hotkeys.audio_dictation,
+        hotkeys.clean_dictation,
+        hotkeys.elevate_dictation,
         hotkeys.second_dictation,
         hotkeys.model_switch,
         hotkeys.meeting,

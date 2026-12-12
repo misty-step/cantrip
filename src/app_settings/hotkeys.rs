@@ -1300,6 +1300,9 @@ pub struct RuntimeHotkeys {
     pub capture_replay: Option<RuntimeHotkey>,
     /// Dictate without processing, while it is bound.
     pub raw_dictation: Option<RuntimeHotkey>,
+    pub audio_dictation: Option<RuntimeHotkey>,
+    pub clean_dictation: Option<RuntimeHotkey>,
+    pub elevate_dictation: Option<RuntimeHotkey>,
     /// Labs › Transform typed text (Linux), while it is on and bound.
     pub typed_text: Option<RuntimeHotkey>,
     /// Labs › Second dictation shortcut, while it is on and bound.
@@ -1326,7 +1329,7 @@ pub struct RuntimeHotkeys {
 
 impl RuntimeHotkeys {
     /// The shortcuts [`Self::all`] lists by name, before the extra rows.
-    const NAMED: usize = 9;
+    const NAMED: usize = 12;
 
     /// Every shortcut Hex matches, for suppression and chord evidence.
     pub fn all(self) -> [Option<RuntimeHotkey>; Self::NAMED + MAX_EXTRA_DICTATION_SHORTCUTS] {
@@ -1336,6 +1339,9 @@ impl RuntimeHotkeys {
             self.capture,
             self.capture_replay,
             self.raw_dictation,
+            self.audio_dictation,
+            self.clean_dictation,
+            self.elevate_dictation,
             self.typed_text,
             self.second_dictation,
             self.model_switch,
@@ -1349,6 +1355,54 @@ impl RuntimeHotkeys {
 }
 
 impl AppSettings {
+    pub fn runtime_hotkeys(&self) -> RuntimeHotkeys {
+        RuntimeHotkeys {
+            dictation: self.dictation_hotkey.runtime(),
+            paste_last: self.paste_last_hotkey.as_ref().map(HotkeyBinding::runtime),
+            #[cfg(hex_capture)]
+            capture: self.capture_on().then(|| self.capture.hotkey.runtime()),
+            #[cfg(not(hex_capture))]
+            capture: None,
+            #[cfg(hex_capture)]
+            capture_replay: self
+                .active_capture_replay_hotkey()
+                .map(HotkeyBinding::runtime),
+            #[cfg(not(hex_capture))]
+            capture_replay: None,
+            raw_dictation: self
+                .raw_dictation_hotkey
+                .as_ref()
+                .map(HotkeyBinding::runtime),
+            audio_dictation: self
+                .audio_dictation_hotkey
+                .as_ref()
+                .map(HotkeyBinding::runtime),
+            clean_dictation: self
+                .clean_dictation_hotkey
+                .as_ref()
+                .map(HotkeyBinding::runtime),
+            elevate_dictation: self
+                .elevate_dictation_hotkey
+                .as_ref()
+                .map(HotkeyBinding::runtime),
+            typed_text: self.active_typed_text_hotkey().map(HotkeyBinding::runtime),
+            second_dictation: self
+                .active_second_dictation_hotkey()
+                .map(HotkeyBinding::runtime),
+            model_switch: self
+                .active_model_switch_hotkey()
+                .map(HotkeyBinding::runtime),
+            meeting: self.active_meeting_hotkey().map(HotkeyBinding::runtime),
+            extra_dictation: std::array::from_fn(|index| {
+                self.active_extra_dictation_hotkey(index)
+                    .map(HotkeyBinding::runtime)
+            }),
+            extra_dictation_modes: std::array::from_fn(|index| self.extra_dictation_mode(index)),
+            cancel: self.active_cancel_hotkey().map(HotkeyBinding::runtime),
+            cancel_any_mode: self.cancel_in_any_mode(),
+        }
+    }
+
     /// Whether a recording takes its cancel shortcut in every trigger mode
     /// (Labs › Cancel in any mode): a held Hold capture, and a capture a
     /// double-tap locked, discard it as a toggled one does.
@@ -1365,6 +1419,9 @@ impl Default for RuntimeHotkeys {
             capture: None,
             capture_replay: None,
             raw_dictation: None,
+            audio_dictation: None,
+            clean_dictation: None,
+            elevate_dictation: None,
             typed_text: None,
             second_dictation: None,
             model_switch: None,

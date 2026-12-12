@@ -880,6 +880,9 @@ mod tests {
     fn context(application: &str, url: Option<&str>, title: &str) -> ContextSnapshot {
         ContextSnapshot {
             mode: None,
+            flavour: Default::default(),
+            #[cfg(target_os = "macos")]
+            audio_target: None,
             stt_fallback: None,
             transcription_model: None,
             application: Some(application.into()),

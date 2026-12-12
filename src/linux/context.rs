@@ -271,6 +271,13 @@ fn wayland_focused_window() -> Option<FocusedWindow> {
     })
 }
 
+/// Pin a file paste without an accessibility walk on the recording thread.
+/// Missing compositor identity makes the handoff copy-only.
+pub(crate) fn wayland_audio_target() -> Option<(String, String)> {
+    let window = wayland_focused_window()?;
+    Some((window.app_id?, window.title?))
+}
+
 /// The process's executable name, lowercased, as the application catalog
 /// names applications ("code", "firefox").
 fn process_name(pid: u32) -> Option<String> {

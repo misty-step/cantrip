@@ -2,6 +2,9 @@
 /// Polish, Simplified Chinese, Japanese, German, Spanish, Ukrainian.
 #[rustfmt::skip]
 pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
+    ("Recording shortcuts", ["Skróty nagrywania", "录音快捷键", "録音のショートカット", "Tastenkürzel für Aufnahmen", "Atajos de grabación", "Комбінації клавіш для запису"]),
+    ("Audio file", ["Plik audio", "音频文件", "音声ファイル", "Audiodatei", "Archivo de audio", "Аудіофайл"]),
+    ("Skip transcription. The app must accept WAV files.", ["Bez transkrypcji. Aplikacja musi obsługiwać pliki WAV.", "跳过转写。目标应用必须支持 WAV 文件。", "文字起こしを省略します。WAV ファイルに対応したアプリが必要です。", "Ohne Transkription. Die App muss WAV-Dateien annehmen können.", "Sin transcripción. La aplicación debe admitir archivos WAV.", "Без транскрипції. Застосунок має приймати файли WAV."]),
     ("Check your API key and refresh", ["Sprawdź klucz API i odśwież", "检查 API 密钥并刷新", "API キーを確認して更新してください", "API-Schlüssel prüfen und aktualisieren", "Comprueba tu clave de API y actualiza", "Перевірте ключ API й оновіть список"]),
     ("Model list unavailable. Try refreshing.", ["Lista modeli niedostępna. Spróbuj odświeżyć.", "无法获取模型列表，请刷新重试。", "モデル一覧を取得できません。更新してください。", "Modellliste nicht verfügbar. Bitte aktualisieren.", "La lista de modelos no está disponible. Prueba a actualizar.", "Список моделей недоступний. Спробуйте оновити."]),
     ("Search models", ["Szukaj modeli", "搜索模型", "モデルを検索", "Modelle suchen", "Buscar modelos", "Пошук моделей"]),
@@ -56,6 +59,9 @@ pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
 
 #[rustfmt::skip]
 pub(super) const FRENCH: &[(&str, &str)] = &[
+    ("Recording shortcuts", "Raccourcis d’enregistrement"),
+    ("Audio file", "Fichier audio"),
+    ("Skip transcription. The app must accept WAV files.", "Sans transcription. L’application doit accepter les fichiers WAV."),
     ("Check your API key and refresh", "Vérifiez votre clé API et actualisez la liste"),
     ("Model list unavailable. Try refreshing.", "Liste des modèles indisponible. Essayez d’actualiser."),
     ("Search models", "Rechercher des modèles"),
@@ -110,6 +116,9 @@ pub(super) const FRENCH: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const PORTUGUESE: &[(&str, &str)] = &[
+    ("Recording shortcuts", "Atalhos de gravação"),
+    ("Audio file", "Ficheiro de áudio"),
+    ("Skip transcription. The app must accept WAV files.", "Sem transcrição. A aplicação tem de aceitar ficheiros WAV."),
     ("Check your API key and refresh", "Confira sua chave de API e atualize"),
     ("Model list unavailable. Try refreshing.", "Lista de modelos indisponível. Tente atualizar."),
     ("Search models", "Buscar modelos"),
@@ -164,6 +173,9 @@ pub(super) const PORTUGUESE: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const RUSSIAN: &[(&str, &str)] = &[
+    ("Recording shortcuts", "Сочетания клавиш для записи"),
+    ("Audio file", "Аудиофайл"),
+    ("Skip transcription. The app must accept WAV files.", "Без расшифровки. Приложение должно принимать файлы WAV."),
     ("Check your API key and refresh", "Проверьте ключ API и обновите список"),
     ("Model list unavailable. Try refreshing.", "Список моделей недоступен. Попробуйте обновить."),
     ("Search models", "Поиск моделей"),
@@ -218,6 +230,9 @@ pub(super) const RUSSIAN: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const HUNGARIAN: &[(&str, &str)] = &[
+    ("Recording shortcuts", "Felvételi billentyűparancsok"),
+    ("Audio file", "Hangfájl"),
+    ("Skip transcription. The app must accept WAV files.", "Átírás nélkül. Az alkalmazásnak fogadnia kell a WAV-fájlokat."),
     ("Check your API key and refresh", "Ellenőrizd az API-kulcsot, majd frissíts"),
     ("Model list unavailable. Try refreshing.", "A modelllista nem érhető el. Próbáld frissíteni."),
     ("Search models", "Modellek keresése"),
@@ -272,6 +287,9 @@ pub(super) const HUNGARIAN: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const TURKISH: &[(&str, &str)] = &[
+    ("Recording shortcuts", "Kayıt kısayolları"),
+    ("Audio file", "Ses dosyası"),
+    ("Skip transcription. The app must accept WAV files.", "Metne dönüştürülmez. Uygulama WAV dosyalarını kabul etmelidir."),
     ("Check your API key and refresh", "API anahtarını kontrol edip yenile"),
     ("Model list unavailable. Try refreshing.", "Model listesi kullanılamıyor. Yenilemeyi dene."),
     ("Search models", "Model ara"),

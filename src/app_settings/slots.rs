@@ -11,6 +11,9 @@ pub enum HotkeySlot {
     Dictation,
     PasteLast,
     RawDictation,
+    AudioDictation,
+    CleanDictation,
+    ElevateDictation,
     /// Labs › Transform typed text's shortcut (Linux).
     TypedText,
     #[cfg(hex_capture)]
@@ -90,6 +93,33 @@ impl HotkeySlot {
             set: |s, b| s.raw_dictation_hotkey = Some(b),
             reset: |s| s.raw_dictation_hotkey = None,
             clear: Some(|s| s.raw_dictation_hotkey = None),
+            reserved_against: |_, _| true,
+        },
+        SlotDescriptor {
+            slot: Self::AudioDictation,
+            key: "audio_dictation_hotkey",
+            get: |s| s.audio_dictation_hotkey.as_ref(),
+            set: |s, b| s.audio_dictation_hotkey = Some(b),
+            reset: |s| s.audio_dictation_hotkey = None,
+            clear: Some(|s| s.audio_dictation_hotkey = None),
+            reserved_against: |_, _| true,
+        },
+        SlotDescriptor {
+            slot: Self::CleanDictation,
+            key: "clean_dictation_hotkey",
+            get: |s| s.clean_dictation_hotkey.as_ref(),
+            set: |s, b| s.clean_dictation_hotkey = Some(b),
+            reset: |s| s.clean_dictation_hotkey = None,
+            clear: Some(|s| s.clean_dictation_hotkey = None),
+            reserved_against: |_, _| true,
+        },
+        SlotDescriptor {
+            slot: Self::ElevateDictation,
+            key: "elevate_dictation_hotkey",
+            get: |s| s.elevate_dictation_hotkey.as_ref(),
+            set: |s, b| s.elevate_dictation_hotkey = Some(b),
+            reset: |s| s.elevate_dictation_hotkey = None,
+            clear: Some(|s| s.elevate_dictation_hotkey = None),
             reserved_against: |_, _| true,
         },
         SlotDescriptor {

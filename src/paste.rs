@@ -1,6 +1,12 @@
 //! Clipboard insertion and generation-safe clipboard restoration.
 
+pub(crate) mod audio;
 pub(crate) mod clipboard_restore;
+#[cfg(target_os = "linux")]
+pub(crate) use crate::linux::paste::AudioTarget;
+#[cfg(target_os = "windows")]
+pub(crate) use crate::windows::paste::AudioTarget;
+pub(crate) use audio::AudioDelivery;
 
 #[cfg(all(target_os = "macos", hex_capture))]
 pub(crate) mod browse;
@@ -19,6 +25,8 @@ pub(crate) mod settle;
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+pub(crate) use macos::AudioTarget;
 #[cfg(all(target_os = "macos", hex_capture, test))]
 use macos::ClipboardFlavor;
 #[cfg(all(target_os = "macos", hex_capture))]

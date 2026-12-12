@@ -323,6 +323,10 @@ pub struct AppSettings {
     /// Dictate without processing: records like the dictation shortcut and
     /// pastes the transcript as heard. Unbound by default.
     pub raw_dictation_hotkey: Option<HotkeyBinding>,
+    /// Per-take output shortcuts never change the default dictation mode.
+    pub audio_dictation_hotkey: Option<HotkeyBinding>,
+    pub clean_dictation_hotkey: Option<HotkeyBinding>,
+    pub elevate_dictation_hotkey: Option<HotkeyBinding>,
     /// Labs › Transform typed text (Linux): runs the focused app's Output
     /// steps on the text already typed in the focused field and replaces it.
     /// Unbound by default and ignored while its Labs toggle is off.
@@ -509,6 +513,9 @@ impl Default for AppSettings {
             paste_last_hotkey: Some(HotkeyBinding::paste_last_default()),
             cancel_hotkey: HotkeyBinding::cancel_default(),
             raw_dictation_hotkey: None,
+            audio_dictation_hotkey: None,
+            clean_dictation_hotkey: None,
+            elevate_dictation_hotkey: None,
             typed_text_hotkey: None,
             second_dictation_hotkey: None,
             model_switch_other: None,
@@ -1144,42 +1151,6 @@ impl AppSettings {
             "replaced a disabled transcription model"
         );
         self.transcription = TranscriptionSelection::default();
-    }
-
-    pub fn runtime_hotkeys(&self) -> RuntimeHotkeys {
-        RuntimeHotkeys {
-            dictation: self.dictation_hotkey.runtime(),
-            paste_last: self.paste_last_hotkey.as_ref().map(HotkeyBinding::runtime),
-            #[cfg(hex_capture)]
-            capture: self.capture_on().then(|| self.capture.hotkey.runtime()),
-            #[cfg(not(hex_capture))]
-            capture: None,
-            #[cfg(hex_capture)]
-            capture_replay: self
-                .active_capture_replay_hotkey()
-                .map(HotkeyBinding::runtime),
-            #[cfg(not(hex_capture))]
-            capture_replay: None,
-            raw_dictation: self
-                .raw_dictation_hotkey
-                .as_ref()
-                .map(HotkeyBinding::runtime),
-            typed_text: self.active_typed_text_hotkey().map(HotkeyBinding::runtime),
-            second_dictation: self
-                .active_second_dictation_hotkey()
-                .map(HotkeyBinding::runtime),
-            model_switch: self
-                .active_model_switch_hotkey()
-                .map(HotkeyBinding::runtime),
-            meeting: self.active_meeting_hotkey().map(HotkeyBinding::runtime),
-            extra_dictation: std::array::from_fn(|index| {
-                self.active_extra_dictation_hotkey(index)
-                    .map(HotkeyBinding::runtime)
-            }),
-            extra_dictation_modes: std::array::from_fn(|index| self.extra_dictation_mode(index)),
-            cancel: self.active_cancel_hotkey().map(HotkeyBinding::runtime),
-            cancel_any_mode: self.cancel_in_any_mode(),
-        }
     }
 
     /// The cancel shortcut while it takes effect: in Toggle mode, or in
