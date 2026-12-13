@@ -2,11 +2,11 @@
 
 ## Using Cantrip
 
-- [Install on macOS or build on Linux](cantrip-desktop.md) and make your first recording.
+- [Install on macOS or try the Linux preview](cantrip-desktop.md) and make your first recording.
 - [Choose cloud providers and editing modes](../README.md#cloud-setup-and-commands).
 - [Recover a long take](../README.md#long-dictation-and-recovery), retry editing, back up the archive or remove saved copies.
 - [Record a meeting](cantrip-meetings.md), choose when Cantrip offers to record and review the transcript.
-- [Find a release](cantrip-releases.md) and distinguish published packages from current source.
+- [Find a release](cantrip-releases.md) and verify its checksums.
 - [Build the iPhone source preview](cantrip-ios-plan.md) for voice notes, on-device transcription and optional keyboard insertion.
 - [See what has been tested](cantrip-verification.md).
 

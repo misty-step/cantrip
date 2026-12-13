@@ -1,5 +1,11 @@
 # Cantrip verification
 
+## December 12, 2026 · v3.8.1 packages
+
+The [desktop build](https://github.com/misty-step/cantrip/actions/runs/49050713001) produced the executables for [v3.8.1](https://github.com/misty-step/cantrip/releases/tag/v3.8.1). The CI artifact digests matched before packaging. Apple accepted the Mac app for notarization. A [fresh Mac runner](https://github.com/misty-step/cantrip/actions/runs/49057229015) verified the uploaded ZIP digest, app identity, ticket, signature and Gatekeeper assessment. The Linux preview launched and answered status checks on Xvfb and Weston under a fresh Ubuntu 24.04 account. Live Linux dictation and paste on hardware were outside these checks.
+
+Both extracted CLIs reported 3.8.1 and passed the isolated access and archive tests. The synthetic recording covered 45 minutes plus seven frames, including an invalid checkpoint. Downloads on Mac and Linux matched the [published hashes](https://github.com/misty-step/cantrip/releases/download/v3.8.1/SHA256SUMS).
+
 ## December 12, 2026 · Mac and iPhone source preview
 
 The full Mac check passed with 5,025 tests passing and 44 ignored. The hardware encoder test now uses a scrolling page with a changing column because motion compensation kept the old fixture below its required uncapped load. The original H.264 and HEVC ceilings and assertions both remain in force.

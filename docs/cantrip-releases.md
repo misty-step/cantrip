@@ -1,8 +1,15 @@
 # Cantrip releases
 
-## Current desktop source · unreleased
+## Cantrip v3.8.1
 
-The [source build](cantrip-desktop.md) targets macOS and Linux. The macOS bundle and upgrade path have been exercised on Apple silicon. Linux still needs testing on real X11 and Wayland desktops. The inherited Windows code and [iOS plan](cantrip-ios-plan.md) have no Cantrip package in this release line.
+[Release notes](https://github.com/misty-step/cantrip/releases/tag/v3.8.1) · [Checksums](https://github.com/misty-step/cantrip/releases/download/v3.8.1/SHA256SUMS) · [Build provenance](https://github.com/misty-step/cantrip/releases/download/v3.8.1/provenance.json)
+
+This is our first packaged release based on Hex. The version follows the desktop app. Before switching from v0.1.x, quit Cantrip, keep the old executable and back up your settings and recordings. The storage layout changed. Keep your old files until you have verified your recordings.
+
+- **[Mac ZIP](https://github.com/misty-step/cantrip/releases/download/v3.8.1/cantrip-v3.8.1-aarch64-apple-darwin.zip)** requires Apple silicon and macOS 15 or later. Unzip and drag Cantrip to Applications. The app is signed and notarized.
+- **[Linux preview](https://github.com/misty-step/cantrip/releases/download/v3.8.1/cantrip-v3.8.1-x86_64-unknown-linux-gnu.tar.gz)** targets x86-64 with AVX2, Ubuntu 24.04 or compatible and Vulkan. Extract it and run `./cantrip`. We tested startup and status on virtual X11 and Wayland desktops. Physical microphone capture and paste still need testing.
+
+[Installation and verification steps](https://github.com/misty-step/cantrip/releases/download/v3.8.1/INSTALL.md). To roll back, quit Cantrip and restore the previous app or executable and its matching backup. Save any new recordings separately. Uninstalling leaves your recordings on the device.
 
 ### What changes
 
@@ -18,9 +25,9 @@ The [source build](cantrip-desktop.md) targets macOS and Linux. The macOS bundle
 
 Before changing versions, back up previous recordings and settings. The archive can import surviving recent History entries. Do not assume that older release data, credentials or models migrate automatically. See [recovery and removal](../README.md#long-dictation-and-recovery) and [verification limits](cantrip-verification.md).
 
-## Published v0.1.15
+## Previous release v0.1.15
 
-The [release index](https://cantrip.mistystep.io/releases) and [GitHub release](https://github.com/misty-step/cantrip/releases/tag/v0.1.15) list both downloads. See the [Linux installation guide](https://github.com/misty-step/cantrip/blob/v0.1.15/docs/INSTALLATION.md) or the [Mac build manifest](https://github.com/misty-step/cantrip/releases/download/v0.1.15/cantrip-v0.1.15-aarch64-apple-darwin.manifest.json).
+The [GitHub release](https://github.com/misty-step/cantrip/releases/tag/v0.1.15) lists both downloads. See the [Linux installation guide](https://github.com/misty-step/cantrip/blob/v0.1.15/docs/INSTALLATION.md) or the [Mac build manifest](https://github.com/misty-step/cantrip/releases/download/v0.1.15/cantrip-v0.1.15-aarch64-apple-darwin.manifest.json).
 
 | Platform | Download | Verify against the release |
 | --- | --- | --- |
@@ -33,5 +40,5 @@ These downloads use a different interface, storage layout and command set. [Brow
 
 1. Choose a fresh tag for a verified commit. Record the minimum OS and CPU, archive migration behavior, disk usage, provider disclosures, known limits and rollback instructions.
 2. Build the canonical `cantrip` target on each advertised OS. Verify the installed command, app identity, upgrade from a previous version and archive recovery. Exercise the [quality checks](../intent/quality.md) on real desktops. The [Build Cantrip workflow](../.github/workflows/build-cantrip.yml) creates development binaries. Public distribution requires separate packaging and verification.
-3. Independently verify package hashes and provenance. Verify the macOS Developer ID signature, notarization and Gatekeeper acceptance on a clean Mac. Test the Linux archive from a clean account on X11 and Wayland.
+3. Independently verify package hashes and provenance. Verify the macOS Developer ID signature, notarization and Gatekeeper acceptance on a clean Mac. Run the [Mac package check](../.github/workflows/verify-cantrip-mac.yml) from master with the draft ZIP asset ID, SHA-256 and version. Test the Linux archive from a clean account on X11 and Wayland.
 4. Publish matching packages, versioned installation notes and checksums together. Preserve previous releases. Confirm each actual download before switching the website, GitHub description and README to the new version. Keep the inherited Hex distribution feeds separate.

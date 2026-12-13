@@ -104,7 +104,7 @@ const releases = read("releases.html")
 const tag = releases.match(/href="https:\/\/github\.com\/misty-step\/cantrip\/releases\/tag\/(v\d+\.\d+\.\d+)"/)?.[1]
 assert(tag, "The release index must link directly to a published GitHub tag")
 const mac = `cantrip-${tag}-aarch64-apple-darwin`
-for (const asset of [`${mac}.zip`, `${mac}.SHA256SUMS`, `cantrip-${tag}-x86_64-unknown-linux-gnu.tar.gz`, "SHA256SUMS"]) {
+for (const asset of [`${mac}.zip`, "INSTALL.md", "provenance.json", `cantrip-${tag}-x86_64-unknown-linux-gnu.tar.gz`, "SHA256SUMS"]) {
   assert(releases.includes(`href="https://github.com/misty-step/cantrip/releases/download/${tag}/${asset}"`), asset)
 }
 console.log(`Built and checked Cantrip home, comparison and release index (${tag})`)
