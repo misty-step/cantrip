@@ -16,12 +16,15 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   gatekeeper:
     if: github.repository == 'misty-step/cantrip' && github.ref == 'refs/heads/master'
+    # Draft assets require repository push access. Only the GET below
+    # receives the token. Never check out code or execute the download.
+    permissions:
+      contents: write
     runs-on: macos-15
     timeout-minutes: 10
     steps:
@@ -31,7 +34,7 @@ jobs:
           ASSET_ID: ${{ inputs.asset_id }}
         run: |
           [[ "$ASSET_ID" =~ ^[0-9]+$ ]]
-          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$ASSET_ID" > app.zip
+          gh api --method GET -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$ASSET_ID" > app.zip
       - name: Check the package on a clean Mac without running it
         env:
           DIGEST: ${{ inputs.sha256 }}
