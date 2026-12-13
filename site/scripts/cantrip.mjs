@@ -68,20 +68,20 @@ for (const file of pages) {
     ? page.replace("<!-- waveform -->", waveform(readFileSync(new URL("review.wav", out))))
     : page)
 }
-for (const scene of ["settings", "cloud-picker", "history-fallback"]) {
-  const theme = scene === "cloud-picker" ? "light" : "dark"
-  copyFileSync(new URL(`tests/golden/rune-cantrip-${scene}-${theme}.png`, root), new URL(scene + ".png", out))
+const previews = ["settings", "local", "cloud-picker", "history-fallback", "meetings", "no-audio"]
+for (const scene of previews) {
+  copyFileSync(new URL(`tests/golden/rune-cantrip-${scene}-dark.png`, root), new URL(scene + ".png", out))
 }
 
 // Refuse to publish leftover previews or unexpected files from earlier builds.
-const expected = [...assets, ...pages, "manaburn", "manaburn/fonts", "evals", "cantrip-hud.mp4", "health.json", "settings.png", "cloud-picker.png", "history-fallback.png"]
+const expected = [...assets, ...pages, "manaburn", "manaburn/fonts", "evals", "cantrip-hud.mp4", "health.json", ...previews.map(scene => scene + ".png")]
 assert.deepEqual(readdirSync(out, { recursive: true }).sort(), expected.sort())
 const read = file => readFileSync(new URL(file, out), "utf8")
 for (const file of [...pages, "style.css"]) {
   const source = read(file)
   // The comparison cites Hex directly. Keep inherited routes and assets out.
   const checked = file === "compare.html"
-    ? source.replaceAll(/href="https:\/\/github\.com\/anomalyco\/hex(?:#how-it-works|\/blob\/[a-f0-9]+\/src\/history\.rs)?"/g, "")
+    ? source.replaceAll(/href="https:\/\/github\.com\/anomalyco\/hex(?:#how-it-works|\/blob\/[a-f0-9]+\/src\/history\/recordings\.rs#L1-L23)?"/g, "")
     : source
   assert(!/anoma\.ly|anomalyco|\/hex\//i.test(checked))
   for (const [, link] of source.matchAll(/(?:href=|src=|srcset=|url\()"([^"]+)"/g)) {
@@ -92,6 +92,13 @@ for (const file of [...pages, "style.css"]) {
     assert(existsSync(new URL(name || file, out)), link)
     if (anchor) assert(read(name || file).includes(`id="${anchor}"`), link)
   }
+}
+const compare = read("compare.html")
+const choices = Array.from(compare.matchAll(/<a href="#([a-z-]+)">/g), match => match[1]).filter(slug => slug !== "top")
+assert.deepEqual(choices, ["hex", "wispr-flow", "monologue", "superwhisper", "aqua-voice", "whisper"])
+for (const slug of choices) {
+  const panel = compare.split(`<section id="${slug}">`)[1]?.split("</section>")[0]
+  assert(panel?.includes('href="https://'), "Missing comparison or sources for " + slug)
 }
 const releases = read("releases.html")
 const tag = releases.match(/href="https:\/\/github\.com\/misty-step\/cantrip\/releases\/tag\/(v\d+\.\d+\.\d+)"/)?.[1]

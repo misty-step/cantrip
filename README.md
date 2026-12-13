@@ -4,7 +4,7 @@
 
 [Website](https://cantrip.mistystep.io/) · [Desktop setup](docs/cantrip-desktop.md) · [Recovery](#long-dictation-and-recovery) · [Releases](docs/cantrip-releases.md) · [iPhone preview](docs/cantrip-ios-plan.md) · [Documentation](docs/README.md)
 
-![A four-point spark surrounded by waves of orange and violet light](site/cantrip/horizon.png)
+![Dithered waves of orange and violet light](site/cantrip/horizon.png)
 
 ## Which version should I use?
 
@@ -54,7 +54,7 @@ General checks for a key without contacting the provider. In **More settings**, 
 
 ## Paste audio or text
 
-In **General → More settings → Recording shortcuts**, assign only the outputs you use. On Mac, tap a key combination once to record hands-free and again to finish. During a take, choose another shortcut to switch the output for the whole recording. With the standard Option shortcut, double-tap either Option to start, tap both together to cycle through assigned outputs, then tap one to finish. Your default mode stays the same. The current output and timer appear briefly. Hover over the spark to see them again.
+In **General → More settings → Recording shortcuts**, assign only the outputs you use. On Mac, tap a key combination once to record hands-free and again to finish. During a take, choose another shortcut to switch the output for the whole recording. With the standard Option shortcut, double-tap either Option to start, tap both together to cycle through assigned outputs, then tap one to finish. Your default mode stays the same. The current output and timer appear briefly. Hover over the waves to see them again.
 
 | Shortcut | What lands in the focused app |
 | --- | --- |

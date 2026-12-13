@@ -65,15 +65,104 @@ function animate(canvas, button) {
   }).observe(canvas.parentElement)
 }
 
+const format = seconds => "0:" + String(Math.floor(seconds)).padStart(2, "0")
+
+// A short clip can seek from a blob even on hosts that ignore byte ranges.
+// Fetch only on interaction. Native controls keep the URL without scripts.
+function bindTransport(media, button, seek, problem, update) {
+  const url = media.src
+  let loading
+  function prepare() {
+    loading ??= fetch(url).then(response => {
+      if (!response.ok) throw Error("Media unavailable")
+      return response.blob()
+    }).then(blob => {
+      media.src = URL.createObjectURL(blob)
+      media.preload = "auto"
+      media.load()
+    })
+    return loading
+  }
+  function failed() {
+    if (media.src.startsWith("blob:")) URL.revokeObjectURL(media.src)
+    loading = undefined
+    problem.hidden = false
+    update()
+  }
+  media.onerror = failed
+  media.onloadedmetadata = () => { problem.hidden = true; seek.max = media.duration; update() }
+  media.ontimeupdate = media.onplay = media.onpause = media.onended = update
+  button.onclick = async () => {
+    if (!media.paused) return media.pause()
+    if (button.hasAttribute("aria-busy")) return
+    problem.hidden = true
+    button.setAttribute("aria-busy", "true")
+    try { await prepare(); await media.play() }
+    catch (error) { if (error.name !== "AbortError") failed() }
+    finally { button.removeAttribute("aria-busy") }
+  }
+  seek.oninput = async () => {
+    const time = Number(seek.value)
+    try {
+      await prepare()
+      media.currentTime = time
+      update()
+    } catch { failed() }
+  }
+}
+
+// Keep the native controls until the separate transport can take over.
+// The recording indicator needs the whole frame, especially on phones.
 function player(video) {
   const error = document.querySelector(".player [role=status]")
-  video.onerror = () => { error.hidden = false }
-  video.onplaying = () => { error.hidden = true }
-  document.querySelector(".retry").onclick = () => {
-    video.load()
-    video.play().catch(() => { error.hidden = false })
+  const controls = document.querySelector(".clip-controls")
+  const toggle = controls.querySelector("button")
+  const seek = controls.querySelector("input")
+  const clock = controls.querySelector("time")
+  function update() {
+    toggle.setAttribute("aria-label", video.paused ? "Play recording indicator" : "Pause recording indicator")
+    clock.textContent = format(video.currentTime)
+    seek.disabled = !Number.isFinite(video.duration)
+    if (!seek.disabled) {
+      seek.value = video.currentTime
+      seek.setAttribute("aria-valuetext", `${format(video.currentTime)} of ${format(video.duration)}`)
+    }
   }
-  video.closest("details").ontoggle = event => { if (!event.target.open) video.pause() }
+  bindTransport(video, toggle, seek, error, update)
+  video.onclick = document.querySelector(".retry").onclick = () => toggle.click()
+  video.controls = false
+  controls.hidden = false
+  update()
+}
+
+function enableCopy(button, getSource) {
+  const message = button.querySelector("span")
+  const label = message.textContent
+  function reset() {
+    delete button.dataset.feedback
+    message.textContent = label
+    button.hidden = !getSource()
+  }
+  button.onclick = async () => {
+    const source = getSource()
+    try {
+      await navigator.clipboard.writeText(source.textContent)
+      if (source !== getSource()) return
+      message.textContent = "Copied"
+      button.dataset.feedback = "copied"
+    } catch {
+      if (source !== getSource()) return
+      button.dataset.feedback = "manual"
+      window.getSelection().selectAllChildren(source)
+      message.textContent = "Text selected. Copy manually."
+    }
+  }
+  reset()
+  return reset
+}
+
+for (const button of document.querySelectorAll("details .copy")) {
+  enableCopy(button, () => button.closest("details").querySelector("code"))
 }
 
 function sample(audio) {
@@ -84,7 +173,6 @@ function sample(audio) {
   const bars = transport.querySelectorAll(".wave path")
   const phrases = [...document.querySelectorAll("blockquote [data-at]")]
   const problem = document.querySelector(".problem")
-  const format = seconds => "0:" + String(Math.floor(seconds)).padStart(2, "0")
   function update() {
     const playing = !audio.paused
     listen.setAttribute("aria-label", playing ? "Pause sample" : "Play sample")
@@ -92,92 +180,65 @@ function sample(audio) {
     const duration = audio.duration || Number(seek.max)
     seek.value = audio.currentTime
     seek.setAttribute("aria-valuetext", `${format(audio.currentTime)} of ${format(duration)}`)
-    clock.textContent = format(audio.currentTime || duration)
+    clock.textContent = `${format(audio.currentTime)} / ${format(duration)}`
     const current = phrases.findLast(phrase => audio.currentTime >= Number(phrase.dataset.at))
     phrases.forEach(phrase => phrase.classList.toggle("speaking", playing && current === phrase))
     const end = bars.length * audio.currentTime / duration
     bars.forEach((bar, i) => bar.classList.toggle("played", i < end))
   }
-  // Load this short WAV once, on demand. A blob can seek even on hosts
-  // that ignore byte ranges. Native controls keep the original URL without JS.
-  const url = audio.src
-  let loading
-  function prepare() {
-    if (!loading) {
-      loading = fetch(url).then(response => {
-        if (!response.ok) throw Error("Sample unavailable")
-        return response.blob()
-      }).then(blob => {
-        audio.src = URL.createObjectURL(blob)
-        audio.preload = "auto"
-        audio.load()
-      })
-    }
-    return loading
-  }
-  function failed() {
-    if (audio.src.startsWith("blob:")) URL.revokeObjectURL(audio.src)
-    loading = undefined
-    problem.hidden = false
-    listen.removeAttribute("aria-busy")
-    update()
-  }
-  listen.onclick = async () => {
-    if (!audio.paused) return audio.pause()
-    problem.hidden = true
-    listen.setAttribute("aria-busy", "true")
-    try { await prepare(); await audio.play() }
-    catch (error) { if (error.name !== "AbortError") failed() }
-    finally { listen.removeAttribute("aria-busy") }
-  }
-  audio.onloadedmetadata = () => { problem.hidden = true; seek.max = audio.duration; update() }
-  audio.onerror = failed
-  audio.ontimeupdate = audio.onplay = audio.onpause = audio.onended = update
-  seek.oninput = async () => {
-    const time = Number(seek.value)
-    try {
-      await prepare()
-      audio.currentTime = time
-      update()
-    } catch { failed() }
-  }
+  bindTransport(audio, listen, seek, problem, update)
   const launch = document.querySelector('a[href="#demo"]')
   launch.onclick = event => {
     if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && audio.paused) listen.click()
   }
-  if (location.hash === "#indicator") document.querySelector("#indicator").open = true
+
   audio.hidden = true
   transport.hidden = false
   update()
 
-  const copy = document.querySelector(".copy")
-  const message = copy.querySelector("span")
-  const selected = () => document.querySelector(".modes input:checked").value
-  function choose() {
-    delete copy.dataset.feedback
-    copy.hidden = selected() === "audio"
-    message.textContent = "Copy text"
-  }
-  document.querySelector(".modes").onchange = choose
-  choose()
-  copy.onclick = async () => {
-    const mode = selected()
-    const result = document.querySelector(`[data-mode="${mode}"]`)
-    try {
-      await navigator.clipboard.writeText(result.textContent)
-      if (selected() === mode) {
-        message.textContent = "Copied"
-        copy.dataset.feedback = "copied"
-      }
-    } catch {
-      if (selected() !== mode) return
-      copy.dataset.feedback = "manual"
-      window.getSelection().selectAllChildren(result)
-      message.textContent = "Text selected. Copy manually."
-    }
-  }
+  const modes = document.querySelector(".modes")
+  modes.onchange = enableCopy(document.querySelector("#demo .copy"), () => {
+    const mode = modes.querySelector("input:checked").value
+    return mode === "audio" ? null : modes.querySelector(`[data-mode="${mode}"]`)
+  })
 }
 
+// Keep the choices as real links. Without scripts, all sections are readable.
+// With scripts, switching in place keeps the next choice within reach.
+function compare(options) {
+  const links = [...options.querySelectorAll("a")]
+  const panels = links.map(link => document.getElementById(link.hash.slice(1)))
+  function select() {
+    const index = links.findIndex(link => link.hash === location.hash)
+    if (location.hash && index < 0 && options.querySelector("[aria-current]")) return
+    const selected = Math.max(0, index)
+    links.forEach((link, i) => {
+      if (i === selected) link.setAttribute("aria-current", "true")
+      else link.removeAttribute("aria-current")
+      panels[i].hidden = i !== selected
+    })
+  }
+  for (const link of links) {
+    link.addEventListener("click", event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || location.protocol === "file:") return
+      event.preventDefault()
+      if (link.hash !== location.hash) history.pushState(null, "", link.hash)
+      select()
+    })
+  }
+  window.addEventListener("hashchange", select)
+  select()
+}
+
+function openTarget() {
+  const target = document.getElementById(location.hash.slice(1))
+  if (target instanceof HTMLDetailsElement) target.open = true
+}
+openTarget()
+window.addEventListener("hashchange", openTarget)
+
+const options = document.querySelector(".options")
+if (options) compare(options)
 const audio = document.querySelector("audio")
 if (audio) sample(audio)
 const dialog = document.querySelector("dialog")
