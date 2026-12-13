@@ -382,7 +382,7 @@ pub fn run(shutdown: &'static AtomicBool, listener: ListenerConfig, hidden: bool
     let (meeting_requests, meeting_request_receiver) = mpsc::sync_channel(8);
     let (indicator, indicator_events) = crate::dictation::indicator::channel();
     // The controller idles without inspecting microphone activity until the
-    // user opts in to meetings (always available in developer builds).
+    // user opts in to meetings.
     let controller = thread::Builder::new()
         .name("hex-meetings".into())
         .spawn(move || {
@@ -1320,7 +1320,7 @@ impl Pump {
                 } else {
                     crate::rune_ui::MeetingFailureKind::Recording
                 };
-                tracing::error!(%title, %error, ?kind, "meeting failed");
+                tracing::error!(?kind, "meeting failed");
                 self.meeting_state = MeetingMenuState::Idle;
                 let message = format!("{title}: {error}");
                 self.window

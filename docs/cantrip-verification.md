@@ -1,5 +1,31 @@
 # Cantrip verification
 
+## December 12, 2026 · Mac and iPhone source preview
+
+The full Mac check passed with 5,025 tests passing and 44 ignored. The hardware encoder test now uses a scrolling page with a changing column because motion compensation kept the old fixture below its required uncapped load. The original H.264 and HEVC ceilings and assertions both remain in force.
+
+The signed bundle passed the identity checks. The installer verified idle state and retained the prior application for rollback. The installed executable matched the tested build byte for byte, the CLI resolved to the new executable and the listener reported Enabled with no pending capture jobs.
+
+The default indicator reports [no audio](../tests/golden/rune-cantrip-no-audio-dark.png) after two seconds of missing input. After sound has arrived, six seconds of quiet produce the same warning. A [light, reduced-motion render](../tests/golden/rune-cantrip-no-audio-light.png) keeps the timer and text visible. The Mac GPU rendered three 804-frame sequences using synthetic levels, including loss and return of signal. Run a separate sequence for each directory.
+
+```sh
+frames=$(mktemp -d)
+CANTRIP_HUD_SILENCE=1 HEX_HUD_FRAMES="$frames" scripts/check rune_hud_frames --ignored
+```
+
+That invocation uses the cargo-test fallback. With nextest use `scripts/check --run-ignored only rune_hud_frames`. Inspect frame 153 for the warning and frame 291 for resumed signal. For the alternate theme set `HEX_HUD_THEME=light HEX_HUD_REDUCE_MOTION=1`. Omit `CANTRIP_HUD_SILENCE` for the ordinary recording clip.
+
+General was exercised at 860 × 560 and 980 × 760 with [local processing](../tests/golden/rune-cantrip-local-dark.png), [both permissions](../tests/golden/rune-cantrip-settings-light.png) and [missing credentials](../tests/golden/rune-cantrip-setup-required-dark.png). These renders use the debug binary because the packaged version omits Rune tooling. The signed binary exercised permissions, scoped model changes, vocabulary, a 45-minute offline archive replay and meeting transcript queries with isolated profiles.
+
+```sh
+app=target/app/Cantrip.app/Contents/MacOS/Cantrip
+python3 scripts/check-cantrip-access.py "$app"
+python3 scripts/check-cantrip-archive.py "$app"
+ios/Cantrip/check.sh
+```
+
+Meeting tests cover opting in, detection, stopping safely and an empty transcript retaining its recording. The iPhone storage check recovers the last complete sample of a synthetic 45-minute WAV after process termination and exercises failed saves and one-time text handoff. See the [SwiftUI preview](../ios/Cantrip/Tests/CapturePanel.png). Live microphones, real calls, network failures against paid services and physical iPhone behavior need separate checks.
+
 ## December 11, 2026 · macOS · local build 3.8.1
 
 The [intents](../PRODUCT.md) describe the product a replacement must deliver. These observations cover the first desktop implementation of the long-dictation and recovery requirements. No clean-room rebuild has been performed.

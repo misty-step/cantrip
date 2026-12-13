@@ -5,6 +5,7 @@
 /// Columns: Polish, Chinese (Simplified), Japanese, German, Spanish, Ukrainian.
 #[rustfmt::skip]
 pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
+    ("Cloud speech providers can receive your microphone and call audio.", ["Dostawcy transkrypcji w chmurze mogą otrzymywać dźwięk z mikrofonu i rozmowy.", "云端语音服务商可能会收到你的麦克风和通话音频。", "クラウド音声認識サービスにマイクと通話の音声が送信されることがあります。", "Cloud-Dienste für Spracherkennung können Mikrofon- und Gesprächsaudio erhalten.", "Los servicios de transcripción en la nube pueden recibir el audio del micrófono y de la llamada.", "Хмарні служби розпізнавання мовлення можуть отримувати звук із мікрофона та аудіо виклику."]),
     ("Today", ["Dzisiaj", "今天", "今日", "Heute", "Hoy", "Сьогодні"]),
     ("Select all", ["Zaznacz wszystkie", "全选", "すべて選択", "Alle auswählen", "Seleccionar todo", "Вибрати всі"]),
     ("Deselect all", ["Odznacz wszystkie", "取消全选", "すべて選択解除", "Alle abwählen", "Deseleccionar todo", "Зняти вибір з усіх"]),

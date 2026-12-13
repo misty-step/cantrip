@@ -55,6 +55,7 @@ pub(super) struct HistoryPane {
     pub(super) delete_armed: Option<u64>,
     pub(super) copied: Option<u64>,
     error: Option<String>,
+    pub(super) activity: crate::history::stats::RecentActivity,
     /// Labs › Dictation stats: every retained entry summed up, while on.
     pub(super) stats: Option<HistoryStats>,
     /// Labs › Dictation stats' daily rollup that outlives retention, read
@@ -775,6 +776,14 @@ pub(super) fn poll(ui: &mut Ui) -> bool {
         stats_on,
         ui.settings.typing_wpm,
     );
+    if ui.pane == Pane::General
+        && !ui.labs_open
+        && ui.is_on_screen()
+        && !ui.settings.history_retention.is_off()
+        && let Some(store) = &ui.history.store
+    {
+        changed |= ui.history.activity.poll(store);
+    }
     if ui.is_modal(Modal::HistoryStats) && (!visible || !stats_on || !ui.history.has_stats()) {
         ui.close_modal_if(Modal::HistoryStats);
         changed = true;

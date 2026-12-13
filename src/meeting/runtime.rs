@@ -180,7 +180,7 @@ fn follow(event: &ControllerEvent, window: &rune::AppHandle<Ui>) {
             tracing::info!(id = %manifest.id, "meeting transcript ready");
         }
         ControllerEvent::Discarded(id) => {
-            tracing::info!(%id, "meeting had no speech; moved to the Trash");
+            tracing::info!(%id, "meeting discarded by user");
         }
         ControllerEvent::Failed { title, error } => {
             let kind = if matches!(before, MeetingMenuState::Transcribing { .. }) {
@@ -188,7 +188,7 @@ fn follow(event: &ControllerEvent, window: &rune::AppHandle<Ui>) {
             } else {
                 crate::rune_ui::MeetingFailureKind::Recording
             };
-            tracing::error!(%title, %error, ?kind, "meeting failed");
+            tracing::error!(?kind, "meeting failed");
             let message = format!("{title}: {error}");
             window.update(move |ui, tx| {
                 crate::rune_ui::meeting_failed(ui, kind, message);

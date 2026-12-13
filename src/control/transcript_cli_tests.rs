@@ -421,9 +421,9 @@ fn history_json_names_a_recording_only_where_one_is_kept() {
 #[test]
 fn retention_defaults_fails_closed_and_off_preserves_existing_entries() {
     let root = temp();
-    assert_eq!(retention(&root).unwrap().0, HistoryRetention::Week);
+    assert_eq!(retention(&root).unwrap().0, HistoryRetention::Forever);
     fs::write(root.join("settings.json"), "{}").unwrap();
-    assert_eq!(retention(&root).unwrap().0, HistoryRetention::Week);
+    assert_eq!(retention(&root).unwrap().0, HistoryRetention::Forever);
     fs::write(root.join("settings.json"), r#"{"history_retention":"day"}"#).unwrap();
     assert_eq!(retention(&root).unwrap(), (HistoryRetention::Day, 40));
     fs::write(

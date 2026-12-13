@@ -215,19 +215,19 @@ pub(super) fn paper(dark: bool) -> &'static Kit {
             srgb((color >> 16) as u8, (color >> 8) as u8, color as u8, 1.0)
         };
         let c = &mut k.c;
-        let paper = rgb(0x22231f, 0xf1eee3);
-        let ink = rgb(0xf5f0df, 0x22251e);
-        let dim = rgb(0xb5b4a7, 0x63665a);
-        let button = rgb(0x33342e, 0xf9f7ef);
+        let paper = rgb(0x0e1115, 0xece7db);
+        let ink = rgb(0xece8de, 0x1b1a16);
+        let dim = rgb(0xa7afb9, 0x5e5a4f);
+        let button = rgb(0x1a1f25, 0xf3efe5);
         let hot = rgb(0xff774c, 0xb43914);
         c.page = paper;
         c.bg_base = paper;
         c.bg_deep = paper;
         c.surface_base = paper;
         c.layer_01 = button;
-        c.layer_02 = rgb(0x1a1b17, 0xdedecf);
-        c.layer_03 = rgb(0x4a4c43, 0xffffff);
-        c.layer_04 = rgb(0x43453b, 0xd8d8ca);
+        c.layer_02 = rgb(0x15191f, 0xded9cc);
+        c.layer_03 = rgb(0x39414a, 0xffffff);
+        c.layer_04 = rgb(0x2c333b, 0xd8d8ca);
         c.surface_raised = button;
         c.surface_raised_base = button;
         c.surface_raised_hover = c.layer_04;
@@ -265,8 +265,7 @@ pub(super) const CHANNEL: rune::TextStyle =
     rune::TextStyle::new(21.0, 600.0).lh(24.0).tracking(-0.7);
 pub(super) const MODEL: rune::TextStyle = rune::TextStyle::new(18.0, 530.0).lh(24.0).tracking(-0.5);
 
-/// One cached image per UI thread. Resizing reprints the landscape instead
-/// of stretching a fixed image, so the sun stays round and the dots square.
+/// One cached image per UI thread. Reprint at the current size to keep the ordered screen crisp.
 fn dither_banner(dark: bool, w: u32, h: u32) -> Pixels {
     struct Print {
         dark: bool,
@@ -294,22 +293,6 @@ fn dither_banner(dark: bool, w: u32, h: u32) -> Pixels {
     })
 }
 
-/// Ember Field's four ridgelines, sampled at successively finer scales.
-fn ridge(x: f64, seed: f64) -> f64 {
-    let noise = |n: f64| {
-        let s = (n * 287.6 + seed * 253.0).sin() * 49364.0;
-        s - s.floor()
-    };
-    (2..=9)
-        .map(|octave| {
-            let f = f64::from(1 << octave);
-            let i = (x * f).floor();
-            let frac = x * f - i;
-            (noise(i) * (1.0 - frac) + noise(i + 1.0) * frac - 0.5) * (4.0 / f).powf(0.76)
-        })
-        .sum()
-}
-
 fn pigments(dark: bool) -> ([u8; 4], [u8; 4]) {
     if dark {
         ([245, 240, 223, 255], [255, 116, 68, 255])
@@ -319,55 +302,62 @@ fn pigments(dark: bool) -> ([u8; 4], [u8; 4]) {
 }
 
 fn render_dither_banner(dark: bool, w: u32, h: u32) -> Pixels {
-    let (ink, sun) = pigments(dark);
+    let (ink, fire) = pigments(dark);
+    let iris = if dark {
+        [177, 167, 255, 255]
+    } else {
+        [94, 80, 118, 255]
+    };
     let (w, h) = (w * 2, h * 2);
     let mut rgba = vec![0; (w * h * 4) as usize];
-    let clamp = |x: f64| x.clamp(0.0, 1.0);
-    let step = 4;
-    for i in 0..w.div_ceil(step) {
-        let x = f64::from(i * step) / f64::from(w);
-        let fade = clamp((x - 0.21) * 3.5);
-        if fade == 0.0 {
+    let columns = w.div_ceil(3);
+    let rows = h.div_ceil(3);
+    for i in 0..columns {
+        let u = i as f64 / columns as f64;
+        let t = (u - 0.40) / 0.60;
+        let fade = (t * 5.).clamp(0., 1.) * ((1. - t) * 8.).clamp(0., 1.);
+        if fade == 0. {
             continue;
         }
-        let hills = [0., 1., 2., 3.].map(|k| {
-            0.5 + k * 0.137
-                + ridge(x, k + 2.) * 0.19
-                + (x * 13. + k * 1.5).sin() * 0.08
-                + 0.24 * clamp((0.64 - x) * 4.)
-        });
-        for j in 0..h.div_ceil(step) {
-            let y = f64::from(j * step) / f64::from(h);
-            let d = ((x - 0.746) * f64::from(w)).hypot((y - 0.409) * f64::from(h))
-                / (f64::from(h) * 0.256);
-            let haze = clamp(1. - (d - 1.) * 0.66);
-            let mut density = if d < 1. { 1. } else { 0.28 * haze * haze };
-            let mut pigment = sun;
-            for (k, hill) in hills.iter().enumerate() {
-                if y > *hill {
-                    let dy = y - hill;
-                    pigment = ink;
-                    density = if k == 3 {
-                        0.76 - clamp(dy * 3.9) * 0.48
-                    } else {
-                        (0.22 + k as f64 * 0.13) * clamp(1.1 - dy * 3.6)
-                            + 0.09 * clamp(1. - dy * 40.)
-                    };
+        let x = (t - 0.5) * 2.;
+        let envelope = 0.31 * (1. - 0.39 * (-5. * x.abs()).exp());
+        let traces = [
+            (
+                (7.4 * x + 0.3).sin() * (0.84 + 0.16 * (12. * x).sin()),
+                fire,
+            ),
+            ((6.2 * x - 0.7).cos() * 0.79, iris),
+            (-(10.2 * x + 0.42).sin() * 0.57, ink),
+        ];
+        for j in 0..rows {
+            let y = j as f64 / rows as f64 - 0.51;
+            let gate = (f64::from(BAYER_8X8[(j % 8) as usize][(i % 8) as usize]) + 0.5) / 64.;
+            let mut pigment = ink;
+            let mut strength = 0.;
+            for (k, (trace, color)) in traces.iter().enumerate() {
+                let dy = y - envelope * trace;
+                let dist = dy.abs();
+                let gauze = dy / ((traces[(k + 1) % 3].0 - trace) * envelope);
+                let shimmer = if (0.0..0.85).contains(&gauze) {
+                    (0.85 - gauze) * (0.21 + 0.13 * (gauze * 27.).cos())
+                } else {
+                    0.
+                };
+                let weight = (-dist * 54.).exp() + 0.23 * (-dist * 13.).exp() + shimmer;
+                if weight > strength {
+                    strength = weight;
+                    pigment = *color;
                 }
             }
-            let t = (f64::from(BAYER_8X8[j as usize % 8][i as usize % 8]) + 0.5) / 64.;
-            if density * fade <= t {
+            let exposure = strength * fade;
+            if exposure <= gate {
                 continue;
             }
-            let dot = if d < 1. && pigment == sun {
-                step
-            } else {
-                step - 1
-            };
-            for py in (j * step)..(j * step + dot).min(h) {
-                for px in (i * step)..(i * step + dot).min(w) {
-                    let offset = ((py * w + px) * 4) as usize;
-                    rgba[offset..offset + 4].copy_from_slice(&pigment);
+            let side = if exposure > 0.68 { 3 } else { 2 };
+            for py in (j * 3)..(j * 3 + side).min(h) {
+                for px in (i * 3)..(i * 3 + side).min(w) {
+                    let idx = ((py * w + px) * 4) as usize;
+                    rgba[idx..idx + 4].copy_from_slice(&pigment);
                 }
             }
         }
@@ -382,8 +372,7 @@ pub(super) enum Sky {
     Transcribing,
 }
 
-/// A few sparks lead into the sun. In flight they trace a wave, then draw
-/// together into the top of an orbit. Fractions of the printed sky, from top left.
+/// Glints move with the current stage, in fractions of the print.
 impl Sky {
     fn sparks(self) -> [(f32, f32, f32); 6] {
         match self {
@@ -451,7 +440,7 @@ fn glints(dark: bool) -> &'static [Pixels; 2] {
     })
 }
 
-pub(super) fn ember_field(k: &Kit, w: u32, h: u32, sky: Sky) -> El {
+pub(super) fn filaments(k: &Kit, w: u32, h: u32, sky: Sky) -> El {
     let print = dither_banner(k.dark, w, h);
     let [ink, sun] = glints(k.dark);
     let lights = [
@@ -463,7 +452,7 @@ pub(super) fn ember_field(k: &Kit, w: u32, h: u32, sky: Sky) -> El {
         ("tail", ink, 8.),
     ];
     // Rune interpolates only these offsets on state changes. No playback
-    // clock, redraw loop, or new landscape print. Reduce Motion lands at once.
+    // clock, redraw loop, or new filament print. Reduce Motion lands at once.
     let sparks =
         lights
             .into_iter()
@@ -479,7 +468,7 @@ pub(super) fn ember_field(k: &Kit, w: u32, h: u32, sky: Sky) -> El {
                     .pixels_fit(pixels, SurfaceFit::Fill)
                     .a11y_hidden()
             });
-    el().key("hero-landscape")
+    el().key("hero-filaments")
         .pin(Some(0.), None, Some(0.), Some(0.))
         .h(h as f32)
         .pixels_fit(&print, SurfaceFit::Fill)

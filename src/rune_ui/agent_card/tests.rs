@@ -71,17 +71,19 @@ fn window(scene: &str, home: &std::path::Path, env: Option<cli::Environment>) ->
     rt
 }
 
-/// A Hex.app under `root`, a home, and the two system folders, none of them
+/// A Cantrip.app under `root`, a home, and the two system folders, none of them
 /// this computer's.
 #[cfg(unix)]
 fn mac(root: &TempDir) -> (cli::Environment, std::path::PathBuf) {
     let home = root.path().join("home");
     let homebrew = root.path().join("homebrew");
-    let exe = root.path().join("Applications/Hex.app/Contents/MacOS/hex");
+    let exe = root
+        .path()
+        .join("Applications/Cantrip.app/Contents/MacOS/Cantrip");
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&homebrew).unwrap();
     std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
-    std::fs::write(&exe, "hex").unwrap();
+    std::fs::write(&exe, "cantrip").unwrap();
     let env = cli::Environment {
         home,
         exe,
@@ -171,22 +173,24 @@ fn a_prompt_copies_its_words_and_says_copied() {
             "Copied stands where the copy glyph was"
         );
     }
-    assert_eq!(
-        Prompt::Teach.text(),
-        "Read https://anoma.ly/hex/skill.md and run `hex status --json` and `hex settings list --json`, then teach me what Hex can do and help me configure it for how I work."
-    );
-    assert_eq!(
-        Prompt::Vocabulary.text(),
-        "Read my recent Hex dictation history (`hex history --since 7d --json`), find any words or names it keeps mishearing, and add them to my Hex vocabulary using `hex vocabulary add`."
-    );
-    assert_eq!(
-        Prompt::Meeting.text(),
-        "Read my most recent Hex meeting (`hex meetings show latest`) and summarize the key decisions and action items."
+    let setup = Prompt::Teach.text();
+    assert!(setup.contains("cantrip cloud access --json"));
+    assert!(setup.contains("cantrip cloud access CHOICE --dry-run --json"));
+    assert!(setup.contains("cantrip settings list --json"));
+    assert!(!setup.contains("cantrip history"));
+    assert!(!setup.contains("cantrip cloud config"));
+    let vocabulary = Prompt::Vocabulary.text();
+    assert!(vocabulary.contains("cantrip cloud vocabulary --json"));
+    assert!(vocabulary.contains("cantrip history --since 7d --json"));
+    assert!(vocabulary.contains("cantrip vocabulary add TERM --sounds-like SPELLING --json"));
+    assert!(
+        Prompt::Meeting
+            .text()
+            .contains("cantrip meetings show latest")
     );
 }
 
-/// The skill a prompt sends an agent to documents every command the prompts
-/// name, so the agent can run them on its first try.
+/// Keep the commands available to agents pinned to the compatibility skill.
 #[test]
 fn the_hex_skill_documents_every_command_a_prompt_names() {
     for command in [
@@ -272,7 +276,7 @@ fn the_label_line_names_what_is_left_to_install() {
 
 #[cfg(unix)]
 #[test]
-fn one_press_links_hex_and_writes_the_skill_for_every_agent_found() {
+fn one_press_links_cantrip_and_writes_the_skill_for_every_agent_found() {
     let root = TempDir::new("one-press");
     let (env, homebrew) = mac(&root);
     let home = env.home.clone();
@@ -285,7 +289,8 @@ fn one_press_links_hex_and_writes_the_skill_for_every_agent_found() {
     assert!(rt.find("agent-status").is_none());
 
     tap(&mut rt, "agent-install");
-    assert_eq!(std::fs::read_link(homebrew.join("hex")).unwrap(), exe);
+    assert_eq!(std::fs::read_link(homebrew.join("cantrip")).unwrap(), exe);
+    assert!(!homebrew.join("hex").exists());
     for skill in [
         ".claude/skills/hex/SKILL.md",
         ".config/opencode/skills/hex/SKILL.md",
@@ -314,24 +319,24 @@ fn one_press_links_hex_and_writes_the_skill_for_every_agent_found() {
 
 #[cfg(unix)]
 #[test]
-fn one_press_leaves_another_program_s_hex_and_still_writes_the_skill() {
+fn one_press_leaves_another_program_s_cantrip_and_still_writes_the_skill() {
     let root = TempDir::new("foreign");
     let (env, homebrew) = mac(&root);
     let home = env.home.clone();
     std::fs::create_dir_all(home.join(".claude")).unwrap();
-    std::fs::write(homebrew.join("hex"), "another program").unwrap();
+    std::fs::write(homebrew.join("cantrip"), "another program").unwrap();
     let mut rt = window("mac-settings", &home, Some(env));
     assert!(
         shows(&rt, "Install skill"),
-        "the link isn't Hex's to make, so the button doesn't offer it"
+        "the cantrip command is already taken, so only the skill is offered"
     );
     tap(&mut rt, "agent-install");
     assert_eq!(
-        std::fs::read_to_string(homebrew.join("hex")).unwrap(),
+        std::fs::read_to_string(homebrew.join("cantrip")).unwrap(),
         "another program"
     );
     assert!(home.join(".claude/skills/hex/SKILL.md").is_file());
-    assert!(!home.join(".local/bin/hex").exists());
+    assert!(!home.join(".local/bin/cantrip").exists());
     // Not ready, and nothing left to press: the line offers the sheet, which
     // says why.
     assert!(rt.find("agent-status").is_none());
@@ -416,7 +421,7 @@ fn the_sheet_installs_one_agent_at_a_time_and_copies_the_mcp_command() {
     );
 
     tap(&mut rt, "agent-mcp-copy");
-    assert_eq!(rt.copy_request.as_deref(), Some("hex mcp"));
+    assert_eq!(rt.copy_request.as_deref(), Some("cantrip mcp"));
     assert!(shows(&rt, "Copied"));
 }
 
@@ -619,7 +624,7 @@ fn the_sheet_s_header_offers_everything_left_or_says_ready() {
 
 #[cfg(unix)]
 #[test]
-fn install_all_links_hex_and_writes_every_skill_from_the_sheet() {
+fn install_all_links_cantrip_and_writes_every_skill_from_the_sheet() {
     let root = TempDir::new("install-all");
     let (env, homebrew) = mac(&root);
     let home = env.home.clone();
@@ -629,7 +634,7 @@ fn install_all_links_hex_and_writes_every_skill_from_the_sheet() {
     let mut rt = window("mac-settings", &home, Some(env));
     tap(&mut rt, "agent-manage");
     tap(&mut rt, "agent-install-all");
-    assert_eq!(std::fs::read_link(homebrew.join("hex")).unwrap(), exe);
+    assert_eq!(std::fs::read_link(homebrew.join("cantrip")).unwrap(), exe);
     for skill in [
         ".agents/skills/hex/SKILL.md",
         ".config/opencode/skills/hex/SKILL.md",

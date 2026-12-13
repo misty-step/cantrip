@@ -4,9 +4,9 @@ use super::*;
 use crate::cantrip::catalog::{self, Provider};
 use crate::cantrip::config::{Config, PostProcessingConfig};
 use crate::rune_ui::{cantrip_theme as theme, picker, vocabulary};
-use rune::{Icon, icon};
+use rune::icon;
 
-pub(super) fn channels(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
+pub(super) fn channels(ui: &Ui, p: Paint, layer: &mut Vec<El>, missing_key: bool) -> El {
     let cfg = ui.cantrip_config();
     let pp = &cfg.post_processing;
     let mode = if pp.enabled && pp.provider != PostProcProvider::None {
@@ -14,12 +14,11 @@ pub(super) fn channels(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
     } else {
         PostProcMode::Raw
     };
-    let hint = match mode {
-        PostProcMode::Raw => tr("Keep the transcript without AI edits."),
-        PostProcMode::Clean => tr("Fix punctuation and remove filler words."),
-        PostProcMode::Elevate => tr("Rewrite for clarity while preserving meaning."),
-    };
-
+    let expanded = super::super::advanced_open(ui, Pane::General);
+    let show_models = expanded || missing_key;
+    let online = !ui.live() || !crate::cantrip::offline::forced();
+    let speech_allowed = online && cfg.allows_cloud_audio();
+    let edit_allowed = online && cfg.allows_cloud_text();
     let model = ui.settings.transcription.model;
     let provider = match model {
         TranscriptionModelId::GeminiTranscribe1 => "Google",
@@ -31,6 +30,15 @@ pub(super) fn channels(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
         TranscriptionModelId::GeminiTranscribe1 => display_name(&cfg.transcription.model),
         TranscriptionModelId::OpenRouterAudio => display_name(&cfg.transcription.openrouter_model),
         _ => speech_model.name.as_ref(),
+    };
+    let cloud_selected = matches!(
+        model,
+        TranscriptionModelId::GeminiTranscribe1 | TranscriptionModelId::OpenRouterAudio
+    );
+    let (name, provider) = if !speech_allowed && cloud_selected {
+        (tr("On this device"), tr("Local backup"))
+    } else {
+        (name, provider)
     };
     let speech = field(
         p,
@@ -53,7 +61,11 @@ pub(super) fn channels(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
             .iter()
             .map(|entry| entry.term.trim().to_owned()),
     );
-    let mut rows = super::super::microphone_rows(ui, p, layer);
+    let mut rows = if expanded {
+        super::super::microphone_rows(ui, p, layer)
+    } else {
+        Vec::new()
+    };
     rows.push(
         controls::setting_row(
             p,
@@ -72,82 +84,133 @@ pub(super) fn channels(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
         .into(),
     );
 
-    let left = channel(p, "speech", &WAVE, tr("Speech"))
-        .pr(32.0)
-        .child(col().key("transcription").child(speech))
+    let left = col()
+        .key("speech")
+        .w(0.)
+        .grow(1.)
+        .pr(24.)
+        .children(show_models.then(|| col().key("transcription").mb(12.).child(speech)))
         .child(
             col()
                 .key("inputs")
-                .mx(-16.0)
-                .mt(12.0)
+                .mx(-16.)
                 .children(controls::stack(p, rows)),
         );
-    let right = channel(p, "cleanup", &CANTRIP_EDIT, tr("Cleanup"))
-        .pl(32.0)
-        .child(cleanup_model(p, pp, mode))
-        .child(styles(p, mode).mt(16.0))
-        .child(
-            text(hint)
-                .key("style-help")
-                .mt(12.0)
-                .font(p.k.ty.body)
-                .color(p.muted())
-                .wrap(),
-        );
+    let right = col()
+        .key("cleanup")
+        .w(0.)
+        .grow(1.)
+        .pl(24.)
+        .children(show_models.then(|| cleanup_model(p, pp, mode, edit_allowed).mb(12.)))
+        .child(styles(p, mode));
     row()
         .key("cantrip-dictation")
+        .py(16.)
+        .items_start()
         .child(left)
-        .child(
-            el().key("divider")
-                .w(1.)
-                .fill(p.k.c.border_base)
-                .a11y_hidden(),
-        )
         .child(right)
 }
 
-fn channel(p: Paint, key: &str, glyph: &'static Icon, title: &str) -> El {
-    col().key(key).w(0.).grow(1.).py(24.).child(
-        row()
-            .key("heading")
-            .center_y()
-            .gap(8.)
-            .mb(16.)
-            .child(
-                icon(glyph, 24.)
-                    .key("icon")
-                    .color(p.k.c.icon_accent)
-                    .a11y_hidden(),
-            )
-            .child(
-                text(title)
-                    .key("title")
-                    .role("heading")
-                    .level(2)
-                    .font(theme::CHANNEL)
-                    .color(p.text())
-                    .grow(1.),
-            )
-            .child(grille(p)),
-    )
+use crate::cantrip::config::CloudAccess;
+
+pub(super) fn choices(ui: &Ui, p: Paint) -> El {
+    let online = !ui.live() || !crate::cantrip::offline::forced();
+    let permission = ui
+        .cantrip_config()
+        .cloud_access
+        .unwrap_or(CloudAccess::Both);
+    let audio = controls::toggle_row(
+        p,
+        "cloud-audio",
+        tr("Audio for transcription"),
+        if permission.audio() && online {
+            tr("Allow speech and vocabulary hints to go to a cloud model.")
+        } else {
+            tr("Speech stays on this device.")
+        },
+        permission.audio(),
+        |ui| flip(ui, true),
+    );
+    let edit = controls::toggle_row(
+        p,
+        "cloud-text",
+        tr("Text for editing"),
+        if permission.text() && online {
+            tr("Allow transcript, vocabulary and enabled context to go to a cloud model.")
+        } else {
+            tr("Clean and Elevate run on this device.")
+        },
+        permission.text(),
+        |ui| flip(ui, false),
+    );
+    col()
+        .key("cloud-permissions")
+        .pt(16.)
+        .pb(12.)
+        .gap(8.)
+        .child(
+            text(tr("What can leave this device?"))
+                .key("question")
+                .font(theme::CHANNEL)
+                .color(p.text())
+                .role("heading")
+                .level(2)
+                .wrap(),
+        )
+        .child(
+            row()
+                .key("access")
+                .child(
+                    col()
+                        .key("speech-permission")
+                        .w(0.)
+                        .grow(1.)
+                        .ml(-16.)
+                        .pr(8.)
+                        .child(audio),
+                )
+                .child(
+                    el().key("rule")
+                        .w(p.hair)
+                        .fill(p.k.c.border_base)
+                        .a11y_hidden(),
+                )
+                .child(
+                    col()
+                        .key("text-permission")
+                        .w(0.)
+                        .grow(1.)
+                        .mr(-16.)
+                        .pl(8.)
+                        .child(edit),
+                ),
+        )
 }
 
-fn grille(p: Paint) -> El {
-    col()
-        .key("grille")
-        .a11y_hidden()
-        .gap(2.)
-        .children((0..3).map(|j| {
-            row()
-                .key(format!("grille-{j}"))
-                .gap(2.)
-                .children((0..10).map(|i| {
-                    el().key(format!("hole-{i}"))
-                        .size(3., 3.)
-                        .radius(1.5)
-                        .fill(p.k.c.border_base)
-                }))
-        }))
+fn flip(ui: &mut Ui, audio: bool) {
+    let current = ui
+        .cantrip_config()
+        .cloud_access
+        .unwrap_or(CloudAccess::Both);
+    let choice = CloudAccess::from_permissions(current.audio() ^ audio, current.text() ^ !audio);
+    if !ui.live() {
+        ui.preview_access = Some(choice);
+        return;
+    }
+    let Some(path) = Config::path() else {
+        ui.error = Some(tr("Check config.toml before recording.").into());
+        return;
+    };
+    let allowed = if audio { choice.audio() } else { choice.text() };
+    match crate::cantrip::config::set_cloud_permission(&path, audio, allowed) {
+        Ok(_) => {
+            if ui.error.as_deref() == Some(tr("Check config.toml before recording.")) {
+                ui.error = None;
+            }
+            crate::cantrip::offline::refresh();
+        }
+        Err(_) => ui.error = Some(tr("Check config.toml before recording.").into()),
+    }
 }
 
 fn field(p: Paint, key: &str, label: &str, value: &str, provider: &str) -> El {
@@ -219,14 +282,18 @@ fn display_name(model: &str) -> &str {
     }
 }
 
-fn cleanup_model(p: Paint, pp: &PostProcessingConfig, mode: PostProcMode) -> El {
+fn cleanup_model(p: Paint, pp: &PostProcessingConfig, mode: PostProcMode, allowed: bool) -> El {
     let slot = col().key("cantrip-cleanup-model");
-    if mode == PostProcMode::Raw {
+    if mode == PostProcMode::Raw || !allowed {
         return slot.min_h(72.).justify_center().child(
-            text(tr("On this device"))
-                .key("local")
-                .font(theme::MODEL)
-                .color(p.muted()),
+            text(if mode == PostProcMode::Raw {
+                tr("Keep the transcript without AI edits.")
+            } else {
+                tr("Local cleanup")
+            })
+            .key("local")
+            .font(theme::MODEL)
+            .color(p.muted()),
         );
     }
     let active = pp.effective_target().0;

@@ -218,11 +218,9 @@ pub(super) enum View {
     Settings,
 }
 
-/// Meetings is on, so the pane lists recordings and settings instead of the
-/// setup screen (`MeetingSettings::available`; scenes leave `developer` off).
+/// Use the same opt-in and managed policy as the call detector.
 pub(super) fn available(ui: &Ui) -> bool {
-    !crate::policy::Policy::current().locks(crate::policy::Lock::Meetings)
-        && (ui.settings.meetings.enabled || ui.platform.developer)
+    ui.settings.meetings.available()
 }
 
 /// Whether the pane shows its setup screen, which names itself: no pane
@@ -517,8 +515,9 @@ pub(super) fn pane(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> (Vec<El>, El) {
     }
     let action = recording_action(ui, p);
     if ui.meetings.view == View::Settings {
-        let content =
-            page("content").children(super::platform_settings::meetings_settings(ui, p, layer));
+        let content = page("content")
+            .children(setup::cloud_notice(ui, p))
+            .children(super::platform_settings::meetings_settings(ui, p, layer));
         return (
             vec![action],
             super::scroll_body(p.k, "settings-scroll", content),
@@ -882,11 +881,10 @@ fn recordings(ui: &Ui, p: Paint, layer: &mut Vec<El>, action: El) -> (Vec<El>, E
             |ui: &mut Ui| ui.meetings.edit_error = None,
         ));
     }
-    // Prototype: Hex can't hear the other side until System Audio
-    // Recording is allowed.
     if ui.platform.caps.permissions && !ui.platform.system_audio {
         notices.push(system_audio_notice(p));
     }
+    notices.extend(setup::cloud_notice(ui, p));
     let empty = pane.meetings.is_empty();
     let body = if empty {
         empty_state(ui, p)

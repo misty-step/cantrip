@@ -1,0 +1,9 @@
+#!/bin/bash
+# Native storage test. Never opens a microphone, contacts a provider or installs the app.
+set -euo pipefail
+cd "$(dirname "$0")"
+scratch=$(mktemp -d)
+trap 'rm -f "$scratch/ArchiveTests"; rmdir "$scratch"' EXIT
+xcrun swiftc -swift-version 6 App/Archive.swift Shared/Transfer.swift Tests/ArchiveTests.swift \
+    -o "$scratch/ArchiveTests"
+"$scratch/ArchiveTests"

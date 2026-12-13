@@ -1,13 +1,71 @@
-//! Labs › Dictation stats (issue 790): a summary of the retained
-//! dictations, computed when asked. It adds nothing to History; the dialog
-//! also reads the separate daily rollup ([`super::usage`]) that outlives
-//! retention.
+//! General's recent activity and Labs › Dictation stats summarize retained
+//! entries on demand. Only the Labs dialog uses the separate daily rollup
+//! ([`super::usage`]) that outlives retention.
 
 use std::collections::HashMap;
 
 use serde::Serialize;
 
 use super::{History, HistoryEntry, HistoryStore};
+
+/// Local days, oldest first. No text, search filter, or persistent rollup.
+#[derive(Default)]
+pub(crate) struct RecentActivity {
+    pub today: i64,
+    pub audio_ms: [u64; 7],
+    snapshot: Option<(u64, usize, u64)>,
+}
+
+impl RecentActivity {
+    /// Never wait for loading, a write, or a disk refresh. The retention
+    /// worker also picks up other processes' changes. Length distinguishes
+    /// the startup placeholder from a loaded store at the same revision.
+    pub(crate) fn poll(&mut self, history: &History) -> bool {
+        let now = super::now_ms();
+        let Ok(store) = history.store.try_lock() else {
+            return false;
+        };
+        let key = (store.revision, store.entries.len(), now / 60_000);
+        if self.snapshot == Some(key) {
+            return false;
+        }
+        let entries = store.entries.clone();
+        let retention = store.retention;
+        drop(store);
+        self.snapshot = Some(key);
+        let today = local_day(now);
+        let audio_ms = recent_audio_ms(&entries, retention, now, local_day);
+        let changed = self.audio_ms != audio_ms || (self.today != today && audio_ms != [0; 7]);
+        self.today = today;
+        self.audio_ms = audio_ms;
+        changed
+    }
+}
+
+fn recent_audio_ms(
+    entries: &[HistoryEntry],
+    retention: super::HistoryRetention,
+    now: u64,
+    day: impl Fn(u64) -> i64,
+) -> [u64; 7] {
+    let mut days = [0_u64; 7];
+    if retention.is_off() {
+        return days;
+    }
+    let oldest = day(now) - 6;
+    let cutoff = retention.cutoff(now).unwrap_or(0);
+    for entry in entries {
+        if entry.cancelled || entry.audio_ms == 0 || !(cutoff..=now).contains(&entry.timestamp_ms) {
+            continue;
+        }
+        if let Ok(index) = usize::try_from(day(entry.timestamp_ms) - oldest)
+            && let Some(slot) = days.get_mut(index)
+        {
+            *slot = slot.saturating_add(entry.audio_ms);
+        }
+    }
+    days
+}
 
 /// How many applications the summary names.
 pub const TOP_APPS: usize = 5;
@@ -375,6 +433,28 @@ mod tests {
 
     fn utc_day(timestamp_ms: u64) -> i64 {
         (timestamp_ms / DAY) as i64
+    }
+
+    #[test]
+    fn recent_activity_respects_retention_cancellation_and_calendar_boundaries() {
+        use crate::history::HistoryRetention::{Day, Forever, Off};
+        let mut cancelled = entry(10, "", "", None, 999);
+        cancelled.cancelled = true;
+        let entries = [
+            entry(3, "", "", None, 999),
+            entry(4, "", "", None, 500),
+            entry(9, "", "", None, 600),
+            entry(10, "", "", None, 700),
+            entry(10, "", "", None, 800),
+            cancelled,
+            entry(11, "", "", None, 999),
+        ];
+        let now = 10 * DAY + 1_000;
+        let days = |retention, now| recent_audio_ms(&entries, retention, now, utc_day);
+        assert_eq!(days(Forever, now), [500, 0, 0, 0, 0, 600, 1_500]);
+        assert_eq!(days(Day, now), [0, 0, 0, 0, 0, 600, 1_500]);
+        assert_eq!(days(Day, now + 1), [0, 0, 0, 0, 0, 0, 1_500]);
+        assert_eq!(days(Off, now), [0; 7]);
     }
 
     fn utc_hour(timestamp_ms: u64) -> usize {

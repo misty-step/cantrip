@@ -6,6 +6,7 @@
 
 #[rustfmt::skip]
 pub(super) const FRENCH: &[(&str, &str)] = &[
+    ("Cloud speech providers can receive your microphone and call audio.", "Les services de transcription en ligne peuvent recevoir le son de votre micro et de l’appel."),
     ("Ask each time", "Demander à chaque fois"),
     ("Don't offer", "Ne pas proposer"),
     ("Always record", "Toujours enregistrer"),
@@ -57,6 +58,7 @@ pub(super) const FRENCH: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const PORTUGUESE: &[(&str, &str)] = &[
+    ("Cloud speech providers can receive your microphone and call audio.", "Serviços de transcrição na nuvem podem receber o áudio do microfone e da chamada."),
     ("Ask each time", "Perguntar sempre"),
     ("Don't offer", "Não oferecer"),
     ("Always record", "Sempre gravar"),
@@ -108,6 +110,7 @@ pub(super) const PORTUGUESE: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const RUSSIAN: &[(&str, &str)] = &[
+    ("Cloud speech providers can receive your microphone and call audio.", "Облачные сервисы распознавания речи могут получать звук с микрофона и аудио звонка."),
     ("Ask each time", "Спрашивать каждый раз"),
     ("Don't offer", "Не предлагать"),
     ("Always record", "Всегда записывать"),
@@ -160,6 +163,7 @@ pub(super) const RUSSIAN: &[(&str, &str)] = &[
 /// Hungarian, for the strings above.
 #[rustfmt::skip]
 pub(super) const HUNGARIAN: &[(&str, &str)] = &[
+    ("Cloud speech providers can receive your microphone and call audio.", "A felhőalapú beszédfelismerő szolgáltatók megkaphatják a mikrofon és a hívás hangját."),
     ("Ask each time", "Minden alkalommal kérdez"),
     ("Don't offer", "Ne ajánlja fel"),
     ("Always record", "Mindig rögzít"),
@@ -211,6 +215,7 @@ pub(super) const HUNGARIAN: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const TURKISH: &[(&str, &str)] = &[
+    ("Cloud speech providers can receive your microphone and call audio.", "Bulut tabanlı konuşma tanıma hizmetleri mikrofon ve arama sesinizi alabilir."),
     ("Ask each time", "Her seferinde sor"),
     ("Don't offer", "Önerme"),
     ("Always record", "Her zaman kaydet"),

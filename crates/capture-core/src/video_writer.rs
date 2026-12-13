@@ -434,7 +434,8 @@ mod tests {
         assert!(refused.is_err(), "an error, not an Objective-C exception");
     }
 
-    /// Text-like marks scrolling a third of a page a frame: nearly every pixel changes.
+    /// A scrolling page of text with a live column that refreshes as it moves.
+    /// Pure scrolling alone compresses below the test's required load on some Macs.
     fn busy_frames(
         (width, height): (usize, usize),
         count: usize,
@@ -443,7 +444,13 @@ mod tests {
             .map(|index| {
                 let buffer = bgra(width, height, |x, y| {
                     let line = y + index * 24;
-                    let mark = (x.wrapping_mul(2_654_435_761) ^ line.wrapping_mul(40_503)) >> 7;
+                    let refresh = if x < width / 8 {
+                        index.wrapping_mul(65_537)
+                    } else {
+                        0
+                    };
+                    let mark =
+                        (x.wrapping_mul(2_654_435_761) ^ line.wrapping_mul(40_503) ^ refresh) >> 7;
                     if x % 8 < 6 && line % 18 < 10 && mark % 3 == 0 {
                         [34, 30, 30, 255]
                     } else {

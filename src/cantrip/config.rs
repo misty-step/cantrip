@@ -1,19 +1,27 @@
 //! Single declarative configuration for Cantrip (`~/.config/cantrip/config.toml`).
 //!
-//! Consolidates speech provider, model, post-processing, Misty Step glossary,
-//! deterministic mishear replacements, and safety recording defaults into one
+//! Consolidates speech provider, model, post-processing, personal vocabulary,
+//! deterministic replacements, and recording defaults into one
 //! human-editable TOML file without touching stock Hex's `settings.json`.
 
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use color_eyre::eyre::{Result, WrapErr};
 use serde::{Deserialize, Serialize};
 
 use super::catalog::{self, Provider};
+
+mod access;
+mod model;
+pub(super) use access::command as access_command;
+pub use access::{CloudAccess, set_cloud_permission};
+pub(super) use model::command as model_command;
+pub(crate) use model::set_speech_model;
+pub use model::{ModelSlot, set_postproc_model};
 
 pub const ENV_CONFIG_PATH: &str = "CANTRIP_CONFIG";
 pub const MAX_GEMINI_VOCAB_TERMS: usize = 1_000;
@@ -47,6 +55,8 @@ pub enum PostProcMode {
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default)]
 pub struct Config {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cloud_access: Option<CloudAccess>,
     pub transcription: TranscriptionConfig,
     pub post_processing: PostProcessingConfig,
     pub vocabulary: VocabularyConfig,
@@ -121,7 +131,7 @@ pub struct PostProcessingConfig {
     pub prompt_override: String,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default)]
 pub struct VocabularyConfig {
     pub terms: Vec<String>,
@@ -264,15 +274,6 @@ impl PostProcessingConfig {
     }
 }
 
-impl Default for VocabularyConfig {
-    fn default() -> Self {
-        Self {
-            terms: default_glossary_terms(),
-            replacements: default_replacements(),
-        }
-    }
-}
-
 impl Default for RecordingConfig {
     fn default() -> Self {
         Self {
@@ -300,12 +301,16 @@ impl Config {
     /// falling back to defaults if no config file exists yet.
     pub fn load() -> Result<Self> {
         let Some(path) = Self::path() else {
-            return Ok(Self::default());
+            return Ok(Self::fresh());
         };
-        if !path.exists() {
-            return Ok(Self::default());
+        Self::load_or_fresh(&path)
+    }
+
+    fn load_or_fresh(path: &Path) -> Result<Self> {
+        if !path.try_exists()? {
+            return Ok(Self::fresh());
         }
-        Self::load_from(&path)
+        Self::load_from(path)
     }
 
     /// Loads config only if explicitly present on disk (or via `CANTRIP_CONFIG`).
@@ -331,20 +336,42 @@ impl Config {
     pub fn load_from(path: &Path) -> Result<Self> {
         let raw = fs::read_to_string(path)
             .wrap_err_with(|| format!("failed to read cantrip config at {}", path.display()))?;
-        let parsed: Self = toml::from_str(&raw)
-            .wrap_err_with(|| format!("invalid TOML in cantrip config at {}", path.display()))?;
-        Ok(parsed)
+        Self::parse(&raw)
+            .wrap_err_with(|| format!("invalid TOML in cantrip config at {}", path.display()))
+    }
+
+    // Appending a permission below a section header would silently leave
+    // the old permission active. Reject this on every read and write path.
+    fn parse(raw: &str) -> Result<Self, toml::de::Error> {
+        let document = toml::from_str::<toml::Table>(raw)?;
+        for section in [
+            "transcription",
+            "post_processing",
+            "recording",
+            "vocabulary",
+        ] {
+            if document
+                .get(section)
+                .and_then(toml::Value::as_table)
+                .is_some_and(|table| table.contains_key("cloud_access"))
+            {
+                return Err(serde::de::Error::custom(
+                    "Place cloud_access before the first section of config.toml.",
+                ));
+            }
+        }
+        toml::Value::Table(document).try_into()
     }
 
     /// Writes a documented default `config.toml` if the target file does not exist.
     pub fn ensure_default_at(path: &Path) -> Result<bool> {
-        if path.exists() {
+        if path.try_exists()? {
             return Ok(false);
         }
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        crate::durable::write_private(path, render_default_toml(&Self::default())?.as_bytes())?;
+        crate::durable::write_private(path, render_default_toml(&Self::fresh())?.as_bytes())?;
         Ok(true)
     }
 
@@ -354,10 +381,10 @@ impl Config {
     }
 
     /// Returns `config.toml` vocabulary merged with any user-added entries in
-    /// Cantrip's UI Vocabulary sheet (`app_settings::load()`), capped at 1,000 terms.
+    /// Cantrip's UI Vocabulary sheet (`app_settings::read()`), capped at 1,000 terms.
     pub fn effective_vocabulary(&self) -> Vec<String> {
         #[cfg(not(test))]
-        if let Ok(settings) = crate::app_settings::AppSettings::load() {
+        if let Ok(settings) = crate::app_settings::AppSettings::read() {
             return deduplicate_terms(
                 self.vocabulary
                     .terms
@@ -371,75 +398,77 @@ impl Config {
 
     /// Cached reader for Rune's 60fps UI loop: checks disk at most once per 500 ms.
     pub fn load_cached_for_ui() -> Self {
-        load_cached_ui_impl()
+        cached(|config, _| config.clone())
+    }
+
+    pub fn cached_error() -> bool {
+        cached(|_, error| error)
     }
 }
 
 struct UiConfigCache {
     last_checked: Instant,
     path: PathBuf,
-    mtime: Option<SystemTime>,
+    error: bool,
     config: Config,
 }
 
 static UI_CONFIG_CACHE: OnceLock<Mutex<Option<UiConfigCache>>> = OnceLock::new();
 
 fn inactive_config() -> Config {
-    // No explicit valid configuration means no runtime hook. Do not
-    // advertise enabled cloud cleanup in that state.
-    let mut cfg = Config::default();
+    let mut cfg = Config::fresh();
     cfg.post_processing.enabled = false;
     cfg
 }
 
-fn load_cached_ui_impl() -> Config {
+fn read_for_ui(path: &Path) -> (Config, bool) {
+    if matches!(path.try_exists(), Ok(false)) {
+        return (inactive_config(), false);
+    }
+    if let Ok(config) = Config::load_from(path) {
+        return (config, false);
+    }
+    // Unknown retention is not permission to record permanently.
+    let mut cfg = inactive_config();
+    cfg.recording.keep_audio = false;
+    (cfg, true)
+}
+
+fn cached<T>(read: impl FnOnce(&Config, bool) -> T) -> T {
     let Some(path) = Config::path() else {
-        return inactive_config();
+        let mut config = inactive_config();
+        config.recording.keep_audio = false;
+        return read(&config, true);
     };
     let mutex = UI_CONFIG_CACHE.get_or_init(|| Mutex::new(None));
     let mut guard = mutex.lock().unwrap_or_else(|e| e.into_inner());
     let now = Instant::now();
-    if let Some(cached) = guard.as_mut()
+    if let Some(cached) = guard.as_ref()
         && cached.path == path
         && now.duration_since(cached.last_checked) < Duration::from_millis(500)
     {
-        return cached.config.clone();
+        return read(&cached.config, cached.error);
     }
-    let mtime = fs::metadata(&path).and_then(|m| m.modified()).ok();
-    if let Some(cached) = guard.as_mut()
-        && cached.path == path
-        && mtime.is_some()
-        && cached.mtime == mtime
-    {
-        cached.last_checked = now;
-        return cached.config.clone();
-    }
-    let config = if path.exists() {
-        Config::load_from(&path).unwrap_or_else(|_| {
-            let mut cfg = inactive_config();
-            cfg.recording.keep_audio = false;
-            cfg
-        })
-    } else {
-        inactive_config()
-    };
+    // A chmod changes readability without changing mtime. Retry a failed read
+    // at the same bounded cadence so fixing permissions also clears the error.
+    let (config, error) = read_for_ui(&path);
+    let value = read(&config, error);
     *guard = Some(UiConfigCache {
         last_checked: now,
         path,
-        mtime,
-        config: config.clone(),
+        error,
+        config,
     });
-    config
+    value
 }
 
 fn update_ui_cache(path: &Path, config: Config) {
     let mutex = UI_CONFIG_CACHE.get_or_init(|| Mutex::new(None));
     let mut guard = mutex.lock().unwrap_or_else(|e| e.into_inner());
-    let mtime = fs::metadata(path).and_then(|m| m.modified()).ok();
     *guard = Some(UiConfigCache {
         last_checked: Instant::now(),
         path: path.to_path_buf(),
-        mtime,
+        error: false,
         config,
     });
 }
@@ -461,96 +490,6 @@ pub fn set_postproc_mode(path: &Path, mode: PostProcMode) -> Result<Config> {
     )
 }
 
-/// Change only the active style's preference, keeping both configured
-/// primary profiles, the fallback and their provider-specific settings.
-pub fn set_postproc_model(path: &Path, mode: PostProcMode, model: &str) -> Result<Config> {
-    let raw = fs::read_to_string(path)?;
-    let mut config: Config = toml::from_str(&raw)?;
-    let pp = &mut config.post_processing;
-    if pp.mode != mode
-        || mode == PostProcMode::Raw
-        || !pp.enabled
-        || pp.provider == PostProcProvider::None
-        || (!pp.model_choices().contains(&model)
-            && !catalog::valid_id(catalog::cleanup_provider(model), catalog::display_id(model)))
-    {
-        color_eyre::eyre::bail!("Cleanup settings changed. Choose the model again.");
-    }
-    let selected = if pp.routes()[0].0 == model { "" } else { model };
-    let key = if mode == PostProcMode::Elevate {
-        pp.elevate_selection = selected.to_owned();
-        "elevate_selection"
-    } else {
-        pp.clean_selection = selected.to_owned();
-        "clean_selection"
-    };
-    save_model(path, &raw, config, "post_processing", key, selected)
-}
-
-/// Desktop provider choice stays in settings.json. Keep the other provider's
-/// speech model, optional fallback, and CLI provider preference intact.
-pub(crate) fn set_speech_model(path: &Path, model: &catalog::Model) -> Result<Config> {
-    if !catalog::valid_id(model.provider, &model.id) {
-        color_eyre::eyre::bail!("Invalid speech model");
-    }
-    let raw = match fs::read_to_string(path) {
-        Ok(raw) => Some(raw),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(error.into()),
-    };
-    let mut config = if let Some(raw) = &raw {
-        toml::from_str::<Config>(raw)?
-    } else {
-        // A speech-only choice must not opt anyone into sending text to a
-        // second service. The person can enable cleanup separately.
-        let mut config = Config::default();
-        config.post_processing.mode = PostProcMode::Raw;
-        config
-    };
-    let key = match model.provider {
-        Provider::Gemini => {
-            config.transcription.model.clone_from(&model.id);
-            "model"
-        }
-        Provider::OpenRouter => {
-            config.transcription.openrouter_model.clone_from(&model.id);
-            "openrouter_model"
-        }
-    };
-    if let Some(raw) = raw {
-        return save_model(path, &raw, config, "transcription", key, &model.id);
-    }
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    if path.try_exists()? {
-        color_eyre::eyre::bail!("Speech settings changed. Choose the model again.");
-    }
-    crate::durable::write_private(path, render_default_toml(&config)?.as_bytes())?;
-    update_ui_cache(path, config.clone());
-    Ok(config)
-}
-
-fn save_model(
-    path: &Path,
-    raw: &str,
-    config: Config,
-    section: &str,
-    key: &str,
-    value: &str,
-) -> Result<Config> {
-    let literal = toml::Value::String(value.to_owned()).to_string();
-    let updated = upsert_toml_key(raw, section, key, &literal);
-    // A multi-line prompt can contain text that resembles a TOML assignment.
-    // Validate the complete result before replacing anything on disk.
-    if toml::from_str::<Config>(&updated)? != config || fs::read_to_string(path)? != raw {
-        color_eyre::eyre::bail!("Cannot safely update the model. Check config.toml.");
-    }
-    crate::durable::write_private(path, updated.as_bytes())?;
-    update_ui_cache(path, config.clone());
-    Ok(config)
-}
-
 /// The extra cloud route remains optional. Local recovery always runs last.
 pub fn set_transcription_fallback(path: &Path, fallback_openrouter: bool) -> Result<Config> {
     let or_str = if fallback_openrouter { "true" } else { "false" };
@@ -564,17 +503,20 @@ pub fn set_transcription_fallback(path: &Path, fallback_openrouter: bool) -> Res
 
 fn mutate_toml_file(
     path: &Path,
-    init_default: impl FnOnce(&mut Config),
+    apply: impl FnOnce(&mut Config),
     section_name: &str,
     updates: &[(&str, &str)],
 ) -> Result<Config> {
-    if !path.exists() {
+    if !path.try_exists()? {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let mut cfg = Config::default();
-        init_default(&mut cfg);
+        let mut cfg = Config::fresh();
+        apply(&mut cfg);
         let rendered = render_default_toml(&cfg)?;
+        if path.try_exists()? {
+            color_eyre::eyre::bail!("Settings changed. Try again.");
+        }
         crate::durable::write_private(path, rendered.as_bytes())?;
         update_ui_cache(path, cfg.clone());
         return Ok(cfg);
@@ -582,16 +524,21 @@ fn mutate_toml_file(
 
     let raw = fs::read_to_string(path)
         .wrap_err_with(|| format!("failed to read cantrip config at {}", path.display()))?;
-    let mut updated = raw;
+    let mut expected = Config::parse(&raw)?;
+    apply(&mut expected);
+    let mut updated = raw.clone();
     for (key, value_literal) in updates {
         updated = upsert_toml_key(&updated, section_name, key, value_literal);
     }
-    let parsed: Config = toml::from_str(&updated).wrap_err_with(|| {
+    let parsed = Config::parse(&updated).wrap_err_with(|| {
         format!(
             "failed to validate updated cantrip config at {}",
             path.display()
         )
     })?;
+    if parsed != expected || fs::read_to_string(path)? != raw {
+        color_eyre::eyre::bail!("Cannot safely update Cantrip config.toml.");
+    }
     crate::durable::write_private(path, updated.as_bytes())?;
     update_ui_cache(path, parsed.clone());
     Ok(parsed)
@@ -648,21 +595,18 @@ fn is_key_assignment(trimmed: &str, key: &str) -> bool {
 }
 
 fn deduplicate_terms<'a>(terms: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    unique_terms(terms).take(MAX_GEMINI_VOCAB_TERMS).collect()
+}
+
+pub(super) fn unique_terms<'a>(
+    terms: impl IntoIterator<Item = &'a str>,
+) -> impl Iterator<Item = String> {
     let mut seen = HashSet::new();
-    let mut out = Vec::new();
-    for term in terms {
-        let trimmed = term.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if seen.insert(trimmed.to_lowercase()) {
-            out.push(trimmed.to_owned());
-            if out.len() >= MAX_GEMINI_VOCAB_TERMS {
-                break;
-            }
-        }
-    }
-    out
+    terms
+        .into_iter()
+        .map(str::trim)
+        .filter(move |term| !term.is_empty() && seen.insert(term.to_lowercase()))
+        .map(str::to_owned)
 }
 
 pub fn render_default_toml(config: &Config) -> Result<String> {
@@ -682,90 +626,6 @@ pub fn render_default_toml(config: &Config) -> Result<String> {
          # Override path with {ENV_CONFIG_PATH}=/path/to/config.toml\n\n\
          {body}"
     ))
-}
-
-fn default_glossary_terms() -> Vec<String> {
-    [
-        "Supercortex",
-        "Mistystack",
-        "Misty Step",
-        "Chrondle",
-        "Herdr",
-        "Kaylee",
-        "Mizar",
-        "Arcturus",
-        "Alnilam",
-        "Antigravity",
-        "OpenCode",
-        "OpenRouter",
-        "Tailscale",
-        "Cloudflare",
-        "Phaedrus",
-        "Mirrodin",
-        "WorkOS",
-        "PostHog",
-        "Supabase",
-        "Daybook",
-        "Claude Code",
-        "Codex",
-        "Mirari",
-        "Evoke",
-        "Verdict",
-        "Starving Plumbers",
-        "Upkeep",
-        "Persephone",
-        "Spellbook",
-        "Quint",
-        "Twincast",
-        "Braun",
-        "Deepgram",
-        "ElevenLabs",
-        "Readwise",
-        "Cantrip",
-        "QuickJS",
-        "Worktree",
-        "Playwright",
-        "Overmind",
-        "Scry",
-        "Serenity",
-        "Tach",
-        "ibelick",
-        "Elo",
-        "FSRS",
-        "D-192",
-        "Hex",
-        "PipeWire",
-        "Ghostty",
-        "QMD",
-        "Gemini Transcribe 1",
-    ]
-    .into_iter()
-    .map(str::to_owned)
-    .collect()
-}
-
-fn default_replacements() -> Vec<ReplacementRule> {
-    [
-        ("Merari", "Mirari"),
-        ("Murari", "Mirari"),
-        ("Mirarry", "Mirari"),
-        ("Qtrip", "Cantrip"),
-        ("Kantrap", "Cantrip"),
-        ("Gantrip", "Cantrip"),
-        ("Starving plumbers", "Starving Plumbers"),
-        ("Over mind", "Overmind"),
-        ("Super cortex", "Supercortex"),
-        ("Twin cast", "Twincast"),
-        ("Spell book", "Spellbook"),
-        ("Gemini Ford and Need", "Gemini 4 Neon"),
-        ("Grokbot", "Grok Bot"),
-    ]
-    .into_iter()
-    .map(|(from, to)| ReplacementRule {
-        from: from.to_owned(),
-        to: to.to_owned(),
-    })
-    .collect()
 }
 
 #[cfg(test)]
@@ -797,6 +657,54 @@ mod tests {
         );
         assert!(parsed.recording.keep_audio);
         assert_eq!(parsed.recording.history_retention, "forever");
+    }
+
+    #[test]
+    fn new_and_missing_vocabulary_fields_start_empty() {
+        let empty = VocabularyConfig::default();
+        assert!(empty.terms.is_empty());
+        assert!(empty.replacements.is_empty());
+        let fresh = render_default_toml(&Config::fresh()).unwrap();
+        for source in [
+            fresh.as_str(),
+            "",
+            "[recording]\nkeep_audio = false",
+            "[vocabulary]",
+        ] {
+            assert_eq!(Config::parse(source).unwrap().vocabulary, empty);
+        }
+    }
+
+    #[test]
+    fn explicit_terms_and_replacements_are_kept_independently() {
+        let terms = "terms = ['Red Kite', 'SunVale']";
+        let replacements = "replacements = [{ from = 'sun vale', to = 'SunVale' }]";
+        for (source, has_terms, has_replacements) in [
+            (terms.to_owned(), true, false),
+            (replacements.to_owned(), false, true),
+            (format!("{terms}\n{replacements}"), true, true),
+        ] {
+            let config = Config::parse(&format!("[vocabulary]\n{source}")).unwrap();
+            let vocabulary = &config.vocabulary;
+            if has_terms {
+                assert_eq!(vocabulary.terms, ["Red Kite", "SunVale"]);
+            } else {
+                assert!(vocabulary.terms.is_empty());
+            }
+            if has_replacements {
+                assert_eq!(
+                    vocabulary.replacements,
+                    [ReplacementRule {
+                        from: "sun vale".to_owned(),
+                        to: "SunVale".to_owned(),
+                    }]
+                );
+            } else {
+                assert!(vocabulary.replacements.is_empty());
+            }
+            let rendered = render_default_toml(&config).unwrap();
+            assert_eq!(Config::parse(&rendered).unwrap(), config);
+        }
     }
 
     #[test]
@@ -873,6 +781,7 @@ mod tests {
             name: "Test".into(),
         };
         let cfg = set_speech_model(&path, &speech).unwrap();
+        assert_eq!(cfg.cloud_access, Some(CloudAccess::Local));
         assert_eq!(cfg.post_processing.mode, PostProcMode::Raw);
         assert_eq!(cfg.transcription.model, speech.id);
         set_transcription_fallback(&path, false).unwrap();
@@ -897,6 +806,7 @@ mod tests {
         assert!(cfg.post_processing.effective_fallback_target().is_none());
         set_postproc_mode(&path, PostProcMode::Elevate).unwrap();
         let cfg = set_postproc_model(&path, PostProcMode::Elevate, "test/editor:free").unwrap();
+        assert_eq!(cfg.cloud_access, Some(CloudAccess::Local));
         assert_eq!(
             cfg.post_processing.effective_target(),
             ("test/editor:free", "", &[][..])

@@ -23,6 +23,7 @@ use crate::rune_ui::{
     shortcut_mode::Trigger,
     sidebar,
 };
+mod activity;
 mod deck;
 
 pub(super) fn pane(ui: &Ui, p: Paint, sheet: Sheet, layer: &mut Vec<El>) -> El {
@@ -41,14 +42,23 @@ pub(super) fn pane(ui: &Ui, p: Paint, sheet: Sheet, layer: &mut Vec<El>) -> El {
         content = content.child(s::desktop_commands(ui, p));
     }
     content = content
-        .child(deck::channels(ui, p, layer))
+        .child(deck::choices(ui, p))
+        .child(rule(p, "privacy-rule"))
+        .child(deck::channels(
+            ui,
+            p,
+            layer,
+            problems.gemini || problems.router,
+        ))
         .child(rule(p, "deck-rule"))
-        .child(footer(ui, p));
+        .child(footer(ui, p))
+        .children(activity::activity(ui, p));
     if super::advanced_open(ui, Pane::General) {
         if ui.records_shortcuts() {
             content = content.child(output_section(ui, p).mb(16.));
         }
         content = content
+            .child(super::super::agent_card::setup_prompt(ui, p).mb(16.))
             .child(app_section(ui, p, layer, &problems))
             .child(sidebar::footer(ui, p).mt(16.));
     }
@@ -79,6 +89,7 @@ impl Ui {
 
 #[derive(Default)]
 struct SetupProblems {
+    unreadable: bool,
     shortcut: bool,
     gemini: bool,
     router: bool,
@@ -94,15 +105,22 @@ fn setup_problems(ui: &Ui) -> SetupProblems {
             }),
         _ => ui.settings.dictation_hotkey.keycaps().is_empty(),
     };
-    let cfg = ui.cantrip_config().post_processing;
-    let cleanup =
-        cfg.enabled && cfg.provider != PostProcProvider::None && cfg.mode != PostProcMode::Raw;
+    let profile = ui.cantrip_config();
+    let online = !ui.live() || !crate::cantrip::offline::forced();
+    let speech = online && profile.allows_cloud_audio();
+    let edit = online && profile.allows_cloud_text();
+    let cfg = profile.post_processing;
+    let cleanup = edit
+        && cfg.enabled
+        && cfg.provider != PostProcProvider::None
+        && cfg.mode != PostProcMode::Raw;
     use crate::cantrip::catalog::{Provider, cleanup_provider};
     let required = cleanup.then(|| cleanup_provider(cfg.effective_target().0));
     // Optional backups are shown in the picker without blocking setup.
-    let gemini = ui.settings.transcription.model == TranscriptionModelId::GeminiTranscribe1
+    let gemini = speech
+        && ui.settings.transcription.model == TranscriptionModelId::GeminiTranscribe1
         || required == Some(Provider::Gemini);
-    let router = ui.settings.transcription.model == TranscriptionModelId::OpenRouterAudio
+    let router = speech && ui.settings.transcription.model == TranscriptionModelId::OpenRouterAudio
         || required == Some(Provider::OpenRouter);
     let keys = if gemini || router {
         ui.cantrip_keys()
@@ -110,6 +128,7 @@ fn setup_problems(ui: &Ui) -> SetupProblems {
         Default::default()
     };
     SetupProblems {
+        unreadable: ui.live() && crate::cantrip::config::Config::cached_error(),
         shortcut,
         gemini: gemini && !keys.gemini_ok,
         router: router && !keys.openrouter_ok,
@@ -118,7 +137,7 @@ fn setup_problems(ui: &Ui) -> SetupProblems {
 
 fn hero(ui: &Ui, p: Paint, sheet: Sheet, problems: &SetupProblems) -> El {
     let running = ui.running();
-    let missing = problems.gemini || problems.router || problems.shortcut;
+    let missing = problems.unreadable || problems.gemini || problems.router || problems.shortcut;
     // Running includes warming up, recording and transcribing. Only a listener
     // that has actually reached Enabled can advertise readiness.
     let status = match &ui.view {
@@ -196,7 +215,7 @@ fn hero(ui: &Ui, p: Paint, sheet: Sheet, problems: &SetupProblems) -> El {
                     .shrink(),
             ),
     );
-    if !problems.shortcut && ui.records_shortcuts() {
+    if !problems.shortcut && !problems.unreadable && ui.records_shortcuts() {
         info = info.child(shortcut_hint(ui, p));
     }
     if let Some(err) = inline_err {
@@ -213,17 +232,17 @@ fn hero(ui: &Ui, p: Paint, sheet: Sheet, problems: &SetupProblems) -> El {
         Some(ListenerStatus::Transcribing) => cantrip_theme::Sky::Transcribing,
         _ => cantrip_theme::Sky::Still,
     };
+    let height = if missing && sheet.height < 154 {
+        96
+    } else {
+        sheet.height
+    };
     col()
         .key("cantrip-pipeline-hero")
-        .min_h(sheet.height as f32)
+        .min_h(height as f32)
         .justify_center()
         .clip_soft(0.)
-        .child(cantrip_theme::ember_field(
-            p.k,
-            sheet.width,
-            sheet.height,
-            sky,
-        ))
+        .child(cantrip_theme::filaments(p.k, sheet.width, height, sky))
         .child(
             info.max_w(sheet.width as f32 * 0.48)
                 .py(12.)
@@ -299,6 +318,15 @@ fn shortcut_hint(ui: &Ui, p: Paint) -> El {
 }
 
 fn setup_notice(ui: &Ui, p: Paint, problems: &SetupProblems) -> Option<El> {
+    if problems.unreadable {
+        return Some(error_panel(
+            p,
+            "config-invalid",
+            tr("Cannot read configuration. Archiving is off."),
+            tr("Check config.toml before recording."),
+            Tone::Danger,
+        ));
+    }
     if !problems.shortcut && !problems.gemini && !problems.router {
         return None;
     }
@@ -398,7 +426,7 @@ fn footer(ui: &Ui, p: Paint) -> El {
                     ui.advanced.retain(|&pane| pane != Pane::General);
                 } else {
                     ui.advanced.push(Pane::General);
-                    tx.scroll_into_view("cantrip-config-row");
+                    tx.scroll_into_view("cantrip-dictation");
                 }
             })
             .child(

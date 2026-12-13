@@ -98,7 +98,6 @@ pub use delete::DeleteRefusal;
 pub use delete::{DeleteError, TrashedMeeting, delete, trash};
 pub use delta::*;
 pub use entry::{MeetingSource, TranscriptEntry, TranscriptEntryKey};
-pub(crate) use finish::keep_or_discard;
 pub use markdown::{
     live_transcript_markdown, render_turns_markdown, section_markdown, transcript_markdown,
 };
@@ -637,7 +636,7 @@ pub fn record(
         let titles = notes::ProvisionalTitles::start(manifest.id.clone());
         let live_chapters = crate::app_settings::meeting_live_chapters()
             .then(|| chapters::LiveChapters::start(manifest.id.clone()));
-        println!("Recording '{}' (Ctrl-C to stop)", manifest.title);
+        tracing::info!(meeting = manifest.id, "meeting recording started");
         let take_updates = |manifest: &mut MeetingManifest| {
             if let Some(title) = titles.take() {
                 record_provisional_title(&meeting_dir, manifest, title, updates.as_ref());
@@ -743,7 +742,7 @@ pub fn record(
         }
         keep_rename(&meeting_dir, &mut manifest);
         write_manifest(&meeting_dir, &manifest)?;
-        println!("Saved meeting {}", meeting_dir.display());
+        tracing::info!(meeting = manifest.id, "meeting recording saved");
         Ok(manifest)
     })();
     if let Err(error) = &result {
@@ -965,7 +964,7 @@ fn export_final_markdown_to(
         crate::app_settings::meeting_notes_file(),
     ) {
         Ok(path) => {
-            tracing::info!(path = %path.display(), "published meeting transcript");
+            tracing::info!(meeting = manifest.id, "published meeting transcript");
             manifest.export_sha256 = file_sha256(&path);
             manifest.export_path = Some(path);
             manifest.export_error = None;

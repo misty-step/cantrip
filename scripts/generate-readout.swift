@@ -12,16 +12,23 @@ let width = 1024, height = 32
 let bitmap = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
     bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)!
 bitmap.setFillColor(gray: 1, alpha: 1)
-let labels = ["Speech", "Editing", "Done", "Error", "Audio", "Raw", "Clean", "Elevate", "Saving"]
+let labels = ["Speech", "Editing", "Done", "Error", "Audio", "Raw", "Clean", "Elevate", "Saving", "No audio"]
 let digits = (0...9).map(String.init) + [":"]
-let stride = 92
+var cursor = 0
+let digitsStart = 828
 var bytes = Data(count: width * height / 2)
 for (i, title) in (labels + digits).enumerated() {
     let line = CTLineCreateWithAttributedString(NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: NSColor.white]))
     let length = CTLineGetTypographicBounds(line, nil, nil, nil)
-    let offset = i < labels.count ? i * stride : labels.count * stride + (i - labels.count) * 16
+    let offset = i < labels.count ? cursor : digitsStart + (i - labels.count) * 16
     let span = i < labels.count ? Int(ceil(length)) + 10 : 16
-    precondition(span <= stride && offset + span <= width)
+    precondition(offset + span <= width)
+    if i < labels.count {
+        bytes[16 + 2*i] = UInt8(offset & 255)
+        bytes[17 + 2*i] = UInt8(offset >> 8)
+        cursor += span
+        precondition(cursor <= digitsStart)
+    }
     bitmap.textPosition = CGPoint(x: Double(offset) + ((Double(span) - length) / 2).rounded(), y: 9)
     CTLineDraw(line, bitmap)
     if i < labels.count { bytes[i] = UInt8(span) }

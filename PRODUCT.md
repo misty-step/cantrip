@@ -19,9 +19,10 @@ Read every [intent](intent) alongside [the visual specification](DESIGN.md). Eac
 | Turn speech into exact words | [Recognition](intent/recognition.md), [vocabulary](intent/vocabulary.md), [editing](intent/editing.md), [integrity](intent/integrity.md) |
 | Get the result and understand a delay | [Delivery](intent/delivery.md), [feedback](intent/feedback.md), [diagnostics](intent/diagnostics.md) |
 | Return to earlier work | [History](intent/history.md), [meetings](intent/meetings.md) |
+| Record a voice note on a phone | [iPhone](intent/ios.md) · source preview, device testing pending |
 | Operate the product | [Desktop](intent/desktop.md), [automation](intent/automation.md), [platforms](intent/platforms.md), [quality](intent/quality.md) |
 
-The scope is the Cantrip desktop product and its public interfaces. Preserve the ability to read existing user data. An inherited upstream website, mobile app, signing infrastructure, and experimental internal tools are separate projects. Keep their history and attribution. Never infer a Cantrip release promise from their presence.
+The scope covers the desktop product, its public interfaces and a separate iPhone source preview. Preserve the ability to read existing user data. An inherited upstream website, mobile app, signing infrastructure, and experimental internal tools are separate projects. Keep their history and attribution. Never infer a Cantrip release promise from their presence.
 
 ## Evidence and authority
 

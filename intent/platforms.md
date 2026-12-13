@@ -6,9 +6,11 @@ On macOS clearly explain Microphone and Accessibility access, menu bar operation
 
 ## iPhone
 
+The [mobile intent](ios.md) covers the standalone app and keyboard. The following describes the eventual target beyond the source preview.
+
 Support long-form dictation in the app without requiring a keyboard extension. A user can record with the screen locked, stop, review the original and edited text, retry a failed stage and copy or share a chosen version. Make microphone ownership visible. If the system interrupts recording, explain the gap and preserve the playable prefix. Recover completed work on relaunch. Give the user the same control over local retention, export and separate speech and editing providers as on desktop.
 
-An optional keyboard can insert the chosen result once in the intended field. Never make an extension the sole owner of a recording or credentials. If the keyboard disappears, access is denied or a field rejects extensions, leave the text available in the app. Keep the horizon and recording feedback recognizable at phone sizes without compromising VoiceOver, text scaling or reduced motion.
+An optional keyboard can insert the chosen result once in the intended field. Never make an extension the sole owner of a recording or credentials. If the keyboard disappears, access is denied or a field rejects extensions, leave the text available in the app. Keep the filaments and recording feedback recognizable at phone sizes without compromising VoiceOver, text scaling or reduced motion.
 
 ## Distribution
 

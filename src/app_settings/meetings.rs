@@ -435,11 +435,9 @@ impl Default for MeetingSettings {
 }
 
 impl MeetingSettings {
-    /// Whether meetings may record and process: always in developer builds,
-    /// otherwise once turned on, and never under a managed lock.
+    /// Detection and recording require opt-in, even in developer builds.
     pub fn available(&self) -> bool {
-        !crate::policy::Policy::current().locks(crate::policy::Lock::Meetings)
-            && (crate::DEVELOPER_FEATURES_ENABLED || self.enabled)
+        self.enabled && !crate::policy::Policy::current().locks(crate::policy::Lock::Meetings)
     }
 
     /// Changes the default. Websites and apps whose answer was the old
@@ -477,8 +475,7 @@ impl MeetingSettings {
     }
 }
 
-/// Whether meeting detection and recording may run: always in developer
-/// builds, otherwise only after the user opts in.
+/// Whether meeting detection and recording may run, as last applied.
 pub fn meetings_enabled() -> bool {
     MEETINGS_ENABLED.load(Ordering::Acquire)
 }
@@ -487,6 +484,8 @@ pub fn meetings_enabled() -> bool {
 pub fn meetings_off_reason() -> &'static str {
     if crate::policy::Policy::current().locks(crate::policy::Lock::Meetings) {
         crate::policy::Lock::Meetings.refusal()
+    } else if crate::app_paths::is_cantrip_build() {
+        "Meetings are off. Open Meetings in Cantrip or run `cantrip settings set meetings.enabled on`."
     } else {
         "Meetings are off; turn them on with `hex settings set meetings.enabled on`"
     }
@@ -717,6 +716,22 @@ pub fn meeting_output_folder() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn meeting_detection_requires_opt_in_even_with_a_saved_automatic_policy() {
+        let mut meetings = MeetingSettings::default();
+        assert_eq!(meetings.default_policy, MeetingPolicy::Ask);
+        assert!(!meetings.available());
+        meetings.set_default_policy(MeetingPolicy::AlwaysRecord);
+        assert!(!meetings.available());
+        meetings.enabled = true;
+        assert_eq!(
+            meetings.available(),
+            !crate::policy::Policy::current().locks(crate::policy::Lock::Meetings)
+        );
+        meetings.enabled = false;
+        assert!(!meetings.available());
+    }
 
     #[test]
     fn an_unmigrated_file_keeps_audio_retention_only_with_its_lab() {

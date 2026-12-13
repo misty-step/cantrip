@@ -152,8 +152,7 @@ pub(crate) enum ControllerEvent {
     /// capsule returns.
     CallEndedWithdrawn,
     Finished(Box<meeting::MeetingManifest>),
-    /// The final pass succeeded with no speech: its recording and Markdown
-    /// went to the Trash, so nothing opens a finished meeting.
+    /// Explicit discard from the recording capsule.
     Discarded(String),
     Failed {
         title: String,
@@ -374,14 +373,20 @@ pub(crate) fn controller_loop(
             );
         }
 
-        poll_recording(&mut recording, &mut detector, &mut browser, &events)?;
+        poll_recording(
+            &mut recording,
+            &mut detector,
+            &mut browser,
+            enabled,
+            &events,
+        )?;
         reminders.poll(enabled, recording.is_some(), &events);
         pending_finals.poll(enabled, recording.is_some(), &events);
         expiry.poll();
 
         // Meetings off: detection never runs, so a remembered switch must not
         // outlive the setting and start a call when it comes back.
-        if recording.is_none() && !enabled {
+        if !enabled {
             detector.forget_switched_call();
         }
 
@@ -457,7 +462,7 @@ pub(crate) fn controller_loop(
                 }
             }
             Ok(Ok(manifest)) => {
-                meeting::keep_or_discard(&manifest);
+                meeting::finished_events::global().publish_completed(&manifest);
             }
             Ok(Err(error)) => tracing::warn!(%error, "meeting recorder failed during shutdown"),
             Err(_) => tracing::error!("meeting recorder panicked during shutdown"),
@@ -466,14 +471,9 @@ pub(crate) fn controller_loop(
     if let Some(importing) = importing {
         // A failed import during shutdown is reported, not propagated: it
         // must not skip joining the pending finals below.
-        match importing.worker.join() {
+        match importing.join() {
             Ok(Ok(manifest)) => {
-                if meeting::keep_or_discard(&manifest) {
-                    tracing::info!(
-                        meeting = manifest.id,
-                        "audio import finished while shutting down"
-                    );
-                }
+                meeting::finished_events::global().publish_completed(&manifest);
             }
             Ok(Err(error)) => {
                 tracing::warn!(%error, "audio import did not finish before shutdown");
@@ -1003,7 +1003,6 @@ fn start_recording(
     if automatic {
         tracing::info!(
             source = start.app_label,
-            title = start.title,
             "meeting recording started automatically"
         );
     }
@@ -1054,9 +1053,15 @@ fn poll_recording(
     recording: &mut Option<ActiveRecording>,
     detector: &mut MeetingDetector,
     browser: &mut BrowserWatch,
+    enabled: bool,
     events: &SyncSender<ControllerEvent>,
 ) -> Result<()> {
     if let Some(active) = recording.as_mut() {
+        // Turning Meetings off hides its controls. End capture and keep
+        // draining the worker so it can save both tracks and the transcript.
+        if !enabled {
+            active.end(detector, events);
+        }
         for update in active.updates.try_iter() {
             match update {
                 meeting::RecordingUpdate::Started { id, title } => {
@@ -1117,6 +1122,10 @@ fn poll_recording(
                 });
             }
         }
+    }
+
+    if !enabled {
+        return Ok(());
     }
 
     // Stopped and transcribing: detection waits, but whether the call app
@@ -1234,8 +1243,6 @@ fn poll_recording(
                 if active.call_switch.observe(current.as_deref()) {
                     tracing::info!(
                         application,
-                        from = active.call_switch.recorded().unwrap_or_default(),
-                        to = current.as_deref().unwrap_or_default(),
                         "the page named a different call; the recording stops after its grace unless kept"
                     );
                     // The browser stays on the microphone and its next reads
@@ -1379,7 +1386,6 @@ fn detect_meeting(
     if let Some(Detection::Offer(candidate)) = &detection {
         tracing::info!(
             source = candidate.source.label(),
-            title = candidate.title,
             "meeting recording offer triggered"
         );
     }
@@ -1615,11 +1621,35 @@ mod tests {
             .unwrap();
         let mut active = Some(active);
         let mut browser = BrowserWatch::new(ContextSnapshot::capture_for_meeting);
-        poll_recording(&mut active, &mut detector, &mut browser, &events).unwrap();
+        poll_recording(&mut active, &mut detector, &mut browser, true, &events).unwrap();
         assert!(matches!(read.try_recv(), Ok(ControllerEvent::Transcribing)));
         assert!(read.try_recv().is_err());
         finish.send(()).unwrap();
         assert!(active.unwrap().worker.join().unwrap().is_err());
+    }
+
+    #[test]
+    fn disabling_meetings_stops_capture_once_without_discarding_it() {
+        let (events, read) = mpsc::sync_channel(4);
+        let mut active = active_recording(None, false, None);
+        let (finish, wait) = mpsc::channel();
+        active.worker = thread::spawn(move || {
+            wait.recv().unwrap();
+            Err(eyre!("fixture"))
+        });
+        let mut recording = Some(active);
+        let mut detector = MeetingDetector::default();
+        let mut browser = BrowserWatch::new(|_| panic!("no browser access while disabled"));
+        for _ in 0..2 {
+            poll_recording(&mut recording, &mut detector, &mut browser, false, &events).unwrap();
+        }
+        let active = recording.unwrap();
+        assert!(active.stop.load(Ordering::Relaxed));
+        assert!(!active.discard.load(Ordering::Relaxed));
+        assert!(matches!(read.try_recv(), Ok(ControllerEvent::Stopping)));
+        assert!(read.try_recv().is_err());
+        finish.send(()).unwrap();
+        assert!(active.worker.join().unwrap().is_err());
     }
 
     #[test]
@@ -2136,10 +2166,7 @@ mod tests {
         }
 
         let mut recording = None;
-        let mut importing = Some(ImportWorker {
-            worker: thread::spawn(|| Err(eyre!("not imported"))),
-            file: "call.m4a".into(),
-        });
+        let mut importing = Some(thread::spawn(|| Err(eyre!("not imported"))));
         start_import(
             &mut recording,
             &mut importing,

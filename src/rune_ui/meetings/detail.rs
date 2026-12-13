@@ -56,6 +56,18 @@ pub(super) fn detail(ui: &Ui, p: Paint, meeting: &Meeting, layer: &mut Vec<El>) 
         // lines, then More (Rename lives there), as quiet icons in the bar.
         if !meeting.turns().is_empty() {
             actions.extend(copy_actions(p, pane, meeting, [None, None]));
+        } else if !active && meeting.has_saved_audio {
+            let folder = crate::meeting::RevealTarget::Folder(meeting.folder.clone());
+            actions.push(
+                Button::new(tr("Reveal files"))
+                    .variant(ButtonVariant::Neutral)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |ui: &mut Ui| {
+                        ask(ui, MeetingRequest::Reveal(folder.clone()));
+                    })
+                    .build(p.k)
+                    .key("meeting-reveal-audio"),
+            );
         }
         if can_select {
             actions.push(selection::action(p));
@@ -387,7 +399,7 @@ pub(super) fn overflow(ui: &Ui, p: Paint, meeting: &Meeting, layer: &mut Vec<El>
         );
         items += 1;
     }
-    if meeting.status == Status::Complete && notes_available(ui) {
+    if meeting.status == Status::Complete && !meeting.turns().is_empty() && notes_available(ui) {
         if meeting.notes_running {
             menu = menu.item(MenuItem::new(tr("Summarizing…")).disabled(true));
         } else {

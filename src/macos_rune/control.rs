@@ -443,12 +443,9 @@ impl Pump {
                     );
                     ControlReply::done_with_id(message, id.clone())
                 }
-                // A stop replies once the recorder has begun transcribing,
-                // as `hex meetings stop` documents, or once it discarded a
-                // recording with no speech; Stopping only says it is on its
-                // way there.
+                // A concurrent explicit discard can finish before the stop.
                 (Some(ControllerEvent::Discarded(_)), true) => {
-                    ControlReply::done("Stopped recording; it had no speech and went to the Trash")
+                    ControlReply::done("The recording was discarded")
                 }
                 (Some(ControllerEvent::Transcribing | ControllerEvent::Finished(_)), true) => {
                     ControlReply::done("Stopped recording; transcribing the meeting")

@@ -506,6 +506,7 @@ pub(crate) struct Ui {
     #[cfg(test)]
     cantrip_fixture: bool,
     cantrip_preview: scenes::CantripPreview,
+    preview_access: Option<crate::cantrip::config::CloudAccess>,
     preview_style: crate::cantrip::config::PostProcMode,
     settings: AppSettings,
     /// A test's preferred system language, instead of the host locale.
@@ -675,8 +676,6 @@ impl Ui {
         ui.history = history::HistoryPane::shared(store);
         ui.output = output::OutputPane::shuffled();
         ui.modes.load_personal_commands();
-        ui.platform.developer =
-            crate::dev_build::is_dev_build() && crate::DEVELOPER_FEATURES_ENABLED;
         ui.platform.hud.tuning = crate::rune_hud::dot_scope::lab();
         ui.tour = onboarding::Tour::start(&ui.settings, &ui.platform);
         onboarding_kit::live::open(&mut ui);
@@ -699,6 +698,7 @@ impl Ui {
             #[cfg(test)]
             cantrip_fixture: false,
             cantrip_preview: Default::default(),
+            preview_access: None,
             preview_style: Default::default(),
             service,
             view: None,
@@ -777,9 +777,14 @@ impl Ui {
         if self.live() {
             crate::cantrip::config::Config::load_cached_for_ui()
         } else {
-            let mut config = crate::cantrip::config::Config::default();
-            config.post_processing.mode = self.preview_style;
-            config
+            crate::cantrip::config::Config {
+                cloud_access: self.preview_access,
+                post_processing: crate::cantrip::config::PostProcessingConfig {
+                    mode: self.preview_style,
+                    ..Default::default()
+                },
+                ..Default::default()
+            }
         }
     }
 

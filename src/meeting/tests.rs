@@ -1,5 +1,4 @@
 use super::delete::{delete_in, delete_meeting};
-use super::finish::discard_if_empty_in;
 use super::retention::{
     audio_expired_meetings, expired_meetings, trash_audio_tracks, trash_expired,
 };
@@ -593,130 +592,44 @@ fn an_old_twelve_hour_default_title_stays_the_default_in_another_language() {
     fs::remove_dir_all(base).unwrap();
 }
 
-/// Writes the pair of final transcript files a completed pass publishes, so
-/// discard decisions read a real transcript.ndjson.
-fn write_final_transcript(directory: &Path, entries: &[TranscriptEntry]) {
-    let mut ndjson = String::new();
-    for entry in entries {
-        ndjson.push_str(&serde_json::to_string(entry).unwrap());
-        ndjson.push('\n');
+#[test]
+fn a_completed_meeting_without_recognized_speech_is_published_and_retained() {
+    use finished_events::{Hub, MeetingEvent};
+    use std::time::Duration;
+    static HUB: Hub = Hub::new();
+
+    let subscription = HUB.subscribe(true).unwrap();
+    let (base, directory) = finished_meeting("keep-empty", "Design sync");
+    let mut manifest = read_manifest(&directory).unwrap();
+    let audio = directory.join(&manifest.microphone.file);
+    create_empty_track(audio.clone()).unwrap();
+    let mut wav = hound::WavWriter::append(&audio).unwrap();
+    for _ in 0..16_000 {
+        wav.write_sample(0.0_f32).unwrap();
     }
-    fs::write(directory.join("transcript.ndjson"), ndjson).unwrap();
-    fs::write(directory.join("transcript.md"), "# Meeting\n").unwrap();
-}
+    wav.finalize().unwrap();
+    manifest.microphone.samples = 16_000;
+    publish_transcript_files(&directory, &manifest, &[]).unwrap();
+    export_final_markdown_to(&base, &mut manifest, &[]);
+    write_manifest(&directory, &manifest).unwrap();
 
-#[test]
-fn an_empty_finished_meeting_is_moved_to_the_trash() {
-    let (base, directory) = finished_meeting("discard-empty", "Design sync");
-    write_final_transcript(&directory, &[]);
-    let manifest = read_manifest(&directory).unwrap();
-    let export = manifest.export_path.clone().unwrap();
-    let mut trashed = Vec::new();
-    let discarded = discard_if_empty_in(&base, &manifest, |path| {
-        trashed.push(path.to_path_buf());
-        Ok(())
-    })
-    .unwrap();
-    assert!(discarded);
-    assert_eq!(trashed, [export, directory.clone()]);
-    fs::remove_dir_all(base).unwrap();
-}
-
-/// Asserts a meeting is kept: false, and nothing handed to the Trash.
-fn assert_kept(base: &Path, manifest: &MeetingManifest) {
-    let mut trashed = Vec::new();
-    let discarded = discard_if_empty_in(base, manifest, |path| {
-        trashed.push(path.to_path_buf());
-        Ok(())
-    });
-    assert!(!discarded.unwrap());
-    assert!(trashed.is_empty());
-}
-
-#[test]
-fn a_meeting_with_speech_or_a_failure_is_never_discarded() {
-    // One finished entry is enough to keep the meeting.
-    let (base, directory) = finished_meeting("discard-spoken", "Design sync");
-    write_final_transcript(
-        &directory,
-        &[TranscriptEntry {
-            source: MeetingSource::Microphone,
-            start_ms: 1_000,
-            end_ms: 2_000,
-            text: "Hi.".into(),
-            speaker: None,
-        }],
+    for status in [MeetingStatus::Failed, MeetingStatus::Interrupted] {
+        manifest.status = status;
+        HUB.publish_completed(&manifest);
+    }
+    manifest.status = MeetingStatus::Complete;
+    HUB.publish_completed(&manifest);
+    assert_eq!(
+        subscription.next(Duration::ZERO).unwrap(),
+        MeetingEvent::Finished(manifest.id)
     );
-    let manifest = read_manifest(&directory).unwrap();
-    assert_kept(&base, &manifest);
-    fs::remove_dir_all(base).unwrap();
-
-    // A transcription failure is not an empty success.
-    let (base, directory) = finished_meeting("discard-failed", "Design sync");
-    write_final_transcript(&directory, &[]);
-    let mut manifest = read_manifest(&directory).unwrap();
-    manifest.status = MeetingStatus::Failed;
-    manifest.error = Some("the model failed".into());
-    write_manifest(&directory, &manifest).unwrap();
-    assert_kept(&base, &manifest);
-    fs::remove_dir_all(base).unwrap();
-
-    // An Interrupted meeting, and a Complete one that carries an error, wait
-    // for a person instead of being swept.
-    let (base, directory) = finished_meeting("discard-interrupted", "Design sync");
-    write_final_transcript(&directory, &[]);
-    let mut manifest = read_manifest(&directory).unwrap();
-    manifest.status = MeetingStatus::Interrupted;
-    write_manifest(&directory, &manifest).unwrap();
-    assert_kept(&base, &manifest);
-    fs::remove_dir_all(base).unwrap();
-
-    let (base, directory) = finished_meeting("discard-error", "Design sync");
-    write_final_transcript(&directory, &[]);
-    let mut manifest = read_manifest(&directory).unwrap();
-    manifest.error = Some("a stale failure".into());
-    write_manifest(&directory, &manifest).unwrap();
-    assert_kept(&base, &manifest);
-    fs::remove_dir_all(base).unwrap();
-
-    // Complete with a skipped-chunk warning stays so recorded audio is never trashed.
-    let (base, directory) = finished_meeting("discard-warning", "Design sync");
-    write_final_transcript(&directory, &[]);
-    let mut manifest = read_manifest(&directory).unwrap();
-    manifest.warnings = vec!["skipped 1 system audio chunk during transcription".into()];
-    write_manifest(&directory, &manifest).unwrap();
-    assert_kept(&base, &manifest);
-    fs::remove_dir_all(base).unwrap();
-
-    // Complete without the published transcript pair is not a finished pass.
-    let (base, directory) = finished_meeting("discard-unpublished", "Design sync");
-    let manifest = read_manifest(&directory).unwrap();
-    assert_kept(&base, &manifest);
-    fs::remove_dir_all(base).unwrap();
-
-    // A final pass still pending keeps the meeting: deletion would race it.
-    let (base, directory) = finished_meeting("discard-pending", "Design sync");
-    write_final_transcript(&directory, &[]);
-    let manifest = read_manifest(&directory).unwrap();
-    fs::write(directory.join(FINAL_PENDING_FILE), b"").unwrap();
-    let mut trashed = Vec::new();
-    let refused = discard_if_empty_in(&base, &manifest, |path| {
-        trashed.push(path.to_path_buf());
-        Ok(())
-    });
-    assert!(refused.is_err());
-    assert!(trashed.is_empty());
-    fs::remove_dir_all(base).unwrap();
-}
-
-#[test]
-fn a_meeting_that_dropped_echo_is_kept_even_with_no_entries() {
-    let (base, directory) = finished_meeting("discard-echo", "Design sync");
-    write_final_transcript(&directory, &[]);
-    let mut manifest = read_manifest(&directory).unwrap();
-    manifest.echo_suppressed_utterances = 2;
-    write_manifest(&directory, &manifest).unwrap();
-    assert_kept(&base, &manifest);
+    assert!(subscription.next(Duration::ZERO).is_err());
+    assert!(final_transcript_exists(&directory));
+    assert!(transcript_entries_in(&directory).unwrap().is_empty());
+    assert_eq!(WavReader::open(audio).unwrap().duration(), 16_000);
+    let export =
+        fs::read_to_string(read_manifest(&directory).unwrap().export_path.unwrap()).unwrap();
+    assert!(export.contains("_No speech was transcribed._"));
     fs::remove_dir_all(base).unwrap();
 }
 

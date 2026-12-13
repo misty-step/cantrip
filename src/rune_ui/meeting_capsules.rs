@@ -399,7 +399,7 @@ impl Capsule {
         let Some(provider) = candidate.provider() else {
             return false;
         };
-        tracing::info!(key = %provider.key, ?policy, "meeting provider choice made from an offer");
+        tracing::info!(?policy, "meeting provider choice made from an offer");
         (self.choose)(provider.choose(policy));
         true
     }
@@ -890,8 +890,6 @@ impl MeetingCapsules {
             ControllerEvent::Offer(id, candidate) => {
                 tracing::info!(
                     source = candidate.source.label(),
-                    title = %candidate.title,
-                    application = ?candidate.application,
                     "meeting recording offer shown"
                 );
                 self.show_panel(Kind::Offer(*id, candidate.clone()), None);
@@ -958,8 +956,7 @@ impl MeetingCapsules {
             ControllerEvent::Finished(manifest) => {
                 self.finish_meeting(manifest);
             }
-            // Nothing to show: the meeting it would have offered was trashed
-            // as it finished. `advance_handoff` already dismissed the pill.
+            // Explicit discard. `advance_handoff` already dismissed the pill.
             ControllerEvent::Discarded(_) => {}
             ControllerEvent::NotesFinished(manifest) => {
                 let manifest = manifest.clone();

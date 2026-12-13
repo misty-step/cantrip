@@ -510,6 +510,63 @@ fn voice_remote_lab_switch_is_off_by_default_and_flips_through_accessibility() {
     assert!(states(&node(&rt, "lab-voice-remote")).contains(&"checked"));
 }
 
+#[test]
+fn meetings_without_speech_offer_the_saved_audio_directly() {
+    use platform::{MeetingRequest, PlatformHost, PlatformRequest};
+    let mut rt = runtime("meetings-failed");
+    assert!(rt.find("meeting-reveal-audio").is_none());
+    let empty = rt
+        .state
+        .meetings
+        .meetings
+        .iter_mut()
+        .find(|m| m.id == "preview-failed")
+        .unwrap();
+    empty.has_saved_audio = true;
+    empty.status = meetings::Status::Complete;
+    empty.error = None;
+    let folder = empty.folder.clone();
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(
+        texts(&rt)
+            .iter()
+            .any(|text| text == "No speech was transcribed.")
+    );
+    assert_eq!(name(&node(&rt, "meeting-reveal-audio")), "Reveal files");
+    assert!(rt.accessibility_action("meeting-reveal-audio", Action::Click, None));
+    settle(&mut rt);
+    let PlatformHost::Fixture(sent) = &rt.state.host else {
+        panic!("expected fixture host")
+    };
+    assert_eq!(
+        sent.as_slice(),
+        [PlatformRequest::Meeting(MeetingRequest::Reveal(
+            crate::meeting::RevealTarget::Folder(folder)
+        ))]
+    );
+}
+
+#[test]
+fn meetings_disclose_cloud_audio_before_and_after_opt_in() {
+    use crate::transcription::models::TranscriptionModelId;
+    let mut rt = runtime("cantrip-meetings");
+    let disclosure = "Cloud speech providers can receive your microphone and call audio.";
+    assert!(texts(&rt).iter().any(|text| text == disclosure));
+    rt.update(|ui, _| ui.settings.meetings.enabled = false);
+    settle(&mut rt);
+    assert!(rt.find("meetings-turn-on").is_some());
+    assert!(texts(&rt).iter().any(|text| text == disclosure));
+    rt.update(|ui, _| ui.settings.transcription.model = TranscriptionModelId::ParakeetV3);
+    settle(&mut rt);
+    assert!(!texts(&rt).iter().any(|text| text == disclosure));
+    rt.update(|ui, _| ui.settings.transcription.model = TranscriptionModelId::OpenRouterAudio);
+    settle(&mut rt);
+    assert!(rt.accessibility_action("meetings-turn-on", Action::Click, None));
+    settle(&mut rt);
+    assert!(rt.find("meeting-cloud-audio").is_some());
+}
+
 fn texts(rt: &Runtime<Ui>) -> Vec<String> {
     rt.elements().into_iter().filter_map(|e| e.text).collect()
 }
@@ -526,20 +583,15 @@ fn cantrip_production_panels_show_archive_progress_and_recovery() {
     let settings = runtime("cantrip-settings");
     let copy = texts(&settings).join(" ");
     assert!(copy.contains("Ready"), "{copy}");
-    assert!(
-        copy.contains("GPT-6.1 Terra") && copy.contains("Gemini Transcribe 1"),
-        "{copy}"
-    );
+    assert!(copy.contains("What can leave this device?"), "{copy}");
     assert!(copy.contains("More settings") && copy.contains("Offline backup ready"));
     assert!(copy.contains("Audio and text saved on this device"));
-    assert_eq!(
-        name(&node(&settings, "cantrip-cleanup-model-control")),
-        "Cleanup model"
-    );
-    assert_eq!(
-        name(&node(&settings, "transcription-control")),
-        "Speech model"
-    );
+    assert!(copy.contains("Recent activity") && copy.contains("45 min"));
+    assert!(settings.find("cantrip-cleanup-model-control").is_none());
+    assert!(settings.find("transcription-control").is_none());
+    for permission in ["cloud-audio", "cloud-text"] {
+        assert!(states(&node(&settings, permission)).contains(&"checked"));
+    }
     assert_eq!(name(&node(&settings, "shortcut-hint")), "Change shortcut");
     assert!(states(&node(&settings, "style-clean")).contains(&"checked"));
     assert!(!copy.contains("key ready") && !copy.contains("→"));
@@ -547,11 +599,30 @@ fn cantrip_production_panels_show_archive_progress_and_recovery() {
     let advanced = at_size("cantrip-advanced", (980.0, 1720.0));
     let copy = texts(&advanced).join(" ");
     assert!(
+        copy.contains("GPT-6.1 Terra") && copy.contains("Gemini Transcribe 1"),
+        "{copy}"
+    );
+    assert_eq!(
+        name(&node(&advanced, "cantrip-cleanup-model-control")),
+        "Cleanup model"
+    );
+    assert_eq!(
+        name(&node(&advanced, "transcription-control")),
+        "Speech model"
+    );
+    assert!(
         copy.contains("Local archive keeps audio and text"),
         "{copy}"
     );
     assert!(!copy.contains("/Users/"));
+    let local = runtime("cantrip-local");
+    assert!(!texts(&local).join(" ").contains("Recent activity"));
+    for key in ["cloud-audio", "cloud-text"] {
+        assert!(!states(&node(&local, key)).contains(&"checked"));
+    }
     let setup = runtime("cantrip-setup-required");
+    assert!(setup.find("transcription-control").is_some());
+    assert!(setup.find("cantrip-cleanup-model-control").is_some());
     let copy = texts(&setup).join(" ");
     assert!(
         copy.contains("Missing Gemini key") && copy.contains("Missing OpenRouter key"),
@@ -588,6 +659,17 @@ fn cantrip_output_shortcuts_have_named_recorders_and_distinct_targets() {
             .contains("The app must accept WAV files.")
     );
     let hint = texts(&rt).join(" ");
+    assert!(hint.contains("cantrip cloud access · cantrip settings list"));
+    let (x, y) = rt.find("agent-prompt-teach").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert!(
+        rt.copy_request
+            .as_deref()
+            .unwrap()
+            .contains("cantrip cloud access CHOICE --dry-run --json")
+    );
     assert!(hint.contains("Press once to record hands-free."));
     #[cfg(target_os = "macos")]
     assert!(hint.contains("Tap both Option keys together"));
@@ -650,6 +732,20 @@ fn cantrip_paper_radio_controls_drive_the_actual_panes() {
         rt.pointer_up(x, y);
         settle(rt);
     };
+    for (key, audio, text) in [
+        ("cloud-text", true, false),
+        ("cloud-audio", false, false),
+        ("cloud-text", false, true),
+        ("cloud-audio", true, true),
+    ] {
+        activate(&mut rt, key);
+        assert_eq!(
+            states(&node(&rt, "cloud-audio")).contains(&"checked"),
+            audio
+        );
+        assert_eq!(states(&node(&rt, "cloud-text")).contains(&"checked"), text);
+    }
+    activate(&mut rt, "advanced-toggle");
     for (field, title) in [
         ("transcription-control", "Speech model"),
         ("cantrip-cleanup-model-control", "Cleanup model"),

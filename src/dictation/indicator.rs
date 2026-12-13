@@ -293,6 +293,7 @@ pub enum Readout {
 #[derive(Clone, Debug, PartialEq)]
 pub struct DotFrame {
     pub readout: Readout,
+    pub no_audio: bool,
     pub work_seconds: u64,
     pub caption_alpha: f32,
     /// How far the listening strands have changed into the working texture.
@@ -350,6 +351,9 @@ fn fill_island(tuning: Tuning, island: Option<Island>) -> Tuning {
 /// The HUD's state: what the listener reported and Dot scope's simulation.
 pub struct IndicatorModel {
     state: HudState,
+    last_chunk: Instant,
+    last_signal: Option<Instant>,
+    no_audio: bool,
     started: Instant,
     caption_alpha: f32,
     hover_alpha: f32,
@@ -379,6 +383,9 @@ impl IndicatorModel {
     pub fn new(tuning: Tuning, now: Instant) -> Self {
         Self {
             state: HudState::Hidden,
+            last_chunk: now,
+            last_signal: None,
+            no_audio: false,
             started: now,
             caption_alpha: 0.,
             hover_alpha: 0.,
@@ -455,7 +462,11 @@ impl IndicatorModel {
 
     /// Assistive technology receives the active stage even without a caption.
     pub fn status(&self) -> Option<&'static str> {
-        self.state.status()
+        if self.no_audio && matches!(self.state, HudState::Recording { .. }) {
+            Some("No audio detected")
+        } else {
+            self.state.status()
+        }
     }
 
     /// Dot scope's tuning, as set.
@@ -475,6 +486,7 @@ impl IndicatorModel {
     pub fn frame(&self) -> DotFrame {
         DotFrame {
             readout: self.readout,
+            no_audio: self.no_audio && matches!(self.state, HudState::Recording { .. }),
             work_seconds: self.work_seconds,
             caption_alpha: self.caption_alpha,
             work_mix: self.work_mix,
@@ -551,6 +563,9 @@ impl IndicatorModel {
                     hovered: false,
                 };
                 self.started = now;
+                self.last_chunk = now;
+                self.last_signal = None;
+                self.no_audio = false;
                 self.caption_alpha = 0.;
                 self.hover_alpha = 0.;
                 self.work_mix = 0.;
@@ -563,6 +578,12 @@ impl IndicatorModel {
             }
             DictationIndicatorEvent::Meter { average, .. } => {
                 self.loudness = dot_scope::loudness(average);
+                self.last_chunk = now;
+                // Use DC-corrected RMS before the display's automatic gain.
+                if average.is_finite() && average >= 0.000_5 {
+                    self.last_signal = Some(now);
+                    self.no_audio = false;
+                }
             }
             DictationIndicatorEvent::Submitted { job_id }
             | DictationIndicatorEvent::AudioSubmitted { job_id } => {
@@ -656,6 +677,14 @@ impl IndicatorModel {
             } => {
                 self.stage = Stage::Recording;
                 let elapsed = now.saturating_duration_since(self.started).as_secs();
+                // A dead stream deserves prompt feedback. Give a speaker
+                // more time to pause once we've heard actual input.
+                let stalled =
+                    now.saturating_duration_since(self.last_chunk) >= Duration::from_secs(2);
+                let quiet = self.last_signal.map_or(elapsed >= 2, |last| {
+                    now.saturating_duration_since(last) >= Duration::from_secs(6)
+                });
+                self.no_audio = self.demo_voice.is_none() && (stalled || quiet);
                 self.readout = output.map_or(Readout::Recording(elapsed), |mode| {
                     Readout::HandsFree(elapsed, mode)
                 });
@@ -775,6 +804,43 @@ impl IndicatorModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn silence_warning_tracks_input_without_ending_or_restarting_the_take() {
+        for reduce in [false, true] {
+            let start = Instant::now();
+            let mut m = IndicatorModel::new(Tuning::default(), start);
+            use DictationIndicatorEvent as E;
+            let time = |s| start + Duration::from_secs(s);
+            let silent = E::meter(&[0.1; 64]).unwrap();
+            m.handle(E::Started, start, reduce);
+            assert!(!m.step(time(1), 0.016, reduce).no_audio);
+            m.handle(silent, time(2), reduce);
+            let warning = m.step(time(2), 0.016, reduce);
+            assert!(warning.no_audio);
+            assert_eq!(m.status(), Some("No audio detected"));
+            m.handle(
+                E::ListeningOutput(super::super::DictationFlavour::Audio),
+                time(2),
+                reduce,
+            );
+            assert!(m.step(time(2), 0.016, reduce).no_audio);
+            m.handle(E::meter(&[0.003, -0.003]).unwrap(), time(3), reduce);
+            assert!(!m.step(time(3), 0.016, reduce).no_audio);
+            assert!(m.step(time(5), 0.016, reduce).no_audio); // stalled callbacks
+            m.handle(E::meter(&[0.1, -0.1]).unwrap(), time(6), reduce);
+            for sec in 7..=12 {
+                m.handle(E::meter(&[0.; 64]).unwrap(), time(sec), reduce);
+                let f = m.step(time(sec), 0.016, reduce);
+                assert_eq!(f.no_audio, sec >= 12);
+                assert_eq!(f.readout, Readout::HandsFree(sec, ListeningOutput::Audio));
+            }
+            m.handle(E::Submitted { job_id: 1 }, time(13), reduce);
+            assert!(!m.step(time(13), 0.016, reduce).no_audio);
+            m.handle(E::Started, time(14), reduce);
+            assert!(!m.step(time(14), 0.016, reduce).no_audio);
+        }
+    }
 
     #[test]
     fn the_caption_expires_without_restart_and_hover_never_resets_the_clock() {
