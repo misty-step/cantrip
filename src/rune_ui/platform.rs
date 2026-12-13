@@ -372,9 +372,6 @@ pub(super) struct PlatformState {
     /// A scene's state: [`Self::setup_status`] reports `permissions` on
     /// every OS rather than asking this computer.
     preview: bool,
-    /// Developer builds: keeps Meetings available without opt-in in debug builds
-    /// (`crate::DEVELOPER_FEATURES_ENABLED` on a native host).
-    pub(super) developer: bool,
     /// macOS 27 lists Accessibility as "Device Control and Data Access", and
     /// 27.3 as "System & App Protection Override"
     /// (`permission_guide::list_name`); the permission rows use that name.
@@ -481,7 +478,6 @@ impl PlatformState {
             live_typing_unsupported: false,
             compositor_hotkeys: false,
             preview: false,
-            developer: false,
             accessibility_renamed: false,
             accessibility_drag_supported: true,
             accessibility_split: false,

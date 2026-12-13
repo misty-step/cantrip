@@ -142,6 +142,7 @@ fn schedule(model: &mut IndicatorModel, start: Instant, reduce: bool) -> Vec<Dot
         }
         return frames;
     }
+    let muted_start = std::env::var_os("CANTRIP_HUD_SILENCE").is_some();
     events.reverse();
     (0..804)
         .map(|n| {
@@ -153,7 +154,11 @@ fn schedule(model: &mut IndicatorModel, start: Instant, reduce: bool) -> Vec<Dot
             model.set_readout_hovered((4.6..5.4).contains(&t));
             if t < 6.0 || (9.7..11.6).contains(&t) {
                 // A microphone's RMS for the demo voice's loudness.
-                let rms = 10_f32.powf(dot_scope::demo_loudness(t) / 20.0);
+                let rms = if muted_start && t < 3.8 {
+                    0.0
+                } else {
+                    10_f32.powf(dot_scope::demo_loudness(t) / 20.0)
+                };
                 let meter = HudEvent::Meter {
                     average: rms,
                     peak: (rms * 3.0).min(1.0),
@@ -257,7 +262,8 @@ fn cantrip_indicator_is_visible_below_the_camera_with_the_notch_lab_enabled() {
     model.handle(HudEvent::Started, start, false);
     let frame = model.step(start + Duration::from_secs(2710), 0.016, false);
     let u = DotUniforms::new(&frame, placed.layout, Target::whole((640, 256), 2.0));
-    assert_eq!(u.field[1], -1.);
+    assert!(frame.no_audio);
+    assert_eq!(u.field[1], -10.);
     assert_eq!(u.ears[3], 2710.);
 }
 
@@ -310,6 +316,8 @@ fn cantrip_output_changes_in_place_and_expires_with_the_recording() {
         let mut read = |seconds, event| {
             let now = start + Duration::from_secs(seconds);
             model.handle(event, now, reduce);
+            // Keep the microphone live through the jumps between output choices.
+            model.handle(HudEvent::meter(&[0.25, -0.25]).unwrap(), now, reduce);
             let frame = model.step(now, 0.016, reduce);
             let uniforms =
                 DotUniforms::new(&frame, Layout::default(), Target::whole((640, 256), 2.));

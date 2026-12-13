@@ -2855,8 +2855,6 @@ fn try_it_records_and_plays_through_the_host() {
 #[test]
 fn hud_lab_and_activity_stay_out_of_the_window_sidebar() {
     let mut rt = runtime("mac-settings", true, PANE_SIZE);
-    rt.state.platform.developer = true;
-    refresh(&mut rt);
     tap(&mut rt, "nav-labs");
     assert!(rt.find("nav-hud-lab").is_none());
     assert!(rt.find("nav-activity").is_none());

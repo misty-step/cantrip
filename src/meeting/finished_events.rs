@@ -25,7 +25,7 @@ pub(crate) enum MeetingEvent {
     Stopping(Option<String>),
     Transcribing(Option<String>),
     Finished(String),
-    /// The meeting had no speech and went to the Trash.
+    /// The user explicitly discarded the recording.
     Discarded(String),
     /// `None` when it failed before an id was assigned.
     Failed(Option<String>),
@@ -146,6 +146,14 @@ impl Hub {
             hub: self,
             receiver,
         })
+    }
+
+    /// A completed pass is publishable even without recognized words. Only
+    /// explicit discard or retention may remove the source audio.
+    pub(super) fn publish_completed(&self, manifest: &super::MeetingManifest) {
+        if manifest.status == super::MeetingStatus::Complete {
+            self.publish(&manifest.id);
+        }
     }
 
     /// Hands a finished meeting's `id` to the subscriber, if someone listens.

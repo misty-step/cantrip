@@ -1,3 +1,7 @@
+# Cantrip for iPhone
+
+The [Cantrip source preview](Cantrip/project.yml) has its own app identity, local recording archive and optional insertion keyboard. Follow the [Cantrip build and test guide](../docs/cantrip-ios-plan.md). The following guide describes the inherited Hex targets.
+
 # Hex for iPhone
 
 **Status:** Internal TestFlight app (`HEXMobile`), custom keyboard extension

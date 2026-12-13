@@ -10,7 +10,9 @@ pub(super) fn motion(frame: &DotFrame) -> [f32; 4] {
     [
         // Non-Mac overlays have no passive pointer signal. Preserve their
         // existing long-take clock until the host can reveal it on demand.
-        if !cfg!(target_os = "macos") && matches!(frame.readout, Readout::Recording(5..)) {
+        if frame.no_audio
+            || !cfg!(target_os = "macos") && matches!(frame.readout, Readout::Recording(5..))
+        {
             1.
         } else {
             frame.caption_alpha
@@ -40,6 +42,9 @@ pub(super) fn readout(frame: &DotFrame) -> f32 {
 /// A negative field marker selects the freeform overlay. Hands-free takes
 /// use the same caption codes as wisp.wgsl, outside the processing range.
 pub(super) fn field_marker(frame: &DotFrame) -> f32 {
+    if frame.no_audio {
+        return -10.;
+    }
     match frame.readout {
         Readout::HandsFree(_, ListeningOutput::Audio) => -5.,
         Readout::HandsFree(_, ListeningOutput::Raw) => -6.,

@@ -1,4 +1,4 @@
-//! Deterministic Stage-1 transcript cleanup (<1 ms), ported from ~/.config/hex/agent-format.js.
+//! Deterministic transcript cleanup. Only the speaker supplies spellings and replacements.
 //!
 //! Preserves literal code fences, inline backticks, quoted strings, URLs, file paths,
 //! and dotted/slashed identifiers untouched while repairing spoken mishears, glossary
@@ -12,7 +12,6 @@ use regex::Regex;
 use super::config::ReplacementRule;
 
 static LITERALS_RE: OnceLock<Regex> = OnceLock::new();
-static PROSE_RULES: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
 static FALSE_BREAK_RE: OnceLock<Regex> = OnceLock::new();
 static STUTTER_RE: OnceLock<Regex> = OnceLock::new();
 static TRANSITION_RE: OnceLock<Regex> = OnceLock::new();
@@ -27,53 +26,8 @@ fn literals_regex() -> &'static Regex {
     })
 }
 
-fn prose_rules() -> &'static Vec<(Regex, &'static str)> {
-    PROSE_RULES.get_or_init(|| {
-        vec![
-            (
-                Regex::new(r"(?i)\b(?:grokbot|rockbot|grok bot)\b").unwrap(),
-                "Grok Bot",
-            ),
-            (
-                Regex::new(r"(?i)\bgemini ford and need\b").unwrap(),
-                "Gemini 4 Neon",
-            ),
-            (Regex::new(r"(?i)\bsuper cortex\b").unwrap(), "Supercortex"),
-            (Regex::new(r"(?i)\bmisty stack\b").unwrap(), "Mistystack"),
-            (
-                Regex::new(r"(?i)\b(?:merari|murari|mirarry|mirarri)\b").unwrap(),
-                "Mirari",
-            ),
-            (
-                Regex::new(r"(?i)\b(?:qtrip|kantrap|gantrip|can trip)\b").unwrap(),
-                "Cantrip",
-            ),
-            (
-                Regex::new(r"(?i)\b(?:persophone|persephoney)\b").unwrap(),
-                "Persephone",
-            ),
-            (Regex::new(r"(?i)\bover mind\b").unwrap(), "Overmind"),
-            (Regex::new(r"(?i)\bspell book\b").unwrap(), "Spellbook"),
-            (Regex::new(r"(?i)\btwin cast\b").unwrap(), "Twincast"),
-            (Regex::new(r"(?i)\bquick js\b").unwrap(), "QuickJS"),
-            (Regex::new(r"(?i)\bwork tree\b").unwrap(), "Worktree"),
-            (Regex::new(r"(?i)\bplay right\b").unwrap(), "Playwright"),
-            (Regex::new(r"(?i)\bread wise\b").unwrap(), "Readwise"),
-            (Regex::new(r"(?i)\beleven labs\b").unwrap(), "ElevenLabs"),
-            (
-                Regex::new(r"(?i)\b(?:i be lick|eye belick)\b").unwrap(),
-                "ibelick",
-            ),
-            (Regex::new(r"\bEXA\b").unwrap(), "Exa"),
-            (Regex::new(r"(?i)\bclod code\b").unwrap(), "Claude Code"),
-            (Regex::new(r"(?i)\banti gravity\b").unwrap(), "Antigravity"),
-            (Regex::new(r"(?i)\bpipe wire\b").unwrap(), "PipeWire"),
-        ]
-    })
-}
-
 /// Applies deterministic Stage-1 cleanup over non-literal spans.
-pub fn clean(text: &str, vocabulary: &[String], extra_replacements: &[ReplacementRule]) -> String {
+pub fn clean(text: &str, vocabulary: &[String], replacements: &[ReplacementRule]) -> String {
     if text.trim().is_empty() {
         return text.to_owned();
     }
@@ -89,7 +43,7 @@ pub fn clean(text: &str, vocabulary: &[String], extra_replacements: &[Replacemen
         .map(|t| (t.to_lowercase(), t.as_str()))
         .collect();
     let vocab_re = build_vocab_regex(vocabulary);
-    let custom_re: Vec<(Regex, &str)> = extra_replacements
+    let custom_re: Vec<(Regex, &str)> = replacements
         .iter()
         .filter(|r| !r.from.trim().is_empty())
         .filter_map(|r| {
@@ -131,7 +85,7 @@ fn build_vocab_regex(vocabulary: &[String]) -> Option<Regex> {
     if terms.is_empty() {
         return None;
     }
-    // Longest first so multi-word terms like "Misty Step" match before single tokens.
+    // Longest first so multi-word terms like "Red Kite" match before single tokens.
     terms.sort_by_key(|t| std::cmp::Reverse(t.len()));
     Regex::new(&format!(r"(?i)\b(?:{})\b", terms.join("|"))).ok()
 }
@@ -143,9 +97,6 @@ fn clean_prose_span(
     custom_re: &[(Regex, &str)],
 ) -> String {
     let mut s = span.to_owned();
-    for (re, repl) in prose_rules() {
-        s = re.replace_all(&s, *repl).into_owned();
-    }
     for (re, repl) in custom_re {
         s = re.replace_all(&s, *repl).into_owned();
     }
@@ -212,28 +163,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn repairs_mishears_and_preserves_literals() {
-        let vocab = vec![
-            "Mirari".to_owned(),
-            "Cantrip".to_owned(),
-            "Supercortex".to_owned(),
-        ];
-        let input =
-            "Check merari and `merari_cache` at ~/.config/cantrip/config.toml after qtRIP runs.";
-        let got = clean(input, &vocab, &[]);
+    fn ordinary_words_are_never_forced_into_product_names() {
+        let input = "You can trip if you play right here. I left the spell book open.";
+        assert_eq!(clean(input, &[], &[]), input);
+    }
+
+    #[test]
+    fn configured_spellings_apply_only_to_prose() {
+        let replacements = [ReplacementRule {
+            from: "sun vale".into(),
+            to: "SunVale".into(),
+        }];
+        let input = "Check sun vale and `sun vale` at ./red_kite after red kite runs.";
+        let got = clean(input, &["Red Kite".into()], &replacements);
         assert_eq!(
             got,
-            "Check Mirari and `merari_cache` at ~/.config/cantrip/config.toml after Cantrip runs."
+            "Check SunVale and `sun vale` at ./red_kite after Red Kite runs."
         );
     }
 
     #[test]
     fn preserves_quoted_text_and_collapses_stutters() {
-        let input = "The recognizer wrote \"qtrip\" and I mean, I mean we need super cortex fixed.";
-        let got = clean(input, &["Supercortex".to_owned()], &[]);
+        let input = r#"The recognizer wrote "red kite" and I mean, I mean we need red kite fixed."#;
+        let got = clean(input, &["Red Kite".into()], &[]);
         assert_eq!(
             got,
-            "The recognizer wrote \"qtrip\" and I mean we need Supercortex fixed."
+            r#"The recognizer wrote "red kite" and I mean we need Red Kite fixed."#
         );
     }
 }

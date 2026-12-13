@@ -1,0 +1,29 @@
+name: Cantrip
+options:
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: 6.0
+    TARGETED_DEVICE_FAMILY: "1"
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: 0.1.0
+targets:
+  Cantrip:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.mistystep.cantrip.mobile
+    info:
+      path: build/Cantrip-Info.plist
+      properties:
+        CFBundleDisplayName: Cantrip
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSMicrophoneUsageDescription: Record voice notes and keep the audio on this iPhone.
+        NSSpeechRecognitionUsageDescription: Transcribe your saved recordings on this iPhone.
+        UIBackgroundModes: [audio]
+        UILaunchScreen: {}
+    scheme: {}

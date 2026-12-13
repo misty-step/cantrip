@@ -461,6 +461,11 @@ pub(super) const SCENES: &[Scene] = &[
         }
     }),
     ("cantrip-settings", cantrip_fixture),
+    ("cantrip-local", |ui| {
+        cantrip_fixture(ui);
+        ui.preview_access = Some(crate::cantrip::config::CloudAccess::Local);
+        ui.history.activity = Default::default();
+    }),
     ("cantrip-settings-recording", |ui| {
         cantrip_fixture(ui);
         ui.view.as_mut().unwrap().listener.status = crate::desktop::host::ListenerStatus::Recording;
@@ -1070,7 +1075,6 @@ pub(super) const SCENES: &[Scene] = &[
     }),
     ("mac-hud-lab", |ui| {
         *ui = mac_fixture();
-        ui.platform.developer = true;
         ui.pane = Pane::HudLab;
     }),
     ("mac-labs", labs_with_some_on),
@@ -1175,7 +1179,6 @@ pub(super) const SCENES: &[Scene] = &[
     }),
     ("mac-activity", |ui| {
         *ui = mac_fixture();
-        ui.platform.developer = true;
         ui.activity = activity::ActivityPane::fixture();
         ui.pane = Pane::Activity;
     }),
@@ -1318,6 +1321,7 @@ fn calls_fixture(ui: &mut Ui, open: bool) {
 
 fn cantrip_fixture(ui: &mut Ui) {
     *ui = mac_fixture();
+    ui.history.activity.audio_ms = [180_000, 600_000, 0, 840_000, 420_000, 120_000, 540_000];
     #[cfg(test)]
     {
         ui.cantrip_fixture = true;

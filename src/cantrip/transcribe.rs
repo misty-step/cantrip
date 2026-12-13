@@ -222,8 +222,14 @@ fn transcribe_window(
     index: usize,
     skip_cloud: bool,
 ) -> Result<Attempt> {
+    // Apply the permission before picking a provider or computing its cache
+    // identity. A CLI override or a History retry cannot bypass a local choice.
+    let primary = if config.allows_cloud_audio() {
+        provider_override.unwrap_or(config.transcription.provider)
+    } else {
+        TranscriptionProvider::Local
+    };
     if samples.is_empty() {
-        let primary = provider_override.unwrap_or(config.transcription.provider);
         return Ok(Attempt::Complete(TranscribeOutcome {
             text: String::new(),
             provider: primary,
@@ -232,7 +238,6 @@ fn transcribe_window(
         }));
     }
     let wav = encode_wav_16k_mono(samples)?;
-    let primary = provider_override.unwrap_or(config.transcription.provider);
     let checkpoint = dir.and_then(|dir| {
         super::checkpoints::Window::new(
             dir,
@@ -324,6 +329,9 @@ fn transcribe_wav_for_provider(
     config: &Config,
     provider: TranscriptionProvider,
 ) -> Result<String> {
+    if !Config::current_cloud_access().audio() {
+        bail!("Cloud speech permission changed");
+    }
     match provider {
         TranscriptionProvider::Gemini => {
             let api_key = secrets::gemini_api_key()?;
@@ -436,7 +444,7 @@ fn build_gemini_inline_payload<'a>(
     }
 }
 
-pub fn transcribe_gemini_wav(
+fn transcribe_gemini_wav(
     wav: &[u8],
     language: Option<&str>,
     config: &Config,
@@ -537,7 +545,7 @@ fn audio_prompt(language: Option<&str>, config: &Config) -> String {
     if !vocab.is_empty() {
         let preview = vocab
             .iter()
-            .take(80)
+            .take(super::vocabulary::PROMPT_TERMS)
             .cloned()
             .collect::<Vec<_>>()
             .join(", ");
@@ -576,7 +584,7 @@ pub fn build_openrouter_audio_payload(
     })
 }
 
-pub fn transcribe_openrouter_wav(
+fn transcribe_openrouter_wav(
     wav: &[u8],
     language: Option<&str>,
     config: &Config,
@@ -618,6 +626,26 @@ pub fn transcribe_openrouter_wav(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_permission_precedes_desktop_retry_and_provider_overrides() {
+        use crate::cantrip::config::CloudAccess;
+        for permission in [CloudAccess::Local, CloudAccess::Text] {
+            let cfg = Config {
+                cloud_access: Some(permission),
+                ..Config::default()
+            };
+            for requested in [
+                None,
+                Some(TranscriptionProvider::Gemini),
+                Some(TranscriptionProvider::Openrouter),
+            ] {
+                let attempt =
+                    transcribe_window(&[0.7], Some("en"), &cfg, requested, None, 0, false).unwrap();
+                assert!(matches!(attempt, Attempt::Local { reason: None, .. }));
+            }
+        }
+    }
 
     #[test]
     fn exhausted_cloud_routes_use_the_original_audio_and_cache_verified_local_results() {
@@ -801,14 +829,14 @@ mod tests {
 
     #[test]
     fn gemini_payload_never_combines_custom_vocabulary_with_diarization() {
-        let cfg = Config::default();
+        let mut cfg = Config::default();
+        cfg.vocabulary.terms = vec!["Red Kite".into()];
         let payload =
             serde_json::to_value(build_gemini_inline_payload(b"RIFF", None, &cfg)).unwrap();
         let audio_cfg = &payload["generationConfig"]["audioTranscriptionConfig"];
-        assert!(
-            audio_cfg["customVocabulary"]
-                .as_array()
-                .is_some_and(|a| !a.is_empty())
+        assert_eq!(
+            audio_cfg["customVocabulary"],
+            serde_json::json!(["Red Kite"])
         );
         assert!(audio_cfg.get("diarization").is_none());
         assert!(audio_cfg.get("wordTimestamp").is_none());
@@ -822,6 +850,7 @@ mod tests {
             serde_json::to_value(build_gemini_inline_payload(b"RIFF", Some("auto"), &cfg)).unwrap();
         let audio_cfg = &payload["generationConfig"]["audioTranscriptionConfig"];
         assert!(audio_cfg.get("languageCodes").is_none());
+        assert!(audio_cfg.get("customVocabulary").is_none());
     }
 
     #[test]

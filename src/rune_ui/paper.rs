@@ -15,7 +15,9 @@ impl Sheet {
         Self {
             inset,
             width: (w - 2.0 * inset).round().clamp(1.0, 1024.0) as u32,
-            height: (h * 0.24).round().clamp(154., 232.) as u32,
+            height: (h * if h < 650. { 0.20 } else { 0.24 })
+                .round()
+                .clamp(112., 232.) as u32,
             compact: h < 650.0,
         }
     }

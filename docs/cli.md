@@ -182,8 +182,8 @@ transcribed, pasted, or saved to History, and dictations already transcribing
 finish. With nothing recording it answers `unchanged`. In Toggle mode the
 cancel shortcut (`cancel_hotkey`, Escape by default) does the same; on Wayland,
 bind `hex dictation cancel` to a key in the desktop instead (#786, #1022).
-`meetings cancel` doesn't exist because Hex has no way to discard a
-meeting recording.
+There is no `meetings cancel` command. To discard an active recording,
+use the discard control on the recording indicator.
 
 `onboarding reset` (or `onboarding restart`) opens the window on the
 first-run onboarding at once, as on a new install, for trying it again, on
@@ -393,10 +393,10 @@ folder while Labs › Install agent skill from Annotate is on.
 A CLI-started meeting is the same recording the menu bar starts: the menu-bar
 state, the recording capsule, and Stop & Transcribe all apply to it.
 `meetings record` replies once the recording has started (or after 8 s), and
-`meetings stop` replies once the recorder is transcribing or has discarded a
-recording with no speech (macOS answers a failure with its error; Linux and
-Windows answer a stop that ends without transcribing as done); after 8 s it
-answers anyway, and `meeting.state` may still read `stopping`. A stop leaves
+`meetings stop` replies once the recorder starts transcription or the user
+discards the recording. macOS reports a failure with its error. Linux and
+Windows report a stop that ends without transcribing as done. After 8 s the
+command answers even if `meeting.state` still reads `stopping`. A stop leaves
 the recorder finishing that meeting before it takes another — including a
 stop asked while it is still starting — so until then `meeting.state` reads
 `stopping` and `record` is refused with `busy` (exit 1), never "Already

@@ -33,7 +33,7 @@ Use ALSA or PipeWire with ALSA compatibility. The window requires a Vulkan drive
 
 ## First take
 
-1. In General, choose a microphone, shortcut and speech model. Download a supported local model to recognize speech on the device, or [configure cloud keys](../README.md#start). A cloud speech provider receives audio.
+1. In General, click the shortcut to change it. Choose what can leave this device. New profiles keep both transcription and editing local. Existing profiles keep their selections. Allow audio to use cloud transcription for dictation and meetings. Allow text to use cloud editing for dictation. Under **More settings**, choose the microphone and models. Prepare a local model or [configure provider keys](../README.md#start).
 2. Start with Raw to skip generative editing. Clean and Elevate can send transcript text for editing, including when recognition runs locally.
 3. Dictate into a scratch note. Check the inserted text and its History entry. Try a short take before relying on the setup for a long brief.
 4. Open General → More settings → Local archive and check available disk space. The default archive keeps new intentional recordings and their text independently of History. Budget roughly 115 MB per hour. Include it in your backups.
@@ -65,17 +65,25 @@ Choose a receiving app that accepts pasted files. Cantrip never presses Return f
 
 For an earlier recording, open History and choose **Copy audio**. An audio-only entry can be transcribed later. The receiver gets a separate file so changes to it leave your original intact. Even with the archive off, file transfer needs a temporary WAV. Cantrip removes copies in its private `attachments` directory after 24 hours on a subsequent background sweep while running. Deleting an archive or History entry does not revoke copies already shared.
 
+## Vocabulary and recent activity
+
+Open **Vocabulary** in General to add names, technical terms and alternate pronunciations. New profiles start empty. Terms and replacements explicitly saved in the configuration remain in effect. The same list is available to [agents](cantrip-agents.md).
+
+**Recent activity** counts recorded time in retained History. Today is on the right. With 24-hour retention it covers only that window. The chart disappears when there is no activity or History is off. It never scans the archive.
+
 ## Choose a model
 
-Open **Speech model** or, with Clean or Elevate selected, **Cleanup model**. Cantrip checks Gemini and OpenRouter independently using your configured keys. Opening the list sends no recording, transcript or search query. Search by model name or ID, or select a provider to narrow the list. Look at the provider alongside the name, since the same model can be available directly and through OpenRouter. Choose a row to apply it or press Escape to keep your settings. Clean and Elevate remember separate choices.
+In **General → More settings**, open **Speech model** or, with Clean or Elevate selected, **Cleanup model**. Cantrip checks Gemini and OpenRouter independently using your configured keys. Opening the list sends no recording, transcript or search query. Search by model name or ID, or select a provider to narrow the list. Look at the provider alongside the name, since the same model can be available directly and through OpenRouter. Choose a row to apply it or press Escape to keep your settings. Clean and Elevate remember separate choices.
 
 If the list is incomplete, check the status beside each provider and use Refresh. **No key** means that Cantrip could not find a credential. **Key rejected** means the provider refused access. A listed model may still have quota, account or privacy restrictions. Open **Local models** in Speech for on-device options even when both providers are unreachable.
 
 ## Follow a dictation
 
-While the microphone is open, [a floating spark](https://cantrip.mistystep.io/#indicator) trails small squares of light. The trails swell as you speak and settle during pauses. On Mac, the mode and timer appear for about a second and a half when you start hands-free from the keyboard or change output. Hover over the spark to see them again. For a held shortcut, hovering shows just the time. Clicks and typing still go to the app underneath. On a Mac with the notch indicator enabled, look just below the camera.
+While the microphone is open, [three waves of light](../design/cantrip-gallery/cantrip-hud.mp4) follow the input level. The trails swell as you speak and settle during pauses. On Mac, the mode and timer appear for about a second and a half when you start hands-free from the keyboard or change output. Hover over the waves to see them again. For a held shortcut, hovering shows just the time. Clicks and typing still go to the app underneath. On a Mac with the notch indicator enabled, look just below the camera.
 
-When recording stops, the star stays in place. The trails spread into parallel lines during transcription, form fine bands during cleanup and warm to amber when saving a WAV. After two seconds, **Speech**, **Editing** or **Saving** identifies the current step. On long takes, a small meter shows the active parts and total count. After five seconds, a clock shows how long you’ve been waiting. With Reduce Motion on, the shapes hold still, brightness follows your voice and the step appears immediately.
+A crossed-out microphone and **No audio** appear after two seconds without an initial signal or if audio callbacks stop. After sound has been detected, a quiet pause gets six seconds. Recording continues. Check your mute switch, microphone choice and input level. The warning clears as soon as the signal returns. Background noise can count as sound.
+
+When recording stops, the waves stay in place. The trails spread into parallel lines during transcription, form fine bands during cleanup and warm to amber when saving a WAV. After two seconds, **Speech**, **Editing** or **Saving** identifies the current step. On long takes, a small meter shows the active parts and total count. After five seconds, a clock shows how long you’ve been waiting. With Reduce Motion on, the shapes hold still, brightness follows your voice and the step appears immediately.
 
 ## Offline backup
 

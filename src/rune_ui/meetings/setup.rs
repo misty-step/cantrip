@@ -15,6 +15,26 @@ use crate::calendar::CalendarAccess;
 use crate::desktop::i18n::{tr, tr_fill};
 use crate::desktop::onboarding::{PermissionAction, PermissionKind};
 
+fn cloud_audio(ui: &Ui) -> Option<&'static str> {
+    use crate::transcription::models::TranscriptionModelId::{GeminiTranscribe1, OpenRouterAudio};
+    if matches!(
+        ui.settings.transcription.model,
+        GeminiTranscribe1 | OpenRouterAudio
+    ) && (!ui.live() || !crate::cantrip::offline::forced())
+        && ui.cantrip_config().allows_cloud_audio()
+    {
+        Some(tr(
+            "Cloud speech providers can receive your microphone and call audio.",
+        ))
+    } else {
+        None
+    }
+}
+
+pub(super) fn cloud_notice(ui: &Ui, p: Paint) -> Option<El> {
+    cloud_audio(ui).map(|copy| super::super::controls::note("meeting-cloud-audio", copy, p.muted()))
+}
+
 /// The setup column: header, the setup card, Turn on Meetings, and where
 /// transcripts are kept, centred in the pane.
 pub(in crate::rune_ui) fn setup(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
@@ -22,7 +42,9 @@ pub(in crate::rune_ui) fn setup(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
         p,
         super::super::sidebar::Pane::Meetings.icon(),
         tr("Transcribe your meetings"),
-        tr("Records your mic and call audio locally. No bots join your calls."),
+        cloud_audio(ui).unwrap_or_else(|| {
+            tr("Records your mic and call audio locally. No bots join your calls.")
+        }),
     );
     col()
         .key("meetings-setup")

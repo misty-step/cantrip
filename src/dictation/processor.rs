@@ -6,6 +6,7 @@ use color_eyre::eyre::{Result, WrapErr, eyre};
 use serde::{Deserialize, Serialize};
 
 use crate::app_settings::DictationStyle;
+use crate::cantrip::postproc::cloud_edit_allowed;
 use crate::desktop::opencode_service::Service;
 use crate::dictation::context::{ContextSelector, ContextSnapshot};
 use crate::dictation::numbers::numbers_only;
@@ -497,10 +498,7 @@ impl Profiles {
             .replace(&self.global.replace(&prepared))
     }
 
-    /// Whether processing `transcript` would run a voice prompt request: the
-    /// lab is on, this is heard speech, and the phrase is there after
-    /// preparation and replacements. The `Nothing` outcome asks nothing, so
-    /// it shows no stage either.
+    /// Show a voice prompt stage only for an allowed, nonempty request.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn voice_prompts(
         &self,
@@ -528,7 +526,7 @@ impl Profiles {
         matches!(
             crate::dictation::voice_prompt::instruction(&corrected, &phrase),
             Some(instruction) if !matches!(instruction, Instruction::Nothing)
-        )
+        ) && cloud_edit_allowed()
     }
 
     pub fn process_cancellable(
@@ -648,12 +646,15 @@ impl Profiles {
         ) {
             return with_style(processed, style, is_dictation, language, tech_terms);
         }
-        // Labs › Rewrite by voice: heard speech may carry a spoken instruction
-        // that replaces the mode's rewrite with one request of its own.
+        // An empty voice command stays local. Denied rewrites leave the words intact.
         if source == Source::Dictation
             && let Some(phrase) = voice_prompt
             && let Some(instruction) =
                 crate::dictation::voice_prompt::instruction(&corrected, phrase)
+            && (matches!(
+                instruction,
+                crate::dictation::voice_prompt::Instruction::Nothing
+            ) || cloud_edit_allowed())
         {
             return with_style(
                 voice_prompt_processed(profile, &instruction, &corrected, context, cancelled),
@@ -663,10 +664,7 @@ impl Profiles {
                 tech_terms,
             );
         }
-        // Labs › Clean up what I say: the tagger takes the ums, repeats, and
-        // spoken corrections out of what was heard, ahead of the Apple
-        // Intelligence pass or the mode's rewrite. Verbatim, numbers alone,
-        // and typed text stay as they are.
+        // Run speech corrections before Apple Intelligence or a mode rewrite.
         let (corrected, tagged) = if source == Source::Dictation {
             let (cleaned, tagged) = crate::dictation::cleanup::stage(
                 labs.clean_up_what_i_say,
@@ -695,9 +693,7 @@ impl Profiles {
         } else {
             (corrected, None)
         };
-        // Labs › Rewrite as a prompt replaces the cleanup and the rewrite for
-        // an opted-in mode. An accepted prompt keeps its own layout, so the
-        // dictation style leaves it alone.
+        // An on-device prompt replaces the rewrite and keeps its own layout.
         if let Some(outcome) = crate::dictation::prompt_rewrite::run(
             &corrected,
             numbers_only,
@@ -743,9 +739,7 @@ impl Profiles {
                 "dictation post-processing skipped: the OpenCode rewrite is off for this mode"
             );
         }
-        // Labs › Paste short dictations fast: under the mode's cutoff a
-        // dictation's corrected text pastes now, as a mode without a rewrite.
-        // Typed text always reaches the rewrite.
+        // Short dictations can skip a mode's rewrite. Typed text is independent.
         let short = profile.ai_enabled
             && !numbers_only
             && short_rewrite::chosen(
@@ -760,7 +754,11 @@ impl Profiles {
                 "dictation post-processing skipped: shorter than the mode's cutoff"
             );
         }
-        if !profile.ai_enabled || numbers_only || short {
+        if !profile.ai_enabled
+            || numbers_only
+            || short
+            || (source == Source::Dictation && !cloud_edit_allowed())
+        {
             // A mode with no OpenCode rewrite leaves the corrections alone
             // for one on-device pass; a mode that rewrites keeps its model.
             let (text, observation) = if profile.ai_enabled || source != Source::Dictation {
@@ -2038,6 +2036,32 @@ mod tests {
         );
         assert_eq!(processed.text, transcript);
         assert!(!processed.nothing);
+    }
+
+    #[test]
+    fn a_fresh_profile_cannot_send_a_voice_prompt_or_fall_through_to_opencode() {
+        let profiles = Profiles::new(Profile::new("Global", "Rewrite.").ai_enabled(true));
+        let transcript = "Ship Friday. Rewrite this make it formal";
+        for (voice_prompt, desktop) in [
+            (Some("rewrite this"), true),
+            (None, true),
+            (Some("rewrite this"), false),
+            (None, false),
+        ] {
+            let result = profiles.process_cancellable_inner(
+                transcript,
+                "en",
+                &ContextSnapshot::default(),
+                &AtomicBool::new(false),
+                Source::Dictation,
+                voice_prompt,
+                desktop,
+                DictationLabs::default(),
+            );
+            assert_eq!(result.text, transcript);
+            assert!(!result.nothing);
+            assert!(result.observation.is_none(), "no generation attempted");
+        }
     }
 
     #[test]

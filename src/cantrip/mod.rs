@@ -14,6 +14,7 @@ pub mod postproc;
 pub mod secrets;
 pub mod stage1;
 pub mod transcribe;
+mod vocabulary;
 
 use std::path::PathBuf;
 
@@ -22,6 +23,37 @@ use color_eyre::eyre::Result;
 
 #[derive(Subcommand, Debug)]
 pub enum CantripCli {
+    /// Allow cloud speech (including meetings) or dictation editing without changing models.
+    Access {
+        /// No argument reads the current permission.
+        #[arg(value_enum)]
+        choice: Option<config::CloudAccess>,
+        /// Preview this change without writing.
+        #[arg(long, requires = "choice")]
+        dry_run: bool,
+        /// Output a versioned JSON object.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Inspect or change one model ID. An editor must be active to change it.
+    Model {
+        #[arg(value_enum)]
+        slot: config::ModelSlot,
+        /// Omit to read. For editors, prefix direct Google IDs with `gemini:`.
+        id: Option<String>,
+        /// Check a model preference without saving or contacting providers.
+        #[arg(long, requires = "id")]
+        dry_run: bool,
+        /// Output a versioned JSON object.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Inspect merged provider hints and omissions. Use `cantrip vocabulary` to edit.
+    Vocabulary {
+        /// Output a versioned JSON object.
+        #[arg(long)]
+        json: bool,
+    },
     /// Count compatible models using configured credentials (metadata only).
     Catalog,
     /// Prepare local speech and editing without changing the selected providers.
@@ -64,7 +96,49 @@ pub enum CantripCli {
 }
 
 pub fn run_cli(command: CantripCli) -> Result<()> {
+    let failure = match &command {
+        CantripCli::Access { json: true, .. } => Some((
+            "cloud_access",
+            "Check the configuration file, its permissions and the top-level cloud_access field.",
+        )),
+        CantripCli::Model { json: true, .. } => Some((
+            "cloud_model",
+            "Check the configuration and model ID. Select an editor style before changing its model.",
+        )),
+        CantripCli::Vocabulary { json: true } => Some((
+            "cloud_vocabulary",
+            "Check the configuration and desktop settings.",
+        )),
+        _ => None,
+    };
+    let result = execute(command);
+    if result.is_err()
+        && let Some((code, message)) = failure
+    {
+        // Parser and filesystem errors can contain verbatim configuration or private paths.
+        println!(
+            "{}",
+            serde_json::json!({"version":1,"error":{"code":code,"message":message}})
+        );
+        crate::control::cli::finish(1)
+    }
+    result
+}
+
+fn execute(command: CantripCli) -> Result<()> {
     match command {
+        CantripCli::Access {
+            choice,
+            dry_run,
+            json,
+        } => config::access_command(choice, dry_run, json),
+        CantripCli::Model {
+            slot,
+            id,
+            dry_run,
+            json,
+        } => config::model_command(slot, id.as_deref(), dry_run, json),
+        CantripCli::Vocabulary { json } => vocabulary::command(json),
         CantripCli::Catalog => {
             catalog::summary();
             Ok(())

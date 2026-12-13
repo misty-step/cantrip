@@ -1219,7 +1219,6 @@ fn hovered_items(rt: &mut Runtime<Ui>, x: f32, y: f32) -> Vec<Pane> {
 /// A sidebar with Labs features turned on, as a developer sees it.
 fn grouped_sidebar() -> Runtime<Ui> {
     let mut rt = runtime("mac-settings", true, PANE_SIZE);
-    rt.state.platform.developer = true;
     rt.state.labs_open = true;
     rt.invalidate();
     settle(&mut rt);
@@ -4583,6 +4582,7 @@ fn goldens() {
             "history-stats-strip",
             "cantrip-onboarding",
             "cantrip-settings",
+            "cantrip-local",
             "cantrip-settings-recording",
             "cantrip-settings-recovery",
             "cantrip-setup-required",

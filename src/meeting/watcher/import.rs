@@ -10,11 +10,7 @@ use color_eyre::eyre::Result;
 use super::{ActiveRecording, ControllerEvent, meeting, start_notes};
 
 /// An audio file being transcribed on a worker thread.
-pub(super) struct ImportWorker {
-    pub(super) worker: JoinHandle<Result<meeting::MeetingManifest>>,
-    /// The chosen file's name, for the message when it held no speech.
-    pub(super) file: String,
-}
+pub(super) type ImportWorker = JoinHandle<Result<meeting::MeetingManifest>>;
 
 /// Starts importing `path`, refusing while a recording or another import
 /// runs. Failures reach the Meetings pane as an import error.
@@ -45,15 +41,11 @@ pub(super) fn start_import(
     }
     #[cfg(target_os = "macos")]
     {
-        let file = path.file_name().map_or_else(
-            || path.display().to_string(),
-            |name| name.to_string_lossy().into_owned(),
-        );
         let started = std::thread::Builder::new()
             .name("meeting-import".into())
             .spawn(move || meeting::import::import(&path));
         match started {
-            Ok(worker) => *importing = Some(ImportWorker { worker, file }),
+            Ok(worker) => *importing = Some(worker),
             Err(error) => {
                 let _ = events.send(ControllerEvent::ImportFailed {
                     error: error.to_string(),
@@ -68,26 +60,15 @@ pub(super) fn poll_import(
     importing: &mut Option<ImportWorker>,
     events: &SyncSender<ControllerEvent>,
 ) {
-    if !importing
-        .as_ref()
-        .is_some_and(|worker| worker.worker.is_finished())
-    {
+    if !importing.as_ref().is_some_and(JoinHandle::is_finished) {
         return;
     }
     let Some(worker) = importing.take() else {
         return;
     };
-    let file = worker.file;
-    match worker.worker.join() {
+    match worker.join() {
         Ok(Ok(manifest)) if manifest.status == meeting::MeetingStatus::Complete => {
-            // An imported file with no speech leaves nothing to keep, exactly
-            // as an empty recording does; notes never run for it.
-            if !meeting::keep_or_discard(&manifest) {
-                let _ = events.send(ControllerEvent::ImportFailed {
-                    error: format!("No speech was found in {file}."),
-                });
-                return;
-            }
+            meeting::finished_events::global().publish_completed(&manifest);
             tracing::info!(meeting = manifest.id, "imported audio was transcribed");
             if meeting::notes_wanted() {
                 start_notes(manifest.id, events);

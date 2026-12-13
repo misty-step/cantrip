@@ -14,6 +14,10 @@ Prepare the desktop's selected local speech model or a compatible cloud backup, 
 
 The `[transcription]` setting `fallback_openrouter` controls only the Gemini to OpenRouter alternate. Always attempt local recovery after cloud failure. Accept legacy `fallback_local = false` solely to preserve existing speech checkpoint fingerprints. It cannot disable recovery. Omit the setting from new configurations. With `CANTRIP_OFFLINE=1`, bypass Cantrip cloud recognition and editing and skip automatic backup downloads. Keep the saved primary choices intact.
 
+Explain dictation privacy with one question and two independent permissions. Allow audio for cloud speech and text for cloud editing separately. Include vocabulary and enabled context in the disclosure. New profiles start local. Preserve existing explicit routes on upgrade. Withholding permission overrides model selection and every alternate route, including retry. A malformed provider file must never produce a reassuring Ready state while archiving is unavailable. Keep vocabulary close at hand. Offer a compact seven-day view of recorded minutes from retained History, with no external telemetry.
+
+Granting speech or text access preserves the current editing mode. A first permission change alone leaves an unconfigured editor on Raw. A new profile starts with an empty vocabulary. Only the speaker’s own terms and replacement rules can apply personal spellings. Keep an explicitly populated glossary intact. Editing respects the speaker and audience expressed in the recording.
+
 ## Verification
 
 Open both pickers with zero, one and two credentials. Return mixed capabilities, duplicates, malformed metadata and a delayed result after closing the picker. Verify local search, task filtering, safe empty states and no writes before selection. Check that offline mode blocks catalog calls. Confirm a failed save leaves the previous file untouched.

@@ -1,31 +1,48 @@
 # Cantrip for iPhone
 
-[Try the interactive iPhone concept](../design/cantrip-gallery/iphone.html) to simulate an interruption, offline recovery, cleanup and sharing. It uses sample text and never opens the microphone or contacts a service.
+**Source preview, iOS 26+.** [Cantrip](../ios/Cantrip/project.yml) and its [optional keyboard](../ios/Cantrip/keyboard.yml) are separate targets from the [inherited Hex project](../ios/project.yml). There is no signed build or TestFlight download. The iPhone recording and keyboard flows still need device testing.
 
-**Planned.** There is no Cantrip iOS package or TestFlight build here. The first useful version should let you dictate a 45-minute brief, lock your phone, recover after a call and share the finished text. It should work without enabling a keyboard extension.
+## Make a note
 
-## What we can reuse
+1. Open Cantrip, tap **Record** and allow microphone access. Watch the input name, clock and filaments. Two seconds of missing frames or very low peaks show **No sound detected**. A pause never cancels the recording.
+2. Tap **Stop** to review the recording. Reopen a note to play it or share the WAV. A call or interrupted recording leaves an interrupted note when a file exists. Check where it ends and start a new note to continue.
+3. Tap **Transcribe** to use [Apple Speech](https://developer.apple.com/documentation/speech/speechanalyzer) with the current locale. The language model may require a download. An unsupported device, missing language or failed transcription leaves the audio available. **Transcribe again** saves a new text version on success. If saving fails, copy the unsaved text immediately or free up space and tap **Retry save**. Unsaved text survives navigation in the current window but can be lost if iOS terminates the app.
+4. Use **Copy text** to paste on this iPhone or the system share sheet for explicit delivery to another app. These actions work independently of the keyboard.
 
-The [iOS project](../ios/project.yml) targets iOS 18 and contains the upstream Hex app, keyboard, Live Activity, widgets and tests. Its [speech pipeline](../ios/docs/dictation.md) supports Apple Speech on iOS 26+, English FluidAudio Parakeet on compatible devices and an older on-device speech path. Availability depends on hardware, installed assets and locale. The app already coordinates a recording session with the keyboard.
+The app records directly into its sandbox under Application Support in a folder per take. The app requests a sync of bytes already written about every five seconds while running and when entering the background. A failed checkpoint stops capture and flags an interruption. Stop synchronizes the file, compares its duration to the recorder clock and reads the last frame before marking it complete. On reopening a compatible interrupted PCM WAV, the app can build a playable copy from complete samples on disk while leaving the original intact. A repair needs free space.
 
-Two assumptions must change. The upstream recorder removes temporary audio after completion, cancellation or failure. Cantrip needs a durable recording before recognition starts. The upstream keyboard also has an iOS 26 WebKit capture path. Apple's [custom keyboard guide](https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/CustomKeyboard.html) describes the lack of direct microphone access. Full Access alone cannot guarantee recording. Keep the containing app responsible for capture.
+The active recording uses background audio and file protection that permits access after the first unlock since boot. iOS can still suspend or terminate execution. There is no five-second loss guarantee. A checkpoint cannot drain the recorder's internal buffers or restore a missing WAV header. Screen lock, route changes and calls need physical verification.
 
-## First release
+The archive is excluded from automatic backups. Notes remain on this phone until the app or its data is removed. Export important recordings and text separately. This preview has no per-note deletion, automatic sync, cleanup, cloud provider route or recovery of partial recognition work.
 
-1. **Establish a separate identity.** Create Cantrip app and test targets, a dedicated bundle identifier, signing configuration, icons, privacy disclosures and an isolated data directory. Leave existing Hex installs and their credentials untouched. Start from the [simulator build guide](../ios/docs/build-and-test.md) with Xcode 26+ and XcodeGen 2.46+. Those instructions currently build Hex.
-2. **Make recording dependable.** In the app, show the selected microphone, available storage, elapsed time, input levels and an accessible Stop control. Start the timer when samples arrive. Request microphone permission before opening the session. Support the [background audio mode](https://developer.apple.com/documentation/avfaudio/avaudiosession/category-swift.struct/record) for an active, user-started recording. Test screen lock, calls, Bluetooth disconnects and route changes. On interruption, preserve the last durable samples, mark the gap and offer to continue.
-3. **Store the take first.** Write audio incrementally under a stable take ID in protected app storage. Use atomic checkpoints. Recover a readable prefix after termination and explain where capture ended. Save raw, processed and delivered text separately. Keep versions until explicitly removed, show disk use and allow export of a complete take. Provide a retention choice and explain how backups affect privacy. Treat canceled takes consistently with desktop.
-4. **Process when ready.** Start with a supported local speech engine. Add independently chosen cloud recognition and editing, with provider keys in the app’s Keychain and explicit disclosure of what each provider receives. Use the [desktop recovery behavior](../README.md#long-dictation-and-recovery) for ordered chunks, adaptive budgets, fallback and saved progress. A suspended app can resume from a checkpoint on return. Never require a network request to open a saved draft.
-5. **Deliver deliberately.** Offer selectable text, Copy and the system share sheet. Include a reading view with the original beside revisions, a visible recovery action and a way to retry editing without resending audio. Adapt the dithered horizon and activity meter to Dynamic Type, VoiceOver and Reduce Motion.
+## Build the standalone app
 
-## Optional keyboard and controls
+Use Xcode 26+ with the iOS SDK and XcodeGen. From the repository root, generate the project and build for an installed simulator runtime.
 
-Once the app works alone, add a keyboard and a Live Activity under separate Cantrip identifiers. A user can start a session in Cantrip, return to the editor and explicitly insert a completed result. Share only short-lived commands, state and the chosen result through a dedicated App Group. Keep credentials and the audio archive private to the app. Bind the handoff to one take and clear it after acknowledgement. Reject stale results and duplicate insertion after extension restart. Leave a copy in the app if the keyboard is unavailable, the field changed, Full Access is denied or the destination excludes custom keyboards.
+```sh
+cd ios/Cantrip
+xcodegen generate
+xcodebuild -project Cantrip.xcodeproj -scheme Cantrip -destination 'generic/platform=iOS Simulator' build
+```
 
-## Evidence required before calling it supported
+Open the generated project to choose a simulator or a physical iPhone and your own development team. The standalone app uses `io.mistystep.cantrip.mobile`. It has no external packages, upstream signing team, feedback service or App Group requirement. Use disposable test notes only.
 
-- Run unit and simulator tests against the Cantrip targets. Replay the desktop fixtures for reordered sections, missed words, errors on the final chunk, key rejection, offline recovery and a restart mid-write. Verify no raw text, credentials or audio leak into logs.
-- On physical iPhones at the supported OS floor and a current OS, complete 5-, 15-, 45- and 90-minute takes. Verify that the exported audio duration and transcript end match the fixture. Force a call, screen lock, network loss, low storage, termination and keyboard eviction. Distinguish a recoverable partial take from a complete one.
-- Validate novice setup, permission denial, upgrade, deletion, accessibility and explicit insertion in several apps. Review microphone and background behavior, entitlements, privacy labels and third-party notices. Only advertise a beta after a Cantrip-signed TestFlight build passes the [device checks](../ios/docs/verification.md).
+## Optional insertion keyboard
 
-See the [platform intent](../intent/platforms.md) for the user-visible acceptance criteria.
+Run `xcodegen generate --spec keyboard.yml` in the same directory. Open `CantripKeyboardDemo.xcodeproj`. The app and `io.mistystep.cantrip.mobile.keyboard` need a signing profile with the dedicated `group.io.mistystep.cantrip.mobile` App Group. This variant replaces the standalone app under the same identity. Never use a Hex App Group or provisioning profile.
+
+Enable the keyboard under iPhone Settings and grant Full Access only to test the shared handoff. This keyboard uses shared storage, has no networking code and never opens the microphone. [Apple’s custom keyboard guide](https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/CustomKeyboard.html) describes the microphone and field restrictions.
+
+Select a transcript in Cantrip, tap **Send to keyboard**, return to the editor, switch keyboards and tap **Insert** within two minutes. Tap **Refresh** if needed. The handoff contains only the chosen text, a random ID and its issue time. A later offer replaces it. Consumption removes it before asking the editor to insert, so extension restarts cannot repeat the command. Expired data is rejected and removed on next access. The system offers no insertion receipt. If insertion fails or the field excludes keyboards, use Copy in Cantrip. This is a deliberate one-shot insertion tool. Dictation still starts in the app.
+
+## Evidence and remaining work
+
+Run `./check.sh` from `ios/Cantrip` with Apple command-line tools. A child writes 45 minutes of synthetic PCM, checkpoints and exits without closing the WAV or fixing the header. The parent reopens the archive, checks the original, verifies the last complete sample in the playable copy and rejects a recording shorter than the clock reports. A separate interrupted Apple `AVAudioFile` writer exercises the native WAV layout.
+
+A child enforces a one-byte file size limit to force a transcript write failure. The parent checks the old version and retries the save. This simulates a write error without filling the disk. The executable also tests empty results, silent and stalled input, and stale, duplicate and expired keyboard offers. These macOS checks never capture or play audio.
+
+[Inspect the three recording states](../ios/Cantrip/Tests/CapturePanel.png). With the macOS 26.5 SDK selected, run `Tests/render.sh /tmp/Cantrip-panel.png` from `ios/Cantrip` to render the SwiftUI component on Mac Catalyst. The reference image uses synthetic meter values for idle, active and silent input.
+
+Before claiming iPhone support, build both schemes with the iOS SDK. Exercise 5-, 15-, 45- and 90-minute takes on physical devices. Check the last words, storage pressure, screen lock, permission denial, force quit, Bluetooth changes, calls, unavailable model assets, keyboard eviction, restricted fields, Dynamic Type and VoiceOver. Test backup, deletion, upgrade, privacy labels and entitlements. Add Cantrip app icons and user-visible storage controls and verify recording checkpoints on device before a signed beta.
+
+The [iPhone intent](../intent/ios.md) describes the goal. The [older interactive concept](../design/cantrip-gallery/iphone.html) illustrates additional recovery and editing ideas with simulated data.

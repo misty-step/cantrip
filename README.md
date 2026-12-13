@@ -2,7 +2,7 @@
 
 **Voice dictation for macOS and Linux.** Speak a quick reply or a 45-minute engineering brief directly into the app where you write. Choose local or cloud recognition, then decide how much editing you want. Cantrip saves your audio, transcript and revisions together on your machine by default.
 
-[Website](https://cantrip.mistystep.io/) · [Desktop setup](docs/cantrip-desktop.md) · [Recovery](#long-dictation-and-recovery) · [Releases](docs/cantrip-releases.md) · [iOS plan](docs/cantrip-ios-plan.md) · [Documentation](docs/README.md)
+[Website](https://cantrip.mistystep.io/) · [Desktop setup](docs/cantrip-desktop.md) · [Recovery](#long-dictation-and-recovery) · [Releases](docs/cantrip-releases.md) · [iPhone preview](docs/cantrip-ios-plan.md) · [Documentation](docs/README.md)
 
 ![A four-point spark surrounded by waves of orange and violet light](site/cantrip/horizon.png)
 
@@ -15,7 +15,7 @@ This checkout contains the next desktop version. [Release v0.1.15](https://githu
 | [macOS 15+ on Apple silicon](docs/cantrip-desktop.md#mac) | Build and install a signed native app. The local upgrade and rollback path has been exercised. |
 | [Linux x86-64](docs/cantrip-desktop.md#linux) | Build from source for X11 or compatible Wayland. Real desktop verification is still open. |
 | Windows x64 and ARM64 | The repository includes upstream Windows code. No verified Cantrip build or installer is available. |
-| [iPhone](docs/cantrip-ios-plan.md) | Planned. The first goal is a standalone recorder with recovery and explicit sharing, followed by an optional keyboard. |
+| [iPhone](docs/cantrip-ios-plan.md) | iOS 26+ source preview. Record voice notes, transcribe on device and share audio or text. The optional keyboard inserts a selected note. Device testing is pending. |
 
 [Hear a sample](https://cantrip.mistystep.io/#demo) and compare the transcript, cleanup, rewrite and original WAV. [Watch the recording indicator](https://cantrip.mistystep.io/#indicator) respond as you speak and change modes.
 
@@ -35,7 +35,9 @@ Build the desktop executable with `cargo build --locked --release --bin cantrip`
 
 The installer waits for an idle listener check, refuses to interrupt active work, keeps the previous app under `~/Library/Application Support/Cantrip Backups/`, installs in Applications and links `~/.local/bin/cantrip`. To roll back, quit Cantrip, move the new app aside, restore the previous bundle as `/Applications/Cantrip.app` and point the CLI link at its original executable. Developer builds can use ad-hoc signing with `CANTRIP_CODESIGN_IDENTITY=-` on a clean machine. The installer rejects a signing team change on a signed installation. macOS may request new Accessibility or microphone permission when the executable changes.
 
-In General, click the shortcut to change it. Under Speech, choose a microphone and recognition model. Under Cleanup, choose Raw to skip generative editing, Clean to keep your wording or Elevate to rewrite for clarity. Cloud recognition sends audio. Cloud editing sends transcript text, even when recognition is local. Window context is off by default. OpenRouter requests specify data-collection denial.
+In **General**, decide what can leave this device. New profiles start local. Allow audio for cloud transcription, text for cloud editing, both or neither. Audio includes meeting speech. A cloud request can include vocabulary hints. Editing can also include window context if you enable it. OpenRouter requests specify data-collection denial.
+
+Click the shortcut to change it. Choose **Raw** for the transcript, **Clean** for a light edit or **Elevate** for a rewrite. Open **More settings** to choose models, change microphones or copy a setup prompt for an agent. See [agent configuration](docs/cantrip-agents.md) and [meeting recording](docs/cantrip-meetings.md).
 
 **Cantrip prepares local backups automatically.** Gemini can try OpenRouter Audio before local recognition. If cloud editing fails or changes a protected detail, Cantrip tries an on-device editor. First setup can download large models. Before going offline, look for **Offline backup ready** in General. See [offline setup and limitations](docs/cantrip-desktop.md#offline-backup).
 
@@ -48,7 +50,7 @@ Keep keys out of Git and `config.toml`. On macOS, use a generic Keychain passwor
 
 Requests prefer the environment, then the cached credential. On a cache miss Cantrip checks Keychain on macOS, optional credential helpers, then private files. Older installations may have additional names in the [lookup order](src/cantrip/secrets.rs). Keep any key file readable only by its owner.
 
-General checks for a key without contacting the provider. Opening **Speech model** or **Cleanup model** then requests compatible models from Google and OpenRouter using the configured keys. Search stays on your device. Discovery sends no audio or transcript and makes no generation requests. A listed model can still fail at recording time because of access, billing or provider privacy restrictions. Keys supplied only by a helper such as 1Password may initially appear missing. A rejected key clears the matching cached value so the next attempt can read a correction. For an environment variable change, restart Cantrip with the new environment.
+General checks for a key without contacting the provider. In **More settings**, opening **Speech model** or **Cleanup model** then requests compatible models from Google and OpenRouter using the configured keys. Search stays on your device. Discovery sends no audio or transcript and makes no generation requests. A listed model can still fail at recording time because of access, billing or provider privacy restrictions. Keys supplied only by a helper such as 1Password may initially appear missing. A rejected key clears the matching cached value so the next attempt can read a correction. For an environment variable change, restart Cantrip with the new environment.
 
 ## Paste audio or text
 
@@ -65,8 +67,11 @@ Use Audio file in a composer that accepts pasted files. Check the attachment bef
 
 ## Cloud setup and commands
 
+New profiles start on device. Choose whether speech recognition (including meetings) and dictation editing may use cloud models with `cantrip cloud access local`, `text`, `audio` or `both`. Existing profiles keep their settings. See [agent setup and vocabulary](docs/cantrip-agents.md) for permissions, previews and structured output.
+
 ```sh
 cantrip cloud config --init
+cantrip cloud access --json
 cantrip cloud catalog
 cantrip status --json
 cantrip cloud prepare-offline --language en

@@ -163,7 +163,10 @@ pub(super) fn actions(
     }
     actions.push(action("not-now", tr("Not now"), false, |c| {
         if let State::Offer { candidate, .. } = &c.state {
-            tracing::info!(source = candidate.source.label(), title = %candidate.title, "meeting recording offer dismissed");
+            tracing::info!(
+                source = candidate.source.label(),
+                "meeting recording offer dismissed"
+            );
         }
         c.send(ControllerCommand::Dismiss);
         c.close();
@@ -254,7 +257,6 @@ impl Capsule {
         let id = *id;
         tracing::info!(
             source = candidate.source.label(),
-            title = %candidate.title,
             "meeting recording offer timed out"
         );
         self.send(ControllerCommand::OfferTimedOut(id));

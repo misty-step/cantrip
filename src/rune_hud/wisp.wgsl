@@ -1,6 +1,6 @@
-// The Inter strip from scripts/generate-readout.swift. Nine mixed-case
-// labels at 92 px strides followed by 10 tabular figures and a colon.
-// The first row stores each label's advance. One texel is half a point.
+// The Inter strip from scripts/generate-readout.swift. Ten mixed-case
+// labels followed by 10 tabular figures and a colon. Row zero stores
+// byte advances and 16-bit horizontal offsets. One texel is half a point.
 @group(0) @binding(2) var<uniform> readout_mask: array<vec4u, 1024>;
 
 fn readout_word(i: u32) -> u32 {
@@ -21,7 +21,8 @@ fn wisp_length(value: i32) -> f32 {
 fn readout_texel(x: u32, y: u32, value: i32) -> f32 {
     var column = x;
     if (value < 0) {
-        column += u32(-1 - value) * 92u;
+        let slot = u32(-1 - value);
+        column += (readout_word(4u + slot / 2u) >> ((slot % 2u) * 16u)) & 65535u;
     } else {
         // Right-align HHH:MM:SS. Each colon takes half a digit.
         let n = u32(value);
@@ -111,7 +112,7 @@ fn wisp(point: vec2f, pixel: f32) -> vec4f {
     let output = i32(u.field.y);
     let hands_free = state >= 0 && output <= -5;
     let show_time = (state >= 0 && u.glass.x > 0.0) || work_time >= 5.0;
-    // Keep the spark still as the caption comes and goes.
+    let silent = state >= 0 && output == -10;
     let p = point + vec2f(0.0, 4.0);
     if (abs(p.x) > 143.0 || abs(point.y) > 31.0) { return vec4f(0.0); }
     // Smaller screens use two whole pixels per square. Retina displays
@@ -129,7 +130,7 @@ fn wisp(point: vec2f, pixel: f32) -> vec4f {
     let a = abs(x);
     let trail = select(wake(x), 0.0, still) * (1.0 - work);
     let amp = mix(8.0 + 10.0 * voice + 2.0 * trail, 14.5 - 4.0 * save, work);
-    let lift = (1.0 - exp(-6.0 * a)) * amp;
+    let lift = select((1.0 - 0.36 * exp(-6.0 * a)) * amp, 0.0, silent);
     let phase = x * (8.0 + 4.0 * bars + 2.0 * save);
     let first = sin(phase - 1.5*t) * (0.83 + 0.17*sin(12.0*x - t));
     let second = cos(6.0*x + 1.25*t + 2.0*bars*x) * 0.8;
@@ -163,16 +164,34 @@ fn wisp(point: vec2f, pixel: f32) -> vec4f {
     composite(&result, tone, 0.23 * aura);
     composite(&result, INK, tile * 0.64 * extent);
     composite(&result, hot, tile * block * sstep(0.0, 0.22, extent));
+    if (silent) {
+        // A still, broken trace with a crossed microphone. Neither the
+        // passive animation nor stale gain can imply live input here.
+        result = vec4f(0.0);
+        if (abs(p.x) > 16.0 && abs(p.x) < 82.0 && (cell.x & 3) != 0) {
+            composite(&result, INK, coverage(abs(p.y) - 1.8, pixel));
+            composite(&result, GOLD, coverage(abs(p.y) - 0.7, pixel));
+        }
+        let shaft = abs(length(vec2f(p.x, p.y - clamp(p.y, -6.0, -1.0))) - 3.5);
+        let arc = abs(length(vec2f(p.x, max(0.0,p.y + 1.0))) - 7.0);
+        let stem = max(abs(p.x), abs(p.y - 8.0) - 2.6);
+        let base = max(abs(p.y - 10.0), abs(p.x) - 3.0);
+        let mic = min(min(shaft, select(30.0, arc, p.y >= -2.0)),min(stem,base));
+        let slash = max(abs(p.x-p.y)*0.707, length(p)-13.0);
+        composite(&result, INK, coverage(min(slash, mic)-2.3, pixel));
+        composite(&result, PEARL, coverage(mic-0.9, pixel));
+        composite(&result, INK, coverage(slash-2.1, pixel));
+        composite(&result, FIRE, coverage(slash-1.15, pixel));
+    }
     let core = mix(mix(FIRE, work_hue, work), PEARL, done);
-    composite(&result, INK, 0.42 * sstep(15.0, 2.0, length(p)));
-    composite(&result, core, 0.55 * sstep(15.0, 0.0, length(p)));
+
     let size = mix(10.5 + 4.0 * voice, 12.0 + sin(t * 2.0), work);
     if (state == -4) {
         let cross = max(abs(abs(p.x) - abs(p.y)) - 1.6, length(p) - 8.0);
         composite(&result, INK, coverage(cross - 1.0, pixel));
         composite(&result, FIRE, coverage(cross, pixel));
-    } else {
-        flare(&result, p, size, core, pixel);
+    } else if (state == -3) {
+        flare(&result, p, size * done, core, pixel);
     }
     for (var i = 0; i < 4; i++) {
         let f = f32(i);
@@ -180,7 +199,7 @@ fn wisp(point: vec2f, pixel: f32) -> vec4f {
         let s = select(-1.0, 1.0, (i & 1) == 1);
         let pos = fract(t * (0.28 + 0.045 * f) + f * 0.37);
         let origin = vec2f(s * (12.0 + 104.0 * pos), (11.0 + 6.0 * sin(phi)) * cos(phi * 1.71 + f));
-        if (state == -4) { break; }
+        if (state == -4 || silent) { break; }
         let amount = (0.56 + 0.44 * sin(phi * 2.7)) * sin(pos * 3.14159) * (1.0 - done);
         if (amount < 0.05) { continue; }
         flare(&result, p - origin, 0.8 + 3.6 * amount, mix(GOLD, PEARL, amount), pixel);
@@ -194,7 +213,7 @@ fn wisp(point: vec2f, pixel: f32) -> vec4f {
         let clock = select(state, i32(work_time), processing);
         let line_pos = floor(point * 2.0) - vec2f(0.0, 12.0 * 2.0);
         if ((hands_free || show_stage) && show_time) {
-            // Align the seam with the spark. The glint and digits never
+            // Align the seam with the center. The glint and digits never
             // jitter sideways when the speaker chooses a different output.
             caption(&result, line_pos + vec2f(wisp_length(label) + 7.0, 0.0), label, GOLD);
             caption(&result, line_pos - vec2f(10.0, 0.0), clock, PEARL);

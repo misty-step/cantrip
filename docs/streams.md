@@ -267,11 +267,12 @@ data: {"type":"meeting.finished","id":"1730700000000-4242"}
 Only the id is sent: no title, path, transcript, or audio. Read the rest with
 `hex meetings show <id>` (or `hex mcp`). One subscriber at a time; a
 second answers `409 subscriber-busy`. Nothing is queued while nobody listens,
-so a client that reconnects should list meetings to catch up. A meeting whose
-final transcript fails sends nothing, and neither does a meeting that finishes
-with no speech: it is moved to the Trash instead of being published. The
-stream ends when Hex quits or the toggle turns off. `hex service` serves the route but records no meetings, so
-it never sends one.
+so a client that reconnects should list meetings to catch up. Failed
+transcription sends no finished event. A completed meeting with no recognized
+speech still sends `meeting.finished` and keeps its audio under the meeting
+retention policy. Only an explicit discard sends `meeting.discarded` to
+lifecycle subscribers. The stream ends when the app quits or the toggle turns
+off. `hex service` serves the route but records no meetings, so it never sends one.
 
 ### Lifecycle events (Labs › Meeting events for other apps)
 
