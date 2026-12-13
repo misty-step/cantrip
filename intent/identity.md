@@ -6,7 +6,7 @@ A new user finds Cantrip in the launcher, permission prompts, running processes,
 
 A person can upgrade in place with the listener stopped safely, restart, find their previous takes and settings, and run the original upstream product alongside it. Never fetch or install an upstream product as an update to Cantrip. An interrupted installation leaves a launchable previous version or clear recovery instructions. Removing the executable leaves personal data intact unless deliberately removed.
 
-The public comparison credits Hex and helps a speaker choose between the two projects. Explain practical differences in defaults, recovery, model choice and interface, including privacy and storage costs. Distinguish current source from published downloads.
+The public comparison leads with Hex and credits its role as the upstream project. Help someone who already has a dictation app decide whether to switch. Give each alternative a direct link, a specific use case and first-party sources. Include Wispr Flow, Monologue, Superwhisper, Aqua Voice and the separate OpenAI Whisper toolkit. Acknowledge shared capabilities and distinguish dictation from meeting and voice note retention. Explain practical differences in defaults, recovery, model choice and interface, including privacy and storage costs. Distinguish current source from published downloads.
 
 The website and installed app share one mark. It must remain recognizable without a color cue at menu bar size and distinguish meeting recording from idle.
 
@@ -19,3 +19,5 @@ A visitor to the public site can hear a synthetic take, compare the actual trans
 Explain where the fork changes the experience beyond settings. Give Hex credit for local dictation, optional recordings and per-app automation. Show how cloud choice, an independent archive and recovery work together. Name the limits of local fallback and storage. Distinguish source builds from older packages.
 
 Lead with “Say it once.” Show how to retry an edit from saved text, without asking the speaker to dictate again. Let each action and state change give immediate visible feedback. Keep the result, keyboard focus and the current choice clear during rapid switches. Respect reduced motion throughout the site.
+
+From the homepage, let the visitor inspect the audio and text permissions, see what happens when a long edit fails, and find meeting recording. Pair the inline native indicator with a visible no-input example. Give installation, comparisons, help and previous releases a home in the footer. A visitor should be able to open an individual comparison directly, navigate with the keyboard and read every comparison without scripts.

@@ -8,10 +8,10 @@ The [source build](cantrip-desktop.md) targets macOS and Linux. The macOS bundle
 
 - Assign separate recording shortcuts for a WAV attachment, raw transcript, Clean or Elevate. Audio file skips both providers. Copy a saved WAV from History or transcribe it later.
 - Pick a local model or a cloud speech provider. Choose Raw, Clean or Elevate separately for the resulting text.
-- Keep new intentional recordings, original speech recognition and edits in a local archive by default. History is a separate recent index. Clearing History leaves the archive intact.
+- Keep new intentional dictation recordings, original speech recognition and edits in a local archive by default. History is a separate recent index. Clearing History leaves the archive intact.
 - Process long dictation in ordered sections. If editing fails, recover the basic result, retry from saved text or transcribe the audio again. The desktop recorder currently stops at two hours.
 - Compare Speech and Cleanup side by side. Search compatible models from your configured providers. General highlights missing keys and an unassigned shortcut.
-- Follow the [floating spark](https://cantrip.mistystep.io/#indicator) as its trails respond to speech, spread out during transcription and gather into fine bands during cleanup. On Mac, the mode and clock appear briefly on hands-free start and output changes. Hover over the spark to check again. A warm ripple signals WAV delivery. Reduce Motion keeps each shape still.
+- Follow the [waves](https://cantrip.mistystep.io/#indicator) through recording, transcription and cleanup. They flatten and show **No audio** during sustained silence. Recording continues. On Mac, the mode and clock appear briefly on hands-free start and output changes. Hover over the waves to check again. A warm ripple signals WAV delivery. Reduce Motion keeps each shape still.
 - Cantrip prepares [on-device backups](cantrip-desktop.md#offline-backup) for cloud speech and active editing. It can download local models and automatically start an installed Ollama runtime. Check General for readiness before disconnecting.
 - Recognize equivalent spellings of model names. Ask the backup for a conservative edit if the first draft appears to change a number or reverse a decision. Keep rejected drafts in the private archive when enabled.
 - Use the Cantrip app and the `cantrip` command. The cloud commands live under `cantrip cloud`.
