@@ -27,7 +27,7 @@
       <p class="pitch">Dictation for macOS and Linux. Keep the original audio. Retry a failed edit from the saved transcript.</p>
       <div class="actions">
         <a class="button" href="#demo"><!-- icon:play --><span>Play sample</span></a>
-        <a class="button secondary" href="#get">Build from source</a>
+        <a class="button secondary" href="releases.html">Download</a>
       </div>
     </div>
     <div class="print">
@@ -121,8 +121,8 @@
   <section class="wrap index" id="get">
     <div>
       <h2>Build from <em>source.</em></h2>
-      <p>Clone the <a href="https://github.com/misty-step/cantrip">Cantrip repository</a> and run the commands from its root. Older downloads have different controls and storage.</p>
-      <a class="text-link" id="releases" href="releases.html">Releases and checksums <!-- icon:forward --></a>
+      <p>To build it yourself, clone the <a href="https://github.com/misty-step/cantrip">Cantrip repository</a> and run the commands from its root.</p>
+      <a class="text-link" id="releases" href="releases.html">Downloads and checksums <!-- icon:forward --></a>
     </div>
     <div>
       <details open id="mac">
@@ -139,7 +139,7 @@
         <pre><code>cargo build --locked --release <span>--bin cantrip</span>
 ./target/release/cantrip</code></pre>
         <button class="copy" hidden><!-- icon:copy --><span aria-live="polite">Copy commands</span></button>
-        <p>Recording and pasting still need testing on real X11 and Wayland desktops.</p>
+        <p>We checked startup on X11 and Wayland virtual desktops. Try recording and pasting in a scratch document first.</p>
         <a href="https://github.com/misty-step/cantrip/blob/master/docs/cantrip-desktop.md#linux">Linux build dependencies</a>
       </details>
       <details>

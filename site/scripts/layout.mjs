@@ -45,11 +45,12 @@ export function layout(html, file) {
         <div>
           <a class="brand" href="${home || '#top'}"><img src="mark.svg" width="40" height="40" alt="">Cantrip</a>
           <p>Open-source dictation for macOS and Linux.</p>
-          <a class="button" href="${home}#get">Build from source ${icon('forward')}</a>
+          <a class="button" href="releases.html">Download Cantrip ${icon('forward')}</a>
         </div>
         <div class="links">
           <a href="${home}#demo">Try the sample</a>
           <a href="${home}#guide">Explore the app</a>
+          <a href="${home}#get">Build from source</a>
           <a href="compare.html">Why Cantrip?</a>
           <a href="releases.html">Releases</a>
         </div>

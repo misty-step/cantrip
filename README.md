@@ -1,23 +1,29 @@
 # Cantrip
 
-**Voice dictation for macOS and Linux.** Speak a quick reply or a 45-minute engineering brief directly into the app where you write. Choose local or cloud recognition, then decide how much editing you want. Cantrip saves your audio, transcript and revisions together on your machine by default.
+**Dictation for macOS and Linux.** Press a shortcut, talk and paste the result. Keep the original WAV, use the raw transcript or ask Cantrip to edit it.
 
-[Website](https://cantrip.mistystep.io/) · [Desktop setup](docs/cantrip-desktop.md) · [Recovery](#long-dictation-and-recovery) · [Releases](docs/cantrip-releases.md) · [iPhone preview](docs/cantrip-ios-plan.md) · [Documentation](docs/README.md)
+[Download for Mac](https://github.com/misty-step/cantrip/releases/download/v3.8.1/cantrip-v3.8.1-aarch64-apple-darwin.zip) · [Linux preview](https://github.com/misty-step/cantrip/releases/download/v3.8.1/cantrip-v3.8.1-x86_64-unknown-linux-gnu.tar.gz) · [v3.8.1 release notes](https://github.com/misty-step/cantrip/releases/tag/v3.8.1) · [Checksums](https://github.com/misty-step/cantrip/releases/download/v3.8.1/SHA256SUMS)
 
 ![Dithered waves of orange and violet light](site/cantrip/horizon.png)
 
-## Which version should I use?
+## Why Cantrip?
 
-This checkout contains the next desktop version. [Release v0.1.15](https://github.com/misty-step/cantrip/releases/tag/v0.1.15) has earlier Mac and Linux downloads with a different interface, command set and storage format.
+We like [Hex](https://github.com/anomalyco/hex). We forked it because we often talk for a long time and come back to the recording later.
 
-| Platform | Current desktop source |
+Cantrip keeps the audio, transcript and edits on your computer by default, even after you clear History. Retry a failed edit from the saved transcript. Run both steps locally or choose separately which can use a cloud model.
+
+[Try the demo](https://cantrip.mistystep.io/#demo) · [Compare dictation apps](https://cantrip.mistystep.io/compare) · [Recovery](#long-dictation-and-recovery) · [Documentation](docs/README.md)
+
+## Install v3.8.1
+
+This is our first packaged release based on Hex. The version follows the desktop app. **Upgrading from v0.1.x?** Back up your recordings and settings before switching. The storage layout changed. [Installation and rollback](docs/cantrip-releases.md).
+
+| Platform | Installation |
 | --- | --- |
-| [macOS 15+ on Apple silicon](docs/cantrip-desktop.md#mac) | Build and install a signed native app. The local upgrade and rollback path has been exercised. |
-| [Linux x86-64](docs/cantrip-desktop.md#linux) | Build from source for X11 or compatible Wayland. Real desktop verification is still open. |
-| Windows x64 and ARM64 | The repository includes upstream Windows code. No verified Cantrip build or installer is available. |
-| [iPhone](docs/cantrip-ios-plan.md) | iOS 26+ source preview. Record voice notes, transcribe on device and share audio or text. The optional keyboard inserts a selected note. Device testing is pending. |
-
-[Hear a sample](https://cantrip.mistystep.io/#demo) and compare the transcript, cleanup, rewrite and original WAV. [Watch the recording indicator](https://cantrip.mistystep.io/#indicator) respond as you speak and change modes.
+| [macOS 15+ on Apple silicon](docs/cantrip-desktop.md#mac) | Unzip the signed, notarized app and move it to Applications. Allow Microphone to record and Accessibility to paste. |
+| [Linux x86-64 preview](docs/cantrip-desktop.md#linux) | Extract the archive and run `./cantrip`. Requires AVX2, a Vulkan driver and Ubuntu 24.04 or compatible. Tested on virtual X11 and Wayland desktops. |
+| [iPhone](docs/cantrip-ios-plan.md) | iOS 26+ source preview. Device testing is pending. |
+| Windows | No verified installer yet. |
 
 <details>
 <summary>See the desktop app and a recovered take</summary>
@@ -29,7 +35,7 @@ This checkout contains the next desktop version. [Release v0.1.15](https://githu
 
 ## Start
 
-Install the [build dependencies](docs/cantrip-desktop.md) first. The Mac build requires Xcode 26 or later with the macOS 26 SDK and Metal toolchain. The app runs on macOS 15 or later.
+To build from source, install the [build dependencies](docs/cantrip-desktop.md) first. The Mac build requires Xcode 26 or later with the macOS 26 SDK and Metal toolchain. The app runs on macOS 15 or later.
 
 Build the desktop executable with `cargo build --locked --release --bin cantrip`. On macOS, `./scripts/install-cantrip.sh --build-only` produces a signed, verified `target/app/Cantrip.app` without replacing a running installation. Run `python3 scripts/activate-cantrip.py` to install that exact build, or run the installer without flags to build and install together.
 

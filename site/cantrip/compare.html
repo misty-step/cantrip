@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Cantrip vs. Hex, Wispr Flow, Monologue and more</title>
-  <meta name="description" content="Compare Cantrip with Hex, Wispr Flow, Monologue, Superwhisper, Aqua Voice and Whisper. See which tools keep audio, recover failed edits and work offline.">
+  <title>Why Cantrip? · Hex, Wispr Flow, Monologue and more</title>
+  <meta name="description" content="Why we forked Hex, how we use Cantrip and what we like about Wispr Flow, Monologue, Superwhisper, Aqua Voice and Whisper.">
   <meta name="color-scheme" content="light dark">
   <link rel="canonical" href="https://cantrip.mistystep.io/compare">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Cantrip">
-  <meta property="og:title" content="Cantrip vs. Hex, Wispr Flow, Monologue and more">
-  <meta property="og:description" content="Compare Cantrip with Hex, Wispr Flow, Monologue, Superwhisper, Aqua Voice and Whisper. See which tools keep audio, recover failed edits and work offline.">
+  <meta property="og:title" content="Why Cantrip? · Hex, Wispr Flow, Monologue and more">
+  <meta property="og:description" content="Why we forked Hex, how we use Cantrip and what we like about Wispr Flow, Monologue, Superwhisper, Aqua Voice and Whisper.">
   <meta property="og:url" content="https://cantrip.mistystep.io/compare">
   <meta property="og:image" content="https://cantrip.mistystep.io/horizon.png">
   <meta property="og:image:alt" content="Cantrip’s orange, ivory and violet sound waves">
@@ -23,8 +23,8 @@
 <main class="comparison">
   <div class="wrap">
     <div class="release-title">
-      <h1>Keep the <em>take.</em></h1>
-      <p class="pitch">Cantrip archives dictation on your device. Reuse the audio, transcript or edits weeks later.</p>
+      <h1>Why <em>Cantrip?</em></h1>
+      <p class="pitch">Mostly, we like it. We can talk for 45 minutes, keep the recording and try a different edit tomorrow.</p>
     </div>
     <div class="matchups">
       <div class="options" role="navigation" aria-label="Compare Cantrip with">
@@ -38,56 +38,38 @@
       <div class="alternatives">
         <section id="hex">
           <h2>Why not <em>Hex?</em></h2>
-          <p>Hex is excellent. We forked it for long dictations, mixed local and cloud models, and recovery.</p>
-          <h3>Where Hex shines</h3>
-          <p>Hex offers ready-to-install local dictation and per-app rules. Saved recordings follow History retention and a separate size limit. You can transcribe them again.</p>
-          <h3>What we changed</h3>
-          <p>Choose cloud access separately for speech and editing. Retry a failed edit from the transcript. Clearing History leaves the archive intact. On Mac, switch to a WAV attachment mid-dictation.</p>
-          <div class="sources"><a href="https://github.com/anomalyco/hex">Explore Hex</a><a href="https://github.com/anomalyco/hex/blob/052ae25d9447cf07989c53bf9e3c34b4c981383b/src/history/recordings.rs#L1-L23">Hex recording storage</a></div>
+          <p>We liked Hex enough to fork it. It runs locally, lets you set rules per app and can save recordings for another pass.</p>
+          <p>In Cantrip, clearing History leaves the recording intact. We can keep speech recognition local, use a cloud editor and retry an edit from the saved transcript.</p>
+          <div class="sources"><a href="https://github.com/anomalyco/hex">Hex</a><a href="https://github.com/anomalyco/hex/blob/052ae25d9447cf07989c53bf9e3c34b4c981383b/src/history/recordings.rs#L1-L23">Hex recording storage</a></div>
         </section>
         <section id="wispr-flow">
-          <h2>Cantrip or <em>Wispr Flow?</em></h2>
-          <p>The big question is whether you want to send the recording to the cloud.</p>
-          <h3>When to pick Wispr Flow</h3>
-          <p>Choose Flow if you want a managed service to handle transcription. On desktop, eligible recordings can be retried online for 14 days when local History is enabled.</p>
-          <h3>When to pick Cantrip</h3>
-          <p>Keep speech recognition on your computer and use a cloud editor. Or run both steps locally once the models are ready. Archived takes have no automatic expiry by default.</p>
+          <h2><em>Wispr Flow</em></h2>
+          <p>Flow handles cloud transcription for you. You can start talking without picking a model or setting up API keys.</p>
+          <p>We like choosing our own models. In Cantrip we can transcribe on the Mac and send the text to a cloud editor, or keep both steps local.</p>
           <div class="sources"><a href="https://docs.wisprflow.ai/articles/3467817258-security-and-compliance-faq">Flow privacy</a><a href="https://docs.wisprflow.ai/articles/2503460374">Retry and recovery</a></div>
         </section>
         <section id="monologue">
-          <h2>Cantrip or <em>Monologue?</em></h2>
-          <p>Both can recognize speech offline on Mac. The differences show up when you want an edit or need the original recording later.</p>
-          <h3>When to pick Monologue</h3>
-          <p>Pick Monologue for a Mac and iPhone workflow with an iOS keyboard. Smart formatting needs a connection. Mac dictation audio expires after 14 days, while the transcript stays in History.</p>
-          <h3>When to pick Cantrip</h3>
-          <p>Cantrip can edit locally and keeps the original dictation audio by default. Choose it for long desktop sessions. Our iPhone recorder and keyboard are still a source preview.</p>
+          <h2><em>Monologue</em></h2>
+          <p>Monologue works on Mac and iPhone, including in the iPhone keyboard. We’d use it if we needed both today.</p>
+          <p>We use Cantrip on the desktop. We like being able to clean up a transcript offline. Our iPhone app is still a source preview.</p>
           <div class="sources"><a href="https://www.monologue.to/docs">Monologue guide</a><a href="https://www.monologue.to/docs/dictation/history">Dictation history</a><a href="https://www.monologue.to/docs/account-and-privacy/permissions-and-privacy">Privacy</a></div>
         </section>
         <section id="superwhisper">
-          <h2>Cantrip or <em>Superwhisper?</em></h2>
-          <p>Both mix local and cloud models. Both keep recordings on your device indefinitely by default.</p>
-          <h3>When to pick Superwhisper</h3>
-          <p>Start with cloud transcription without downloading a model. You can switch to local speech and pair it with a cloud rewrite, including on iPhone.</p>
-          <h3>When to pick Cantrip</h3>
-          <p>Start local. Bring your own Gemini or OpenRouter keys when you want them. Turn audio or text access off without losing your model choices. You can also preview these changes from the command line.</p>
+          <h2><em>Superwhisper</em></h2>
+          <p>Like Cantrip, Superwhisper mixes local and cloud models and keeps recordings on your device by default.</p>
+          <p>Superwhisper lets you start in the cloud. We like starting locally and adding our own Gemini or OpenRouter keys later.</p>
           <div class="sources"><a href="https://superwhisper.com/models">Superwhisper models</a><a href="https://superwhisper.com/is-superwhisper-safe">Recording defaults</a></div>
         </section>
         <section id="aqua-voice">
-          <h2>Cantrip or <em>Aqua Voice?</em></h2>
-          <p>Think about how long you need the sound behind the words.</p>
-          <h3>When to pick Aqua Voice</h3>
-          <p>Use Aqua for searchable account history across devices. On the recording device, dictation audio stays available for up to three days. You can rerun transcription while the file is available.</p>
-          <h3>When to pick Cantrip</h3>
-          <p>Cantrip keeps a separate archive on the recording device. Come back weeks later to reuse the WAV, recover the raw transcript or try another edit. You manage storage and backups.</p>
+          <h2><em>Aqua Voice</em></h2>
+          <p>Aqua lets you search your history across devices. The original audio stays on the recording device for up to three days.</p>
+          <p>We often go back weeks later. Cantrip keeps the WAV and transcript together on one device until we delete them. We handle our own backups.</p>
           <div class="sources"><a href="https://aquavoice.com/guide/history">Aqua Voice history</a></div>
         </section>
         <section id="whisper">
-          <h2>Cantrip or <em>Whisper?</em></h2>
-          <p>OpenAI Whisper is a speech recognition model and toolkit. Wispr Flow is a separate dictation app.</p>
-          <h3>When to pick Whisper</h3>
-          <p>Choose the open-source Whisper tools to transcribe a folder of audio files, work in Python or build your own pipeline. You decide where to store inputs and results.</p>
-          <h3>When to pick Cantrip</h3>
-          <p>Choose Cantrip to talk directly into the app where you write. It handles the shortcut, recording, optional cleanup, paste and recovery. Keep the WAV for another tool whenever you want.</p>
+          <h2><em>OpenAI Whisper</em></h2>
+          <p>Whisper is a speech recognition model and toolkit. It’s handy for transcribing a folder of recordings or writing your own script.</p>
+          <p>We usually want to press a shortcut, talk and paste the result where we’re writing. Cantrip does that. We can also paste the WAV itself.</p>
           <div class="sources"><a href="https://github.com/openai/whisper#command-line-usage">Whisper command line</a><a href="https://github.com/openai/whisper#python-usage">Python examples</a></div>
         </section>
       </div>
@@ -96,10 +78,10 @@
   <section class="tour">
     <div class="wrap choice">
       <div>
-        <h2>Try another <em>edit.</em></h2>
-        <p>Cantrip tries failed sections locally when the models are ready. If cleanup still fails, open History and retry from saved text.</p>
-        <p>The current source build keeps a separate archive by default. Allow about 115 MB per hour of audio and keep a backup. Older downloads work differently.</p>
-        <a class="text-link" href="index.html#demo">Compare four outputs <!-- icon:forward --></a>
+        <h2>Retry an <em>edit.</em></h2>
+        <p>Cantrip tries again locally if the backup model is ready. You can also open History and retry from the saved transcript.</p>
+        <p>Cantrip saves dictation on this device by default. Audio takes about 115 MB per hour. You can turn off the archive.</p>
+        <a class="text-link" href="index.html#demo">Try the same recording four ways <!-- icon:forward --></a>
       </div>
       <a href="history-fallback.png"><img src="history-fallback.png" width="1960" height="1520" loading="lazy" alt="Enlarge the Cantrip History view with the saved transcript and retry action"></a>
     </div>

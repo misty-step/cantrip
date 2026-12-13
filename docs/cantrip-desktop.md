@@ -1,6 +1,6 @@
 # Cantrip on macOS and Linux
 
-Use this guide for the desktop source in this checkout. The [published packages](cantrip-releases.md) predate the current interface and recovery tools. Back up any existing Cantrip data before trying a different version. Use a separate OS account to try an older release.
+Start with the [Mac download or Linux preview](cantrip-releases.md). Back up your settings and recordings before switching from v0.1.x. Build instructions follow for developers.
 
 ## Mac
 
@@ -16,7 +16,7 @@ Open Cantrip from Applications. Grant Microphone access to record and Accessibil
 
 ## Linux
 
-The current Linux x86-64 build needs validation on real desktops. Start with an AVX2 processor, stable Rust and Ubuntu 24.04. These native build dependencies follow the [fork’s Linux build job](../.github/workflows/build-cantrip.yml).
+The Linux preview opened on virtual X11 and Wayland desktops. Check microphone capture, shortcuts and paste on your own desktop. Start with an AVX2 processor, stable Rust and Ubuntu 24.04. These native build dependencies follow the [fork’s Linux build job](../.github/workflows/build-cantrip.yml).
 
 ```sh
 sudo apt-get update
