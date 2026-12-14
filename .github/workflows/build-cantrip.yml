@@ -28,7 +28,9 @@ jobs:
     timeout-minutes: 45
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
-      BLA_VENDOR: OpenBLAS
+      # Match scripts/build-linux.sh. Native tuning can emit instructions
+      # supported only by the build runner and crash on model load.
+      TRANSCRIBE_CMAKE_ARGS: "-DGGML_NATIVE=OFF -DTRANSCRIBE_USE_SYSTEM_BLAS=OFF"
       OPENSSL_NO_VENDOR: "1"
       CC: clang
       CXX: clang++
