@@ -65,16 +65,12 @@ motion, with reduced motion and below the Mac camera cutout.
    Make one the confirming action of a dialog, a tour step, or a recoverable
    confirmation once it shows, never a pane's standing action, and never an
    irreversible one (Clear all history, Confirm delete of a mode).
-5. **Hover is instant, and only on one target.** A settings row never paints
-   a hover or press fill; only the controls inside it react (a row that
-   toggles is a `pressable_row`). Hover fills belong to things that are one
-   clickable target: list rows, picker rows, sidebar items. Every `.hover(…)`
-   needs nothing extra: the window's root sets
-   `.hover_motion_within(Anim::INSTANT, Anim::INSTANT)` (and each overlay
-   window's root does too), so every hover below it, kit controls and popups
-   included, switches with no fade either way. Never give an element its own
-   `hover_motion`. Press and selection motion stay as the
-   kit draws them, except in lists: a `list_row` or list + detail `item`
+5. **Hover belongs to one target.** On a settings row with separate
+   actions, only the controls react. Give each Cloud access switch one
+   hover and press fill across its whole clickable row. Set hover timing
+   once at the window root. The Cantrip masthead and panes use short fades
+   and a small press response. Keep the legacy sidebar shell and reduced
+   motion instant. In lists, a `list_row` or list + detail `item`
    selects on the pointer's press with no press overlay, and the selected
    fill and the detail swap in that frame (`select_at_once`).
 6. **Verify by looking.** Render every view you touched with a `--snap` scene
@@ -252,6 +248,8 @@ cargo run -- app -- --list-scenes
 cargo run -- app -- --snap /tmp/hex-modes.png --scene modes
 cargo run -- app -- --snap /tmp/hex-modes-light.png --scene modes --theme light
 cargo run -- app -- --snap /tmp/hex-mac-settings.png --scene mac-settings
+# Ready animation, with fixture data and no microphone or native window:
+cargo run --locked --bin cantrip -- app -- --video /tmp/cantrip-ready.mp4 --scene cantrip-settings-motion --duration 6 --fps 30
 # Both themes of several scenes into one folder:
 OUT=/tmp/hex-snaps scripts/snap-set.sh modes mac-settings
 # Goldens (light and dark) and pane behavior:

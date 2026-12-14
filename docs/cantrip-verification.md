@@ -1,5 +1,7 @@
 # Cantrip verification
 
+The wording checks and repair attempts described below reflect v3.8.1. For current builds, [verify that the first complete edit is accepted](../intent/integrity.md#verification) and that a failed request leaves the original available.
+
 ## December 12, 2026 · v3.8.1 packages
 
 The [desktop build](https://github.com/misty-step/cantrip/actions/runs/49050713001) produced the executables for [v3.8.1](https://github.com/misty-step/cantrip/releases/tag/v3.8.1). The CI artifact digests matched before packaging. Apple accepted the Mac app for notarization. A [fresh Mac runner](https://github.com/misty-step/cantrip/actions/runs/49057229015) verified the uploaded ZIP digest, app identity, ticket, signature and Gatekeeper assessment. The Linux preview launched and answered status checks on Xvfb and Weston under a fresh Ubuntu 24.04 account. Live Linux dictation and paste on hardware were outside these checks.

@@ -48,7 +48,7 @@ def check_editor(binary, root, config, env):
         existing.listen()
         env = dict(env, OLLAMA_HOST=f'127.0.0.1:{existing.getsockname()[1]}')
 
-        def run(*args, stdin=None):
+        def run(*args, stdin=None, replay=False):
             groups = set()
             deadline = time.monotonic() + 240
             with subprocess.Popen([binary, 'cloud', *args], env=env, text=True, stdin=subprocess.PIPE,
@@ -68,7 +68,9 @@ def check_editor(binary, root, config, env):
                 result = subprocess.CompletedProcess(process.args, process.returncode, out, err)
             result.check_returncode()
             assert not select.select([existing], [], [], 0)[0], 'Contacted inherited Ollama host'
-            if 'edited on device with Ollama' in result.stderr:
+            if replay:
+                assert not groups, 'A saved edit should not start a new editor'
+            elif 'edited on device with Ollama' in result.stderr:
                 assert groups, 'Did not observe the private Ollama child'
             if groups:
                 for _ in range(30):
@@ -84,22 +86,27 @@ def check_editor(binary, root, config, env):
         output = run('transcribe', str(audio), '--resume', '--provider', 'openrouter', '--postproc')
         take = audio.parent
         recognition, = take.glob('speech-*.json')
-        cleanup, = (p for p in take.glob('cleanup-*.json') if '.rejected-' not in p.name)
-        assert json.loads(recognition.read_text())[2]['provider'] == 'local'
+        cleanup, = take.glob('cleanup-*.json')
+        original = json.loads(recognition.read_text())[2]
+        assert original['provider'] == 'local'
         edited = json.loads(cleanup.read_text())[2]
         assert edited['model'].startswith('On device') and edited['basic_windows'] == 0
-        assert 'tomorrow' in output.stdout.lower() and edited['text'] == output.stdout.strip()
-        assert all(f.stat().st_mode & 0o077 == 0 for f in (recognition, cleanup))
-        print('OpenRouter Audio recovered locally, edited with', edited['model'], flush=True)
+        assert edited['text'].strip() and edited['text'] == output.stdout.strip()
+        run_dir, = take.glob('resume-*')
+        raw, final = run_dir / 'raw.txt', run_dir / 'final.txt'
+        assert raw.read_text() == original['text'] and final.read_text() == edited['text']
+        assert all(f.stat().st_mode & 0o077 == 0 for f in (recognition, cleanup, raw, final))
+        # A second recovery must read the complete edit without generating it again.
+        saved = cleanup.stat().st_mtime_ns
+        replay = run('transcribe', str(audio), '--resume', '--provider', 'openrouter', '--postproc', replay=True)
+        assert replay.stdout == output.stdout and cleanup.stat().st_mtime_ns == saved
+        print('Recovered both versions and reused the edit from', edited['model'], flush=True)
         for mode in ('clean', 'elevate'):
-            raw = 'please keep all 12 copies and do not delete the original document'
-            if mode == 'elevate':
-                raw = 'i think maybe we should keep all 12 copies and do not delete the original document'
+            raw = 'i never i would never order twelve copies of the same document'
             result = run('postproc', '--mode', mode, stdin=raw)
             assert re.search(r'edited on device with (Ollama|Apple Intelligence)', result.stderr), result.stderr
-            assert re.search(r'\b(12|twelve)\b', result.stdout.lower())
-            assert re.search(r"\b(not|don['’]t)\b", result.stdout.lower())
-            print(f'{mode} preserved count and negation, inherited server untouched', flush=True)
+            assert result.stdout.strip() and result.stdout.strip() != raw
+            print(f'{mode} edited a false start, inherited server untouched', flush=True)
 
 
 def check_structural(binary, root, source, config, env):

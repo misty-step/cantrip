@@ -8,6 +8,7 @@ use onboarding_kit::scenes::{FirstRun, first_run, mac_first_run};
 pub(super) enum CantripPreview {
     #[default]
     Normal,
+    Motion,
     SetupRequired,
     Recovery,
 }
@@ -461,6 +462,11 @@ pub(super) const SCENES: &[Scene] = &[
         }
     }),
     ("cantrip-settings", cantrip_fixture),
+    // The still scene stays deterministic for goldens. Use this for --video.
+    ("cantrip-settings-motion", |ui| {
+        cantrip_fixture(ui);
+        ui.cantrip_preview = CantripPreview::Motion;
+    }),
     ("cantrip-local", |ui| {
         cantrip_fixture(ui);
         ui.preview_access = Some(crate::cantrip::config::CloudAccess::Local);

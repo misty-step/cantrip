@@ -70,22 +70,6 @@ impl Window {
         }
     }
 
-    /// A rejected draft belongs to the private take. Use a distinct path
-    /// that cannot be read as a successful checkpoint, even on resume.
-    pub(super) fn reject(&self, model: &str, reason: &str, candidate: &str) {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let file = self.path.with_extension(format!(
-            "rejected-{}-{}-{}.json",
-            crate::history::now_ms(),
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let draft = serde_json::json!({"accepted": false, "model": model, "reason": reason, "text": candidate});
-        if let Err(error) = crate::durable::write_private(&file, draft.to_string().as_bytes()) {
-            super::archive::warn(&error);
-        }
-    }
-
     fn write(&self, output: &impl Serialize) -> io::Result<()> {
         let value = serde_json::to_value(output)?;
         let checksum = hash(&serde_json::to_vec(&value)?);

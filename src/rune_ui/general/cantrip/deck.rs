@@ -2,7 +2,7 @@
 //! trigger for its sheet, including keyboard activation.
 use super::*;
 use crate::cantrip::catalog::{self, Provider};
-use crate::cantrip::config::{Config, PostProcessingConfig};
+use crate::cantrip::config::{CloudAccess, Config, PostProcessingConfig};
 use crate::rune_ui::{cantrip_theme as theme, picker, vocabulary};
 use rune::icon;
 
@@ -103,15 +103,21 @@ pub(super) fn channels(ui: &Ui, p: Paint, layer: &mut Vec<El>, missing_key: bool
         .pl(24.)
         .children(show_models.then(|| cleanup_model(p, pp, mode, edit_allowed).mb(12.)))
         .child(styles(p, mode));
-    row()
-        .key("cantrip-dictation")
-        .py(16.)
-        .items_start()
-        .child(left)
-        .child(right)
+    section(p, "cantrip-dictation", tr("Dictation"))
+        .child(row().key("channels").items_start().child(left).child(right))
 }
 
-use crate::cantrip::config::CloudAccess;
+fn section(p: Paint, key: &str, label: &str) -> El {
+    col().key(key).pt(16.).pb(12.).gap(8.).child(
+        text(label)
+            .key("heading")
+            .font(theme::CHANNEL)
+            .color(p.text())
+            .role("heading")
+            .level(2)
+            .wrap(),
+    )
+}
 
 pub(super) fn choices(ui: &Ui, p: Paint) -> El {
     let online = !ui.live() || !crate::cantrip::offline::forced();
@@ -119,12 +125,21 @@ pub(super) fn choices(ui: &Ui, p: Paint) -> El {
         .cantrip_config()
         .cloud_access
         .unwrap_or(CloudAccess::Both);
+    // Each permission is one target. A press on the description should
+    // feel the same as a press directly on the switch.
+    let (down, up) = theme::press_motion();
+    let permission_target = |row: El| {
+        row.radius(p.k.radius.sm)
+            .hover(p.k.c.hover)
+            .press(p.k.c.pressed)
+            .press_motion(down, up)
+    };
     let audio = controls::toggle_row(
         p,
         "cloud-audio",
-        tr("Audio for transcription"),
+        tr("Transcription"),
         if permission.audio() && online {
-            tr("Allow speech and vocabulary hints to go to a cloud model.")
+            tr("Share audio and vocabulary hints.")
         } else {
             tr("Speech stays on this device.")
         },
@@ -134,57 +149,43 @@ pub(super) fn choices(ui: &Ui, p: Paint) -> El {
     let edit = controls::toggle_row(
         p,
         "cloud-text",
-        tr("Text for editing"),
+        tr("Editing"),
         if permission.text() && online {
-            tr("Allow transcript, vocabulary and enabled context to go to a cloud model.")
+            tr("Share transcripts, vocabulary and optional context.")
         } else {
             tr("Clean and Elevate run on this device.")
         },
         permission.text(),
         |ui| flip(ui, false),
     );
-    col()
-        .key("cloud-permissions")
-        .pt(16.)
-        .pb(12.)
-        .gap(8.)
-        .child(
-            text(tr("What can leave this device?"))
-                .key("question")
-                .font(theme::CHANNEL)
-                .color(p.text())
-                .role("heading")
-                .level(2)
-                .wrap(),
-        )
-        .child(
-            row()
-                .key("access")
-                .child(
-                    col()
-                        .key("speech-permission")
-                        .w(0.)
-                        .grow(1.)
-                        .ml(-16.)
-                        .pr(8.)
-                        .child(audio),
-                )
-                .child(
-                    el().key("rule")
-                        .w(p.hair)
-                        .fill(p.k.c.border_base)
-                        .a11y_hidden(),
-                )
-                .child(
-                    col()
-                        .key("text-permission")
-                        .w(0.)
-                        .grow(1.)
-                        .mr(-16.)
-                        .pl(8.)
-                        .child(edit),
-                ),
-        )
+    section(p, "cloud-permissions", tr("Cloud access")).child(
+        row()
+            .key("access")
+            .child(
+                col()
+                    .key("speech-permission")
+                    .w(0.)
+                    .grow(1.)
+                    .ml(-16.)
+                    .pr(8.)
+                    .child(permission_target(audio)),
+            )
+            .child(
+                el().key("rule")
+                    .w(p.hair)
+                    .fill(p.k.c.border_base)
+                    .a11y_hidden(),
+            )
+            .child(
+                col()
+                    .key("text-permission")
+                    .w(0.)
+                    .grow(1.)
+                    .mr(-16.)
+                    .pl(8.)
+                    .child(permission_target(edit)),
+            ),
+    )
 }
 
 fn flip(ui: &mut Ui, audio: bool) {
@@ -215,7 +216,7 @@ fn flip(ui: &mut Ui, audio: bool) {
 
 fn field(p: Paint, key: &str, label: &str, value: &str, provider: &str) -> El {
     let c = &p.k.c;
-    let mut surface = row()
+    let mut surface = paper::action()
         .key(key)
         .role("button")
         .label(label)
@@ -285,16 +286,24 @@ fn display_name(model: &str) -> &str {
 fn cleanup_model(p: Paint, pp: &PostProcessingConfig, mode: PostProcMode, allowed: bool) -> El {
     let slot = col().key("cantrip-cleanup-model");
     if mode == PostProcMode::Raw || !allowed {
-        return slot.min_h(72.).justify_center().child(
-            text(if mode == PostProcMode::Raw {
-                tr("Keep the transcript without AI edits.")
-            } else {
-                tr("Local cleanup")
-            })
-            .key("local")
-            .font(theme::MODEL)
-            .color(p.muted()),
-        );
+        return slot
+            .min_h(72.)
+            .px(16.)
+            .py(12.)
+            .justify_center()
+            .radius(p.k.radius.md)
+            .border(p.hair, p.k.c.border_muted)
+            .child(
+                text(if mode == PostProcMode::Raw {
+                    tr("Keep the transcript without AI edits.")
+                } else {
+                    tr("Local cleanup")
+                })
+                .key("local")
+                .wrap()
+                .font(theme::MODEL)
+                .color(p.muted()),
+            );
     }
     let active = pp.effective_target().0;
     let provider = match catalog::cleanup_provider(active) {
@@ -339,7 +348,7 @@ fn styles(p: Paint, mode: PostProcMode) -> El {
         (PostProcMode::Elevate, "style-elevate", tr("Elevate")),
     ] {
         let on = mode == next;
-        let mut choice = row()
+        let mut choice = paper::action()
             .key(key)
             .role("radio")
             .label(label)
@@ -361,11 +370,17 @@ fn styles(p: Paint, mode: PostProcMode) -> El {
                 }
             });
         if on {
-            choice = choice
-                .fill(c.layer_01)
-                .border(p.hair, c.layer_03)
-                .child(status_dot(c.bg_accent).size(6., 6.).radius(3.));
+            choice = choice.fill(c.layer_01).border(p.hair, c.layer_03);
         }
+        // Reserve the dot on every segment. A selection change never moves
+        // a label or carries a dot across another word.
+        choice = choice.pr(8.).child(
+            status_dot(c.bg_accent)
+                .size(6., 6.)
+                .radius(3.)
+                .opacity(if on { 1. } else { 0. })
+                .opacity_motion(p.k.motion.control),
+        );
         choice = choice.child(
             text(label)
                 .key("label")

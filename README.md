@@ -41,11 +41,11 @@ Build the desktop executable with `cargo build --locked --release --bin cantrip`
 
 The installer waits for an idle listener check, refuses to interrupt active work, keeps the previous app under `~/Library/Application Support/Cantrip Backups/`, installs in Applications and links `~/.local/bin/cantrip`. To roll back, quit Cantrip, move the new app aside, restore the previous bundle as `/Applications/Cantrip.app` and point the CLI link at its original executable. Developer builds can use ad-hoc signing with `CANTRIP_CODESIGN_IDENTITY=-` on a clean machine. The installer rejects a signing team change on a signed installation. macOS may request new Accessibility or microphone permission when the executable changes.
 
-In **General**, decide what can leave this device. New profiles start local. Allow audio for cloud transcription, text for cloud editing, both or neither. Audio includes meeting speech. A cloud request can include vocabulary hints. Editing can also include window context if you enable it. OpenRouter requests specify data-collection denial.
+Under **General → Cloud access**, turn on **Transcription** to let a cloud provider process dictation and meeting audio. Turn on **Editing** to let a cloud provider edit dictation transcripts. Both switches start off on new profiles. A cloud request can include vocabulary hints. Editing can also include window context if you enable it. OpenRouter requests specify data-collection denial.
 
 Click the shortcut to change it. Choose **Raw** for the transcript, **Clean** for a light edit or **Elevate** for a rewrite. Open **More settings** to choose models, change microphones or copy a setup prompt for an agent. See [agent configuration](docs/cantrip-agents.md) and [meeting recording](docs/cantrip-meetings.md).
 
-**Cantrip prepares local backups automatically.** Gemini can try OpenRouter Audio before local recognition. If cloud editing fails or changes a protected detail, Cantrip tries an on-device editor. First setup can download large models. Before going offline, look for **Offline backup ready** in General. See [offline setup and limitations](docs/cantrip-desktop.md#offline-backup).
+**Cantrip prepares local backups automatically.** Gemini can try OpenRouter Audio before local recognition. If the cloud editors fail, Cantrip tries an on-device editor. First setup can download large models. Before going offline, look for **Offline backup ready** in General. See [offline setup and limitations](docs/cantrip-desktop.md#offline-backup).
 
 Keep keys out of Git and `config.toml`. On macOS, use a generic Keychain password with the service name below. A desktop app opened from Finder may have a different environment from your terminal.
 
@@ -93,7 +93,9 @@ The speech picker saves Google's model in `transcription.model` and the OpenRout
 
 ## Long dictation and recovery
 
-Desktop capture auto-finishes at two hours. Audio requests use quiet cuts up to four minutes apart. The editor splits long text into ordered sections of up to 4 KiB. Up to three independent requests run in a batch. Both cloud editing attempts get a length-based deadline and output budget. Older six-second settings are treated as a lower bound with a minimum base of twelve seconds plus generation time. Each failed section gets a separate local attempt. If no safe model edit is available, Cantrip keeps basic cleanup for those words. In History, choose **Retry cleanup** to send the saved text alone, compare the result and explicitly replace it. Use **Transcribe again** for a recognition error.
+Desktop capture auto-finishes at two hours. Audio requests use quiet cuts up to four minutes apart. The editor splits long text into ordered sections of up to 4 KiB. Up to three independent requests run in a batch. Both cloud editing attempts get a length-based deadline and output budget. Older six-second settings are treated as a lower bound with a minimum base of twelve seconds plus generation time. Each failed section gets a separate local attempt. If every editor fails, Cantrip keeps basic cleanup for that section.
+
+**Review important edits.** The current source uses the first complete, nonempty edit. A model can change a number, name or decision. In History, choose **Retry cleanup** to send the saved text alone, compare the result and explicitly replace it. Use **Transcribe again** for a recognition error.
 
 **The local archive keeps new intentional recordings indefinitely by default.** On macOS it lives in `~/Library/Application Support/cantrip/archive/`. On other systems use the archive folder inside Cantrip's application data directory. General offers a shortcut. Allow about 115 MB per recorded hour plus text and checkpoints. Back up this folder to protect against device failure. The app cannot recover audio that never reached storage.
 

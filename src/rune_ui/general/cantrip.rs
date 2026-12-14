@@ -19,7 +19,7 @@ use crate::transcription::models::{self as transcription_models, TranscriptionMo
 
 use crate::rune_ui::{
     cantrip_theme,
-    paper::{Sheet, rule},
+    paper::{self, Sheet, rule},
     shortcut_mode::Trigger,
     sidebar,
 };
@@ -31,7 +31,7 @@ pub(super) fn pane(ui: &Ui, p: Paint, sheet: Sheet, layer: &mut Vec<El>) -> El {
     let mut content = col()
         .key("content")
         .px(sheet.inset)
-        .pb(32.)
+        .pb(if sheet.compact { 8. } else { 32. })
         .child(hero(ui, p, sheet, &problems))
         .child(rule(p, "horizon-rule"))
         .children(os::permissions_section(ui, p))
@@ -51,11 +51,11 @@ pub(super) fn pane(ui: &Ui, p: Paint, sheet: Sheet, layer: &mut Vec<El>) -> El {
             problems.gemini || problems.router,
         ))
         .child(rule(p, "deck-rule"))
-        .child(footer(ui, p))
+        .child(footer(ui, p, sheet))
         .children(activity::activity(ui, p));
     if super::advanced_open(ui, Pane::General) {
         if ui.records_shortcuts() {
-            content = content.child(output_section(ui, p).mb(16.));
+            content = content.child(output_section(ui, p).mt(16.).mb(16.));
         }
         content = content
             .child(super::super::agent_card::setup_prompt(ui, p).mb(16.))
@@ -140,23 +140,20 @@ fn hero(ui: &Ui, p: Paint, sheet: Sheet, problems: &SetupProblems) -> El {
     let missing = problems.unreadable || problems.gemini || problems.router || problems.shortcut;
     // Running includes warming up, recording and transcribing. Only a listener
     // that has actually reached Enabled can advertise readiness.
-    let status = match &ui.view {
-        Some(view) => match view.listener.status {
-            ListenerStatus::Recording => tr("Recording"),
-            // This shared host state also covers cleanup and WAV delivery.
-            ListenerStatus::Transcribing => tr("Processing"),
-            ListenerStatus::Enabled if view.listener.warming => tr("Starting…"),
-            ListenerStatus::Enabled if running => tr("Ready"),
-            other => tr(other.name()),
-        },
+    let listener = ui.view.as_ref().map(|v| &v.listener);
+    let state = listener.map(|listener| listener.status);
+    let warming = listener.is_some_and(|l| l.warming);
+    let ready = state == Some(ListenerStatus::Enabled) && running && !missing && !warming;
+    let status = match state {
+        Some(ListenerStatus::Recording) => tr("Recording"),
+        // This shared host state also covers cleanup and WAV delivery.
+        Some(ListenerStatus::Transcribing) => tr("Processing"),
+        Some(ListenerStatus::Enabled) if warming => tr("Starting…"),
+        Some(ListenerStatus::Enabled) if ready => tr("Ready"),
+        Some(ListenerStatus::Enabled) if running => tr("Setup required"),
+        Some(other) => tr(other.name()),
         None if ui.connection_error.is_some() => tr("Service disconnected"),
         None => tr("Connecting…"),
-    };
-
-    let status = if missing && status == tr("Ready") {
-        tr("Setup required")
-    } else {
-        status
     };
     let inline_err = ui
         .error
@@ -191,7 +188,7 @@ fn hero(ui: &Ui, p: Paint, sheet: Sheet, problems: &SetupProblems) -> El {
         None
     };
 
-    let lamp = if missing || status == tr("Recording") {
+    let lamp = if missing || state == Some(ListenerStatus::Recording) {
         p.k.c.bg_accent
     } else if running {
         p.k.c.success.icon
@@ -227,7 +224,7 @@ fn hero(ui: &Ui, p: Paint, sheet: Sheet, problems: &SetupProblems) -> El {
                 .wrap(),
         );
     }
-    let sky = match ui.view.as_ref().map(|view| view.listener.status) {
+    let sky = match state {
         Some(ListenerStatus::Recording) => cantrip_theme::Sky::Recording,
         Some(ListenerStatus::Transcribing) => cantrip_theme::Sky::Transcribing,
         _ => cantrip_theme::Sky::Still,
@@ -237,12 +234,23 @@ fn hero(ui: &Ui, p: Paint, sheet: Sheet, problems: &SetupProblems) -> El {
     } else {
         sheet.height
     };
+    let ripple = ready
+        && sheet.motion
+        && (ui.live() || ui.cantrip_preview == CantripPreview::Motion)
+        && ui.is_on_screen()
+        && ui.modal.is_none();
     col()
         .key("cantrip-pipeline-hero")
         .min_h(height as f32)
         .justify_center()
         .clip_soft(0.)
-        .child(cantrip_theme::filaments(p.k, sheet.width, height, sky))
+        .child(cantrip_theme::filaments(
+            p.k,
+            sheet.width,
+            height,
+            sky,
+            ripple,
+        ))
         .child(
             info.max_w(sheet.width as f32 * 0.48)
                 .py(12.)
@@ -273,10 +281,11 @@ fn shortcut_hint(ui: &Ui, p: Paint) -> El {
             .color(p.muted())
             .a11y_hidden()
     };
-    row()
+    // The label shares the status text's left edge (12 pt lamp + 12 pt gap).
+    paper::action()
         .key("shortcut-hint")
-        .px(8.)
-        .ml(-8.)
+        .px(12.)
+        .ml(12.)
         .role("button")
         .label(tr("Change shortcut"))
         .a11y_value(template.replace("{}", &caps))
@@ -287,13 +296,13 @@ fn shortcut_hint(ui: &Ui, p: Paint) -> El {
         .press(c.pressed)
         .center_y()
         .gap(8.)
-        .min_h(32.)
+        .min_h(36.)
         .self_start()
         .on_press_tx(|ui: &mut Ui, tx| {
             if !super::advanced_open(ui, Pane::General) {
                 ui.advanced.push(Pane::General);
             }
-            tx.scroll_into_view("dictation-shortcut");
+            tx.scroll_center("dictation-shortcut");
             tx.focus("dictation-hotkey", true);
         })
         .child(copy("prefix", before))
@@ -363,11 +372,15 @@ fn setup_notice(ui: &Ui, p: Paint, problems: &SetupProblems) -> Option<El> {
     Some(notice.child(rule(p, "setup-rule")))
 }
 
-fn footer(ui: &Ui, p: Paint) -> El {
+fn footer(ui: &Ui, p: Paint, sheet: Sheet) -> El {
     let open = super::advanced_open(ui, Pane::General);
     let archive = ui.cantrip_config().recording.keep_audio;
     let color = if open { p.k.c.text_accent } else { p.text() };
-    let mut line = row().key("cantrip-storage").min_h(72.).gap(8.).center_y();
+    let mut line = row()
+        .key("cantrip-storage")
+        .min_h(if sheet.compact { 48. } else { 72. })
+        .gap(8.)
+        .center_y();
     if archive {
         line = line
             .child(
@@ -407,7 +420,7 @@ fn footer(ui: &Ui, p: Paint) -> El {
             .shrink(),
     )
     .child(
-        row()
+        paper::action()
             .key("advanced-toggle")
             .px(12.)
             .role("button")
@@ -421,12 +434,11 @@ fn footer(ui: &Ui, p: Paint) -> El {
             .radius(p.k.radius.sm)
             .hover(p.k.c.hover)
             .press(p.k.c.pressed)
-            .on_press_tx(|ui: &mut Ui, tx| {
+            .on_press(|ui: &mut Ui| {
                 if super::advanced_open(ui, Pane::General) {
                     ui.advanced.retain(|&pane| pane != Pane::General);
                 } else {
                     ui.advanced.push(Pane::General);
-                    tx.scroll_into_view("cantrip-dictation");
                 }
             })
             .child(
@@ -469,12 +481,14 @@ fn failure_or_fallback_banner(ui: &Ui, p: Paint) -> Option<El> {
     let fallback = if ui.live() {
         health::last_fallback()
     } else {
-        (ui.cantrip_preview == CantripPreview::Recovery).then(|| health::FallbackEvent {
-            stage: "Post-processing",
-            summary: "Kept your original numbers".into(),
-            detail: "An edit changed a number. Review the transcript or retry cleanup in History."
-                .into(),
-            timestamp_ms: 0,
+        (ui.cantrip_preview == CantripPreview::Recovery).then(|| {
+            let (summary, detail) = health::cleanup_message("OpenRouter HTTP 429", 1);
+            health::FallbackEvent {
+                stage: "Post-processing",
+                summary: summary.into(),
+                detail: detail.into(),
+                timestamp_ms: 0,
+            }
         })
     };
     if let Some(fallback) = fallback {

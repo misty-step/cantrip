@@ -1184,14 +1184,17 @@ impl Ui {
         self.close_modal();
     }
 
-    /// Switches panes at once: the new pane replaces the old without a fade,
-    /// already at rest (a grant's morph doesn't replay).
+    /// Replace pane contents at once. Only the page itself opts into entry motion.
     fn select_pane(&mut self, pane: Pane, tx: &mut Tx) {
         let labs = std::mem::take(&mut self.labs_open);
         if self.pane == pane && !labs {
             return;
         }
-        tx.settle();
+        if self.cantrip_shell() {
+            tx.instant();
+        } else {
+            tx.settle();
+        }
         self.flush_drafts();
         settings::cancel_capture(self);
         self.open = None;
@@ -1535,7 +1538,7 @@ fn view(ui: &Ui, cx: &mut Cx<Ui>) -> El {
     crate::windows::rune::match_title_bar(p.k.c.bg_deep, dark, cx.system_dark());
     // Menus and popovers mount above the page (rune-kit overlays).
     let mut layer = Vec::new();
-    let sheet = paper::Sheet::new(cx.window_size());
+    let sheet = paper::Sheet::new(cx.window_size(), !cx.is_reduced_motion());
     let (actions, body) = match ui.pane {
         _ if ui.labs_open => (
             vec![labs::search_field(ui, p)],
@@ -1594,6 +1597,11 @@ fn view(ui: &Ui, cx: &mut Cx<Ui>) -> El {
     // included.
     layer.extend(drop_transcribe::overlay(ui, p));
     let root = rune_kit::root(window, layer).on_window_focus(window_focused);
+    let root = if ui.cantrip_shell() {
+        paper::hover(root, sheet.motion)
+    } else {
+        root
+    };
     // The lab off leaves the window with no drop target at all.
     if drop_transcribe::on(ui) {
         drop_transcribe::drop_target(root)

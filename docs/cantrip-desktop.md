@@ -33,8 +33,8 @@ Use ALSA or PipeWire with ALSA compatibility. The window requires a Vulkan drive
 
 ## First take
 
-1. In General, click the shortcut to change it. Choose what can leave this device. New profiles keep both transcription and editing local. Existing profiles keep their selections. Allow audio to use cloud transcription for dictation and meetings. Allow text to use cloud editing for dictation. Under **More settings**, choose the microphone and models. Prepare a local model or [configure provider keys](../README.md#start).
-2. Start with Raw to skip generative editing. Clean and Elevate can send transcript text for editing, including when recognition runs locally.
+1. In General, click the shortcut to change it. Under **Cloud access**, **Transcription** allows a provider to receive audio from dictation and meetings. **Editing** allows a provider to receive dictation transcripts. New profiles start with both switches off. Existing profiles keep their selections. Under **More settings**, choose the microphone and models. Prepare a local model or [configure provider keys](../README.md#start).
+2. Under **Dictation**, choose **Raw** to skip generative editing. **Clean** and **Elevate** can send transcript text for editing, including when recognition runs locally.
 3. Dictate into a scratch note. Check the inserted text and its History entry. Try a short take before relying on the setup for a long brief.
 4. Open General → More settings → Local archive and check available disk space. The default archive keeps new intentional recordings and their text independently of History. Budget roughly 115 MB per hour. Include it in your backups.
 
@@ -104,8 +104,10 @@ Preparation checks availability. Recognition and editing can still make mistakes
 
 ## When cleanup falls back
 
-Open General to change either model or switch between Raw, Clean and Elevate. Choose Vocabulary under Speech. Language and shortcut behavior live in More settings. Missing required keys and an unassigned shortcut appear at the top. A configured key may still be rejected by the provider. Correct its source before retrying. A service rate limit calls for a later retry.
+Open General to change either model or switch between Raw, Clean and Elevate. Choose Vocabulary under Dictation. Language and shortcut behavior live in More settings. Missing required keys and an unassigned shortcut appear at the top. A configured key may still be rejected by the provider. Correct its source before retrying. A service rate limit calls for a later retry.
 
-**Kept your original numbers** means an edit appeared to change a value. A change from “GPT 6.1” to “GPT-6.1” is fine. A change from 12 to 120 is rejected. **Kept your original wording** can mean a missing “not” or an incomplete response. These warnings can occur with working keys. Cantrip asks the configured backup to make a more conservative edit of the original section, then tries local editing. Every candidate goes through the same checks. If validation still fails, Cantrip keeps the basic text for that section and continues with the rest.
+Clean and Elevate use the first complete, nonempty edit. If a provider fails, sends an empty or malformed response, or reports that it stopped early, Cantrip gives the next available editor the original section and the same instructions. If every editor fails, that section gets basic cleanup.
 
-Check the original in History. Choose **Retry cleanup** to send only text and compare the result. The local archive can contain private `*.rejected-*.json` files for discarded drafts. Treat those as untrusted, private speech content. They are never replayed as successful work or sent to the backup. If an earlier version discarded a draft, Cantrip cannot reconstruct its exact wording.
+Models can change meaning. Compare important details with the original transcript in History. Choose **Retry cleanup** to edit the saved text again without sending audio.
+
+The [v3.8.1 download](cantrip-releases.md) also checked wording and numbers. You may see **Kept your original numbers** or **Kept your original wording** on those takes. The current source leaves those judgments to the editor. Older `*.rejected-*.json` files contain private drafts. Cantrip never reuses them as successful edits or sends them to another model.
