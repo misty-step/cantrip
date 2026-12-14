@@ -2,7 +2,7 @@
 """Round-2 December 2026 SOTA OpenRouter post-processing bakeoff for Cantrip.
 
 Features:
-- Exact production prompts from src/cantrip/postproc.rs (zero elevate answer-word leakage)
+- Historical Round-2 prompts (zero elevate answer-word leakage)
 - 15 live, ZDR-verified (data_collection: "deny") December 2026 arms across 4 lanes
 - SSE streaming over persistent HTTPS keep-alive connections for true TTFT + total latency
 - Preflight reasoning-effort & temperature capability probing per arm
@@ -829,7 +829,7 @@ def render_markdown(results: list[dict], timestamp: str) -> str:
     lines = [
         f"# Cantrip Round-2 Post-Processing Bakeoff ({timestamp})",
         "",
-        "Zero-leakage production prompts (`src/cantrip/postproc.rs`), `max_tokens=1200`, ZDR enforced (`provider.data_collection: \"deny\"`), SSE streaming over persistent HTTP/2+TLS keep-alive.",
+        "Historical Round-2 prompts, `max_tokens=1200`, ZDR enforced (`provider.data_collection: \"deny\"`), SSE streaming over persistent HTTP/2+TLS keep-alive.",
         "",
         "## Clean Mode Leaderboard (`postproc-behavior` 33 + `vocab-behavior` 18 = 51 cases)",
         "",

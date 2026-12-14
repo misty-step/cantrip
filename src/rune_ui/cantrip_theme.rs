@@ -4,7 +4,7 @@
 use std::sync::OnceLock;
 
 use rune::color::srgb_decode;
-use rune::{Color, El, Pixels, Spring, SurfaceFit, el};
+use rune::{Color, Curve, Easing, El, Pixels, Spring, SurfaceFit, el};
 use rune_kit::{Kit, Radius};
 
 const BAYER_8X8: [[u8; 8]; 8] = [
@@ -204,12 +204,21 @@ fn build(dark: bool) -> Kit {
     k
 }
 
+pub(super) fn press_motion() -> (Curve, Curve) {
+    (
+        Curve::tween(0.06, Easing::EASE_OUT),
+        Curve::tween(0.14, Easing::EASE_OUT),
+    )
+}
+
 /// Paper Radio uses the desktop kit's control shapes and a warmer two-ink
 /// surface. Keep this independent of the recording capsule and tray.
 pub(super) fn paper(dark: bool) -> &'static Kit {
     static KITS: [[OnceLock<Kit>; 2]; 2] = [const { [const { OnceLock::new() }; 2] }; 2];
     KITS[usize::from(dark)][usize::from(rune::theme::blends_srgb())].get_or_init(|| {
         let mut k = kit(dark).clone();
+        let (down, up) = press_motion();
+        k.motion = k.motion.press_motion(down, up);
         let rgb = |night: u32, day: u32| {
             let color = if dark { night } else { day };
             srgb((color >> 16) as u8, (color >> 8) as u8, color as u8, 1.0)
@@ -249,7 +258,7 @@ pub(super) fn paper(dark: bool) -> &'static Kit {
         c.border_base = rgb(0x55564c, 0xb4b4a6);
         c.border_muted = rgb(0x393a34, 0xd8d8ca);
         c.border_weak = c.border_muted;
-        c.border_strong = rgb(0x10110e, 0x9b9c90);
+        c.border_strong = rgb(0x55564c, 0x9b9c90);
         c.success.fg = rgb(0xbad681, 0x446129);
         c.success.icon = c.success.fg;
         k.blend_over = Some(paper);
@@ -404,8 +413,8 @@ impl Sky {
     }
 }
 
-/// Each cell is a 3×3 print dot, matching the dither in the hills.
-/// The two detached dots keep the sun's ink in both versions.
+/// Each cell is a 3×3 print dot, matching the filament dither.
+/// The two detached dots keep their vermilion ink in both versions.
 fn glints(dark: bool) -> &'static [Pixels; 2] {
     const CUT: [&[u8; 11]; 11] = [
         b"     +     ",
@@ -440,7 +449,9 @@ fn glints(dark: bool) -> &'static [Pixels; 2] {
     })
 }
 
-pub(super) fn filaments(k: &Kit, w: u32, h: u32, sky: Sky) -> El {
+pub(super) fn filaments(k: &Kit, w: u32, h: u32, sky: Sky, animate: bool) -> El {
+    // Keep even the outermost moving dots away from the two hairlines.
+    let h = h.saturating_sub(16).max(1);
     let print = dither_banner(k.dark, w, h);
     let [ink, sun] = glints(k.dark);
     let lights = [
@@ -451,8 +462,7 @@ pub(super) fn filaments(k: &Kit, w: u32, h: u32, sky: Sky) -> El {
         ("glow", sun, 14.),
         ("tail", ink, 8.),
     ];
-    // Rune interpolates only these offsets on state changes. No playback
-    // clock, redraw loop, or new filament print. Reduce Motion lands at once.
+    // Glints follow the listener independently of the print's slow drift.
     let sparks =
         lights
             .into_iter()
@@ -468,17 +478,60 @@ pub(super) fn filaments(k: &Kit, w: u32, h: u32, sky: Sky) -> El {
                     .pixels_fit(pixels, SurfaceFit::Fill)
                     .a11y_hidden()
             });
-    el().key("hero-filaments")
-        .pin(Some(0.), None, Some(0.), Some(0.))
+    let artwork = el()
+        .key("hero-filaments")
+        .pin(Some(0.), None, Some(0.), Some(8.))
         .h(h as f32)
         .pixels_fit(&print, SurfaceFit::Fill)
         .children(sparks)
-        .a11y_hidden()
+        .a11y_hidden();
+    if !animate {
+        return artwork;
+    }
+    // Shift the cached print on the GPU. Rune runs the clock only while visible.
+    static RIPPLE: OnceLock<rune::ShaderSpec> = OnceLock::new();
+    let shader = RIPPLE.get_or_init(|| rune::ShaderSpec::new(include_str!("filaments.wgsl")));
+    artwork.shader(rune::ElementShader::new(shader).with_clock())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn filament_ripple_only_runs_when_enabled() {
+        use crate::rune_ui::offscreen;
+        use rune::render::Gpu;
+
+        let mut rt = rune::Runtime::new(
+            false,
+            |animate, _| {
+                el().size(480., 120.)
+                    .child(filaments(paper(true), 480, 120, Sky::Still, *animate))
+            },
+            (480., 120.),
+            rune::Env::new(true, 1.),
+        );
+        rt.frame(0.);
+        assert!(!rt.frame(0.25), "static artwork should let the window idle");
+        rt.state = true;
+        rt.invalidate();
+        assert!(rt.frame(0.25));
+
+        let Ok(gpu) = Gpu::try_new(Gpu::instance(), None) else {
+            return;
+        };
+        let target = offscreen::target(&gpu.device, 480, 120);
+        let mut renderer = offscreen::renderer(&gpu.device);
+        let mut sample = || {
+            assert!(rt.frame(0.5));
+            renderer.render_runtime_to_offscreen(&gpu.device, &gpu.queue, &target, &mut rt);
+            target.read(&gpu.device)
+        };
+        let first = sample();
+        assert!(first != sample(), "the ripple should move the printed dots");
+    }
+
     #[test]
     fn both_cantrip_kits_and_dither_banners_build() {
         for dark in [false, true] {

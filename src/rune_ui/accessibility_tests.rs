@@ -11,6 +11,8 @@ use serde_json::Value;
 
 use super::*;
 
+mod paper_settings;
+
 const SIZE: (f32, f32) = (980.0, 760.0);
 
 pub(super) fn runtime(scene: &str) -> Runtime<Ui> {
@@ -583,7 +585,16 @@ fn cantrip_production_panels_show_archive_progress_and_recovery() {
     let settings = runtime("cantrip-settings");
     let copy = texts(&settings).join(" ");
     assert!(copy.contains("Ready"), "{copy}");
-    assert!(copy.contains("What can leave this device?"), "{copy}");
+    for expected in [
+        "Cloud access",
+        "Transcription",
+        "Share audio and vocabulary hints.",
+        "Editing",
+        "Share transcripts, vocabulary and optional context.",
+        "Dictation",
+    ] {
+        assert!(copy.contains(expected), "{copy}");
+    }
     assert!(copy.contains("More settings") && copy.contains("Offline backup ready"));
     assert!(copy.contains("Audio and text saved on this device"));
     assert!(copy.contains("Recent activity") && copy.contains("45 min"));

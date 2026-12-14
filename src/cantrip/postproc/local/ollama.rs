@@ -263,6 +263,14 @@ mod tests {
                 response(&json!({"done":true,"done_reason":stop,"response":"partial"})).is_none()
             );
         }
+        for malformed in [
+            json!({"done":false,"done_reason":"stop","response":"partial"}),
+            json!({"done":true,"done_reason":"stop","response":"partial","error":"failed"}),
+            json!({"done":true,"done_reason":"stop"}),
+            json!({"done":true,"done_reason":"stop","response":42}),
+        ] {
+            assert!(response(&malformed).is_none());
+        }
         assert_eq!(
             response(&json!({"done":true,"done_reason":"stop","response":"done"})).as_deref(),
             Some("done")

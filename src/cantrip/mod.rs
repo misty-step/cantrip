@@ -1,7 +1,7 @@
 //! Cantrip fork layer on top of upstream Hex:
 //! - Single declarative TOML config (`~/.config/cantrip/config.toml`)
 //! - Native Google `gemini-transcribe-1` and OpenRouter audio transcription
-//! - Deterministic Stage-1 cleanup + OpenRouter post-processing with mangle guard
+//! - Deterministic cleanup, cloud editing and on-device recovery
 
 pub mod archive;
 pub(crate) mod audio_file;

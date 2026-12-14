@@ -118,11 +118,6 @@ pub fn cleanup_message(reason: &str, basic: usize) -> (&'static str, &'static st
             "Backup cleanup succeeded",
             "Your edited text is ready. History shows which model finished it.",
         )
-    } else if reason.contains("numeric literal") {
-        (
-            "Kept your original numbers",
-            "A number could not be verified. Compare the original or retry cleanup in History.",
-        )
     } else if reason.contains("http 401")
         || reason.contains("api key not configured")
         || reason.contains("api key not valid")
@@ -168,18 +163,10 @@ pub fn cleanup_message(reason: &str, basic: usize) -> (&'static str, &'static st
             "Cleanup took too long",
             "Your transcript is intact. Retry cleanup in History when the connection improves.",
         )
-    } else if reason.contains("negation") {
+    } else if reason.contains("incomplete") || reason.contains("truncat") {
         (
-            "Kept your original wording",
-            "An edit may have reversed your meaning. Review the original or retry cleanup in History.",
-        )
-    } else if reason.contains("code literal")
-        || reason.contains("truncat")
-        || reason.contains("incomplete")
-    {
-        (
-            "Kept your original wording",
-            "An edit changed or omitted content. You can retry cleanup in History.",
+            "Cleanup stopped early",
+            "Your transcript is intact. Retry cleanup in History.",
         )
     } else {
         (
@@ -289,15 +276,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cleanup_guidance_separates_validation_auth_and_rate_limits() {
-        assert!(
-            cleanup_message("changed a negation", 1)
-                .1
-                .contains("meaning")
-        );
+    fn cleanup_guidance_separates_incomplete_edits_auth_and_rate_limits() {
         assert_eq!(
-            cleanup_message("changed a numeric literal", 1).0,
-            "Kept your original numbers"
+            cleanup_message("OpenRouter returned an incomplete generation", 1).0,
+            "Cleanup stopped early"
         );
         assert_eq!(
             cleanup_message("OpenRouter HTTP 401", 1).0,
@@ -317,7 +299,7 @@ mod tests {
         );
         assert_eq!(cleanup_message("Gemini HTTP 429", 1).0, "Gemini is busy");
         assert_eq!(
-            cleanup_message("changed a numeric literal", 0).0,
+            cleanup_message("OpenRouter HTTP 503", 0).0,
             "Backup cleanup succeeded"
         );
     }

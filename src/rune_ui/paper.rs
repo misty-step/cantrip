@@ -1,19 +1,39 @@
 //! Paper Radio's title bar and shared page geometry.
 use super::*;
+use rune::{Curve, Easing, Effect, Transition};
+
+/// Custom controls use the kit's press timing and a slight compression.
+pub(super) fn action() -> El {
+    let (down, up) = cantrip_theme::press_motion();
+    row().press_scale(0.985).press_motion(down, up)
+}
+
+pub(super) fn hover(root: El, motion: bool) -> El {
+    if motion {
+        root.hover_motion_within(
+            Curve::tween(0.08, Easing::EASE_OUT),
+            Curve::tween(0.12, Easing::EASE_OUT),
+        )
+    } else {
+        root.hover_motion_within(Anim::INSTANT, Anim::INSTANT)
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct Sheet {
     pub inset: f32,
     pub width: u32,
     pub height: u32,
-    compact: bool,
+    pub compact: bool,
+    pub motion: bool,
 }
 
 impl Sheet {
-    pub(super) fn new((w, h): (f32, f32)) -> Self {
+    pub(super) fn new((w, h): (f32, f32), motion: bool) -> Self {
         let inset = (w * 0.05).max((w - 1024.0) * 0.5).round();
         Self {
             inset,
+            motion,
             width: (w - 2.0 * inset).round().clamp(1.0, 1024.0) as u32,
             height: (h * if h < 650. { 0.20 } else { 0.24 })
                 .round()
@@ -29,21 +49,32 @@ pub(super) fn rule(p: Paint, key: &str) -> El {
 
 fn navigation(ui: &Ui, p: Paint, sheet: Sheet) -> El {
     let c = &p.k.c;
+    let bar_height = 56.;
     let mut nav = lists::source_list(row().key("nav").gap(4.0));
     for pane in labs::main_panes(ui) {
         let on = ui.pane == pane && !ui.labs_open;
-        let mut item = row()
+        let mut item = action()
             .key(pane.key())
             .role("listitem")
             .label(pane.title())
             .center_y()
-            .h(48.0)
+            .h(bar_height)
             .px(12.0)
             .radius(p.k.radius.sm)
             .focus_ring(2.0, 0.0, c.border_focus)
-            .hover(c.hover)
-            .press(c.pressed)
+            .hover_group()
+            .press_brightness(0.88)
             .on_press_tx(move |ui: &mut Ui, tx| ui.select_pane(pane, tx))
+            // The tab is a full-height hit target. Keep the visible highlight
+            // close to the label and clear of the titlebar and underline.
+            .child(
+                el().key("highlight")
+                    .pin(Some(0.), Some(10.), Some(0.), Some(10.))
+                    .radius(p.k.radius.sm)
+                    .fill(c.hover)
+                    .group_opacity(0., 1.)
+                    .a11y_hidden(),
+            )
             .child(
                 text(pane.title())
                     .key("label")
@@ -62,16 +93,21 @@ fn navigation(ui: &Ui, p: Paint, sheet: Sheet) -> El {
         }
         nav = nav.child(lists::source_item(item, on));
     }
-    // Leave the top 32 points clear of the macOS window buttons.
+    // Keep the first interactive row below the Mac's 42 pt titlebar band.
+    let clearance = if ui.platform.caps.os == platform::Os::Macos {
+        48.
+    } else {
+        32.
+    };
     sidebar::title_bar(col())
         .key("paper-navigation")
         .role("navigation")
         .px(sheet.inset)
-        .pt(32.0)
+        .pt(clearance)
         .child(
             row()
                 .key("bar")
-                .h(if sheet.compact { 48.0 } else { 56.0 })
+                .h(bar_height)
                 .center_y()
                 .child(
                     text("Cantrip")
@@ -102,7 +138,26 @@ pub(super) fn window(
         } else {
             sheet.inset
         };
-        col().key("panel").role("main").grow(1.0).shrink().mx(inset)
+        // Replace the old pane immediately. Only the incoming page fades,
+        // so long lists stay usable and individual controls don't replay.
+        let page = if ui.labs_open { "labs" } else { ui.pane.key() };
+        let panel = col()
+            .key(format!("page-{page}"))
+            .role("main")
+            .grow(1.0)
+            .shrink()
+            .mx(inset);
+        if sheet.motion {
+            panel
+                .transition(Transition {
+                    insertion: Effect::opacity(0.62),
+                    ..Transition::opacity()
+                })
+                .transition_motion(Curve::tween(0.15, Easing::EASE_OUT), Anim::INSTANT)
+                .enter_in_instant()
+        } else {
+            panel.transition(Transition::none())
+        }
     } else {
         col()
             .key("panel")
@@ -157,7 +212,6 @@ pub(super) fn window(
             .key("window")
             .role("none")
             .fill(p.k.c.bg_base)
-            .hover_motion_within(Anim::INSTANT, Anim::INSTANT)
             .child(navigation(ui, p, sheet))
             .child(panel)
     } else {

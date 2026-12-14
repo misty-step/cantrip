@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
 
+# Historical prompts for reproducible comparisons with the original eval.
 CLEAN_SYSTEM_PROMPT = """You are a voice-dictation transcript cleaner. Clean ONLY obvious speech-to-text errors, punctuation, capitalization, filler words (um, uh), exact false starts/stutters, and paragraph breaks.
 
 Hard rules:

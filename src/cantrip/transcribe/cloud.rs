@@ -74,7 +74,10 @@ pub(in crate::cantrip) fn openrouter_text(status: u16, body: &str) -> Result<Str
         bail!("OpenRouter returned a provider error (HTTP {status})");
     }
     let choice = &response["choices"][0];
-    if choice["finish_reason"] != "stop" || !choice["error"].is_null() {
+    if choice["finish_reason"] != "stop"
+        || !choice["error"].is_null()
+        || !choice["message"]["refusal"].is_null()
+    {
         bail!("OpenRouter returned an incomplete generation");
     }
     choice["message"]["content"]
@@ -95,6 +98,16 @@ mod tests {
         assert_eq!(openrouter_text(200, body).unwrap(), "sensitive");
         for (status, response) in [
             (400, body.to_owned()),
+            (200, body.replace("sensitive", "   ")),
+            (200, body.replace(r#""sensitive""#, "123")),
+            (
+                200,
+                body.replace(r#""content""#, r#""refusal":"sensitive","content""#),
+            ),
+            (
+                200,
+                body.replace(r#""message""#, r#""error":{"code":500},"message""#),
+            ),
             (200, body.replace("stop", "length")),
             (200, body.replace("stop", "content_filter")),
             (200, body.replace("finish_reason", "absent")),

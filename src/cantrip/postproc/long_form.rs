@@ -64,7 +64,6 @@ pub(super) fn process_windows(
     let mut models = Vec::new();
     let mut failures = Vec::new();
     let mut basic = 0;
-    let mut rejected = false;
     let mut skip_cloud = false;
     for (batch_index, batch) in windows.chunks(cloud::BATCH).enumerate() {
         let start = batch_index * cloud::BATCH;
@@ -82,7 +81,6 @@ pub(super) fn process_windows(
                 text.push_str(chunk);
                 continue;
             };
-            rejected |= result.rejected;
             if let Some(model) = result.model {
                 if !models.contains(&model) {
                     models.push(model);
@@ -122,7 +120,6 @@ pub(super) fn process_windows(
         text,
         used_model: model.is_some(),
         basic_windows: basic,
-        rejected,
         model,
         fallback_reason: (!failures.is_empty()).then(|| failures.join("; ")),
         latency_ms: 0,
@@ -132,8 +129,16 @@ pub(super) fn process_windows(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cantrip::config::PostProcMode;
+    use crate::cantrip::config::PostProcessingConfig;
     use color_eyre::eyre::eyre;
+
+    fn targets() -> PostProcessingConfig {
+        PostProcessingConfig {
+            model: "one".into(),
+            fallback_model: "two".into(),
+            ..Default::default()
+        }
+    }
 
     #[test]
     fn sixty_minute_take_preserves_order_paragraphs_and_failed_part() {
@@ -142,22 +147,13 @@ mod tests {
             .collect::<String>();
         let output = process_windows(&input, |_, chunk, _| {
             assert!(chunk.len() <= WINDOW_BYTES);
-            super::super::run_with_fallback(
-                chunk,
-                PostProcMode::Clean,
-                ("one", "", &[]),
-                Some(("two", "", &[])),
-                |(model, _, _, deadline), _| {
-                    assert!(deadline > 12_000);
-                    if chunk.contains("word3500.") || model == "one" && chunk.contains("word5410.")
-                    {
-                        return Err(eyre!("timeout"));
-                    }
-                    Ok(chunk.to_owned())
-                },
-                timeout_ms(6_000, chunk),
-                None,
-            )
+            super::super::run_with_fallback(chunk, &targets(), |model, _, _, deadline| {
+                assert!(deadline > 12_000);
+                if chunk.contains("word3500.") || model == "one" && chunk.contains("word5410.") {
+                    return Err(eyre!("timeout"));
+                }
+                Ok(chunk.to_owned())
+            })
         });
         assert_eq!(output.text, input);
         assert!(output.used_model);
@@ -169,30 +165,19 @@ mod tests {
     }
 
     #[test]
-    fn a_batch_of_rejected_edits_does_not_disable_cleaning_later_sections() {
-        let input = "Keep 12. ".repeat(2500);
-        let output = process_windows(&input, |index, chunk, _| {
-            super::super::run_with_fallback(
-                chunk,
-                PostProcMode::Clean,
-                ("clean", "", &[]),
-                None,
-                |_, _| {
-                    Ok(if index < cloud::BATCH {
-                        chunk.replace("12", "120")
-                    } else {
-                        chunk.replace("Keep", "KEEP")
-                    })
-                },
-                12_000,
-                None,
-            )
+    fn every_section_keeps_its_first_complete_edit() {
+        let input = "I never, I never ordered twelve copies. ".repeat(2500);
+        let output = process_windows(&input, |_, chunk, skip| {
+            assert!(!skip);
+            super::super::run_with_fallback(chunk, &targets(), |model, _, _, _| {
+                assert_eq!(model, "one");
+                Ok(chunk.replace("I never, I never ordered twelve", "I never ordered 12"))
+            })
         });
-        assert!(output.used_model && output.rejected);
-        assert_eq!(output.basic_windows, cloud::BATCH);
-        assert!(output.text.starts_with("Keep 12."));
-        assert!(output.text.trim().ends_with("KEEP 12."));
-        assert_eq!(output.text.matches("12.").count(), 2500);
+        assert!(output.used_model);
+        assert_eq!(output.basic_windows, 0);
+        assert_eq!(output.fallback_reason, None);
+        assert_eq!(output.text, "I never ordered 12 copies. ".repeat(2500));
     }
 
     #[test]
@@ -204,15 +189,7 @@ mod tests {
                 return PostProcOutcome::basic(chunk, "offline");
             }
             calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            super::super::run_with_fallback(
-                chunk,
-                PostProcMode::Clean,
-                ("one", "", &[]),
-                Some(("two", "", &[])),
-                |_, _| Err(eyre!("timeout")),
-                timeout_ms(6_000, chunk),
-                None,
-            )
+            super::super::run_with_fallback(chunk, &targets(), |_, _, _, _| Err(eyre!("timeout")))
         });
         assert_eq!(
             calls.load(std::sync::atomic::Ordering::Relaxed),
