@@ -2,7 +2,7 @@
 
 **Dictation for macOS and Linux.** Press a shortcut, talk and paste the result. Keep the original WAV, use the raw transcript or ask Cantrip to edit it.
 
-[Download for Mac](https://github.com/misty-step/cantrip/releases/download/v3.8.1/cantrip-v3.8.1-aarch64-apple-darwin.zip) · [Linux preview](https://github.com/misty-step/cantrip/releases/download/v3.8.1/cantrip-v3.8.1-x86_64-unknown-linux-gnu.tar.gz) · [v3.8.1 release notes](https://github.com/misty-step/cantrip/releases/tag/v3.8.1) · [Checksums](https://github.com/misty-step/cantrip/releases/download/v3.8.1/SHA256SUMS)
+[Download for Mac](https://github.com/misty-step/cantrip/releases/download/v3.8.2/cantrip-v3.8.2-aarch64-apple-darwin.zip) · [Linux preview](https://github.com/misty-step/cantrip/releases/download/v3.8.2/cantrip-v3.8.2-x86_64-unknown-linux-gnu.tar.gz) · [v3.8.2 release notes](https://github.com/misty-step/cantrip/releases/tag/v3.8.2) · [Checksums](https://github.com/misty-step/cantrip/releases/download/v3.8.2/SHA256SUMS)
 
 ![Dithered waves of orange and violet light](site/cantrip/horizon.png)
 
@@ -14,9 +14,9 @@ Cantrip keeps the audio, transcript and edits on your computer by default, even 
 
 [Try the demo](https://cantrip.mistystep.io/#demo) · [Compare dictation apps](https://cantrip.mistystep.io/compare) · [Recovery](#long-dictation-and-recovery) · [Documentation](docs/README.md)
 
-## Install v3.8.1
+## Install v3.8.2
 
-This is our first packaged release based on Hex. The version follows the desktop app. **Upgrading from v0.1.x?** Back up your recordings and settings before switching. The storage layout changed. [Installation and rollback](docs/cantrip-releases.md).
+Upgrading from v3.8.1 keeps your settings and archive. **Upgrading from v0.1.x?** Back up your recordings and settings before switching. The storage layout changed. [Installation and rollback](docs/cantrip-releases.md).
 
 | Platform | Installation |
 | --- | --- |
@@ -95,7 +95,7 @@ The speech picker saves Google's model in `transcription.model` and the OpenRout
 
 Desktop capture auto-finishes at two hours. Audio requests use quiet cuts up to four minutes apart. The editor splits long text into ordered sections of up to 4 KiB. Up to three independent requests run in a batch. Both cloud editing attempts get a length-based deadline and output budget. Older six-second settings are treated as a lower bound with a minimum base of twelve seconds plus generation time. Each failed section gets a separate local attempt. If every editor fails, Cantrip keeps basic cleanup for that section.
 
-**Review important edits.** The current source uses the first complete, nonempty edit. A model can change a number, name or decision. In History, choose **Retry cleanup** to send the saved text alone, compare the result and explicitly replace it. Use **Transcribe again** for a recognition error.
+**Review important edits.** Cantrip uses the first complete, nonempty edit. A model can change a number, name or decision. In History, choose **Retry cleanup** to send the saved text alone, compare the result and explicitly replace it. Use **Transcribe again** for a recognition error.
 
 **The local archive keeps new intentional recordings indefinitely by default.** On macOS it lives in `~/Library/Application Support/cantrip/archive/`. On other systems use the archive folder inside Cantrip's application data directory. General offers a shortcut. Allow about 115 MB per recorded hour plus text and checkpoints. Back up this folder to protect against device failure. The app cannot recover audio that never reached storage.
 

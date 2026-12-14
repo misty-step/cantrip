@@ -110,4 +110,4 @@ Clean and Elevate use the first complete, nonempty edit. If a provider fails, se
 
 Models can change meaning. Compare important details with the original transcript in History. Choose **Retry cleanup** to edit the saved text again without sending audio.
 
-The [v3.8.1 download](cantrip-releases.md) also checked wording and numbers. You may see **Kept your original numbers** or **Kept your original wording** on those takes. The current source leaves those judgments to the editor. Older `*.rejected-*.json` files contain private drafts. Cantrip never reuses them as successful edits or sends them to another model.
+The [previous v3.8.1 download](https://github.com/misty-step/cantrip/releases/tag/v3.8.1) also checked wording and numbers. You may see **Kept your original numbers** or **Kept your original wording** on those takes. Version 3.8.2 leaves those judgments to the editor. Older `*.rejected-*.json` files contain private drafts. Cantrip never reuses them as successful edits or sends them to another model.

@@ -1,5 +1,11 @@
 # Cantrip releases
 
+## Cantrip v3.8.2
+
+[Mac ZIP](https://github.com/misty-step/cantrip/releases/download/v3.8.2/cantrip-v3.8.2-aarch64-apple-darwin.zip) · [Linux preview](https://github.com/misty-step/cantrip/releases/download/v3.8.2/cantrip-v3.8.2-x86_64-unknown-linux-gnu.tar.gz) · [Installation and rollback](https://github.com/misty-step/cantrip/releases/download/v3.8.2/INSTALL.md) · [Checksums](https://github.com/misty-step/cantrip/releases/download/v3.8.2/SHA256SUMS) · [Build provenance](https://github.com/misty-step/cantrip/releases/download/v3.8.2/provenance.json)
+
+Clean and Elevate use the first complete edit. Removing a repeated word or changing how a number is written no longer triggers another model request. Review important details against the original in History. General separates cloud transcription from cloud editing. The archive and settings layout is unchanged from v3.8.1.
+
 ## Cantrip v3.8.1
 
 [Release notes](https://github.com/misty-step/cantrip/releases/tag/v3.8.1) · [Checksums](https://github.com/misty-step/cantrip/releases/download/v3.8.1/SHA256SUMS) · [Build provenance](https://github.com/misty-step/cantrip/releases/download/v3.8.1/provenance.json)
