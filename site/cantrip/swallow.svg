@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="4 4 120 120">
+  <path id="swallow" fill="#D23F1E" d="M11 15Q65 15 80 43Q92 23 105 29L121 26L106 37Q103 50 91 61Q106 86 56 119L65 86L54 72L9 111L37 73L6 78L52 53L44 39Z"/>
+  <path fill="#F88654" d="M11 15Q65 15 80 43L52 53Z"/>
+  <path fill="#A83019" d="M11 15L52 53L44 39ZM54 72L91 61L56 119L65 86Z"/>
+  <path fill="#BB381B" d="M6 78L80 43L37 73Z"/>
+  <path fill="#E85B3A" d="M91 61Q106 86 56 119Z"/>
+</svg>

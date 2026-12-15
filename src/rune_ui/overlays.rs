@@ -8,6 +8,7 @@ pub(crate) enum Modal {
     SoundSets,
     Vocabulary,
     Calls,
+    Editor,
     HistoryStats,
     /// General's Agent setup, from the Control with an agent card.
     AgentSetup,

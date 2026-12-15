@@ -61,6 +61,15 @@ pub fn display_id(model: &str) -> &str {
     model.strip_prefix(GEMINI_PREFIX).unwrap_or(model)
 }
 
+pub(crate) fn display_name(model: &str) -> &str {
+    match display_id(model) {
+        "gemini-transcribe-1" => "Gemini Transcribe 1",
+        "openai/gpt-6.1-terra" => "GPT-6.1 Terra",
+        "thinkingmachines/inkling-2-small" => "Inkling 2 Small",
+        id => super::health::short_model_name(id),
+    }
+}
+
 // A direct Gemini model is a single path segment on a fixed host. An
 // OpenRouter model is sent in JSON and can include an author and variant.
 pub(super) fn valid_id(provider: Provider, id: &str) -> bool {

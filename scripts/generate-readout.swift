@@ -12,7 +12,7 @@ let width = 1024, height = 32
 let bitmap = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
     bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)!
 bitmap.setFillColor(gray: 1, alpha: 1)
-let labels = ["Speech", "Editing", "Done", "Error", "Audio", "Raw", "Clean", "Elevate", "Saving", "No audio"]
+let labels = ["Transcribing", "Editing", "Done", "Error", "Audio", "Raw", "Clean", "Elevate", "Saving", "No audio"]
 let digits = (0...9).map(String.init) + [":"]
 var cursor = 0
 let digitsStart = 828

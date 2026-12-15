@@ -16,6 +16,9 @@ use serde::{Deserialize, Serialize};
 use super::catalog::{self, Provider};
 
 mod access;
+mod document;
+mod editor;
+pub(crate) use editor::{EditorSettings, load_editors, save_editors};
 mod model;
 pub(super) use access::command as access_command;
 pub use access::{CloudAccess, set_cloud_permission};
@@ -129,6 +132,10 @@ pub struct PostProcessingConfig {
     pub timeout_ms: u64,
     pub min_words: usize,
     pub prompt_override: String,
+    #[serde(skip_serializing_if = "EditorSettings::is_empty")]
+    pub clean: EditorSettings,
+    #[serde(skip_serializing_if = "EditorSettings::is_empty")]
+    pub elevate: EditorSettings,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -187,6 +194,8 @@ impl Default for PostProcessingConfig {
             timeout_ms: 12_000,
             min_words: 3,
             prompt_override: String::new(),
+            clean: EditorSettings::default(),
+            elevate: EditorSettings::default(),
         }
     }
 }
@@ -240,14 +249,16 @@ impl PostProcessingConfig {
         };
         let routes = self.routes();
         if choice.is_empty() {
-            return routes[0];
+            return self.with_effort(routes[0]);
         }
         // Discovered models must not inherit another model's routing hints,
         // provider restrictions or reasoning controls.
-        routes
-            .into_iter()
-            .find(|r| r.0 == choice)
-            .unwrap_or((choice, "", &[]))
+        self.with_effort(
+            routes
+                .into_iter()
+                .find(|r| r.0 == choice)
+                .unwrap_or((choice, "", &[])),
+        )
     }
 
     pub fn effective_fallback_target(&self) -> Option<(&str, &str, &[String])> {
@@ -266,11 +277,14 @@ impl PostProcessingConfig {
             self.reasoning_effort.trim(),
             self.provider_order.as_slice(),
         );
-        [routes[2], original, clean].into_iter().find(|candidate| {
-            !candidate.0.is_empty()
-                && candidate.0 != primary
-                && catalog::cleanup_provider(candidate.0) == Provider::OpenRouter
-        })
+        [routes[2], original, clean]
+            .into_iter()
+            .find(|candidate| {
+                !candidate.0.is_empty()
+                    && candidate.0 != primary
+                    && catalog::cleanup_provider(candidate.0) == Provider::OpenRouter
+            })
+            .map(|route| self.with_effort(route))
     }
 }
 
@@ -481,23 +495,23 @@ pub fn set_postproc_mode(path: &Path, mode: PostProcMode) -> Result<Config> {
         PostProcMode::Elevate => "elevate",
         PostProcMode::Raw => "raw",
     };
-    let mode_literal = format!("\"{mode_str}\"");
     mutate_toml_file(
         path,
         |cfg| cfg.post_processing.mode = mode,
         "post_processing",
-        &[("mode", &mode_literal)],
+        "mode",
+        mode_str,
     )
 }
 
 /// The extra cloud route remains optional. Local recovery always runs last.
 pub fn set_transcription_fallback(path: &Path, fallback_openrouter: bool) -> Result<Config> {
-    let or_str = if fallback_openrouter { "true" } else { "false" };
     mutate_toml_file(
         path,
         |cfg| cfg.transcription.fallback_openrouter = fallback_openrouter,
         "transcription",
-        &[("fallback_openrouter", or_str)],
+        "fallback_openrouter",
+        fallback_openrouter,
     )
 }
 
@@ -505,7 +519,8 @@ fn mutate_toml_file(
     path: &Path,
     apply: impl FnOnce(&mut Config),
     section_name: &str,
-    updates: &[(&str, &str)],
+    key: &str,
+    value: impl Into<toml_edit::Value>,
 ) -> Result<Config> {
     if !path.try_exists()? {
         if let Some(parent) = path.parent() {
@@ -526,10 +541,7 @@ fn mutate_toml_file(
         .wrap_err_with(|| format!("failed to read cantrip config at {}", path.display()))?;
     let mut expected = Config::parse(&raw)?;
     apply(&mut expected);
-    let mut updated = raw.clone();
-    for (key, value_literal) in updates {
-        updated = upsert_toml_key(&updated, section_name, key, value_literal);
-    }
+    let updated = document::set(&raw, section_name, key, value)?;
     let parsed = Config::parse(&updated).wrap_err_with(|| {
         format!(
             "failed to validate updated cantrip config at {}",
@@ -542,56 +554,6 @@ fn mutate_toml_file(
     crate::durable::write_private(path, updated.as_bytes())?;
     update_ui_cache(path, parsed.clone());
     Ok(parsed)
-}
-
-fn upsert_toml_key(raw: &str, section_name: &str, key: &str, value_literal: &str) -> String {
-    let trailing_nl = raw.ends_with('\n');
-    let mut lines: Vec<String> = raw.lines().map(str::to_owned).collect();
-    let mut section_header_idx: Option<usize> = None;
-    let mut in_section = false;
-    let mut replaced = false;
-
-    for (idx, line) in lines.iter_mut().enumerate() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') && !trimmed.starts_with("[[") && trimmed.ends_with(']') {
-            let section = trimmed.trim_matches(['[', ']']).trim();
-            in_section = section == section_name;
-            if in_section && section_header_idx.is_none() {
-                section_header_idx = Some(idx);
-            }
-            continue;
-        }
-        if in_section && is_key_assignment(trimmed, key) {
-            *line = format!("{key} = {value_literal}");
-            replaced = true;
-            break;
-        }
-    }
-
-    if !replaced {
-        if let Some(header_idx) = section_header_idx {
-            lines.insert(header_idx + 1, format!("{key} = {value_literal}"));
-        } else {
-            if !lines.is_empty() && !lines.last().is_some_and(|l| l.is_empty()) {
-                lines.push(String::new());
-            }
-            lines.push(format!("[{section_name}]"));
-            lines.push(format!("{key} = {value_literal}"));
-        }
-    }
-
-    let mut out = lines.join("\n");
-    if trailing_nl || !out.is_empty() {
-        out.push('\n');
-    }
-    out
-}
-
-fn is_key_assignment(trimmed: &str, key: &str) -> bool {
-    let Some(rest) = trimmed.strip_prefix(key) else {
-        return false;
-    };
-    rest.trim_start().starts_with('=')
 }
 
 fn deduplicate_terms<'a>(terms: impl IntoIterator<Item = &'a str>) -> Vec<String> {
@@ -850,15 +812,16 @@ clean_selection = "part of the prompt"
 """
 "#;
         fs::write(&path, custom).unwrap();
-        assert!(
-            set_postproc_model(
-                &path,
-                PostProcMode::Clean,
-                "thinkingmachines/inkling-2-small"
-            )
-            .is_err()
-        );
-        assert_eq!(fs::read_to_string(&path).unwrap(), custom);
+        let pp = set_postproc_model(
+            &path,
+            PostProcMode::Clean,
+            "thinkingmachines/inkling-2-small",
+        )
+        .unwrap()
+        .post_processing;
+        assert_eq!(pp.clean_selection, "thinkingmachines/inkling-2-small");
+        assert_eq!(pp.prompt(), r#"clean_selection = "part of the prompt""#);
+        assert!(fs::read_to_string(&path).unwrap().contains(custom));
         fs::remove_file(path).unwrap();
     }
 

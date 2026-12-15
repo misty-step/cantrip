@@ -496,6 +496,7 @@ pub(super) const SCENES: &[Scene] = &[
         cantrip_fixture(ui);
         picker::open(ui);
     }),
+    ("cantrip-prompts", super::editor::fixture),
     ("cantrip-cleanup-picker", |ui| {
         cantrip_fixture(ui);
         picker::open_cleanup(ui);
@@ -1325,7 +1326,7 @@ fn calls_fixture(ui: &mut Ui, open: bool) {
     );
 }
 
-fn cantrip_fixture(ui: &mut Ui) {
+pub(super) fn cantrip_fixture(ui: &mut Ui) {
     *ui = mac_fixture();
     ui.history.activity.audio_ms = [180_000, 600_000, 0, 840_000, 420_000, 120_000, 540_000];
     #[cfg(test)]

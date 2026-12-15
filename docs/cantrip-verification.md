@@ -2,6 +2,12 @@
 
 The wording checks and repair attempts described below reflect v3.8.1. For current builds, [verify that the first complete edit is accepted](../intent/integrity.md#verification) and that a failed request leaves the original available.
 
+## Prompts and reasoning
+
+Run `scripts/check cantrip::config cantrip::postproc prompt_editor desktop::i18n::` for the settings writer, provider payloads, native editing interactions and translations. Use the [dark](../tests/golden/rune-cantrip-prompts-dark.png) and [light](../tests/golden/rune-cantrip-prompts-light.png) fixtures as visual references.
+
+Use the headless `cantrip-advanced` scene at 980 × 760 and 860 × 560. Change a prompt, choose a reasoning level, switch tabs and come back. Save and reopen. Check that the text and level survived and that the active dictation style stayed put. A second pass with Cancel should leave both saved prompts intact. The headless scenes keep changes in memory. The configuration tests exercise separate temporary files.
+
 ## December 12, 2026 · v3.8.1 packages
 
 The [desktop build](https://github.com/misty-step/cantrip/actions/runs/49050713001) produced the executables for [v3.8.1](https://github.com/misty-step/cantrip/releases/tag/v3.8.1). The CI artifact digests matched before packaging. Apple accepted the Mac app for notarization. A [fresh Mac runner](https://github.com/misty-step/cantrip/actions/runs/49057229015) verified the uploaded ZIP digest, app identity, ticket, signature and Gatekeeper assessment. The Linux preview launched and answered status checks on Xvfb and Weston under a fresh Ubuntu 24.04 account. Live Linux dictation and paste on hardware were outside these checks.
@@ -61,9 +67,11 @@ An authenticated, read-only catalog request succeeded for Gemini and OpenRouter 
 
 ## Floating indicator
 
-The [native motion clip](../design/cantrip-gallery/cantrip-hud.mp4) uses simulated microphone levels at 60 frames per second. The Mac GPU rendered 804 frames below a simulated camera cutout. Compare frame 110 with [recording](../tests/golden/rune-cantrip-recording-dark.png), 401 with [transcription](../tests/golden/rune-cantrip-transcribing-dark.png), 492 with [cleanup](../tests/golden/rune-cantrip-processing-dark.png) and 727 with [WAV delivery](../tests/golden/rune-cantrip-saving-dark.png). The first take switches from Audio to Clean at 2.5 seconds. A simulated hover briefly reveals the mode again.
+The [native motion clip](../design/cantrip-gallery/cantrip-hud.mp4) uses simulated microphone levels at 60 frames per second. The Mac GPU rendered 804 frames below a simulated camera cutout. Compare frame 110 with [recording](../tests/golden/rune-cantrip-recording-dark.png), 401 with [transcription](../tests/golden/rune-cantrip-transcribing-dark.png), 492 with [cleanup](../tests/golden/rune-cantrip-processing-dark.png), 540 with [success](../tests/golden/rune-cantrip-success-dark.png) and 727 with [WAV delivery](../tests/golden/rune-cantrip-saving-dark.png). The first take switches from Audio to Clean at 2.5 seconds. A simulated hover briefly reveals the mode again.
 
-A second run rendered 19 samples over a light editor with Reduce Motion and the alternate buffer path. At 45 minutes the caption was hidden. On simulated hover the next frame showed Raw and 45:01. Speech, Editing and Saving appeared immediately at their respective stages. After six seconds the WAV showed Saving with 00:06. The final failed job showed a cross and Error.
+Check the change from transcription to editing at frame 444. The trails should bend continuously into loose curls. On success the ends should draw in and leave one spark. With `HEX_HUD_THEME=light HEX_HUD_REDUCE_MOTION=1`, compare frame 534 with the [still spark](../tests/golden/rune-cantrip-success-light.png). It must appear even though the animation clock is stopped. Use `CANTRIP_HUD_SCALE=1` to check the same sequence at one pixel per point.
+
+A second run rendered 19 samples over a light editor with Reduce Motion and the alternate buffer path. At 45 minutes the caption was hidden. On simulated hover the next frame showed Raw and 45:01. Transcribing, Editing and Saving appeared immediately at their respective stages. After six seconds the WAV showed Saving with 00:06. The final failed job showed a cross and Error.
 
 Run `swift scripts/generate-readout.swift` on macOS after changing the fixed captions. Commit the updated coverage map in `assets/icons/`. Render notice samples with `HEX_LIVE_TEXT_SNAPS=/tmp/cantrip-notices scripts/check --ignored live_text::tests::snapshots` after creating that directory. Compare the [meter](../tests/golden/rune-cantrip-notice-progress-dark.png), [copy notice](../tests/golden/rune-cantrip-notice-info-dark.png) and [warning](../tests/golden/rune-cantrip-notice-failure-light.png) with their counterparts in the other theme.
 

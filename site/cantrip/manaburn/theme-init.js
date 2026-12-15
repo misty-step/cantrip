@@ -2,9 +2,9 @@
    This small entry mirrors theme.mjs's storage key and accepted preferences. */
 (() => {
   try {
-    const preference = localStorage.getItem('umber-gable.theme')
+    const preference = localStorage.getItem('manaburn.theme')
     if (preference === 'light' || preference === 'dark') {
-      document.documentElement.dataset.ugTheme = preference
+      document.documentElement.dataset.mbTheme = preference
       const scheme = document.querySelector('meta[name="color-scheme"]')
       if (scheme) scheme.content = preference
     }

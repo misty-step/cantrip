@@ -121,6 +121,7 @@ sha2 = "0.11.0"
 symphonia = { version = "0.5.5", default-features = false, features = ["wav", "aiff", "caf", "mp3", "flac", "ogg", "vorbis", "mkv", "isomp4", "aac", "alac", "pcm"] }
 tract-onnx = { version = "=0.23.11", default-features = false }
 toml = "1.1.6"
+toml_edit = "0.25.15"
 tract-linalg = { version = "=0.23.11", features = ["multithread-mm"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }

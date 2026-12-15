@@ -1,7 +1,7 @@
 //! Paper Radio channel controls. Each large model field is the actual
 //! trigger for its sheet, including keyboard activation.
 use super::*;
-use crate::cantrip::catalog::{self, Provider};
+use crate::cantrip::catalog::{self, Provider, display_name};
 use crate::cantrip::config::{CloudAccess, Config, PostProcessingConfig};
 use crate::rune_ui::{cantrip_theme as theme, picker, vocabulary};
 use rune::icon;
@@ -102,7 +102,41 @@ pub(super) fn channels(ui: &Ui, p: Paint, layer: &mut Vec<El>, missing_key: bool
         .grow(1.)
         .pl(24.)
         .children(show_models.then(|| cleanup_model(p, pp, mode, edit_allowed).mb(12.)))
-        .child(styles(p, mode));
+        .child(styles(p, mode))
+        .children(expanded.then(|| {
+            let name = tr("Prompts and reasoning");
+            paper::action()
+                .key("edit-prompts")
+                .role("button")
+                .label(name)
+                .focusable(true)
+                .focus_ring(2., 0., p.k.c.border_focus)
+                .mt(4.)
+                .mx(-8.)
+                .px(8.)
+                .min_h(40.)
+                .center_y()
+                .gap(8.)
+                .radius(p.k.radius.sm)
+                .hover(p.k.c.hover)
+                .press(p.k.c.pressed)
+                .on_press(crate::rune_ui::editor::open)
+                .child(
+                    text(name)
+                        .key("label")
+                        .font(p.label())
+                        .color(p.text())
+                        .grow(1.)
+                        .wrap()
+                        .a11y_hidden(),
+                )
+                .child(
+                    icon(&rune_theme_opencode::icons::CHEVRON_RIGHT, 16.)
+                        .key("arrow")
+                        .color(p.muted())
+                        .a11y_hidden(),
+                )
+        }));
     section(p, "cantrip-dictation", tr("Dictation"))
         .child(row().key("channels").items_start().child(left).child(right))
 }
@@ -272,15 +306,6 @@ fn field(p: Paint, key: &str, label: &str, value: &str, provider: &str) -> El {
         surface = surface.box_shadow(*shadow);
     }
     surface
-}
-
-fn display_name(model: &str) -> &str {
-    match catalog::display_id(model) {
-        "gemini-transcribe-1" => "Gemini Transcribe 1",
-        "openai/gpt-6.1-terra" => "GPT-6.1 Terra",
-        "thinkingmachines/inkling-2-small" => "Inkling 2 Small",
-        id => health::short_model_name(id),
-    }
 }
 
 fn cleanup_model(p: Paint, pp: &PostProcessingConfig, mode: PostProcMode, allowed: bool) -> El {

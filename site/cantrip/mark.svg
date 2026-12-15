@@ -1,5 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect id="tile" width="32" height="32" rx="7" fill="#0e1115"/>
-  <path id="letter" fill="#f3efe4" d="M10 5H23V7H25V9H12V12H10V20H12V23H25V25H23V27H10V25H7V22H5V10H7V7H10Z"/>
-  <path id="spark" fill="#ff6338" d="M20 11H22V13H23V14H24V15H27V17H24V18H23V19H22V21H20V19H19V18H18V17H15V15H18V14H19V13H20Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -8 144 144">
+  <rect id="tile" x="-8" y="-8" width="144" height="144" rx="32" fill="#0E1115"/>
+  <path id="swallow" fill="#D23F1E" d="M11 15Q65 15 80 43Q92 23 105 29L121 26L106 37Q103 50 91 61Q106 86 56 119L65 86L54 72L9 111L37 73L6 78L52 53L44 39Z"/>
+  <path fill="#F88654" d="M11 15Q65 15 80 43L52 53Z"/>
+  <path fill="#A83019" d="M11 15L52 53L44 39ZM54 72L91 61L56 119L65 86Z"/>
+  <path fill="#BB381B" d="M6 78L80 43L37 73Z"/>
+  <path fill="#E85B3A" d="M91 61Q106 86 56 119Z"/>
 </svg>

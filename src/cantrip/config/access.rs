@@ -106,7 +106,7 @@ pub fn set_cloud_permission(path: &Path, audio: bool, allowed: bool) -> Result<C
     Ok(config)
 }
 
-fn read(path: &Path) -> Result<Option<String>> {
+pub(super) fn read(path: &Path) -> Result<Option<String>> {
     match fs::read_to_string(path) {
         Ok(raw) => Ok(Some(raw)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),

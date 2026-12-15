@@ -161,3 +161,148 @@ fn more_settings_keeps_the_header_still_and_the_shortcut_link_centers_its_target
     let [_, y, _, h] = element(&rt, "dictation-shortcut").rect;
     assert!(y > 120. && y + h < 520., "shortcut viewport {y}, {h}");
 }
+
+fn press_editor(rt: &mut Runtime<Ui>, key: &str) {
+    let (x, y) = rt
+        .find(key)
+        .unwrap_or_else(|| panic!("missing control {key}"));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(rt);
+}
+
+fn edit_prompt(rt: &mut Runtime<Ui>, key: &str, value: &str) {
+    press_editor(rt, key);
+    command(rt, 'a');
+    rt.paste(value);
+    settle(rt);
+}
+
+#[test]
+fn prompt_editor_keeps_independent_drafts_and_changes_neither_mode_nor_permissions() {
+    use crate::cantrip::config::PostProcMode;
+
+    let mut rt = runtime("cantrip-advanced");
+    assert_eq!(name(&node(&rt, "edit-prompts")), "Prompts and reasoning");
+    press_editor(&mut rt, "edit-prompts");
+    assert_eq!(name(&node(&rt, "input")), "Prompt");
+    assert_eq!(
+        a11y_value(&rt, "primary-effort-field-trigger").as_deref(),
+        Some("Off")
+    );
+    assert_eq!(
+        a11y_value(&rt, "backup-effort-field-trigger").as_deref(),
+        Some("Minimal")
+    );
+    edit_prompt(&mut rt, "clean-prompt", "First paragraph.");
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Enter,
+        mods: Default::default(),
+    });
+    rt.paste("Second paragraph.");
+    settle(&mut rt);
+    press_editor(&mut rt, "primary-effort-field-trigger");
+    press_editor(&mut rt, "primary-effort-item3");
+    press_editor(&mut rt, "segment1");
+    edit_prompt(&mut rt, "elevate-prompt", "Polish the prose.");
+    assert_eq!(
+        a11y_value(&rt, "primary-effort-field-trigger").as_deref(),
+        Some("Minimal")
+    );
+    press_editor(&mut rt, "segment0");
+    assert_eq!(
+        a11y_value(&rt, "primary-effort-field-trigger").as_deref(),
+        Some("Low")
+    );
+    assert_eq!(
+        rt.state.cantrip_config().post_processing.prompt(),
+        PostProcMode::Clean.default_prompt()
+    );
+    press_editor(&mut rt, "save-prompts");
+    assert!(rt.state.modal.is_none());
+    let cfg = rt.state.cantrip_config();
+    assert_eq!(cfg.cloud_access, None);
+    let mut pp = cfg.post_processing;
+    assert_eq!(pp.mode, PostProcMode::Clean);
+    assert_eq!(pp.prompt(), "First paragraph.\nSecond paragraph.");
+    assert_eq!(pp.effective_target().1, "low");
+    pp.mode = PostProcMode::Elevate;
+    assert_eq!(pp.prompt(), "Polish the prose.");
+    assert_eq!(pp.effective_target().1, "minimal");
+    press_editor(&mut rt, "edit-prompts");
+    press_editor(&mut rt, "reset-prompt");
+    press_editor(&mut rt, "cancel-prompts");
+    assert_eq!(
+        rt.state.cantrip_config().post_processing.prompt(),
+        "First paragraph.\nSecond paragraph."
+    );
+    press_editor(&mut rt, "edit-prompts");
+    press_editor(&mut rt, "reset-prompt");
+    press_editor(&mut rt, "save-prompts");
+    assert_eq!(
+        rt.state.cantrip_config().post_processing.prompt(),
+        PostProcMode::Clean.default_prompt()
+    );
+}
+
+#[test]
+fn prompt_editor_small_window_blocks_blank_prompt_and_escape_closes_only_the_menu() {
+    let mut rt = at_size("cantrip-prompts", (860., 560.));
+    press_editor(&mut rt, "backup-effort-field-trigger");
+    assert!(rt.state.open.is_some());
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: Default::default(),
+    });
+    settle(&mut rt);
+    assert!(rt.state.open.is_none());
+    assert!(rt.state.is_modal(Modal::Editor));
+    press_editor(&mut rt, "backup-effort-field-trigger");
+    press_editor(&mut rt, "backup-effort-item7");
+    assert_eq!(
+        a11y_value(&rt, "backup-effort-field-trigger").as_deref(),
+        Some("Maximum")
+    );
+    edit_prompt(&mut rt, "clean-prompt", "   ");
+    assert!(rt.find("prompt-error").is_some());
+    press_editor(&mut rt, "save-prompts");
+    assert!(rt.state.is_modal(Modal::Editor));
+    press_editor(&mut rt, "reset-prompt");
+    assert!(rt.find("prompt-error").is_none());
+    press_editor(&mut rt, "cancel-prompts");
+    assert!(rt.state.modal.is_none());
+}
+
+#[test]
+fn prompt_editor_handles_long_local_prompts_and_keyboard_save_while_raw() {
+    use crate::cantrip::config::{CloudAccess, PostProcMode};
+
+    let mut rt = runtime("cantrip-advanced");
+    rt.state.preview_access = Some(CloudAccess::Local);
+    rt.state.preview_style = PostProcMode::Raw;
+    settle(&mut rt);
+    press_editor(&mut rt, "edit-prompts");
+    assert!(rt.find("primary-effort-field-trigger").is_none());
+    assert!(rt.find("backup-effort-field-trigger").is_none());
+    press_editor(&mut rt, "segment1");
+    let draft = "Keep the spelling of proper names.\n".repeat(70);
+    edit_prompt(&mut rt, "elevate-prompt", &draft);
+    assert!(element(&rt, "elevate-prompt").rect[3] < 200.);
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Enter,
+        mods: rune::Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    });
+    settle(&mut rt);
+    assert!(rt.state.modal.is_none());
+    let cfg = rt.state.cantrip_config();
+    assert_eq!(cfg.cloud_access, Some(CloudAccess::Local));
+    assert_eq!(cfg.post_processing.mode, PostProcMode::Raw);
+    assert_eq!(
+        cfg.post_processing.elevate.prompt.as_deref(),
+        Some(draft.trim())
+    );
+    assert!(cfg.post_processing.clean.prompt.is_none());
+}

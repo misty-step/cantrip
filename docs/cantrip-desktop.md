@@ -77,13 +77,35 @@ In **General → More settings**, open **Speech model** or, with Clean or Elevat
 
 If the list is incomplete, check the status beside each provider and use Refresh. **No key** means that Cantrip could not find a credential. **Key rejected** means the provider refused access. A listed model may still have quota, account or privacy restrictions. Open **Local models** in Speech for on-device options even when both providers are unreachable.
 
+## Customize Clean and Elevate
+
+Open **General → More settings → Prompts and reasoning** under the editing styles. Switch tabs to edit either prompt without changing the style of your next dictation. Press Return for a new paragraph. **Save** or ⌘Return (Ctrl+Enter on Linux) applies both drafts. **Cancel** discards them. **Use default** restores the current tab’s built-in instructions and leaves reasoning alone. Save to keep the change.
+
+The prompt replaces the instructions sent to generative editors, including local ones. Cantrip appends vocabulary hints and sends the transcript separately. Keep any instructions you care about, such as returning only the edited text. Raw and the fixed Cleanup v3 model skip these prompts.
+
+Choose a reasoning level for the selected cloud model and, when available, its backup. Each style remembers the choice for each model. **Model default** leaves the decision to the provider. Higher levels can take longer and cost more. With cloud editing off, you can still edit the prompts.
+
+For configuration files, set `prompt` in `[post_processing.clean]` or `[post_processing.elevate]`. An absent prompt inherits the original shared `prompt_override`. An empty string explicitly restores the built-in instructions. A style’s `reasoning` table maps full model IDs to levels and takes precedence over the older route settings.
+
+```toml
+[post_processing.clean]
+prompt = "Keep my phrasing. Fix punctuation. Return only the edited text."
+
+[post_processing.clean.reasoning]
+"openai/gpt-6.1-terra" = "low"
+```
+
+The selector uses [OpenRouter reasoning levels](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens) for OpenRouter routes. Individual models can ignore the request. For [direct Gemini thinking controls](https://ai.google.dev/gemini-api/docs/thinking), Cantrip offers the levels it recognizes for that model. On Gemini 2.5, Low, Medium and High request budgets of 1,024, 4,096 and 8,192 tokens respectively.
+
 ## Follow a dictation
 
 While the microphone is open, [three waves of light](../design/cantrip-gallery/cantrip-hud.mp4) follow the input level. The trails swell as you speak and settle during pauses. On Mac, the mode and timer appear for about a second and a half when you start hands-free from the keyboard or change output. Hover over the waves to see them again. For a held shortcut, hovering shows just the time. Clicks and typing still go to the app underneath. On a Mac with the notch indicator enabled, look just below the camera.
 
 A crossed-out microphone and **No audio** appear after two seconds without an initial signal or if audio callbacks stop. After sound has been detected, a quiet pause gets six seconds. Recording continues. Check your mute switch, microphone choice and input level. The warning clears as soon as the signal returns. Background noise can count as sound.
 
-When recording stops, the waves stay in place. The trails spread into parallel lines during transcription, form fine bands during cleanup and warm to amber when saving a WAV. After two seconds, **Speech**, **Editing** or **Saving** identifies the current step. On long takes, a small meter shows the active parts and total count. After five seconds, a clock shows how long you’ve been waiting. With Reduce Motion on, the shapes hold still, brightness follows your voice and the step appears immediately.
+When you stop recording, fine trails flow inward during transcription and curl around each other during cleanup. An amber ripple means Cantrip is saving a WAV. The light gathers into a single spark when the job succeeds. A red cross means something went wrong.
+
+After two seconds, **Transcribing**, **Editing** or **Saving** identifies the current step. On long takes, a small meter shows the active parts and total count. After five seconds, a clock shows how long you’ve been waiting. With Reduce Motion on, each shape holds still. Brightness follows your voice, and each step and the final spark appear immediately.
 
 ## Offline backup
 

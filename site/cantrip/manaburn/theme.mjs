@@ -1,4 +1,4 @@
-export const THEME_KEY = 'umber-gable.theme'
+export const THEME_KEY = 'manaburn.theme'
 export const THEME_MODES = Object.freeze(['system', 'light', 'dark'])
 
 const normalize = (value) => THEME_MODES.includes(value) ? value : 'system'
@@ -19,8 +19,8 @@ export function createTheme(env = window) {
   }
   let resolved
   function sync() {
-    if (preference === 'system') delete root.dataset.ugTheme
-    else root.dataset.ugTheme = preference
+    if (preference === 'system') delete root.dataset.mbTheme
+    else root.dataset.mbTheme = preference
     if (meta) meta.content = preference === 'system' ? 'light dark' : preference
     resolved = preference === 'system' ? (media.matches ? 'dark' : 'light') : preference
   }
@@ -45,7 +45,7 @@ export function createTheme(env = window) {
     get preference() { return preference },
     get resolved() { return resolved },
     set(next) {
-      if (!THEME_MODES.includes(next)) throw new RangeError('Unknown Umber Gable theme')
+      if (!THEME_MODES.includes(next)) throw new RangeError('Unknown Manaburn theme')
       if (next === preference) return
       preference = next
       try {
