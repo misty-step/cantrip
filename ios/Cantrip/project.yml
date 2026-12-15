@@ -8,14 +8,29 @@ settings:
     TARGETED_DEVICE_FAMILY: "1"
     CURRENT_PROJECT_VERSION: 1
     MARKETING_VERSION: 0.1.0
+targetTemplates:
+  Manaburn:
+    sources:
+      - Brand
+      - ../../assets/icons/cantrip-currents.png
+      - ../../assets/fonts/ibm-plex-sans-latin-400-normal.ttf
+      - ../../assets/fonts/ibm-plex-sans-latin-600-normal.ttf
+      - ../../site/cantrip/manaburn/fonts/OFL-IBMPlex.txt
 targets:
   Cantrip:
+    templates: [Manaburn]
     type: application
     platform: iOS
-    sources: [App]
+    sources:
+      - App
+      - ../../assets/fonts/ibm-plex-mono-latin-400-normal.ttf
+      - ../../assets/fonts/instrument-serif-latin-400-normal.ttf
+      - ../../assets/fonts/instrument-serif-latin-400-italic.ttf
+      - ../../site/cantrip/manaburn/fonts/OFL-InstrumentSerif.txt
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.mistystep.cantrip.mobile
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: build/Cantrip-Info.plist
       properties:

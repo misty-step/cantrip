@@ -1,8 +1,8 @@
 //! The first-run onboarding flow (`t405`), featuring:
 //!
 //! - Flat, crisp Rune 2D UI (no embossed cards or shader starbursts).
-//! - Hex's real `Dot scope` phosphor dot-matrix HUD (`rune_hud.wgsl`) on
-//!   `"Setting up Hex"`, `"With Hex"`, and `"Your turn"`.
+//! - Cantrip’s signature currents while downloading and the native
+//!   recording indicator during practice.
 //! - Live interactive `"Your turn"` in desktop windows: pauses with a focused
 //!   [`rune_kit::TextArea`] so holding `⌥` and speaking into the running Hex
 //!   listener pastes real dictated words right into the card.
@@ -564,23 +564,27 @@ fn download_page(p: Paint, s: &Onboard, waiting: bool) -> El {
                     ),
             )
     });
+    let key = if waiting {
+        "waiting-hud"
+    } else {
+        "download-hud"
+    };
+    let art = if p.is_cantrip() {
+        use crate::rune_ui::cantrip_theme::{Sky, filaments};
+        let animate = is_live_window() && !s.reduced.get();
+        rune::el()
+            .key(key)
+            .size(360., 96.)
+            .child(filaments(p.k, 360, 96, Sky::Still, animate))
+    } else {
+        flow_box(key, 1.24, s)
+    };
     col()
         .key(if waiting { "waiting" } else { "download" })
         .gap(22.0)
         .items_center()
         // On "Almost ready" the download flies down past both into its bar.
-        .child(after_flight(
-            flow_box(
-                if waiting {
-                    "waiting-hud"
-                } else {
-                    "download-hud"
-                },
-                1.24,
-                s,
-            ),
-            s,
-        ))
+        .child(after_flight(art, s))
         .child(after_flight(head, s))
         .child(progress_capsule)
         .children(retry)

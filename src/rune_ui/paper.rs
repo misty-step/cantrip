@@ -1,6 +1,6 @@
-//! Paper Radio's title bar and shared page geometry.
+//! Cantrip's title bar and shared page geometry.
 use super::*;
-use rune::{Curve, Easing, Effect, Transition};
+use rune::{Curve, Effect, Transition};
 
 /// Custom controls use the kit's press timing and a slight compression.
 pub(super) fn action() -> El {
@@ -11,8 +11,8 @@ pub(super) fn action() -> El {
 pub(super) fn hover(root: El, motion: bool) -> El {
     if motion {
         root.hover_motion_within(
-            Curve::tween(0.08, Easing::EASE_OUT),
-            Curve::tween(0.12, Easing::EASE_OUT),
+            Curve::tween(0.12, cantrip_theme::OUT),
+            Curve::tween(0.16, cantrip_theme::OUT),
         )
     } else {
         root.hover_motion_within(Anim::INSTANT, Anim::INSTANT)
@@ -49,8 +49,8 @@ pub(super) fn rule(p: Paint, key: &str) -> El {
 
 fn navigation(ui: &Ui, p: Paint, sheet: Sheet) -> El {
     let c = &p.k.c;
-    let bar_height = 56.;
-    let mut nav = lists::source_list(row().key("nav").gap(4.0));
+    let bar_height = if sheet.compact { 52. } else { 64. };
+    let mut nav = lists::source_list(row().key("nav").gap(8.0));
     for pane in labs::main_panes(ui) {
         let on = ui.pane == pane && !ui.labs_open;
         let mut item = action()
@@ -70,7 +70,7 @@ fn navigation(ui: &Ui, p: Paint, sheet: Sheet) -> El {
             .child(
                 el().key("highlight")
                     .pin(Some(0.), Some(10.), Some(0.), Some(10.))
-                    .radius(p.k.radius.sm)
+                    .radius(999.)
                     .fill(c.hover)
                     .group_opacity(0., 1.)
                     .a11y_hidden(),
@@ -78,7 +78,7 @@ fn navigation(ui: &Ui, p: Paint, sheet: Sheet) -> El {
             .child(
                 text(pane.title())
                     .key("label")
-                    .font(p.k.ty.body_medium)
+                    .font(rune::TextStyle::new(15., 500.).lh(20.))
                     .color(if on { p.text() } else { p.muted() })
                     .a11y_hidden(),
             );
@@ -86,7 +86,7 @@ fn navigation(ui: &Ui, p: Paint, sheet: Sheet) -> El {
             item = item.child(
                 el().key("underline")
                     .pin(Some(12.), None, Some(12.), Some(0.))
-                    .h(3.)
+                    .h(2.)
                     .fill(c.bg_accent)
                     .a11y_hidden(),
             );
@@ -109,6 +109,7 @@ fn navigation(ui: &Ui, p: Paint, sheet: Sheet) -> El {
                 .key("bar")
                 .h(bar_height)
                 .center_y()
+                .child(cantrip_theme::mark(36., p.k.dark).mr(10.))
                 .child(
                     text("Cantrip")
                         .key("wordmark")
@@ -153,7 +154,7 @@ pub(super) fn window(
                     insertion: Effect::opacity(0.62),
                     ..Transition::opacity()
                 })
-                .transition_motion(Curve::tween(0.15, Easing::EASE_OUT), Anim::INSTANT)
+                .transition_motion(Curve::tween(0.22, cantrip_theme::OUT), Anim::INSTANT)
                 .enter_in_instant()
         } else {
             panel.transition(Transition::none())

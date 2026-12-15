@@ -1,5 +1,4 @@
-//! Cantrip visual theme: Misty Step's live `UmberGable` + Vermilion palette,
-//! Omarchy-adjacent crisp surfaces, and an 8×8 Bayer halftone dither field generator.
+//! Manaburn tokens for Rune, with Cantrip’s two-ink voice currents.
 
 use std::sync::OnceLock;
 
@@ -27,8 +26,8 @@ fn srgb(r: u8, g: u8, b: u8, a: f32) -> Color {
     }
 }
 
-/// Cantrip's `Kit` tokens (`UmberGable` Studio light + Obsidian Advisory dark),
-/// solved cleanly for the current Rune blend mode.
+/// Match Manaburn's canvas, raised surface, ink, vermilion and rule tokens.
+/// Alpha overlays need solving separately for Rune's two compositor modes.
 pub(super) fn kit(dark: bool) -> &'static Kit {
     static KITS: [[OnceLock<Kit>; 2]; 2] = [const { [const { OnceLock::new() }; 2] }; 2];
     let srgb_blend = rune::theme::blends_srgb();
@@ -39,339 +38,243 @@ pub(super) fn kit(dark: bool) -> &'static Kit {
 fn build(dark: bool) -> Kit {
     let mut k = rune_theme_opencode::kit(dark).clone();
     k.radius = Radius {
-        xs: 2.0,
-        sm: 4.0,
-        md: 6.0,
-        lg: 8.0,
-        xl: 10.0,
+        xs: 4.,
+        sm: 6.,
+        md: 8.,
+        lg: 12.,
+        xl: 16.,
     };
-
-    if dark {
-        // Advisory Dark / Omarchy-adjacent Obsidian
-        let bg_base = srgb(14, 17, 21, 1.0); // #0E1115
-        let solve = |c: Color| rune::theme::for_blend(c, bg_base);
-        let bone = srgb(236, 232, 222, 1.0); // #ECE8DE
-        let mute = srgb(154, 162, 171, 1.0); // #9AA2AB
-        let faint = srgb(104, 112, 124, 1.0);
-        let vermilion = srgb(218, 72, 38, 1.0); // lifted slightly for dark contrast
-        let advisory_blue = srgb(126, 162, 255, 1.0); // #7EA2FF
-
-        k.c.page = srgb(10, 13, 16, 1.0);
-        k.c.bg_deep = srgb(10, 13, 16, 1.0);
-        k.c.bg_base = bg_base;
-        k.c.surface_base = bg_base;
-        k.c.layer_01 = srgb(19, 23, 28, 1.0); // #13171C
-        k.c.surface_raised = srgb(19, 23, 28, 1.0);
-        k.c.surface_raised_base = srgb(19, 23, 28, 1.0);
-        k.c.layer_02 = srgb(26, 32, 39, 1.0);
-        k.c.surface_hover = srgb(26, 32, 39, 1.0);
-        k.c.surface_raised_hover = srgb(28, 35, 43, 1.0);
-        k.c.layer_03 = srgb(35, 42, 51, 1.0);
-        k.c.surface_weak = srgb(26, 32, 39, 1.0);
-        k.c.layer_04 = srgb(44, 52, 62, 1.0);
-        k.c.surface_float = srgb(22, 27, 33, 1.0);
-
-        k.c.bg_button_neutral = srgb(24, 29, 36, 1.0);
-        k.c.bg_inverse = bone;
-        k.c.bg_contrast = bone;
-        k.c.bg_icon_button_contrast = bone;
-        k.c.bg_accent = vermilion;
-        k.c.submit_fg = srgb(252, 249, 242, 1.0);
-        k.c.submit_icon = srgb(252, 249, 242, 1.0);
-        k.c.submit_highlight = solve(srgb(255, 255, 255, 0.16));
-        k.c.submit_hover = solve(srgb(0, 0, 0, 0.12));
-
-        k.c.text_base = bone;
-        k.c.text_strong = bone;
-        k.c.std_text = bone;
-        k.c.text_muted = mute;
-        k.c.text_weak = mute;
-        k.c.text_faint = faint;
-        k.c.text_inverse = bg_base;
-        k.c.text_contrast = bg_base;
-        k.c.text_invert_strong = bg_base;
-        k.c.text_accent = vermilion;
-
-        k.c.icon_base = bone;
-        k.c.std_icon = bone;
-        k.c.std_icon_strong = bone;
-        k.c.icon_muted = mute;
-        k.c.icon_faint = faint;
-        k.c.icon_weaker = faint;
-        k.c.icon_inverse = bg_base;
-        k.c.icon_contrast = bg_base;
-        k.c.icon_accent = vermilion;
-
-        k.c.border_weak = solve(srgb(236, 232, 222, 0.10));
-        k.c.border_muted = solve(srgb(236, 232, 222, 0.10));
-        k.c.border_base = solve(srgb(236, 232, 222, 0.16));
-        k.c.std_border = solve(srgb(236, 232, 222, 0.16));
-        k.c.border_strong = solve(srgb(236, 232, 222, 0.28));
-        k.c.border_hover = solve(srgb(236, 232, 222, 0.24));
-        k.c.border_active = solve(srgb(236, 232, 222, 0.34));
-        k.c.border_focus = vermilion;
-
-        k.c.hover = solve(srgb(236, 232, 222, 0.06));
-        k.c.pressed = solve(srgb(236, 232, 222, 0.11));
-
-        k.c.success.fg = srgb(109, 213, 158, 1.0);
-        k.c.success.icon = srgb(109, 213, 158, 1.0);
-        k.c.warning.fg = srgb(245, 178, 76, 1.0);
-        k.c.warning.icon = srgb(245, 178, 76, 1.0);
-        k.c.danger.fg = srgb(242, 92, 58, 1.0);
-        k.c.danger.icon = srgb(242, 92, 58, 1.0);
-        k.c.info.fg = advisory_blue;
-        k.c.info.icon = advisory_blue;
-
-        k.blend_over = Some(bg_base);
-    } else {
-        // Studio Light: UmberGable warm archival paper + Vermilion
-        let bg_base = srgb(243, 239, 229, 1.0); // #F3EFE5
-        let solve = |c: Color| rune::theme::for_blend(c, bg_base);
-        let ink = srgb(27, 26, 22, 1.0); // #1B1A16
-        let mute = srgb(94, 90, 79, 1.0); // #5E5A4F
-        let faint = srgb(138, 132, 118, 1.0);
-        let vermilion = srgb(210, 63, 30, 1.0); // #D23F1E
-
-        k.c.page = srgb(236, 231, 219, 1.0); // #ECE7DB
-        k.c.bg_deep = srgb(236, 231, 219, 1.0);
-        k.c.bg_base = bg_base;
-        k.c.surface_base = bg_base;
-        k.c.layer_01 = srgb(248, 245, 238, 1.0); // #F8F5EE
-        k.c.surface_raised = srgb(248, 245, 238, 1.0);
-        k.c.surface_raised_base = srgb(248, 245, 238, 1.0);
-        k.c.layer_02 = srgb(229, 223, 209, 1.0);
-        k.c.surface_hover = srgb(229, 223, 209, 1.0);
-        k.c.surface_raised_hover = srgb(234, 228, 215, 1.0);
-        k.c.layer_03 = srgb(219, 212, 196, 1.0);
-        k.c.surface_weak = srgb(229, 223, 209, 1.0);
-        k.c.layer_04 = srgb(209, 201, 184, 1.0);
-        k.c.surface_float = srgb(250, 247, 240, 1.0);
-
-        k.c.bg_button_neutral = srgb(248, 245, 238, 1.0);
-        k.c.bg_inverse = ink;
-        k.c.bg_contrast = ink;
-        k.c.bg_icon_button_contrast = ink;
-        k.c.bg_accent = vermilion;
-        k.c.submit_fg = srgb(252, 249, 242, 1.0);
-        k.c.submit_icon = srgb(252, 249, 242, 1.0);
-        k.c.submit_highlight = solve(srgb(255, 255, 255, 0.20));
-        k.c.submit_hover = solve(srgb(27, 26, 22, 0.10));
-
-        k.c.text_base = ink;
-        k.c.text_strong = ink;
-        k.c.std_text = ink;
-        k.c.text_muted = mute;
-        k.c.text_weak = mute;
-        k.c.text_faint = faint;
-        k.c.text_inverse = bg_base;
-        k.c.text_contrast = bg_base;
-        k.c.text_invert_strong = bg_base;
-        k.c.text_accent = vermilion;
-
-        k.c.icon_base = ink;
-        k.c.std_icon = ink;
-        k.c.std_icon_strong = ink;
-        k.c.icon_muted = mute;
-        k.c.icon_faint = faint;
-        k.c.icon_weaker = faint;
-        k.c.icon_inverse = bg_base;
-        k.c.icon_contrast = bg_base;
-        k.c.icon_accent = vermilion;
-
-        k.c.border_weak = solve(srgb(27, 26, 22, 0.12));
-        k.c.border_muted = solve(srgb(27, 26, 22, 0.12));
-        k.c.border_base = solve(srgb(27, 26, 22, 0.19));
-        k.c.std_border = solve(srgb(27, 26, 22, 0.19));
-        k.c.border_strong = solve(srgb(27, 26, 22, 0.32));
-        k.c.border_hover = solve(srgb(27, 26, 22, 0.26));
-        k.c.border_active = solve(srgb(27, 26, 22, 0.36));
-        k.c.border_focus = vermilion;
-
-        k.c.hover = solve(srgb(27, 26, 22, 0.055));
-        k.c.pressed = solve(srgb(27, 26, 22, 0.10));
-
-        k.c.success.fg = srgb(35, 107, 68, 1.0);
-        k.c.success.icon = srgb(35, 107, 68, 1.0);
-        k.c.warning.fg = srgb(166, 86, 12, 1.0);
-        k.c.warning.icon = srgb(166, 86, 12, 1.0);
-        k.c.danger.fg = vermilion;
-        k.c.danger.icon = vermilion;
-
-        k.blend_over = Some(bg_base);
+    // Manaburn provides static 400, 500 and 600 faces. Use exact weights
+    // rather than the variable faces of the underlying Rune theme.
+    k.ty.ui.weight = 400.;
+    k.ty.ui_compact.weight = 400.;
+    k.ty.ui_medium.weight = 500.;
+    k.ty.small.weight = 400.;
+    k.ty.small_medium.weight = 500.;
+    // The same pill geometry applies in onboarding, settings and sheets.
+    let mut buttons = rune_kit::ButtonMetrics::kit(&k);
+    for size in [
+        &mut buttons.mini,
+        &mut buttons.small,
+        &mut buttons.regular,
+        &mut buttons.large,
+        &mut buttons.extra_large,
+    ] {
+        size.radius = size.height * 0.5;
     }
+    k.metrics.button = Some(buttons);
+    k.metrics.segmented = Some(rune_kit::SegmentedMetrics {
+        radius: 14.,
+        inset: 2.,
+        ..rune_kit::SegmentedMetrics::kit(&k)
+    });
+    k.elevation.button_contrast.clear();
+    let (down, up) = press_motion();
+    k.motion = k.motion.press_motion(down, up);
+    let rgb = |night: u32, day: u32| {
+        let color = if dark { night } else { day };
+        srgb((color >> 16) as u8, (color >> 8) as u8, color as u8, 1.)
+    };
+    let canvas = rgb(0x0e1115, 0xece7db);
+    let surface = rgb(0x13171c, 0xf3efe5);
+    let ink = rgb(0xece8de, 0x1b1a16);
+    let muted = rgb(0x9aa2ab, 0x5e5a4f);
+    let accent = rgb(0xe85b3a, 0xd23f1e);
+    let hot = rgb(0xe85b3a, 0xbb381b);
+    let wash = |a| rune::theme::for_blend(Color { a, ..ink }, canvas);
+    let c = &mut k.c;
+    c.page = canvas;
+    c.bg_base = canvas;
+    c.bg_deep = canvas;
+    c.surface_base = canvas;
+    c.layer_01 = surface;
+    c.layer_02 = rgb(0x20262d, 0xddd8cc);
+    c.layer_03 = rgb(0x323b45, 0xfaf8f2);
+    c.layer_04 = rgb(0x2c333b, 0xd8d2c5);
+    c.surface_weak = c.layer_02;
+    c.surface_raised = surface;
+    c.surface_raised_base = surface;
+    c.surface_raised_hover = c.layer_04;
+    c.surface_hover = c.layer_04;
+    c.surface_float = rgb(0x191e24, 0xf9f7ef);
+    c.bg_button_neutral = surface;
+    c.bg_inverse = ink;
+    c.bg_contrast = ink;
+    c.bg_icon_button_contrast = ink;
+    c.bg_accent = accent;
+    c.submit_fg = rgb(0xfffcf6, 0xfffcf6);
+    c.submit_icon = c.submit_fg;
+    c.submit_highlight = rune::theme::for_blend(srgb(255, 255, 255, 0.16), canvas);
+    c.submit_hover = rune::theme::for_blend(srgb(0, 0, 0, 0.12), canvas);
 
+    c.text_base = ink;
+    c.text_strong = ink;
+    c.std_text = ink;
+    c.text_muted = muted;
+    c.text_weak = muted;
+    c.text_faint = rgb(0x929ba6, 0x6d685c);
+    c.text_inverse = canvas;
+    c.text_contrast = if dark { canvas } else { surface };
+    c.text_invert_strong = canvas;
+    c.text_accent = hot;
+    c.icon_base = ink;
+    c.std_icon = ink;
+    c.std_icon_strong = ink;
+    c.icon_muted = muted;
+    c.icon_faint = c.text_faint;
+    c.icon_weaker = c.text_faint;
+    c.icon_inverse = canvas;
+    c.icon_contrast = canvas;
+    c.icon_accent = hot;
+    c.border_weak = wash(0.10);
+    c.border_muted = c.border_weak;
+    c.border_base = wash(if dark { 0.12 } else { 0.15 });
+    c.std_border = c.border_base;
+    c.border_strong = wash(0.32);
+    c.border_hover = wash(0.26);
+    c.border_active = wash(0.36);
+    c.border_focus = hot;
+    c.hover = wash(0.065);
+    c.pressed = wash(0.11);
+    c.success.fg = rgb(0x80d4ab, 0x236b44);
+    c.success.icon = c.success.fg;
+    c.warning.fg = rgb(0xf5b24c, 0x94500e);
+    c.warning.icon = c.warning.fg;
+    c.danger.fg = hot;
+    c.danger.icon = hot;
+    c.info.fg = rgb(0x7ea2ff, 0x375697);
+    c.info.icon = c.info.fg;
+    // Keep secondary copy readable on a notice in both appearances.
+    for state in [&mut c.danger, &mut c.warning, &mut c.info, &mut c.success] {
+        state.bg = canvas.mix(state.fg, if dark { 0.042 } else { 0.075 });
+        state.border = canvas.mix(state.fg, if dark { 0.18 } else { 0.32 });
+    }
+    k.blend_over = Some(canvas);
     k
 }
 
+pub(super) const OUT: Easing = Easing::cubic(0.23, 1., 0.32, 1.);
+
 pub(super) fn press_motion() -> (Curve, Curve) {
-    (
-        Curve::tween(0.06, Easing::EASE_OUT),
-        Curve::tween(0.14, Easing::EASE_OUT),
-    )
+    (Curve::tween(0.12, OUT), Curve::tween(0.16, OUT))
 }
 
-/// Paper Radio uses the desktop kit's control shapes and a warmer two-ink
-/// surface. Keep this independent of the recording capsule and tray.
-pub(super) fn paper(dark: bool) -> &'static Kit {
-    static KITS: [[OnceLock<Kit>; 2]; 2] = [const { [const { OnceLock::new() }; 2] }; 2];
-    KITS[usize::from(dark)][usize::from(rune::theme::blends_srgb())].get_or_init(|| {
-        let mut k = kit(dark).clone();
-        let (down, up) = press_motion();
-        k.motion = k.motion.press_motion(down, up);
-        let rgb = |night: u32, day: u32| {
-            let color = if dark { night } else { day };
-            srgb((color >> 16) as u8, (color >> 8) as u8, color as u8, 1.0)
-        };
-        let c = &mut k.c;
-        let paper = rgb(0x0e1115, 0xece7db);
-        let ink = rgb(0xece8de, 0x1b1a16);
-        let dim = rgb(0xa7afb9, 0x5e5a4f);
-        let button = rgb(0x1a1f25, 0xf3efe5);
-        let hot = rgb(0xff774c, 0xb43914);
-        c.page = paper;
-        c.bg_base = paper;
-        c.bg_deep = paper;
-        c.surface_base = paper;
-        c.layer_01 = button;
-        c.layer_02 = rgb(0x15191f, 0xded9cc);
-        c.layer_03 = rgb(0x39414a, 0xffffff);
-        c.layer_04 = rgb(0x2c333b, 0xd8d8ca);
-        c.surface_raised = button;
-        c.surface_raised_base = button;
-        c.surface_raised_hover = c.layer_04;
-        c.surface_hover = c.layer_04;
-        c.surface_float = rgb(0x2b2c27, 0xf9f7ef);
-        c.bg_button_neutral = button;
-        c.text_base = ink;
-        c.std_text = ink;
-        c.text_strong = ink;
-        c.text_muted = dim;
-        c.text_weak = dim;
-        c.text_faint = rgb(0x9a9b8e, 0x727366);
-        c.icon_muted = dim;
-        c.icon_base = ink;
-        c.text_accent = hot;
-        c.icon_accent = hot;
-        c.bg_accent = rgb(0xff6a37, 0xdf4614);
-        c.border_focus = hot;
-        c.border_base = rgb(0x55564c, 0xb4b4a6);
-        c.border_muted = rgb(0x393a34, 0xd8d8ca);
-        c.border_weak = c.border_muted;
-        c.border_strong = rgb(0x55564c, 0x9b9c90);
-        c.success.fg = rgb(0xbad681, 0x446129);
-        c.success.icon = c.success.fg;
-        k.blend_over = Some(paper);
-        k
-    })
+use super::manaburn_fonts::display;
+pub(super) const WORDMARK: rune::TextStyle = display(40., 46.);
+pub(super) const READOUT: rune::TextStyle = display(64., 68.);
+pub(super) const CHANNEL: rune::TextStyle = display(30., 32.);
+pub(super) const MODEL: rune::TextStyle = rune::TextStyle::new(17., 500.).lh(24.);
+
+/// The transparent version of the same silhouette as the menu extra and site.
+pub(super) fn mark(size: f32, dark: bool) -> El {
+    static MARKS: [OnceLock<Pixels>; 2] = [const { OnceLock::new() }; 2];
+    let mark = MARKS[usize::from(dark)].get_or_init(|| {
+        let image = include_bytes!("../../assets/icons/cantrip-currents.png");
+        let mut reader = png::Decoder::new(std::io::Cursor::new(image))
+            .read_info()
+            .expect("Cantrip mark");
+        let mut data = vec![0; reader.output_buffer_size().expect("RGBA mark")];
+        let frame = reader.next_frame(&mut data).expect("Cantrip mark image");
+        assert_eq!(frame.color_type, png::ColorType::Rgba);
+        if dark {
+            for pixel in data.as_chunks_mut::<4>().0 {
+                pixel[..3].copy_from_slice(&[232, 91, 58]);
+            }
+        }
+        Pixels::from_rgba(frame.width, frame.height, data)
+    });
+    el().key("cantrip-mark")
+        .size(size, size)
+        .pixels_fit(mark, SurfaceFit::Fill)
+        .a11y_hidden()
 }
 
-pub(super) const WORDMARK: rune::TextStyle =
-    rune::TextStyle::new(34.0, 700.0).lh(40.0).tracking(-1.7);
-pub(super) const READOUT: rune::TextStyle =
-    rune::TextStyle::new(42.0, 530.0).lh(48.0).tracking(-1.8);
-pub(super) const CHANNEL: rune::TextStyle =
-    rune::TextStyle::new(21.0, 600.0).lh(24.0).tracking(-0.7);
-pub(super) const MODEL: rune::TextStyle = rune::TextStyle::new(18.0, 530.0).lh(24.0).tracking(-0.5);
-
-/// One cached image per UI thread. Reprint at the current size to keep the ordered screen crisp.
-fn dither_banner(dark: bool, w: u32, h: u32) -> Pixels {
+/// Two moving plates share one ordered screen. Build only when the viewport or
+/// theme changes, never on an animation tick or a listener state change.
+fn dither_banner(dark: bool, w: u32, h: u32) -> [Pixels; 2] {
     struct Print {
-        dark: bool,
-        w: u32,
-        h: u32,
-        pixels: Pixels,
+        key: (bool, u32, u32),
+        plates: [Pixels; 2],
     }
     thread_local! {
         static LAST: std::cell::RefCell<Option<Print>> = const { std::cell::RefCell::new(None) };
     }
     LAST.with_borrow_mut(|cache| {
+        let key = (dark, w, h);
         if let Some(print) = cache
-            && (print.dark, print.w, print.h) == (dark, w, h)
+            && print.key == key
         {
-            return print.pixels.clone();
+            return print.plates.clone();
         }
-        let pixels = render_dither_banner(dark, w, h);
+        let plates = render_dither_banner(dark, w * 2, h * 2);
         *cache = Some(Print {
-            dark,
-            w,
-            h,
-            pixels: pixels.clone(),
+            key,
+            plates: plates.clone(),
         });
-        pixels
+        plates
     })
 }
 
-fn pigments(dark: bool) -> ([u8; 4], [u8; 4]) {
-    if dark {
-        ([245, 240, 223, 255], [255, 116, 68, 255])
+/// Cantrip's version of Manaburn Currents. A stroke is a sharp edge followed
+/// by fine hairs curling toward the next stroke. Their changing separation
+/// concentrates the ink at the crossings, even in the reduced-motion print.
+fn render_dither_banner(dark: bool, width: u32, height: u32) -> [Pixels; 2] {
+    let (w, h) = (width as usize, height as usize);
+    let mut plates = [vec![0; w * h * 4], vec![0; w * h * 4]];
+    let inks = if dark {
+        [[236, 232, 222, 255], [232, 91, 58, 255]]
     } else {
-        ([34, 37, 30, 255], [235, 82, 33, 255])
-    }
-}
-
-fn render_dither_banner(dark: bool, w: u32, h: u32) -> Pixels {
-    let (ink, fire) = pigments(dark);
-    let iris = if dark {
-        [177, 167, 255, 255]
-    } else {
-        [94, 80, 118, 255]
+        [[27, 26, 22, 255], [210, 63, 30, 255]]
     };
-    let (w, h) = (w * 2, h * 2);
-    let mut rgba = vec![0; (w * h * 4) as usize];
-    let columns = w.div_ceil(3);
-    let rows = h.div_ceil(3);
-    for i in 0..columns {
-        let u = i as f64 / columns as f64;
-        let t = (u - 0.40) / 0.60;
-        let fade = (t * 5.).clamp(0., 1.) * ((1. - t) * 8.).clamp(0., 1.);
-        if fade == 0. {
-            continue;
-        }
-        let x = (t - 0.5) * 2.;
-        let envelope = 0.31 * (1. - 0.39 * (-5. * x.abs()).exp());
-        let traces = [
-            (
-                (7.4 * x + 0.3).sin() * (0.84 + 0.16 * (12. * x).sin()),
-                fire,
-            ),
-            ((6.2 * x - 0.7).cos() * 0.79, iris),
-            (-(10.2 * x + 0.42).sin() * 0.57, ink),
-        ];
-        for j in 0..rows {
-            let y = j as f64 / rows as f64 - 0.51;
-            let gate = (f64::from(BAYER_8X8[(j % 8) as usize][(i % 8) as usize]) + 0.5) / 64.;
-            let mut pigment = ink;
-            let mut strength = 0.;
-            for (k, (trace, color)) in traces.iter().enumerate() {
-                let dy = y - envelope * trace;
-                let dist = dy.abs();
-                let gauze = dy / ((traces[(k + 1) % 3].0 - trace) * envelope);
-                let shimmer = if (0.0..0.85).contains(&gauze) {
-                    (0.85 - gauze) * (0.21 + 0.13 * (gauze * 27.).cos())
+    let height_px = height as f32;
+    for x in (0..w).step_by(2) {
+        let u = x as f32 / width as f32;
+        let fade = (u * 7.).min(1.) * ((1. - u) * 10.).min(1.);
+        let phase = 11.3 * u + 0.65 * (4.8 * u).sin();
+        let low = 0.053 * (phase - 0.85).sin();
+        let swell = 0.31 * (phase + 0.38).sin() * (0.89 + 0.11 * (2.9 * phase).cos());
+        let undertow = -0.24 * (phase * 0.79 + 1.65).cos();
+        let high = 0.16 * (phase * 1.65 - 0.25).sin();
+        for (a, b, plate, strength) in [
+            (high + low, undertow, 1, 0.64),
+            (undertow, swell, 0, 0.98),
+            (swell, high - low, 1, 1.15),
+        ] {
+            let pressure = 0.67 + 0.33 * (phase * 1.8 + 2.7 * plate as f32).sin();
+            for stroke in 0..14 {
+                let n = stroke as f32;
+                let f = n / 14.;
+                let y = height_px
+                    * (0.50 + a + (b - a) * 0.86 * f + f * 0.055 * (phase * 1.7 + 5. * f).sin());
+                let (breadth, power) = if stroke == 0 {
+                    (height_px * (0.012 + 0.019 * pressure), 1.28)
                 } else {
-                    0.
+                    (
+                        1.8 + 0.7 * (phase + n).cos(),
+                        (1. - f) * (0.74 + 0.22 * (n * 1.4).cos()),
+                    )
                 };
-                let weight = (-dist * 54.).exp() + 0.23 * (-dist * 13.).exp() + shimmer;
-                if weight > strength {
-                    strength = weight;
-                    pigment = *color;
-                }
-            }
-            let exposure = strength * fade;
-            if exposure <= gate {
-                continue;
-            }
-            let side = if exposure > 0.68 { 3 } else { 2 };
-            for py in (j * 3)..(j * 3 + side).min(h) {
-                for px in (i * 3)..(i * 3 + side).min(w) {
-                    let idx = ((py * w + px) * 4) as usize;
-                    rgba[idx..idx + 4].copy_from_slice(&pigment);
+                let from = (y - 4.5 * breadth).max(0.) as usize / 2 * 2;
+                let to = ((y + 4.5 * breadth) as usize).min(h);
+                for j in (from..to).step_by(2) {
+                    let rank = BAYER_8X8[(j / 2) % 8][(x / 2) % 8];
+                    let d = (j as f32 - y).abs() / breadth;
+                    let light = strength * fade * power * ((-d).exp() + 0.24 * (-5. * d).exp());
+                    if light <= (f32::from(rank) + 0.5) / 64. {
+                        continue;
+                    }
+                    let side = if light > 0.37 { 2 } else { 1 };
+                    for yy in j..j + side {
+                        for xx in x..x + side {
+                            let i = (yy * w + xx) * 4;
+                            plates[plate][i..i + 4].copy_from_slice(&inks[plate]);
+                        }
+                    }
                 }
             }
         }
     }
-    Pixels::from_rgba(w, h, rgba)
+    plates.map(|data| Pixels::from_rgba(width, height, data))
 }
 
 #[derive(Clone, Copy)]
@@ -381,114 +284,33 @@ pub(super) enum Sky {
     Transcribing,
 }
 
-/// Glints move with the current stage, in fractions of the print.
-impl Sky {
-    fn sparks(self) -> [(f32, f32, f32); 6] {
-        match self {
-            Self::Still => [
-                (0.523, 0.41, 0.72),
-                (0.565, 0.30, 1.),
-                (0.59, 0.21, 0.86),
-                (0.62, 0.31, 0.),
-                (0.89, 0.25, 0.95),
-                (0.928, 0.34, 0.),
-            ],
-            Self::Recording => [
-                (0.514, 0.38, 1.),
-                (0.556, 0.23, 1.),
-                (0.592, 0.34, 1.),
-                (0.632, 0.27, 1.),
-                (0.875, 0.31, 1.),
-                (0.922, 0.18, 1.),
-            ],
-            Self::Transcribing => [
-                (0.625, 0.41, 1.),
-                (0.65, 0.24, 1.),
-                (0.692, 0.135, 1.),
-                (0.758, 0.08, 1.),
-                (0.825, 0.19, 1.),
-                (0.86, 0.34, 1.),
-            ],
-        }
-    }
-}
-
-/// Each cell is a 3×3 print dot, matching the filament dither.
-/// The two detached dots keep their vermilion ink in both versions.
-fn glints(dark: bool) -> &'static [Pixels; 2] {
-    const CUT: [&[u8; 11]; 11] = [
-        b"     +     ",
-        b"     +     ",
-        b"     +  .  ",
-        b"    +++    ",
-        b"   +++++   ",
-        b" +++++++++ ",
-        b"   +++++   ",
-        b"    +++    ",
-        b"  .  +     ",
-        b"     +     ",
-        b"     +     ",
-    ];
-    const SIDE: usize = 3 * CUT.len();
-    static DARK: OnceLock<[Pixels; 2]> = OnceLock::new();
-    static LIGHT: OnceLock<[Pixels; 2]> = OnceLock::new();
-    let cache = if dark { &DARK } else { &LIGHT };
-    cache.get_or_init(|| {
-        let (ink, sun) = pigments(dark);
-        [ink, sun].map(|color| {
-            let mut rgba = vec![0; SIDE * SIDE * 4];
-            for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                match CUT[i / SIDE / 3][i % SIDE / 3] {
-                    b'+' => *pixel = color,
-                    b'.' => *pixel = sun,
-                    _ => {}
-                }
-            }
-            Pixels::from_rgba(SIDE as u32, SIDE as u32, rgba)
-        })
-    })
-}
-
 pub(super) fn filaments(k: &Kit, w: u32, h: u32, sky: Sky, animate: bool) -> El {
-    // Keep even the outermost moving dots away from the two hairlines.
     let h = h.saturating_sub(16).max(1);
-    let print = dither_banner(k.dark, w, h);
-    let [ink, sun] = glints(k.dark);
-    let lights = [
-        ("trail", sun, 8.),
-        ("ember", ink, 20.),
-        ("mote", sun, 12.),
-        ("tip", ink, 8.),
-        ("glow", sun, 14.),
-        ("tail", ink, 8.),
-    ];
-    // Glints follow the listener independently of the print's slow drift.
-    let sparks =
-        lights
-            .into_iter()
-            .zip(sky.sparks())
-            .map(|((key, pixels, size), (x, y, alpha))| {
-                el().key(key)
-                    .absolute(-size * 0.5, -size * 0.5)
-                    .size(size, size)
-                    .offset((x * w as f32).round(), (y * h as f32).round())
-                    .offset_motion(Spring::new(0.32, 0.))
-                    .opacity(alpha)
-                    .opacity_motion(k.motion.overlay)
-                    .pixels_fit(pixels, SurfaceFit::Fill)
-                    .a11y_hidden()
-            });
+    let [ink, fire] = dither_banner(k.dark, w, h);
+    let dy = h as f32
+        * match sky {
+            Sky::Still => 0.,
+            Sky::Recording => -0.078,
+            Sky::Transcribing => 0.085,
+        };
+    let stroke = |key: &str, pixels: &Pixels, rise: f32| {
+        el().key(key)
+            .pin(Some(0.), Some(0.), Some(0.), Some(0.))
+            .offset(0., rise.round())
+            .offset_motion(Spring::new(0.42, 0.))
+            .pixels_fit(pixels, SurfaceFit::Fill)
+            .a11y_hidden()
+    };
     let artwork = el()
         .key("hero-filaments")
-        .pin(Some(0.), None, Some(0.), Some(8.))
-        .h(h as f32)
-        .pixels_fit(&print, SurfaceFit::Fill)
-        .children(sparks)
+        .pin(None, None, Some(0.), Some(8.))
+        .size(w as f32, h as f32)
+        .child(stroke("ink", &ink, -dy))
+        .child(stroke("ember", &fire, dy))
         .a11y_hidden();
     if !animate {
         return artwork;
     }
-    // Shift the cached print on the GPU. Rune runs the clock only while visible.
     static RIPPLE: OnceLock<rune::ShaderSpec> = OnceLock::new();
     let shader = RIPPLE.get_or_init(|| rune::ShaderSpec::new(include_str!("filaments.wgsl")));
     artwork.shader(rune::ElementShader::new(shader).with_clock())
@@ -499,6 +321,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn manaburn_palette_stays_in_step_with_the_site() {
+        let roles: serde_json::Value =
+            serde_json::from_str(include_str!("../../site/cantrip/manaburn/roles.json")).unwrap();
+        for (dark, name) in [(false, "light"), (true, "dark")] {
+            let c = &kit(dark).c;
+            let palette = &roles["palette"][name];
+            for (key, color) in [
+                ("canvas", c.bg_base),
+                ("surface", c.surface_raised),
+                ("ink", c.text_base),
+                ("muted", c.text_muted),
+                ("accent", c.bg_accent),
+                ("accent-text", c.text_accent),
+                ("cta-bg", c.bg_contrast),
+                ("cta-fg", c.text_contrast),
+            ] {
+                let hex = palette[key].as_str().unwrap().trim_start_matches('#');
+                let rgb = u32::from_str_radix(hex, 16).unwrap();
+                assert_eq!(
+                    color,
+                    srgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, 1.),
+                    "{name} {key}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn filament_ripple_only_runs_when_enabled() {
         use crate::rune_ui::offscreen;
         use rune::render::Gpu;
@@ -507,7 +357,7 @@ mod tests {
             false,
             |animate, _| {
                 el().size(480., 120.)
-                    .child(filaments(paper(true), 480, 120, Sky::Still, *animate))
+                    .child(filaments(kit(true), 480, 120, Sky::Still, *animate))
             },
             (480., 120.),
             rune::Env::new(true, 1.),
@@ -535,11 +385,11 @@ mod tests {
     #[test]
     fn both_cantrip_kits_and_dither_banners_build() {
         for dark in [false, true] {
-            let k = paper(dark);
+            let k = kit(dark);
             assert_eq!(k.dark, dark);
             assert!(k.c.bg_accent.r > k.c.bg_accent.b);
             for (w, h) in [(768, 154), (884, 182), (1024, 232)] {
-                let banner = dither_banner(dark, w, h);
+                let [banner, _] = dither_banner(dark, w, h);
                 assert!(format!("{banner:?}").contains(&format!("{}x{}", w * 2, h * 2)));
             }
         }

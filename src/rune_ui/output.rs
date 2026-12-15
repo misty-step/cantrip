@@ -954,6 +954,7 @@ fn agent_prompt(fix: Option<(&str, &str)>) -> String {
              - `[post_processing]`: `mode` (`\"clean\"`, `\"elevate\"`, or `\"raw\"`), `model` (Clean model), \
              `elevate_model`, `provider_order`, `elevate_provider_order`, `reasoning_effort`, and `prompt_override`. \
              Nonempty `clean_selection` and `elevate_selection` override their respective models. The `gemini:` prefix routes directly to Google.\n\
+             - [post_processing.clean] and [post_processing.elevate] each support a prompt and a reasoning table keyed by full model ID. A missing prompt inherits prompt_override. An empty prompt uses the built-in instructions.\n\
              - `[vocabulary]`: `terms` list and `[[vocabulary.replacements]]` exact phrase swaps (`from` -> `to`).\n\
              \n\
              Built-in transformations: {builtins}. Per-app rules and shortcuts can also be inspected via \

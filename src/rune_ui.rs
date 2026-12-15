@@ -6,8 +6,8 @@
 //! Either way it saves `settings.json` through the host, which adopts it,
 //! and sends the same requests for listening, shortcuts, models, and
 //! updates. `platform::Capabilities` decides which panes and rows each OS
-//! shows. Everything is drawn with `rune-kit`'s components in OpenCode's
-//! design language (`rune-theme-opencode`); see `docs/design-system.md`.
+//! shows. Cantrip applies Manaburn’s roles to Rune Kit controls.
+//! See DESIGN.md and docs/design-system.md.
 
 mod activity;
 mod agent_card;
@@ -20,6 +20,7 @@ mod controls;
 #[cfg(target_os = "macos")]
 pub(crate) mod deep_link;
 mod drop_transcribe;
+mod editor;
 mod explainer;
 mod find_popover;
 mod found;
@@ -40,6 +41,7 @@ mod labs;
 mod list_detail;
 mod lists;
 pub(crate) mod live_text;
+mod manaburn_fonts;
 pub(crate) mod meeting_capsules;
 mod meetings;
 pub(crate) use self::meetings::meeting_import_failed;
@@ -462,8 +464,8 @@ fn spec() -> AppSpec<Ui> {
         init: Ui::fixture_base,
         view,
         scenes: SCENES,
-        fonts: rune_theme_opencode::FONTS,
-        families: rune_theme_opencode::FAMILIES,
+        fonts: &manaburn_fonts::FONTS,
+        families: manaburn_fonts::FAMILIES,
         setup: Some(setup),
         poll: Some(poll),
         on_key: Some(on_key),
@@ -508,6 +510,8 @@ pub(crate) struct Ui {
     cantrip_preview: scenes::CantripPreview,
     preview_access: Option<crate::cantrip::config::CloudAccess>,
     preview_style: crate::cantrip::config::PostProcMode,
+    editor: Option<Box<editor::Editor>>,
+    preview_editors: [crate::cantrip::config::EditorSettings; 2],
     settings: AppSettings,
     /// A test's preferred system language, instead of the host locale.
     #[cfg(test)]
@@ -700,6 +704,8 @@ impl Ui {
             cantrip_preview: Default::default(),
             preview_access: None,
             preview_style: Default::default(),
+            editor: None,
+            preview_editors: Default::default(),
             service,
             view: None,
             error: None,
@@ -781,6 +787,8 @@ impl Ui {
                 cloud_access: self.preview_access,
                 post_processing: crate::cantrip::config::PostProcessingConfig {
                     mode: self.preview_style,
+                    clean: self.preview_editors[0].clone(),
+                    elevate: self.preview_editors[1].clone(),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -1165,6 +1173,10 @@ impl Ui {
             Modal::SoundSets => sound_sets::on_close(self),
             Modal::Vocabulary => vocabulary::on_close(self),
             Modal::Calls => calls::on_close(self),
+            Modal::Editor => {
+                self.editor = None;
+                self.open = None;
+            }
             Modal::HistoryStats | Modal::AgentSetup => {}
             #[cfg(hex_capture)]
             Modal::RoutingRules => scrawl::routing_rules::on_close(self),
@@ -1278,6 +1290,7 @@ fn on_key(ui: &mut Ui, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         let inner_menu = (modal == Modal::Calls && matches!(ui.open, Some(Menu::Call(_))))
+            || (modal == Modal::Editor && matches!(ui.open, Some(Menu::Pick(_))))
             || (modal == Modal::Picker && ui.open == Some(Menu::Pick("picker-language")));
         if inner_menu {
             ui.open = None;
@@ -1523,7 +1536,7 @@ fn view(ui: &Ui, cx: &mut Cx<Ui>) -> El {
     let p = Paint::new(dark, cx.env().scale);
     let p = if ui.cantrip_shell() {
         Paint {
-            k: cantrip_theme::paper(dark),
+            k: cantrip_theme::kit(dark),
             ..p
         }
     } else {
@@ -1579,6 +1592,7 @@ fn view(ui: &Ui, cx: &mut Cx<Ui>) -> El {
         Some(Modal::SoundSets) => layer.extend(sound_sets::modal(ui, p)),
         Some(Modal::Vocabulary) => layer.extend(vocabulary::modal(ui, p)),
         Some(Modal::Calls) => layer.extend(calls::modal(ui, p)),
+        Some(Modal::Editor) => layer.extend(editor::modal(ui, p)),
         Some(Modal::HistoryStats) => {
             layer.extend(history::stats_modal(ui, p, cx).into_iter().flatten());
         }

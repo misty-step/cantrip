@@ -1,12 +1,18 @@
-//! Paper Radio channel controls. Each large model field is the actual
+//! Dictation controls. Each large model field is the actual
 //! trigger for its sheet, including keyboard activation.
 use super::*;
-use crate::cantrip::catalog::{self, Provider};
+use crate::cantrip::catalog::{self, Provider, display_name};
 use crate::cantrip::config::{CloudAccess, Config, PostProcessingConfig};
 use crate::rune_ui::{cantrip_theme as theme, picker, vocabulary};
 use rune::icon;
 
-pub(super) fn channels(ui: &Ui, p: Paint, layer: &mut Vec<El>, missing_key: bool) -> El {
+pub(super) fn channels(
+    ui: &Ui,
+    p: Paint,
+    layer: &mut Vec<El>,
+    missing_key: bool,
+    compact: bool,
+) -> El {
     let cfg = ui.cantrip_config();
     let pp = &cfg.post_processing;
     let mode = if pp.enabled && pp.provider != PostProcProvider::None {
@@ -102,13 +108,52 @@ pub(super) fn channels(ui: &Ui, p: Paint, layer: &mut Vec<El>, missing_key: bool
         .grow(1.)
         .pl(24.)
         .children(show_models.then(|| cleanup_model(p, pp, mode, edit_allowed).mb(12.)))
-        .child(styles(p, mode));
-    section(p, "cantrip-dictation", tr("Dictation"))
+        .child(styles(p, mode))
+        .children(expanded.then(|| {
+            let name = tr("Prompts and reasoning");
+            paper::action()
+                .key("edit-prompts")
+                .role("button")
+                .label(name)
+                .focusable(true)
+                .focus_ring(2., 0., p.k.c.border_focus)
+                .mt(4.)
+                .mx(-8.)
+                .px(8.)
+                .min_h(40.)
+                .center_y()
+                .gap(8.)
+                .radius(p.k.radius.sm)
+                .hover(p.k.c.hover)
+                .press(p.k.c.pressed)
+                .on_press(crate::rune_ui::editor::open)
+                .child(
+                    text(name)
+                        .key("label")
+                        .font(p.label())
+                        .color(p.text())
+                        .grow(1.)
+                        .wrap()
+                        .a11y_hidden(),
+                )
+                .child(
+                    icon(&rune_theme_opencode::icons::CHEVRON_RIGHT, 16.)
+                        .key("arrow")
+                        .color(p.muted())
+                        .a11y_hidden(),
+                )
+        }));
+    section(p, "cantrip-dictation", tr("Dictation"), compact)
         .child(row().key("channels").items_start().child(left).child(right))
 }
 
-fn section(p: Paint, key: &str, label: &str) -> El {
-    col().key(key).pt(16.).pb(12.).gap(8.).child(
+fn section(p: Paint, key: &str, label: &str, compact: bool) -> El {
+    let (top, bottom, gap) = if compact {
+        (8., 8., 4.)
+    } else {
+        (20., 16., 8.)
+    };
+    col().key(key).pt(top).pb(bottom).gap(gap).child(
         text(label)
             .key("heading")
             .font(theme::CHANNEL)
@@ -119,7 +164,7 @@ fn section(p: Paint, key: &str, label: &str) -> El {
     )
 }
 
-pub(super) fn choices(ui: &Ui, p: Paint) -> El {
+pub(super) fn choices(ui: &Ui, p: Paint, compact: bool) -> El {
     let online = !ui.live() || !crate::cantrip::offline::forced();
     let permission = ui
         .cantrip_config()
@@ -158,7 +203,7 @@ pub(super) fn choices(ui: &Ui, p: Paint) -> El {
         permission.text(),
         |ui| flip(ui, false),
     );
-    section(p, "cloud-permissions", tr("Cloud access")).child(
+    section(p, "cloud-permissions", tr("Cloud access"), compact).child(
         row()
             .key("access")
             .child(
@@ -216,7 +261,7 @@ fn flip(ui: &mut Ui, audio: bool) {
 
 fn field(p: Paint, key: &str, label: &str, value: &str, provider: &str) -> El {
     let c = &p.k.c;
-    let mut surface = paper::action()
+    paper::action()
         .key(key)
         .role("button")
         .label(label)
@@ -229,16 +274,9 @@ fn field(p: Paint, key: &str, label: &str, value: &str, provider: &str) -> El {
         .press(c.pressed)
         .focusable(true)
         .focus_ring(2., 0., c.border_focus)
-        .radius(p.k.radius.md)
-        .border(1., c.border_strong)
+        .radius(p.k.radius.lg)
+        .border(1., c.border_base)
         .fill(c.layer_01)
-        .child(
-            el().key("bevel")
-                .pin(Some(4.), Some(1.), Some(4.), None)
-                .h(1.)
-                .fill(c.layer_03)
-                .a11y_hidden(),
-        )
         .child(
             col()
                 .key("copy")
@@ -267,20 +305,7 @@ fn field(p: Paint, key: &str, label: &str, value: &str, provider: &str) -> El {
                 .key("down")
                 .color(p.text())
                 .a11y_hidden(),
-        );
-    for shadow in &p.k.elevation.raised {
-        surface = surface.box_shadow(*shadow);
-    }
-    surface
-}
-
-fn display_name(model: &str) -> &str {
-    match catalog::display_id(model) {
-        "gemini-transcribe-1" => "Gemini Transcribe 1",
-        "openai/gpt-6.1-terra" => "GPT-6.1 Terra",
-        "thinkingmachines/inkling-2-small" => "Inkling 2 Small",
-        id => health::short_model_name(id),
-    }
+        )
 }
 
 fn cleanup_model(p: Paint, pp: &PostProcessingConfig, mode: PostProcMode, allowed: bool) -> El {
@@ -338,17 +363,18 @@ fn styles(p: Paint, mode: PostProcMode) -> El {
         .label(tr("Editing style"))
         .focus_group()
         .focus_follows()
-        .radius(p.k.radius.md)
+        .radius(999.)
         .padding(4.)
         .gap(4.)
-        .fill(c.layer_02);
+        .fill(c.layer_01)
+        .border(1., c.border_base);
     for (next, key, label) in [
         (PostProcMode::Raw, "style-raw", tr("Raw")),
         (PostProcMode::Clean, "style-clean", tr("Clean")),
         (PostProcMode::Elevate, "style-elevate", tr("Elevate")),
     ] {
         let on = mode == next;
-        let mut choice = paper::action()
+        let choice = paper::action()
             .key(key)
             .role("radio")
             .label(label)
@@ -361,7 +387,7 @@ fn styles(p: Paint, mode: PostProcMode) -> El {
             .w(0.)
             .grow(1.)
             .gap(4.)
-            .radius(p.k.radius.sm)
+            .radius(999.)
             .hover(c.hover)
             .press(c.pressed)
             .on_press(move |ui: &mut Ui| {
@@ -369,27 +395,22 @@ fn styles(p: Paint, mode: PostProcMode) -> El {
                     choose_style(ui, next)
                 }
             });
-        if on {
-            choice = choice.fill(c.layer_01).border(p.hair, c.layer_03);
-        }
-        // Reserve the dot on every segment. A selection change never moves
-        // a label or carries a dot across another word.
-        choice = choice.pr(8.).child(
-            status_dot(c.bg_accent)
-                .size(6., 6.)
-                .radius(3.)
-                .opacity(if on { 1. } else { 0. })
-                .opacity_motion(p.k.motion.control),
-        );
-        choice = choice.child(
-            text(label)
-                .key("label")
-                .font(p.k.ty.body_medium)
-                .color(if on { p.text() } else { p.muted() })
-                .wrap()
-                .shrink()
-                .a11y_hidden(),
-        );
+        // A constant footprint keeps labels stationary during a change.
+        let choice = choice
+            .fill(if on {
+                c.bg_contrast
+            } else {
+                rune::Color::TRANSPARENT
+            })
+            .child(
+                text(label)
+                    .key("label")
+                    .font(p.k.ty.body_medium)
+                    .color(if on { c.text_contrast } else { p.muted() })
+                    .wrap()
+                    .shrink()
+                    .a11y_hidden(),
+            );
         switches = switches.child(choice);
     }
     switches

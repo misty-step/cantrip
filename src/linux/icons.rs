@@ -1,10 +1,7 @@
-//! Hex's app icon on Linux: `io.mistystep.cantrip` in the hicolor theme, the name its
-//! desktop entries and window app id use. Packages install it under
-//! `/usr/share/icons`; a direct or source install and a downloaded executable
-//! have no package, so Hex writes the same PNGs into the user's icon theme at
-//! startup (#652). Each PNG carries an `X-Hex-Managed=true` text chunk, so
-//! Hex replaces, and the installer removes, only icons Hex wrote: a user's own
-//! `io.mistystep.cantrip.png` or a symlink stays.
+//! Cantrip's desktop entries and windows use `io.mistystep.cantrip` in the
+//! hicolor theme. If the package didn't install icons, Cantrip writes them
+//! to the user's theme at startup. The legacy `X-Hex-Managed=true` PNG text
+//! chunk lets us update our own icons while preserving user icons and symlinks.
 //!
 //! [`install_tray_symbolic`] writes the tray's own `io.mistystep.cantrip-symbolic.svg`
 //! beside them, always: it is a runtime tray asset, not a packaged app icon.
@@ -28,7 +25,7 @@ macro_rules! icon {
                 $size,
                 "x",
                 $size,
-                "/apps/anomaly.hex.png"
+                "/apps/io.mistystep.cantrip.png"
             ))
             .as_slice(),
         )
@@ -47,7 +44,7 @@ const ICONS: [(&str, &[u8]); 8] = [
     icon!("512"),
 ];
 
-/// Writes Hex's icon into the user's hicolor theme, unless a package
+/// Writes Cantrip's icon into the user's hicolor theme, unless a package
 /// already installs it; rewrites only icons that differ.
 pub(crate) fn install() -> Result<()> {
     let Some(home) = dirs::data_dir() else {
@@ -71,7 +68,7 @@ const MANAGED_MARK: &[u8] = b"X-Hex-Managed=true";
 /// The tray's symbolic icon in the user's hicolor theme.
 pub(crate) const TRAY_ICON: &str = "io.mistystep.cantrip-symbolic";
 /// The symbolic mark, its default color in the `<style>` block.
-const TRAY_SVG: &str = include_str!("../../resources/linux/tray-symbolic.svg");
+const TRAY_SVG: &str = include_str!("../../resources/linux/cantrip-symbolic.svg");
 /// The mark's color on a light panel, and its default for the dark one.
 const LIGHT_MARK: &str = "#232629";
 const DARK_MARK: &str = "#ffffff";
@@ -104,7 +101,7 @@ fn install_in(data: &Path) -> Result<()> {
 }
 
 /// Writes the tray's symbolic icon into the user's hicolor theme, also when a
-/// package installs Hex's PNGs, and rewrites only one Hex wrote. Its default
+/// package installs the PNGs, and rewrites only a managed icon. Its default
 /// color follows the desktop's color-scheme guess so a host that does not
 /// recolor it shows the same mark the pixmap has. Reports whether the icon is
 /// in place, including a file a user put at that name, and whether this call

@@ -1,18 +1,15 @@
 // Run from the project root. Rasterize only the HUD's fixed labels and
-// tabular figures using the Inter variable font already bundled with Cantrip.
+// tabular figures using the same IBM Plex Sans face as the native controls.
 import AppKit
 
-let path = "android/app/src/main/res/font/inter_variable.ttf"
+let path = "assets/fonts/ibm-plex-sans-latin-600-normal.ttf"
 let provider = CGDataProvider(url: URL(fileURLWithPath: path) as CFURL)!
-let base = CTFontCreateWithGraphicsFont(CGFont(provider)!, 22, nil, nil)
-let weightAxis = NSNumber(value: 0x77676874) // wght
-let descriptor = CTFontDescriptorCreateCopyWithVariation(CTFontCopyFontDescriptor(base), weightAxis, 580)
-let font = CTFontCreateWithFontDescriptor(descriptor, 22, nil)
+let font = CTFontCreateWithGraphicsFont(CGFont(provider)!, 22, nil, nil)
 let width = 1024, height = 32
 let bitmap = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
     bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)!
 bitmap.setFillColor(gray: 1, alpha: 1)
-let labels = ["Speech", "Editing", "Done", "Error", "Audio", "Raw", "Clean", "Elevate", "Saving", "No audio"]
+let labels = ["Transcribing", "Editing", "Done", "Error", "Audio", "Raw", "Clean", "Elevate", "Saving", "No audio"]
 let digits = (0...9).map(String.init) + [":"]
 var cursor = 0
 let digitsStart = 828

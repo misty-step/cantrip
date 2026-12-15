@@ -200,7 +200,11 @@ pub(super) fn item_body(p: Paint, item: Item, leading: Option<&'static Icon>) ->
         .join(" · ");
     let time = text(item.time)
         .key("time")
-        .font(p.tabular(p.meta()))
+        .font(if p.is_cantrip() {
+            p.meta().mono()
+        } else {
+            p.tabular(p.meta())
+        })
         .color(p.faint())
         .align(Align::End)
         .a11y_hidden();
@@ -410,6 +414,13 @@ pub(super) fn quiet_action(
 
 /// The detail's heading: the document's title, at its column's whole width.
 pub(super) const CARD_HEADING: rune::TextStyle = super::controls::HEADLINE;
+pub(super) fn document_title(p: Paint) -> rune::TextStyle {
+    if p.is_cantrip() {
+        super::manaburn_fonts::display(36., 40.)
+    } else {
+        CARD_HEADING
+    }
+}
 
 /// [`card_title`] at [`CARD_HEADING`], for the meeting's card.
 pub(super) fn card_heading(p: Paint, title: &str) -> El {
@@ -417,7 +428,7 @@ pub(super) fn card_heading(p: Paint, title: &str) -> El {
         .key("detail-title")
         .role("heading")
         .level(2)
-        .font(CARD_HEADING)
+        .font(document_title(p))
         .color(p.text())
         .wrap()
 }
@@ -427,7 +438,7 @@ pub(super) fn card_title(p: Paint, title: &str) -> El {
         .key("detail-title")
         .role("heading")
         .level(2)
-        .font(p.k.ty.body_medium)
+        .font(p.title())
         .color(p.text())
         .wrap()
 }

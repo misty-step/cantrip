@@ -134,6 +134,11 @@ fn schedule(model: &mut IndicatorModel, start: Instant, reduce: bool) -> Vec<Dot
         ] {
             let now = start + Duration::from_secs(seconds);
             model.handle(event, now, reduce);
+            // Each jump samples an active mic. Otherwise the missing
+            // callbacks trigger “No audio” and hide the selected mode.
+            if model.recording() {
+                model.handle(HudEvent::meter(&[0.04, -0.04]).unwrap(), now, reduce);
+            }
             model.set_readout_hovered(seconds == 2701);
             for _ in 0..45 {
                 model.step(now, 1.0 / 60.0, reduce);
@@ -373,6 +378,37 @@ fn cantrip_indicator_tracks_work_during_overlapping_jobs_and_ignores_late_events
     );
 }
 
+#[test]
+fn the_spark_gathers_only_on_success_and_appears_immediately_with_reduced_motion() {
+    for reduce in [false, true] {
+        let mut now = Instant::now();
+        let mut model = IndicatorModel::new(Tuning::default(), now);
+        let mut advance = |event| {
+            now += Duration::from_millis(16);
+            if let Some(event) = event {
+                model.handle(event, now, reduce);
+            }
+            wisp::motion(&model.step(now, 0.016, reduce))[2]
+        };
+        assert_eq!(advance(Some(HudEvent::Started)), 0.);
+        assert_eq!(advance(Some(HudEvent::Submitted { job_id: 1 })), 0.);
+        assert_eq!(advance(Some(HudEvent::Processing { job_id: 1 })), 0.);
+        let first = advance(Some(HudEvent::JobCompleted { job_id: 1 }));
+        if reduce {
+            assert_eq!(first, 1.);
+        } else {
+            assert!(first > 0. && first < advance(None));
+        }
+        assert_eq!(advance(Some(HudEvent::Started)), 0.);
+        assert_eq!(advance(Some(HudEvent::Submitted { job_id: 2 })), 0.);
+        let failure = HudEvent::JobFailed {
+            job_id: 2,
+            message: None,
+        };
+        assert_eq!(advance(Some(failure)), 0.);
+    }
+}
+
 /// What the screen shows behind the window.
 #[derive(Clone, Copy)]
 struct Backdrop {
@@ -410,7 +446,8 @@ fn backdrop(
 /// notch). `HEX_HUD_EARS=1` enables the notch indicator. `HEX_HUD_THEME=light`
 /// draws over a light desktop. `HEX_HUD_BACKGROUND=editor` adds synthetic code
 /// in either theme. `HEX_HUD_REDUCE_MOTION=1` renders the same timeline with
-/// reduced motion. `CANTRIP_HUD_CLOCKS=1` samples output changes and
+/// reduced motion. `CANTRIP_HUD_SCALE=1` renders at one pixel per point.
+/// `CANTRIP_HUD_CLOCKS=1` samples output changes and
 /// multi-hour durations. `HEX_HUD_DUMP=<file>` also writes
 /// every frame's shader inputs, for rendering the same frames elsewhere.
 #[test]
@@ -466,7 +503,11 @@ fn rune_hud_frames() {
     .unwrap();
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let gpu = Painter::new(&device, format);
-    let scale = 2.0;
+    let scale = if std::env::var("CANTRIP_HUD_SCALE").as_deref() == Ok("1") {
+        1.0
+    } else {
+        2.0
+    };
     let window = CAPTURE_DOT_WINDOW;
     let size = ((window.0 * scale) as u32, (window.1 * scale) as u32);
     let extent = wgpu::Extent3d {

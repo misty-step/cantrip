@@ -36,8 +36,8 @@ copy; the look comes from the kit.
 
 The [dictation HUD](../src/rune_hud.rs) uses the Rune compositor on every desktop.
 The [shared shader](../src/rune_hud.wgsl) and [Cantrip indicator](../src/rune_hud/wisp.wgsl)
-compile together. Keep the gaps between strands transparent and the central
-spark visible over text. Check voice, pause, transcription and cleanup in
+compile together. Leave transparent space inside the curls and between strands.
+Reserve the central spark for a successful delivery. Check voice, pause, transcription and cleanup in
 motion, with reduced motion and below the Mac camera cutout.
 
 ## Rules
@@ -250,6 +250,11 @@ cargo run -- app -- --snap /tmp/hex-modes-light.png --scene modes --theme light
 cargo run -- app -- --snap /tmp/hex-mac-settings.png --scene mac-settings
 # Ready animation, with fixture data and no microphone or native window:
 cargo run --locked --bin cantrip -- app -- --video /tmp/cantrip-ready.mp4 --scene cantrip-settings-motion --duration 6 --fps 30
+# Native indicator, including the transition into cleanup and the success spark:
+frames=$(mktemp -d)
+HEX_HUD_FRAMES="$frames" scripts/check --run-ignored only rune_hud_frames
+# Without nextest, use HEX_HUD_FRAMES="$frames" scripts/check rune_hud_frames --ignored
+ffmpeg -framerate 60 -i "$frames/%04d.png" -c:v libx264 -crf 14 -preset slow -pix_fmt yuv420p -movflags +faststart /tmp/cantrip-hud.mp4
 # Both themes of several scenes into one folder:
 OUT=/tmp/hex-snaps scripts/snap-set.sh modes mac-settings
 # Goldens (light and dark) and pane behavior:
@@ -257,6 +262,10 @@ scripts/check rune_ui
 # After an intended visual change, rewrite the goldens (Linux only):
 HEX_UPDATE_GOLDENS=1 cargo test --locked --bin hex rune_ui
 ```
+
+See [Floating indicator](cantrip-verification.md#floating-indicator) for the
+frames to review and copy into the HUD goldens. Refresh the [site poster](../site/README.md)
+when replacing the gallery clip.
 
 On a machine without a GPU, render on lavapipe with
 `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json`. Goldens live in

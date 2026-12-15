@@ -200,8 +200,12 @@ pub(super) fn title_bar(element: El) -> El {
 pub(super) fn pane_header(p: Paint, title: &str, switch: Option<El>, actions: Vec<El>) -> El {
     title_bar(row())
         .key("pane-header")
-        .h(METRICS.header_h)
-        .px(METRICS.edge())
+        .h(if p.is_cantrip() {
+            64.
+        } else {
+            METRICS.header_h
+        })
+        .px(if p.is_cantrip() { 0. } else { METRICS.edge() })
         .gap(8.0)
         .center_y()
         .child(
@@ -209,7 +213,11 @@ pub(super) fn pane_header(p: Paint, title: &str, switch: Option<El>, actions: Ve
                 .key("pane-title")
                 .role("heading")
                 .level(1)
-                .font(p.title())
+                .font(if p.is_cantrip() {
+                    super::manaburn_fonts::display(34., 40.)
+                } else {
+                    p.title()
+                })
                 .color(p.text())
                 .shrink()
                 .truncate(),

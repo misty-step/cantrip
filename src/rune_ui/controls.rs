@@ -1,5 +1,5 @@
-//! Settings controls on `rune-kit`, themed with OpenCode's design language
-//! (`rune-theme-opencode`): the card, row, switch, segmented control,
+//! Rune Kit controls with Manaburn roles for Cantrip and the base kit
+//! for inherited reference scenes. Includes the card, row, switch, segmented control,
 //! select-style menus, buttons, keycaps, and note. Colours,
 //! type, radii, elevation, and motion come from the kit's tokens.
 
@@ -239,6 +239,10 @@ impl Paint {
             hair: 1.0 / scale,
         }
     }
+    pub(super) fn is_cantrip(self) -> bool {
+        std::ptr::eq(self.k, super::cantrip_theme::kit(self.k.dark))
+    }
+
     /// A section label: above its card, on the page's text edge. Screen
     /// readers move between sections by it.
     pub(super) fn section_label(self, title: &str) -> El {
@@ -251,12 +255,20 @@ impl Paint {
     }
     /// Pane title, modal title, and kind detail titles.
     pub(super) fn title(self) -> TextStyle {
-        self.k.ty.body_medium
+        if self.is_cantrip() {
+            super::manaburn_fonts::display(26., 30.)
+        } else {
+            self.k.ty.body_medium
+        }
     }
     /// User-content detail titles (such as a meeting's name) and headline stat numbers.
     #[allow(dead_code)]
     pub(super) fn display(self) -> TextStyle {
-        DISPLAY
+        if self.is_cantrip() {
+            super::cantrip_theme::CHANNEL
+        } else {
+            DISPLAY
+        }
     }
     /// Section label above a card and a row's value (value button, borderless select).
     pub(super) fn label(self) -> TextStyle {
@@ -285,7 +297,11 @@ impl Paint {
     /// Timer, elapsed time, and countdown (`ui_medium` with tabular numerals).
     #[allow(dead_code)]
     pub(super) fn clock(self) -> TextStyle {
-        self.tabular(self.k.ty.ui_medium)
+        self.tabular(if self.is_cantrip() {
+            self.k.ty.ui_medium.mono()
+        } else {
+            self.k.ty.ui_medium
+        })
     }
     /// Applies tabular numerals (`'tnum' 1`) so digits changing in place or
     /// stacked in a column stay aligned.
@@ -412,6 +428,13 @@ pub(super) fn card(p: Paint, key: &str, rows: Vec<impl Into<CardRow>>) -> El {
 
 /// The card's raised surface, empty.
 pub(super) fn raised(p: Paint, key: &str) -> El {
+    if p.is_cantrip() {
+        return col()
+            .key(key)
+            .fill(p.k.c.surface_raised)
+            .radius(p.k.radius.lg)
+            .border(p.hair, p.k.c.border_base);
+    }
     let mut surface = col().key(key).fill(p.k.c.bg_base).radius(p.k.radius.lg);
     for shadow in &p.k.elevation.raised {
         surface = surface.box_shadow(*shadow);
@@ -1066,8 +1089,8 @@ pub(super) enum ButtonKind {
     Danger,
 }
 
-/// Builds push buttons at Hex's sizes, which keep tighter padding and
-/// corners than the kit's `ControlSize`s of the same height.
+/// Cantrip uses the themed pill sizes. Preserve tighter padding on
+/// inherited reference screens.
 pub(super) trait PushSize {
     /// 28 pt, the kit's Large height.
     fn build_push(self, k: &Kit) -> El;
@@ -1077,17 +1100,21 @@ pub(super) trait PushSize {
 
 impl PushSize for Button {
     fn build_push(self, k: &Kit) -> El {
-        self.control_size(ControlSize::Large)
-            .build(k)
-            .px(11.0)
-            .radius(k.radius.md)
+        let button = self.control_size(ControlSize::Large).build(k);
+        if k.metrics.button.is_some() {
+            button
+        } else {
+            button.px(11.).radius(k.radius.md)
+        }
     }
 
     fn build_small_push(self, k: &Kit) -> El {
-        self.control_size(ControlSize::Regular)
-            .build(k)
-            .px(9.0)
-            .radius(k.radius.sm)
+        let button = self.control_size(ControlSize::Regular).build(k);
+        if k.metrics.button.is_some() {
+            button
+        } else {
+            button.px(9.).radius(k.radius.sm)
+        }
     }
 }
 

@@ -7,8 +7,8 @@ use color_eyre::eyre::{Result, eyre};
 use serde::Serialize;
 
 use super::{
-    Config, PostProcMode, PostProcProvider, Provider, catalog, render_default_toml,
-    update_ui_cache, upsert_toml_key,
+    Config, PostProcMode, PostProcProvider, Provider, catalog, document, render_default_toml,
+    update_ui_cache,
 };
 
 #[derive(Clone, Copy, Debug, clap::ValueEnum, Serialize)]
@@ -187,8 +187,7 @@ fn save_model(
     if Config::parse(raw)? == config {
         return Ok((config, false));
     }
-    let literal = toml::Value::String(value.to_owned()).to_string();
-    let updated = upsert_toml_key(raw, section, key, &literal);
+    let updated = document::set(raw, section, key, value)?;
     // A multi-line prompt can contain text that resembles a TOML assignment.
     // Validate the complete result before replacing anything on disk.
     if Config::parse(&updated)? != config || fs::read_to_string(path)? != raw {

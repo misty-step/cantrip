@@ -7,6 +7,13 @@ pub(super) const HEIGHT: f32 = 62.0;
 
 /// Wisp and Glass are mutually exclusive. Reuse Glass's material slots.
 pub(super) fn motion(frame: &DotFrame) -> [f32; 4] {
+    // Gather during the existing fade. The stage clock stays at zero
+    // with Reduce Motion, so show the finished spark on the first frame.
+    let gather = match frame.readout {
+        Readout::Done if frame.flow_seconds < 0. => 1.,
+        Readout::Done => (frame.pose.clock / 0.19).clamp(0., 1.),
+        _ => 0.,
+    };
     [
         // Non-Mac overlays have no passive pointer signal. Preserve their
         // existing long-take clock until the host can reveal it on demand.
@@ -18,11 +25,7 @@ pub(super) fn motion(frame: &DotFrame) -> [f32; 4] {
             frame.caption_alpha
         },
         frame.work_mix,
-        if frame.readout == Readout::Done {
-            frame.pose.clock
-        } else {
-            0.
-        },
+        gather,
         f32::from(frame.saving),
     ]
 }

@@ -13,7 +13,7 @@
   <meta property="og:description" content="Why we forked Hex, how we use Cantrip and what we like about Wispr Flow, Monologue, Superwhisper, Aqua Voice and Whisper.">
   <meta property="og:url" content="https://cantrip.mistystep.io/compare">
   <meta property="og:image" content="https://cantrip.mistystep.io/horizon.png">
-  <meta property="og:image:alt" content="Cantrip’s orange, ivory and violet sound waves">
+  <meta property="og:image:alt" content="Cantrip’s vermilion and ivory sound waves">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="mark.svg">
   <link rel="stylesheet" href="style.css">
@@ -23,51 +23,51 @@
 <main class="comparison">
   <div class="wrap">
     <div class="release-title">
-      <h1>Why <em>Cantrip?</em></h1>
+      <h1 class="mb-display">Why <em>Cantrip?</em></h1>
       <p class="pitch">Mostly, we like it. We can talk for 45 minutes, keep the recording and try a different edit tomorrow.</p>
     </div>
     <div class="matchups">
       <div class="options" role="navigation" aria-label="Compare Cantrip with">
-        <a href="#hex">Hex<!-- icon:forward --></a>
-        <a href="#wispr-flow">Wispr Flow<!-- icon:forward --></a>
-        <a href="#monologue">Monologue<!-- icon:forward --></a>
-        <a href="#superwhisper">Superwhisper<!-- icon:forward --></a>
-        <a href="#aqua-voice">Aqua Voice<!-- icon:forward --></a>
-        <a href="#whisper">Whisper<!-- icon:forward --></a>
+        <a href="#hex">Hex</a>
+        <a href="#wispr-flow">Wispr Flow</a>
+        <a href="#monologue">Monologue</a>
+        <a href="#superwhisper">Superwhisper</a>
+        <a href="#aqua-voice">Aqua Voice</a>
+        <a href="#whisper">Whisper</a>
       </div>
       <div class="alternatives">
         <section id="hex">
-          <h2>Why not <em>Hex?</em></h2>
+          <h2 class="mb-display">Why not <em>Hex?</em></h2>
           <p>We liked Hex enough to fork it. It runs locally, lets you set rules per app and can save recordings for another pass.</p>
           <p>In Cantrip, clearing History leaves the recording intact. We can keep speech recognition local, use a cloud editor and retry an edit from the saved transcript.</p>
           <div class="sources"><a href="https://github.com/anomalyco/hex">Hex</a><a href="https://github.com/anomalyco/hex/blob/052ae25d9447cf07989c53bf9e3c34b4c981383b/src/history/recordings.rs#L1-L23">Hex recording storage</a></div>
         </section>
         <section id="wispr-flow">
-          <h2><em>Wispr Flow</em></h2>
+          <h2 class="mb-display"><em>Wispr Flow</em></h2>
           <p>Flow handles cloud transcription for you. You can start talking without picking a model or setting up API keys.</p>
           <p>We like choosing our own models. In Cantrip we can transcribe on the Mac and send the text to a cloud editor, or keep both steps local.</p>
           <div class="sources"><a href="https://docs.wisprflow.ai/articles/3467817258-security-and-compliance-faq">Flow privacy</a><a href="https://docs.wisprflow.ai/articles/2503460374">Retry and recovery</a></div>
         </section>
         <section id="monologue">
-          <h2><em>Monologue</em></h2>
+          <h2 class="mb-display"><em>Monologue</em></h2>
           <p>Monologue works on Mac and iPhone, including in the iPhone keyboard. We’d use it if we needed both today.</p>
           <p>We use Cantrip on the desktop. We like being able to clean up a transcript offline. Our iPhone app is still a source preview.</p>
           <div class="sources"><a href="https://www.monologue.to/docs">Monologue guide</a><a href="https://www.monologue.to/docs/dictation/history">Dictation history</a><a href="https://www.monologue.to/docs/account-and-privacy/permissions-and-privacy">Privacy</a></div>
         </section>
         <section id="superwhisper">
-          <h2><em>Superwhisper</em></h2>
+          <h2 class="mb-display"><em>Superwhisper</em></h2>
           <p>Like Cantrip, Superwhisper mixes local and cloud models and keeps recordings on your device by default.</p>
           <p>Superwhisper lets you start in the cloud. We like starting locally and adding our own Gemini or OpenRouter keys later.</p>
           <div class="sources"><a href="https://superwhisper.com/models">Superwhisper models</a><a href="https://superwhisper.com/is-superwhisper-safe">Recording defaults</a></div>
         </section>
         <section id="aqua-voice">
-          <h2><em>Aqua Voice</em></h2>
+          <h2 class="mb-display"><em>Aqua Voice</em></h2>
           <p>Aqua lets you search your history across devices. The original audio stays on the recording device for up to three days.</p>
           <p>We often go back weeks later. Cantrip keeps the WAV and transcript together on one device until we delete them. We handle our own backups.</p>
           <div class="sources"><a href="https://aquavoice.com/guide/history">Aqua Voice history</a></div>
         </section>
         <section id="whisper">
-          <h2><em>OpenAI Whisper</em></h2>
+          <h2 class="mb-display"><em>OpenAI Whisper</em></h2>
           <p>Whisper is a speech recognition model and toolkit. It’s handy for transcribing a folder of recordings or writing your own script.</p>
           <p>We usually want to press a shortcut, talk and paste the result where we’re writing. Cantrip does that. We can also paste the WAV itself.</p>
           <div class="sources"><a href="https://github.com/openai/whisper#command-line-usage">Whisper command line</a><a href="https://github.com/openai/whisper#python-usage">Python examples</a></div>
@@ -78,10 +78,10 @@
   <section class="tour">
     <div class="wrap choice">
       <div>
-        <h2>Retry an <em>edit.</em></h2>
+        <h2 class="mb-display">Retry an <em>edit.</em></h2>
         <p>Cantrip tries again locally if the backup model is ready. You can also open History and retry from the saved transcript.</p>
         <p>Cantrip saves dictation on this device by default. Audio takes about 115 MB per hour. You can turn off the archive.</p>
-        <a class="text-link" href="index.html#demo">Try the same recording four ways <!-- icon:forward --></a>
+        <a class="text-link" href="index.html#demo">Try the same recording four ways</a>
       </div>
       <a href="history-fallback.png"><img src="history-fallback.png" width="1960" height="1520" loading="lazy" alt="Enlarge the Cantrip History view with the saved transcript and retry action"></a>
     </div>

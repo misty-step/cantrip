@@ -76,7 +76,7 @@ pub(super) fn detail(ui: &Ui, p: Paint, meeting: &Meeting, layer: &mut Vec<El>) 
     }
 
     let title = if renaming {
-        let title_h = ld::CARD_HEADING.line_px();
+        let title_h = ld::document_title(p).line_px();
         row()
             .key("rename")
             .w_full()

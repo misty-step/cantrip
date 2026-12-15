@@ -7,16 +7,49 @@
   --mb-feedback-ease: var(--mb-ease-out, var(--ug-ease-out, ease-out));
 }
 
+/* Avoid duplicate focus rings when an option container paints :focus-visible. */
+:is(.mb, .ug):where(.mb-feedback) :is(.mb-option, .ug-option):has(:focus-visible) input:focus-visible,
+:is(.mb, .ug) :where(.mb-feedback) :is(.mb-option, .ug-option):has(:focus-visible) input:focus-visible,
+:where(.mb-feedback) :is(.mb, .ug) :is(.mb-option, .ug-option):has(:focus-visible) input:focus-visible {
+  outline: none;
+}
+
+/* Local to the disclosure pseudo-element. Two offset screens grow from
+   tiny flecks to overlapping dots, leaving selectable text underneath. */
+@property --mb-reveal-dot {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --mb-reveal-edge {
+  syntax: '<length-percentage>';
+  inherits: true;
+  initial-value: 0%;
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  @media (hover: hover) and (pointer: fine) {
+    :where(.mb-feedback) .mb-pill:is(button:enabled, a[href]):not(.mb-pill-ghost, .mb-pill-secondary, [aria-disabled=true], :active):hover {
+      transform: translateY(-1px);
+      box-shadow: 0 3px 0 color-mix(in srgb, currentColor 15%, var(--mb-cta-bg) 22%);
+    }
+  }
+  :where(.mb-feedback) .mb-action-labels > * {
+    transition: opacity var(--mb-feedback-tint), visibility var(--mb-feedback-tint),
+      translate var(--mb-feedback-press) var(--mb-feedback-ease);
+  }
+  :where(.mb-feedback) .mb-action-labels > [aria-hidden=true] { translate: 0 3px; }
+
   :where(.mb-feedback) :where(a, button, summary, label, [role="button"]) {
     transition: color var(--mb-feedback-tint), background-color var(--mb-feedback-tint),
       border-color var(--mb-feedback-tint), box-shadow var(--mb-feedback-tint),
       scale var(--mb-feedback-press) var(--mb-feedback-ease);
   }
-  :where(.mb-feedback) :where(button:enabled:not(.ug-pill, .ug-lift, [role="tab"]), [role="button"]:not([aria-disabled="true"])):active {
+  :where(.mb-feedback) :where(button:enabled:not(.mb-pill, .mb-lift, .ug-pill, .ug-lift, [role="tab"]), [role="button"]:not(.mb-pill, .mb-lift, .ug-pill, .ug-lift, [aria-disabled="true"])):active {
     scale: .97;
   }
-  :where(.mb-feedback) :where(dialog:not(.ug-dialog), [popover]) {
+  :where(.mb-feedback) :where(dialog:not(.mb-dialog, .ug-dialog), [popover]) {
     transition: opacity var(--mb-feedback-press), translate var(--mb-feedback-lift) var(--mb-feedback-ease);
     transition-behavior: allow-discrete;
   }
@@ -24,18 +57,18 @@
     transition: opacity var(--mb-feedback-press);
   }
   @supports (transition-behavior: allow-discrete) {
-    :where(.mb-feedback) :where(dialog:not(.ug-dialog), [popover]),
+    :where(.mb-feedback) :where(dialog:not(.mb-dialog, .ug-dialog), [popover]),
     :where(.mb-feedback) :where(dialog)::backdrop {
       transition-property: opacity, translate, display, overlay;
       transition-behavior: allow-discrete;
     }
-    :where(.mb-feedback) :where(dialog:not([open]), [popover]:not(:popover-open)) {
+    :where(.mb-feedback) :where(dialog:not(.mb-dialog, .ug-dialog, [open]), [popover]:not(:popover-open)) {
       opacity: 0;
       translate: 0 6px;
     }
     :where(.mb-feedback) :where(dialog:not([open]))::backdrop { opacity: 0; }
     @starting-style {
-      :where(.mb-feedback) :where(dialog[open]:not(.ug-dialog), [popover]:popover-open) {
+      :where(.mb-feedback) :where(dialog[open]:not(.mb-dialog, .ug-dialog), [popover]:popover-open) {
         opacity: 0;
         translate: 0 6px;
       }
@@ -45,16 +78,53 @@
   @supports (interpolate-size: allow-keywords) and selector(details::details-content) {
     :where(.mb-feedback) details::details-content {
       interpolate-size: allow-keywords;
+      display: flow-root;
       overflow: clip;
       block-size: 0;
       opacity: 0;
       transition: block-size var(--mb-feedback-lift) var(--mb-feedback-ease),
-        opacity var(--mb-feedback-press), content-visibility var(--mb-feedback-lift) allow-discrete;
+        opacity var(--mb-feedback-press), content-visibility var(--mb-feedback-lift) allow-discrete,
+        --mb-reveal-dot var(--_mb-settle, var(--mb-feedback-lift)) cubic-bezier(.2,.28,.72,.84);
     }
     :where(.mb-feedback) details[open]::details-content {
       block-size: auto;
       opacity: 1;
       overflow-clip-margin: 6px;
+    }
+    @media (forced-colors: none) {
+      /* The details element stays rendered while its contents are hidden.
+         Transition here so even the first open can reverse mid-stroke. */
+      :where(.mb-feedback) .mb-accordion[data-reveal=reading] > details {
+        --mb-reveal-edge: 0%;
+        transition: --mb-reveal-edge var(--mb-feedback-lift) linear;
+      }
+      :where(.mb-feedback) .mb-accordion[data-reveal=reading] > details[open] {
+        --mb-reveal-edge: calc(100% + 10rem);
+        transition-duration: var(--mb-reveal-time, 420ms);
+      }
+      /* A single inline span lets the browser slice one continuous strip of
+         ink at its real line breaks. The solid edge catches up to the dots. */
+      :where(.mb-feedback) .mb-accordion[data-reveal=reading] > details .mb-reading {
+        box-decoration-break: slice;
+        mask-image:
+          linear-gradient(to right, black calc(var(--mb-reveal-edge) - 10rem), transparent calc(var(--mb-reveal-edge) - 4rem)),
+          radial-gradient(circle, black 1px, transparent 1.6px),
+          linear-gradient(to right, black calc(var(--mb-reveal-edge) - 4rem), transparent var(--mb-reveal-edge));
+        mask-composite: add, intersect;
+        mask-size: 100% 100%, 4px 4px, 100% 100%;
+      }
+      :where(.mb-feedback) .mb-accordion[data-reveal=reading] > details .mb-reading:focus-within { mask-image: none; }
+      :where(.mb-feedback) .mb-accordion[data-reveal=dither] > details::details-content {
+        mask-image: radial-gradient(circle, black var(--mb-reveal-dot), transparent calc(var(--mb-reveal-dot) + .55px)),
+          radial-gradient(circle, black calc(var(--mb-reveal-dot) * .7), transparent calc(var(--mb-reveal-dot) * .7 + .6px));
+        mask-size: 4px 4px, 7px 9px;
+        mask-position: 0 0, 2px 1px;
+      }
+      :where(.mb-feedback) .mb-accordion[data-reveal=dither] > details[open]::details-content {
+        /* Only the opening screen lingers. Layout and closing keep their own pace. */
+        --_mb-settle: var(--mb-reveal-time, 420ms);
+        --mb-reveal-dot: 3.1px;
+      }
     }
   }
 }

@@ -302,7 +302,7 @@ pub struct DotFrame {
     /// Time from the start of this take, continuous across stage changes.
     /// A negative time requests a stationary composition.
     pub flow_seconds: f32,
-    /// How far the transcription strands have shifted to editing bands.
+    /// How far the transcription trails have curled into the editing pose.
     pub edit_mix: f32,
     pub pose: Pose,
     pub tuning: Tuning,

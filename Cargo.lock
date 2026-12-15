@@ -2570,6 +2570,7 @@ dependencies = [
  "symphonia",
  "tokio",
  "toml",
+ "toml_edit",
  "tracing",
  "tracing-subscriber",
  "tract-linalg",
@@ -7197,6 +7198,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

@@ -5,7 +5,6 @@
 //! which pane shows, and lists say how long they are.
 
 use rune::accesskit::Action;
-use rune::text::TextSystem;
 use rune::{Env, Runtime};
 use serde_json::Value;
 
@@ -30,7 +29,7 @@ fn at_size(scene: &str, size: (f32, f32)) -> Runtime<Ui> {
         system_dark: true,
         scale: 2.0,
     };
-    let text = TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
+    let text = manaburn_fonts::fixture(&state);
     let mut rt = offscreen::runtime(state, view, size, env, text);
     rt.poll = Some(poll);
     rt.on_key = Some(on_key);

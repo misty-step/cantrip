@@ -14,6 +14,9 @@ use super::pill::{FLY, PILL};
 /// weight in dark mode so light ink on dark doesn't bloom).
 pub(crate) const TITLE: TextStyle = TextStyle::new(26.0, 580.0).lh(32.0).tracking(-0.35);
 pub(crate) fn title_font(p: Paint) -> TextStyle {
+    if p.is_cantrip() {
+        return crate::rune_ui::manaburn_fonts::display(42., 48.);
+    }
     TextStyle {
         weight: if p.k.dark { 550.0 } else { 600.0 },
         ..TITLE

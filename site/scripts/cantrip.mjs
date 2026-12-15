@@ -16,13 +16,16 @@ if (production) {
 const release = "cantrip-site@" + revision
 const environment = production ? "production" : "preview"
 mkdirSync(new URL("evals/", out), { recursive: true })
-const kit = ["feedback.css", "theme-init.js", "theme.mjs", "umber-gable.css", "LICENSE.txt",
+const kit = [
+  "LICENSE.txt", "brand.mjs", "design.mjs", "feedback.css", "field.mjs", "icons.mjs",
+  "manaburn.css", "manaburn.svg", "mark-dark.svg", "mark.svg", "motion.mjs", "primitives.css",
+  "range.mjs", "roles.json", "springs.mjs", "theme-init.js", "theme.mjs", "tokens.json",
   "fonts/OFL-IBMPlex.txt", "fonts/OFL-InstrumentSerif.txt",
   "fonts/instrument-serif-latin-400-normal.woff2", "fonts/instrument-serif-latin-400-italic.woff2",
   ...[400,500,600].map(weight => `fonts/ibm-plex-sans-latin-${weight}-normal.woff2`),
   ...[400,500].map(weight => `fonts/ibm-plex-mono-latin-${weight}-normal.woff2`)]
 mkdirSync(new URL("manaburn/fonts/", out), { recursive: true })
-const assets = [...kit.map(file => "manaburn/" + file), "github.svg", "github-license.txt", "review.wav", "mark.svg", "horizon.png", "paper.png", "page.mjs", "strands.mjs", "listening.png", "style.css", "_redirects", "_headers", "evals/latest.json"]
+const assets = [...kit.map(file => "manaburn/" + file), "github.svg", "github-license.txt", "review.wav", "mark.svg", "currents.svg", "horizon.png", "paper.png", "page.mjs", "strands.mjs", "listening.png", "style.css", "_redirects", "_headers", "evals/latest.json"]
 for (const file of assets) {
   copyFileSync(new URL("site/cantrip/" + file, root), new URL(file, out))
 }
@@ -68,13 +71,16 @@ for (const file of pages) {
     ? page.replace("<!-- waveform -->", waveform(readFileSync(new URL("review.wav", out))))
     : page)
 }
-const previews = ["settings", "local", "cloud-picker", "history-fallback", "meetings", "no-audio"]
-for (const scene of previews) {
-  copyFileSync(new URL(`tests/golden/rune-cantrip-${scene}-dark.png`, root), new URL(scene + ".png", out))
-}
+const previews = ["settings", "local", "cloud-picker", "prompts", "history-fallback", "meetings", "no-audio"]
+const previewFiles = previews.flatMap(scene => ["dark", "light"].map(theme => {
+  // Keep existing dark image links stable.
+  const file = scene + (theme === "dark" ? ".png" : "-light.png")
+  copyFileSync(new URL(`tests/golden/rune-cantrip-${scene}-${theme}.png`, root), new URL(file, out))
+  return file
+}))
 
 // Refuse to publish leftover previews or unexpected files from earlier builds.
-const expected = [...assets, ...pages, "manaburn", "manaburn/fonts", "evals", "cantrip-hud.mp4", "health.json", ...previews.map(scene => scene + ".png")]
+const expected = [...assets, ...pages, "manaburn", "manaburn/fonts", "evals", "cantrip-hud.mp4", "health.json", ...previewFiles]
 assert.deepEqual(readdirSync(out, { recursive: true }).sort(), expected.sort())
 const read = file => readFileSync(new URL(file, out), "utf8")
 for (const file of [...pages, "style.css"]) {
