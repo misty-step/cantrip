@@ -109,7 +109,7 @@ fn filters(state: &State, p: Paint) -> El {
             .focus_selected(selected)
             .focusable(true)
             .focus_ring(2., 0., c.border_focus)
-            .radius(p.k.radius.sm)
+            .radius(999.)
             .center_y()
             .px(12.)
             .h(32.)
@@ -127,7 +127,7 @@ fn filters(state: &State, p: Paint) -> El {
                 text(label)
                     .key("name")
                     .font(p.k.ty.body_medium)
-                    .color(if selected { p.text() } else { p.muted() })
+                    .color(if selected { c.text_contrast } else { p.muted() })
                     .a11y_hidden(),
             );
         if !suffix.is_empty() {
@@ -135,13 +135,19 @@ fn filters(state: &State, p: Paint) -> El {
                 text(suffix)
                     .key("status")
                     .font(p.description())
-                    .color(if problem { p.warning() } else { p.muted() })
+                    .color(if selected {
+                        c.text_contrast
+                    } else if problem {
+                        p.warning()
+                    } else {
+                        p.muted()
+                    })
                     .truncate()
                     .a11y_hidden(),
             );
         }
         if selected {
-            tab = tab.fill(c.layer_02);
+            tab = tab.fill(c.bg_contrast);
         }
         bar = bar.child(tab);
     }
@@ -181,7 +187,7 @@ fn result_row(p: Paint, i: usize, model: &Model, active: bool, highlighted: bool
                 .child(
                     text(name.clone())
                         .key("name")
-                        .font(p.row_title())
+                        .font(p.k.ty.body_medium)
                         .color(p.text())
                         .truncate()
                         .a11y_hidden(),
@@ -189,7 +195,7 @@ fn result_row(p: Paint, i: usize, model: &Model, active: bool, highlighted: bool
                 .child(
                     text(model.id.clone())
                         .key("id")
-                        .font(p.description())
+                        .font(p.description().mono())
                         .color(p.muted())
                         .truncate()
                         .a11y_hidden(),

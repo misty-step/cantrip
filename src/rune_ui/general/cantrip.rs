@@ -42,14 +42,15 @@ pub(super) fn pane(ui: &Ui, p: Paint, sheet: Sheet, layer: &mut Vec<El>) -> El {
         content = content.child(s::desktop_commands(ui, p));
     }
     content = content
-        .child(deck::choices(ui, p))
-        .child(rule(p, "privacy-rule"))
         .child(deck::channels(
             ui,
             p,
             layer,
             problems.gemini || problems.router,
+            sheet.compact,
         ))
+        .child(rule(p, "privacy-rule"))
+        .child(deck::choices(ui, p, sheet.compact))
         .child(rule(p, "deck-rule"))
         .child(footer(ui, p, sheet))
         .children(activity::activity(ui, p));
@@ -206,7 +207,11 @@ fn hero(ui: &Ui, p: Paint, sheet: Sheet, problems: &SetupProblems) -> El {
                     .key("status")
                     .role("heading")
                     .level(1)
-                    .font(cantrip_theme::READOUT)
+                    .font(if sheet.compact || status.chars().count() > 10 {
+                        crate::rune_ui::manaburn_fonts::display(46., 50.)
+                    } else {
+                        cantrip_theme::READOUT
+                    })
                     .color(p.text())
                     .wrap()
                     .shrink(),
@@ -234,7 +239,7 @@ fn hero(ui: &Ui, p: Paint, sheet: Sheet, problems: &SetupProblems) -> El {
     } else {
         sheet.height
     };
-    let ripple = ready
+    let ripple = (ready || !matches!(sky, cantrip_theme::Sky::Still))
         && sheet.motion
         && (ui.live() || ui.cantrip_preview == CantripPreview::Motion)
         && ui.is_on_screen()
@@ -246,14 +251,14 @@ fn hero(ui: &Ui, p: Paint, sheet: Sheet, problems: &SetupProblems) -> El {
         .clip_soft(0.)
         .child(cantrip_theme::filaments(
             p.k,
-            sheet.width,
+            (sheet.width as f32 * 0.635).round() as u32,
             height,
             sky,
             ripple,
         ))
         .child(
             info.max_w(sheet.width as f32 * 0.48)
-                .py(12.)
+                .py(if sheet.compact { 4. } else { 12. })
                 .children(action),
         )
 }
@@ -422,7 +427,9 @@ fn footer(ui: &Ui, p: Paint, sheet: Sheet) -> El {
     .child(
         paper::action()
             .key("advanced-toggle")
-            .px(12.)
+            .px(16.)
+            .border(1., p.k.c.border_base)
+            .fill(if open { p.k.c.layer_02 } else { p.k.c.layer_01 })
             .role("button")
             .expanded(open)
             .label(tr("More settings"))
@@ -431,7 +438,7 @@ fn footer(ui: &Ui, p: Paint, sheet: Sheet) -> El {
             .gap(8.)
             .focusable(true)
             .focus_ring(2., 0., p.k.c.border_focus)
-            .radius(p.k.radius.sm)
+            .radius(999.)
             .hover(p.k.c.hover)
             .press(p.k.c.pressed)
             .on_press(|ui: &mut Ui| {

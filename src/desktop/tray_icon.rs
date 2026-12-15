@@ -1,10 +1,10 @@
-//! The tray mark Linux and Windows share: the white Hex mark, drawn in black
+//! The tray mark Linux and Windows share: the white Cantrip mark, drawn in black
 //! on a light panel or taskbar, where white would vanish.
 
 /// The mark's edge, in pixels.
 pub(crate) const SIZE: u32 = 32;
-/// The white Hex mark, raw 32×32 RGBA.
-const RGBA: &[u8] = include_bytes!("../../resources/windows/tray-32.rgba");
+/// The white Cantrip mark, raw 32×32 RGBA.
+const RGBA: &[u8] = include_bytes!("../../assets/icons/cantrip-tray-32.rgba");
 
 /// The tray mark for a light panel or taskbar: the white mark on a dark one,
 /// the same shape in black on a light one.

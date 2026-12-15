@@ -1,6 +1,5 @@
-//! The Hex mark: a thin single-hexagon outline matching Round 3 of the icon
-//! (`t573`, Hairline), built from one swappable [`HexGlyphSpec`], and the
-//! full three-hexagon logo `"Hex is ready"` builds.
+//! A download ring hands off to the Cantrip mark. The original polygon
+//! and three-stage logo remain available to the upstream reference scenes.
 
 use rune::{El, LineCap, Shape, canvas};
 
@@ -145,6 +144,13 @@ fn disc_points(centre: Point, radius: f32) -> Vec<Point> {
 }
 
 pub(crate) fn hex_meter(p: Paint, key: &str, size: f32, progress: f32, closed: f32) -> El {
+    if p.is_cantrip() && progress >= 1. {
+        return rune::el()
+            .key(key)
+            .size(size, size)
+            .label("Cantrip")
+            .child(super::super::cantrip_theme::mark(size, p.k.dark));
+    }
     canvas(meter_shape(p, size, progress, closed))
         .key(key)
         .size(size, size)
@@ -241,6 +247,18 @@ pub(crate) fn hex_logo(
     };
 
     let (scale, shown) = stage(0);
+    if p.is_cantrip() {
+        return rune::el()
+            .key(key)
+            .size(total, total)
+            .center()
+            .label("Cantrip")
+            .child(
+                super::super::cantrip_theme::mark(size, p.k.dark)
+                    .opacity(shown)
+                    .scale(scale),
+            );
+    }
     let outline = rounded_hex(centre, OUTER * half * scale, line * 0.9);
     let mut shape =
         Shape::new().stroke_with(outline, true, line, LineCap::Round, p.text().alpha(shown));
@@ -263,14 +281,25 @@ pub(crate) fn hex_logo(
 fn meter_shape(p: Paint, size: f32, progress: f32, closed: f32) -> Shape {
     let spec = ACTIVE_GLYPH;
     let w = spec.stroke_width(size);
-    let poly = spec.poly(size, 1.0);
+    let poly = if p.is_cantrip() {
+        let half = size * 0.5;
+        let radius = half - w;
+        (0..=48)
+            .map(|i| {
+                let (sin, cos) = (i as f32 * std::f32::consts::TAU / 48.).sin_cos();
+                [half + radius * sin, half - radius * cos]
+            })
+            .collect()
+    } else {
+        spec.poly(size, 1.0)
+    };
     let mut ring = poly.clone();
     ring.pop();
 
     let progress = progress.clamp(0.0, 1.0);
     let closed = closed.clamp(0.0, 1.0);
     let track = p.k.c.bg_deep.mix(p.k.c.border_base, 0.9);
-    let lit = p.text();
+    let lit = if p.is_cantrip() { p.accent() } else { p.text() };
 
     let mut shape = Shape::new();
     if progress < 1.0 {

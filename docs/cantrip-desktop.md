@@ -79,6 +79,8 @@ If the list is incomplete, check the status beside each provider and use Refresh
 
 ## Customize Clean and Elevate
 
+This editor is available when you build from source. The v3.8.2 downloads predate it.
+
 Open **General → More settings → Prompts and reasoning** under the editing styles. Switch tabs to edit either prompt without changing the style of your next dictation. Press Return for a new paragraph. **Save** or ⌘Return (Ctrl+Enter on Linux) applies both drafts. **Cancel** discards them. **Use default** restores the current tab’s built-in instructions and leaves reasoning alone. Save to keep the change.
 
 The prompt replaces the instructions sent to generative editors, including local ones. Cantrip appends vocabulary hints and sends the transcript separately. Keep any instructions you care about, such as returning only the edited text. Raw and the fixed Cleanup v3 model skip these prompts.

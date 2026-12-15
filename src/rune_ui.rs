@@ -6,8 +6,8 @@
 //! Either way it saves `settings.json` through the host, which adopts it,
 //! and sends the same requests for listening, shortcuts, models, and
 //! updates. `platform::Capabilities` decides which panes and rows each OS
-//! shows. Everything is drawn with `rune-kit`'s components in OpenCode's
-//! design language (`rune-theme-opencode`); see `docs/design-system.md`.
+//! shows. Cantrip applies Manaburn’s roles to Rune Kit controls.
+//! See DESIGN.md and docs/design-system.md.
 
 mod activity;
 mod agent_card;
@@ -41,6 +41,7 @@ mod labs;
 mod list_detail;
 mod lists;
 pub(crate) mod live_text;
+mod manaburn_fonts;
 pub(crate) mod meeting_capsules;
 mod meetings;
 pub(crate) use self::meetings::meeting_import_failed;
@@ -463,8 +464,8 @@ fn spec() -> AppSpec<Ui> {
         init: Ui::fixture_base,
         view,
         scenes: SCENES,
-        fonts: rune_theme_opencode::FONTS,
-        families: rune_theme_opencode::FAMILIES,
+        fonts: &manaburn_fonts::FONTS,
+        families: manaburn_fonts::FAMILIES,
         setup: Some(setup),
         poll: Some(poll),
         on_key: Some(on_key),
@@ -1535,7 +1536,7 @@ fn view(ui: &Ui, cx: &mut Cx<Ui>) -> El {
     let p = Paint::new(dark, cx.env().scale);
     let p = if ui.cantrip_shell() {
         Paint {
-            k: cantrip_theme::paper(dark),
+            k: cantrip_theme::kit(dark),
             ..p
         }
     } else {

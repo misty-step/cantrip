@@ -2,6 +2,14 @@
 
 The wording checks and repair attempts described below reflect v3.8.1. For current builds, [verify that the first complete edit is accepted](../intent/integrity.md#verification) and that a failed request leaves the original available.
 
+## Manaburn visual checks
+
+Compare [setup](../tests/golden/rune-cantrip-onboarding-light.png), [permissions](../tests/golden/rune-cantrip-permissions-dark.png) and [ready](../tests/golden/rune-cantrip-ready-light.png). The disclosure must remain below the download and inside the window when setup is replayed. Check at 860 × 560, 980 × 760 and 980 × 1400. The circular meter and the finished mark should match the installed icon.
+
+Check [General](../tests/golden/rune-cantrip-settings-dark.png), [History](../tests/golden/rune-cantrip-history-fallback-light.png) and [Meetings](../tests/golden/rune-cantrip-meetings-dark.png) with keyboard navigation and reduced motion. The selected editing style keeps its label still. Switching pages should stop the background waveform clock. Compare the two inks with the [iPhone states](../ios/Cantrip/Tests/CapturePanel.png) and the website’s interactive field.
+
+Run `scripts/check rune_ui::accessibility_tests rune_ui::cantrip_theme rune_ui::manaburn_fonts rune_ui::live_text rune_ui::onboarding_kit rune_hud::` for control behavior, font selection, shared colors, animation and transitions. See [the site guide](../site/README.md) for browser checks and [DESIGN.md](../DESIGN.md) for asset generation.
+
 ## Prompts and reasoning
 
 Run `scripts/check cantrip::config cantrip::postproc prompt_editor desktop::i18n::` for the settings writer, provider payloads, native editing interactions and translations. Use the [dark](../tests/golden/rune-cantrip-prompts-dark.png) and [light](../tests/golden/rune-cantrip-prompts-light.png) fixtures as visual references.
@@ -55,7 +63,7 @@ The [intents](../PRODUCT.md) describe the product a replacement must deliver. Th
 
 ## Settings and cleanup
 
-The [print room](../design/cantrip-gallery/prints.html) includes Ember Field and 41 new studies. Star several to compare or inspect one in the Paper Radio layout. The [native General pane](../tests/golden/rune-cantrip-settings-dark.png) uses Ember Field. Check [missing setup](../tests/golden/rune-cantrip-setup-required-dark.png) and [recovery](../tests/golden/rune-cantrip-settings-recovery-light.png) separately. The [first gallery](../design/cantrip-gallery/index.html) preserves the earlier concepts.
+The [native General pane](../tests/golden/rune-cantrip-settings-dark.png) uses the Manaburn Currents treatment. Check [missing setup](../tests/golden/rune-cantrip-setup-required-dark.png) and [recovery](../tests/golden/rune-cantrip-settings-recovery-light.png) separately. The [print room](../design/cantrip-gallery/prints.html) and [first gallery](../design/cantrip-gallery/index.html) preserve earlier experiments.
 
 The debug build reproduced all 24 light and dark Cantrip desktop reference images byte for byte. Both model fields were exercised at 860 × 560, including provider filters, multi-word search, refresh, dismissal and the Raw state. The signed release omits Rune snapshot tooling. The installed window showed Ready and Offline backup ready after upgrade. Opening both pickers returned the expected counts and active models. Closing them preserved both selections.
 

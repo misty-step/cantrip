@@ -1,77 +1,64 @@
-// A stationary print screen keeps the dots still while the voice moves.
-// Node prints the first frame for links, reduced motion and script-free visits.
+// One voice in two inks. The mask stays registered while the filaments move.
+// Node uses the same first frame for social links and script-free browsers.
 export const width = 960, height = 248
 export const paper = [
-  0xece7db, 0xd9d4cf, 0xaba7b7, 0x645793, 0x292445, 0xe4c5ab,
-  0xd8936b, 0xc83819, 0xdf7545, 0xe24c26, 0xb83116, 0xd23f1e,
+  0xece7db, 0xc8c0ac, 0x9d9989, 0x5e5a4f, 0x1b1a16,
+  0xecc1a8, 0xe58b64, 0xd23f1e, 0xbb381b, 0x8c301c,
 ]
 export const colors = [
-  0x0e1115, 0x232832, 0x564c89, 0xa198ec, 0xece8de, 0x772633,
-  0xb63a31, 0xff572d, 0xe38941, 0xffb764, 0xfff3cb, 0xfffaf1,
+  0x0e1115, 0x343b40, 0x717882, 0xc1c4bf, 0xece8de,
+  0x5c2a25, 0xb03c26, 0xe85b3a, 0xff9860, 0xffdfae,
 ]
 const bayer = [0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5]
-const inks = [[5,6,7,9,10], [1,2,3,4,4], [5,6,8,9,10]]
-const { sin, cos, exp, abs, min, floor, round } = Math
+const { sin, cos, exp, abs, min, max, floor } = Math
 
 export function printScreen() {
   let seed = 45
   const random = () => (seed = seed * 16807 % 2147483647) / 2147483647
-  const plate = new Uint8Array(width * height)
-  const gate = new Float32Array(plate.length)
-  const pixels = new Uint8Array(plate.length)
-  const sparks = []
-  for (let i = 0; i < gate.length; i++) {
-    const y = floor(i / width)
-    gate[i] = (bayer[i % 4 + 4 * (y % 4)] + .5) / 16 + random() * .085
-    if (random() < .012) plate[i] = random() > .86 ? 2 : 1
-  }
-  for (let i = 0; i < 54; i++) {
-    const x = floor(random() * width)
-    sparks.push([x, floor(18 + random() * (height - 36)), 1 + random() ** 4 * 5])
-  }
+  const pixels = new Uint8Array(width * height)
+  const threshold = Float32Array.from(pixels, (_, i) =>
+    (bayer[i % 4 + 4 * (floor(i / width) % 4)] + .5) / 16 + random() * .125)
+  const decay = Float32Array.from({length: 512}, (_, i) => exp(-i / 16))
 
-  function spark(x, y, size, ink, curve) {
-    for (let j = -size; j <= size; j++) {
-      const span = floor((size - abs(j)) / (1 + curve * abs(j)))
-      const offset = (y + j) * width
-      pixels.fill(ink, offset + Math.max(0, x - span), offset + min(width, x + span + 1))
+  // A narrow spine trails off into irregularly spaced hairlines. Work only
+  // on the strip of the plate each strand crosses, at most two inks per dot.
+  function brush(x, y, breadth, weight, ink) {
+    const radius = 5 * breadth
+    const end = min(height, floor(y + radius))
+    for (let j = max(0, floor(y - radius)); j < end; j++) {
+      const offset = x + j * width
+      const d = abs(j - y) / breadth
+      const light = weight * (.82 * decay[floor(16*d)] + .48 * decay[min(511, floor(94*d))])
+      if (light > threshold[offset]) pixels[offset] = ink + min(3, floor(light * 3.6))
     }
   }
 
-  // Tables keep the inner loop to one lookup per printed dot.
-  const decay = Float32Array.from({length: 256}, (_, i) => exp(-i / 26))
-  const pleats = Float32Array.from({length: 256}, (_, i) => {
-    const t = i / 256
-    return (.32 + .16 * cos(Math.PI * 7 * t)) * (1 - t)
-  })
-  const wave = [0,0,0]
-  return function draw(time) {
-    pixels.set(plate)
-    for (let i = 0; i < width; i++) {
-      const x = i / width * 2 - 1
-      const breath = sin(1.7 * time - 6 * x) * sin(time * .5)
-      const amp = 65 + 9 * cos(9 * x) + 9 * breath
-      wave[0] = sin(7.8*x + .6 + .65*sin(time)) * (.91 + .18*sin(12*x - time)) * amp
-      wave[1] = -cos(7*x - .42 - .8*sin(.74*time)) * .87 * amp
-      wave[2] = sin(11*x - .78 + .9*sin(.91*time)) * .6 * amp
-      const scale = 26 / (10 + 3 * sin(11*x - time))
-      for (let k = 2; k >= 0; k--) {
-        const center = height / 2 + wave[k]
-        const bend = (wave[(k+1)%3] - wave[k]) * .42
-        const end = min(height, round(center + 78))
-        for (let y = Math.max(0, round(center - 78)); y < end; y++) {
-          const d = abs(y - center)
-          const t = (y - center) / bend
-          const band = t > 0 && t < 1 ? pleats[floor(t * 256)] : 0
-          const energy = decay[min(255, floor(d*scale))] * .56 + band + .18 * decay[floor(d)]
-          const pos = y * width + i
-          if (energy > gate[pos]) pixels[pos] = inks[k][min(4, floor(energy * 3.8))]
+  return function draw(time, amplitude = 0) {
+    pixels.fill(0)
+    for (let x = 0; x < width; x++) {
+      const u = x / width
+      const t = time * .44
+      const phase = u * 12 + .54 * sin(t - u * 3)
+      const scale = .88 + .12 * cos(4 * phase - t) + .13 * amplitude
+      const low = 10 * sin(phase - .85 + .5 * sin(t))
+      const swell = 80 * sin(phase - .28 + .33 * cos(t + 4*u)) * scale
+      const undertow = -55 * cos(phase * .83 + 1.38 + .5 * sin(t * .8)) * scale
+      const high = 28 * sin(phase * 1.74 - .25 - .54 * sin(t))
+      for (const [a, b, ink, strength] of [
+        [high + low, undertow, 5, .65],
+        [undertow, swell, 1, .95],
+        [swell, high - low, 5, 1.1],
+      ]) {
+        // Stagger the folds so the leading edges cross and separate.
+        const pressure = .72 + .28 * sin(phase * 1.8 - t + ink)
+        for (let k = 11; k >= 0; k--) {
+          const f = k / 12
+          const center = height / 2 + a + (b - a) * .68 * f + f * 6 * sin(phase * 2 + f * 4 - t)
+          const width = k ? 1.35 + .26 * cos(k + phase) : 3 + 4 * pressure
+          const weight = strength * (k ? (1-f) * (.8 + .3 * cos(k * 1.4)) : 1 + amplitude * .1)
+          brush(x, center, width, weight, ink)
         }
       }
-    }
-    for (let i = 0; i < sparks.length; i++) {
-      const [x,y,r] = sparks[i]
-      spark(x, y + round(3*sin(i+time)), round(r*(.82+.28*sin(i+time*1.6))), [4,7,9,10][i%4], 1)
     }
     return pixels
   }

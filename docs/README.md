@@ -1,14 +1,20 @@
 # Cantrip documentation
 
-## Using Cantrip
+[Download Cantrip](https://github.com/misty-step/cantrip/releases/latest) · [Try the demo](https://cantrip.mistystep.io/#demo) · [Compare apps](https://cantrip.mistystep.io/compare)
 
-- [Install on macOS or try the Linux preview](cantrip-desktop.md) and make your first recording.
-- [Choose cloud providers and editing modes](../README.md#cloud-setup-and-commands).
-- [Recover a long take](../README.md#long-dictation-and-recovery), retry editing, back up the archive or remove saved copies.
-- [Record a meeting](cantrip-meetings.md), choose when Cantrip offers to record and review the transcript.
-- [Find a release](cantrip-releases.md) and verify its checksums.
-- [Build the iPhone source preview](cantrip-ios-plan.md) for voice notes, on-device transcription and optional keyboard insertion.
-- [See what has been tested](cantrip-verification.md).
+## Start here
+
+| I want to… | Guide |
+| --- | --- |
+| Dictate into an app | [Install on Mac](cantrip-desktop.md#mac) · [Linux preview](cantrip-desktop.md#linux) · [First take](cantrip-desktop.md#first-take) |
+| Paste a WAV or switch to text | [Recording shortcuts](cantrip-desktop.md#recording-shortcuts) |
+| Choose where audio and text go | [Models](cantrip-desktop.md#choose-a-model) · [Cloud setup](../README.md#cloud-setup-and-commands) · [Offline backup](cantrip-desktop.md#offline-backup) |
+| Fix an edit | [Retry from History](cantrip-desktop.md#when-cleanup-falls-back) · [Find the originals](../README.md#long-dictation-and-recovery) |
+| Tune the editor | [Clean and Elevate prompts and reasoning](cantrip-desktop.md#customize-clean-and-elevate) (source build) |
+| Record a conversation | [Meeting detection, recording and review](cantrip-meetings.md) |
+| Automate setup | [Agent configuration](cantrip-agents.md) |
+| Check a download or roll back | [Releases and checksums](cantrip-releases.md) |
+| Take notes on iPhone | [Build the iOS preview](cantrip-ios-plan.md) |
 
 For development, start with the [product contract](../PRODUCT.md), [desktop design](../DESIGN.md) and [public site preview](../site/README.md).
 

@@ -51,3 +51,11 @@ pub(in crate::rune_ui) fn mac_first_run(ui: &mut Ui, step: onboarding::MacStep, 
     onboarding::mac_fixture(ui, step);
     super::live::fixture(ui, page);
 }
+
+pub(in crate::rune_ui) fn cantrip_first_run(ui: &mut Ui, step: onboarding::MacStep, page: Page) {
+    mac_first_run(ui, step, page);
+    #[cfg(test)]
+    {
+        ui.cantrip_fixture = true;
+    }
+}

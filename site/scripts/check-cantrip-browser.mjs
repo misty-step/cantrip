@@ -15,8 +15,24 @@ try {
     })
     const errors = []
     page.on("pageerror", error => errors.push(error.message))
+    const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     await page.goto(base.href)
     await page.waitForSelector('.print button[aria-label="Play animation"]')
+    await fits()
+    const motion = page.locator(".print button")
+    assert(await motion.locator("svg:last-child").isVisible())
+    await motion.click()
+    assert.equal(await motion.getAttribute("aria-label"), "Pause animation")
+    assert(await motion.locator("svg:first-child").isVisible())
+    await motion.click()
+    const previewLink = page.locator("figure .prompts")
+    for (const [mode, file] of [
+      ["light", "prompts-light.png"], ["dark", "prompts.png"], ["system", mobile ? "prompts.png" : "prompts-light.png"],
+    ]) {
+      await page.click("#theme")
+      assert.equal(await page.getAttribute("#theme", "data-mode"), mode)
+      assert.equal(await previewLink.getAttribute("href"), file)
+    }
     for (const [selector, button, seek] of [
       ["audio", ".listen", ".wave input"],
       ["video", ".clip-controls button", ".clip-controls input"],
@@ -31,21 +47,33 @@ try {
       }, selector)
     }
     for (const mode of ["raw", "elevate", "audio", "clean"]) {
-      await page.locator(`.modes label:has([value="${mode}"])`).click()
+      await page.locator(`.modes [role="tab"][value="${mode}"]`).click()
       assert(await page.isVisible(`.result [data-mode="${mode}"]`))
       assert.equal(await page.isVisible("#demo .copy"), mode !== "audio")
     }
 
+    await page.locator("#tab-clean").press("ArrowRight")
+    assert(await page.locator("#tab-elevate[aria-selected=true]").isVisible())
+    assert(await page.locator("#example-elevate").isVisible())
     await page.click('header a[href="#guide"]')
-    for (const view of ["general", "models", "history", "meetings"]) {
+    for (const view of ["general", "models", "prompts", "history", "meetings"]) {
       await page.click(`label[for="${view}"]`)
       const preview = page.locator(`figure .${view} img`)
       await preview.evaluate(image => image.decode())
       const bounds = await preview.boundingBox()
       assert(bounds && bounds.y >= 0 && bounds.y + bounds.height <= page.viewportSize().height, view)
     }
+    await page.click('label[for="prompts"]')
+    await previewLink.click()
+    await page.waitForSelector("dialog[open]")
+    assert.equal(await page.locator("dialog img").getAttribute("src"), await previewLink.evaluate(link => link.href))
+    await page.keyboard.press("Escape")
+    await page.waitForSelector("dialog", { state: "hidden" })
     await page.goto(new URL("#linux", base).href)
     await page.waitForSelector("#linux[open]")
+    for (const flag of await page.locator("pre code span").all()) {
+      assert.equal(await flag.evaluate(node => node.getClientRects().length), 1, "command option wraps")
+    }
     await page.click('header a[href="compare.html"]')
     await page.waitForSelector(".options [aria-current]")
     for (const link of await page.locator(".options a").all()) {
@@ -57,15 +85,37 @@ try {
     await page.reload()
     await page.waitForSelector("#aqua-voice:visible")
     assert((await page.locator(".options").boundingBox()).y >= 0)
-    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await fits()
+    for (const path of ["releases.html", "404.html"]) {
+      await page.goto(new URL(path, base).href)
+      await page.waitForSelector("#theme")
+      await fits()
+    }
     assert.deepEqual(errors, [])
     await page.close()
-    console.log(`Passed media, guide and comparisons at ${width}px`)
+    console.log(`Passed motion, themes, media, guide, comparisons, downloads and error page at ${width}px`)
   }
+  const moving = await browser.newPage({ reducedMotion: "no-preference" })
+  const transitionErrors = []
+  moving.on("pageerror", error => transitionErrors.push(error.message))
+  await moving.goto(base.href)
+  await moving.waitForSelector('.print button[aria-label="Pause animation"]')
+  for (const link of ['a[href="compare.html"]', 'a[href="releases.html"]', ".brand"]) {
+    await moving.click("header " + link)
+    await moving.waitForSelector("#theme")
+  }
+  await moving.waitForSelector('.print button[aria-label="Pause animation"]')
+  assert.deepEqual(transitionErrors, [])
+  await moving.close()
+  console.log("Passed cross-page navigation with motion enabled")
   const plain = await browser.newPage({ javaScriptEnabled: false })
   await plain.goto(base.href)
   assert(await plain.isVisible("video[controls]"))
   assert(await plain.isVisible("audio[controls]"))
+  await plain.locator('.modes label:has([value="audio"])').click()
+  assert(await plain.isVisible('.result a[download]'))
+  await plain.click('label[for="prompts"]')
+  assert(await plain.isVisible("figure .prompts img"))
   await plain.goto(new URL("compare.html", base).href)
   assert.equal(await plain.locator(".alternatives section:visible").count(), 6)
   console.log("Passed native media and comparisons without JavaScript")

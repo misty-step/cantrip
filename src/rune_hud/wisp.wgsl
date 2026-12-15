@@ -1,4 +1,4 @@
-// The Inter strip from scripts/generate-readout.swift. Ten mixed-case
+// The IBM Plex Sans strip from scripts/generate-readout.swift. Ten mixed-case
 // labels followed by 10 tabular figures and a colon. Row zero stores
 // byte advances and 16-bit horizontal offsets. One texel is half a point.
 @group(0) @binding(2) var<uniform> readout_mask: array<vec4u, 1024>;
@@ -39,11 +39,11 @@ fn readout_texel(x: u32, y: u32, value: i32) -> f32 {
     return f32((readout_word(pos / 8u) >> ((pos % 8u) * 4u)) & 15u);
 }
 
-const INK: vec3f = vec3f(0.101, 0.067, 0.130);
-const PEARL: vec3f = vec3f(1.0, 0.966, 0.880);
-const FIRE: vec3f = vec3f(1.0, 0.326, 0.147);
+const INK: vec3f = vec3f(0.055, 0.067, 0.082);
+const PEARL: vec3f = vec3f(0.953, 0.937, 0.898);
+const FIRE: vec3f = vec3f(0.910, 0.357, 0.227);
 const GOLD: vec3f = vec3f(1.0, 0.744, 0.389);
-const IRIS: vec3f = vec3f(0.601, 0.541, 1.0);
+const SLATE_BLUE: vec3f = vec3f(0.494, 0.635, 1.0);
 
 fn caption(dst: ptr<function, vec4f>, p: vec2f, value: i32, color: vec3f) {
     if (p.x < 0.0 || p.x >= wisp_length(value) || p.y < 1.0 || p.y >= 32.0) { return; }
@@ -227,8 +227,8 @@ fn wisp(point: vec2f, pixel: f32) -> vec4f {
         let edge = max(abs(grid.x - q.x), abs(grid.y - q.y));
         let block = coverage(edge - pitch * min(0.50, 0.14 + density*0.245 + 0.18*done), pixel*0.48);
         let aura = min(1.0, (mist + 0.66*body + 0.30*line) * extent * retreat);
-        let color = mix(FIRE, IRIS, sstep(-1.0, 1.0, min(dist.x, dist.z) - dist.y));
-        let tone = mix(color, IRIS, 0.34*speech);
+        let color = mix(FIRE, SLATE_BLUE, sstep(-1.0, 1.0, min(dist.x, dist.z) - dist.y));
+        let tone = mix(color, SLATE_BLUE, 0.34*speech);
         let warm = mix(tone, GOLD, mix(0.85*save + 0.24*edit, 1.0, max(done, gathering)));
         let hot = mix(warm, mix(GOLD, PEARL, sstep(0.92, 1.65, density)), sstep(0.61, 1.56, density));
         composite(&result, INK, 0.98*aura);

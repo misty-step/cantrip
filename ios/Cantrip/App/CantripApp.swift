@@ -4,7 +4,15 @@ import SwiftUI
 import UIKit
 
 @main struct CantripApp: App {
-    var body: some Scene { WindowGroup { NotesView().tint(.cantrip) } }
+    init() { Manaburn.register() }
+
+    var body: some Scene {
+        WindowGroup {
+            NotesView()
+                .font(.copy)
+                .tint(.cantrip)
+        }
+    }
 }
 
 private struct NotesView: View {
@@ -25,25 +33,55 @@ private struct NotesView: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
                 if !recorder.notes.isEmpty {
-                    Section("Voice notes") {
+                    Section {
                         ForEach(recorder.notes) { note in
                             Button { recorder.open = note } label: {
-                                HStack {
-                                    VStack(alignment: .leading) {
-                                        Text(note.created.formatted(date: .abbreviated, time: .standard))
-                                            .foregroundStyle(.primary)
-                                        if !note.complete { Text("Interrupted").font(.caption) }
-                                        if unsaved[note.id] != nil { Text("Unsaved transcript").font(.caption) }
+                                HStack(spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(note.created.formatted(date: .abbreviated, time: .omitted))
+                                            .font(.control)
+                                        Text(note.created.formatted(date: .omitted, time: .standard))
+                                            .font(.metadata).foregroundStyle(Color.muted)
+                                        if !note.complete {
+                                            Label("Interrupted", systemImage: "exclamationmark.triangle")
+                                                .font(.detail).foregroundStyle(Color.cantrip)
+                                        }
+                                        if unsaved[note.id] != nil {
+                                            Text("Unsaved transcript").font(.detail).foregroundStyle(Color.cantrip)
+                                        }
                                     }
                                     Spacer()
                                     Image(systemName: "chevron.right")
-                                }.frame(minHeight: 44)
+                                        .font(.detail).foregroundStyle(Color.muted)
+                                }
+                                .frame(minHeight: 48)
+                                .foregroundStyle(Color.ink)
+                                .contentShape(Rectangle())
                             }
+                            .listRowBackground(Color.surface)
                         }.disabled(recorder.recording || recorder.asking)
+                    } header: {
+                        Text("Voice notes").font(.heading).textCase(nil).foregroundStyle(Color.ink)
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.canvas)
             .navigationTitle("Cantrip").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: 6) {
+                        Image("cantrip-currents").renderingMode(.template)
+                            .resizable().scaledToFit().frame(width: 23, height: 23)
+                            .foregroundStyle(Color(uiColor: Manaburn.accent))
+                            .accessibilityHidden(true)
+                        Text("Cantrip").font(.custom(Manaburn.display, size: 27, relativeTo: .headline))
+                            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                            .foregroundStyle(Color.ink)
+                    }
+                    .accessibilityAddTraits(.isHeader)
+                }
+            }
             .navigationDestination(item: $recorder.open) { note in
                 NoteView(note: note, unsaved: $unsaved[note.id])
             }

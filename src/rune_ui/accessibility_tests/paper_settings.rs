@@ -141,7 +141,12 @@ fn changing_editing_style_keeps_labels_stationary() {
         rt.pointer_up(x, y);
         settle(&mut rt);
         assert_eq!(labels(&rt), before);
-        assert_eq!(element(&rt, &format!("{key}/dot")).opacity, 1.);
+        for option in ["style-raw", "style-clean", "style-elevate"] {
+            assert_eq!(
+                states(&node(&rt, option)).contains(&"checked"),
+                option == key
+            );
+        }
     }
 }
 
@@ -305,4 +310,22 @@ fn prompt_editor_handles_long_local_prompts_and_keyboard_save_while_raw() {
         Some(draft.trim())
     );
     assert!(cfg.post_processing.clean.prompt.is_none());
+}
+
+#[test]
+fn download_disclosure_follows_the_viewport() {
+    for size in [
+        (860., 560.),
+        SIZE,
+        (980., 710.),
+        (980., 1400.),
+        (1200., 760.),
+    ] {
+        let rt = at_size("cantrip-onboarding", size);
+        let [x, y, w, h] = element(&rt, "first-note").rect;
+        let [_, top, _, height] = element(&rt, "download").rect;
+        assert!((x + w * 0.5 - size.0 * 0.5).abs() < 1.);
+        assert!((size.1 - y - h - 40.).abs() < 1.);
+        assert!(y > top + height);
+    }
 }

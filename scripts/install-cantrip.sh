@@ -59,9 +59,10 @@ sign() {
 }
 
 # The menu templates are compiled into the executable. Refresh before Cargo.
-for icon in cantrip-app.icns cantrip-menubar-{idle,recording}@2x.png; do
-  if [[ ! -f "$root/assets/icons/$icon" || "$root/site/cantrip/mark.svg" -nt "$root/assets/icons/$icon" ]]; then
-    swift "$root/scripts/generate-cantrip-icons.swift" >&2
+for icon in cantrip-app.icns cantrip-currents.png cantrip-menubar-{idle,recording}@2x.png; do
+  if [[ ! -f "$root/assets/icons/$icon" || "$root/site/cantrip/mark.svg" -nt "$root/assets/icons/$icon" ||
+        "$root/scripts/generate-cantrip-icons.swift" -nt "$root/assets/icons/$icon" ]]; then
+    swift "$root/scripts/generate-cantrip-icons.swift" --mac-only >&2
     break
   fi
 done

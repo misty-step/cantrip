@@ -53,7 +53,7 @@ pub(super) fn activity(ui: &Ui, p: Paint) -> Option<El> {
                     .child(
                         text(tr("Recent activity"))
                             .key("title")
-                            .font(p.strong())
+                            .font(p.k.ty.body_medium)
                             .color(p.text())
                             .wrap(),
                     )
@@ -68,7 +68,7 @@ pub(super) fn activity(ui: &Ui, p: Paint) -> Option<El> {
             .child(
                 text(minutes(total))
                     .key("minutes")
-                    .font(p.tabular(controls::DISPLAY))
+                    .font(p.tabular(controls::DISPLAY.mono()))
                     .color(p.text()),
             )
             .child(bars.role("img").label(labels.join(", "))),

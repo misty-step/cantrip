@@ -13,7 +13,7 @@
   <meta property="og:description" content="Say it once. Retry a failed edit from the saved transcript.">
   <meta property="og:url" content="https://cantrip.mistystep.io/">
   <meta property="og:image" content="https://cantrip.mistystep.io/horizon.png">
-  <meta property="og:image:alt" content="Cantrip’s orange, ivory and violet sound waves">
+  <meta property="og:image:alt" content="Cantrip’s vermilion and ivory sound waves">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="mark.svg">
   <link rel="stylesheet" href="style.css">
@@ -23,41 +23,42 @@
 <main>
   <section class="hero" aria-labelledby="title">
     <div class="wrap">
-      <h1 id="title">Say it <em>once.</em></h1>
-      <p class="pitch">Dictation for macOS and Linux. Keep the original audio. Retry a failed edit from the saved transcript.</p>
+      <h1 class="mb-display" id="title">Say it <em>once.</em></h1>
+      <p class="pitch">Local or cloud dictation for macOS and Linux. Keep the audio. Retry a failed edit from the saved transcript.</p>
       <div class="actions">
-        <a class="button" href="#demo"><!-- icon:play --><span>Play sample</span></a>
-        <a class="button secondary" href="releases.html">Download</a>
+        <a class="mb-pill" href="releases.html">Download Cantrip</a>
+        <a class="mb-pill mb-pill-secondary" href="#demo"><!-- icon:play -->Play sample</a>
       </div>
     </div>
     <div class="print">
+      <div class="mb-field current" aria-hidden="true"><canvas></canvas></div>
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="paper.png">
         <img src="horizon.png" width="960" height="248" alt="">
       </picture>
-      <canvas width="960" height="248" aria-hidden="true" hidden></canvas>
-      <button hidden aria-label="Pause animation"><!-- icon:pause --><!-- icon:play --></button>
+      <canvas class="voice" width="960" height="248" aria-hidden="true" hidden></canvas>
+      <button class="mb-pill mb-icon mb-pill-secondary" hidden aria-label="Pause animation"><!-- icon:pause --><!-- icon:play --></button>
     </div>
   </section>
   <section id="demo" class="wrap" aria-labelledby="example">
     <div class="sample">
-      <h2 id="example">What you <em>said.</em></h2>
+      <h2 class="mb-display" id="example">What you <em>said.</em></h2>
       <div class="transport" hidden>
-        <button class="listen" aria-label="Play sample"><!-- icon:play --><!-- icon:pause --></button>
+        <button class="listen mb-icon mb-pill" aria-label="Play sample"><!-- icon:play --><!-- icon:pause --></button>
         <div class="wave">
           <!-- waveform -->
           <input type="range" aria-label="Seek in sample" min="0" value="0" max="6.5" step="0.01">
         </div>
-        <time>0:00 / 0:06</time>
+        <time class="mb-meta">0:00 / 0:06</time>
       </div>
       <audio controls preload="none" src="review.wav" aria-label="Sample voice message"></audio>
       <p role="status" class="problem" hidden>Audio unavailable. Try again or read the transcript.</p>
       <blockquote>“<span data-at="0">Hey Sam,</span> <span data-at="0.72">can we move the <i>uh the</i></span> <span data-at="1.96">design review to Friday?</span> <span data-at="3.81">I wanna test the new build</span> <span data-at="5.18">on my phone first.</span>”</blockquote>
     </div>
     <div class="paste">
-      <h2>What you <em>paste.</em></h2>
+      <h2 class="mb-display">What you <em>paste.</em></h2>
       <fieldset class="modes">
-        <legend>What to paste</legend>
+        <legend class="mb-sr">What to paste</legend>
         <label><input type="radio" name="output" value="raw">Raw</label>
         <label><input type="radio" name="output" value="clean" checked>Clean</label>
         <label><input type="radio" name="output" value="elevate">Elevate</label>
@@ -66,51 +67,57 @@
           <p data-mode="raw">Hey Sam, can we move the uh the design review to Friday? I wanna test the new build on my phone first.</p>
           <p data-mode="clean">Hey Sam, can we move the design review to Friday? I wanna test the new build on my phone first.</p>
           <p data-mode="elevate">Sam, can we reschedule the design review to Friday so I can validate the new build on my mobile device first?</p>
-          <p data-mode="audio"><a href="review.wav" download="Cantrip.wav"><!-- icon:save -->Download Cantrip.wav</a><small>The original recording, pauses and all.</small></p>
+          <p data-mode="audio"><a href="review.wav" download="Cantrip.wav"><!-- icon:download -->Download Cantrip.wav</a><small>The original recording, pauses and all.</small></p>
         </div>
       </fieldset>
-      <button class="copy" hidden><!-- icon:copy --><span aria-live="polite">Copy text</span></button>
+      <button class="copy mb-pill mb-pill-ghost" hidden><!-- icon:copy --><span aria-live="polite">Copy text</span></button>
     </div>
     <p class="credit">One synthetic recording, processed offline by Cantrip.</p>
   </section>
 
   <section id="guide" class="tour">
     <div class="wrap">
-      <h2>What can leave <em>this device?</em></h2>
+      <h2 class="mb-display">Inside <em>Cantrip.</em></h2>
+      <p class="edition">Preview the latest source build for Mac. The <a href="releases.html">published release</a> has an earlier interface.</p>
       <fieldset>
-        <legend>Explore Cantrip on Mac</legend>
+        <legend class="mb-sr">Explore Cantrip on Mac</legend>
         <input id="general" type="radio" name="view" checked>
-        <label for="general"><!-- icon:privacy --> Start on device
-          <span>New profiles start local. Allow cloud transcription and cloud editing separately.</span>
+        <label for="general"><!-- icon:lock --> Privacy
+          <span>Start on device. Allow cloud transcription and editing separately.</span>
         </label>
         <input id="models" type="radio" name="view">
-        <label for="models"><!-- icon:layers --> Mix your models
-          <span>Use Gemini or OpenRouter for speech or editing. Cantrip prepares local backups.</span>
+        <label for="models"><!-- icon:layers --> Models
+          <span>Choose a local model or add a Gemini or OpenRouter key. Cantrip prepares local backups.</span>
+        </label>
+        <input id="prompts" type="radio" name="view">
+        <label for="prompts"><!-- icon:edit --> Editing
+          <span>Write your own instructions for Clean and Elevate. Adjust reasoning for supported models.</span>
         </label>
         <input id="history" type="radio" name="view">
-        <label for="history"><!-- icon:history --> Recover a long take
-          <span>If the connection drops, Cantrip tries unfinished sections locally. Retry an edit from saved text in History.</span>
+        <label for="history"><!-- icon:clock --> History
+          <span>Recover a long take. Retry the edit from the saved transcript without recording again.</span>
         </label>
         <input id="meetings" type="radio" name="view">
-        <label for="meetings"><!-- icon:people --> Record a meeting
-          <span>On Mac, enable call detection and choose when to record. Audio survives an empty transcript.</span>
+        <label for="meetings"><!-- icon:calendar --> Meetings
+          <span>On Mac, turn on call detection and choose when to record. Keep the audio even if transcription fails.</span>
         </label>
         <figure>
           <a class="general" href="local.png"><img width="1960" height="1520" loading="lazy" src="local.png" alt="Enlarge General with cloud transcription and editing turned off"></a>
           <a class="models" href="cloud-picker.png"><img width="1960" height="1520" loading="lazy" src="cloud-picker.png" alt="Enlarge the speech model picker"></a>
+          <a class="prompts" href="prompts.png"><img width="1960" height="1520" loading="lazy" src="prompts.png" alt="Enlarge the prompt editor for Clean and Elevate"></a>
           <a class="history" href="history-fallback.png"><img width="1960" height="1520" loading="lazy" src="history-fallback.png" alt="Enlarge History with a saved take ready for another cleanup attempt"></a>
           <a class="meetings" href="meetings.png"><img width="1960" height="1520" loading="lazy" src="meetings.png" alt="Enlarge Meetings with a timestamped transcript and a recording in progress"></a>
         </figure>
       </fieldset>
-      <a class="text-link" href="compare.html">Why we forked Hex <!-- icon:forward --></a>
+      <a class="text-link" href="compare.html">Why we forked Hex</a>
     </div>
   </section>
 
   <section class="wrap indicator" id="indicator">
     <div>
-      <h2>See what the mic <em>hears.</em></h2>
-      <p>Hold your shortcut to talk. Double-tap for hands-free dictation. On Mac, hover for the timer. Press an assigned shortcut to switch outputs hands-free.</p>
-      <p>Quiet input? The waves flatten and <strong>No audio</strong> appears. Recording continues.</p>
+      <h2 class="mb-display">See what the mic <em>hears.</em></h2>
+      <p>Hold your shortcut to talk or double-tap to go hands-free. Switch outputs mid-take with an assigned shortcut. On Mac, hover to see the timer.</p>
+      <p>If the mic goes quiet, the waves flatten and <strong>No audio</strong> appears. Recording continues.</p>
     </div>
     <div class="monitor">
       <!-- player -->
@@ -120,16 +127,16 @@
 
   <section class="wrap index" id="get">
     <div>
-      <h2>Build from <em>source.</em></h2>
+      <h2 class="mb-display">Build from <em>source.</em></h2>
       <p>To build it yourself, clone the <a href="https://github.com/misty-step/cantrip">Cantrip repository</a> and run the commands from its root.</p>
-      <a class="text-link" id="releases" href="releases.html">Downloads and checksums <!-- icon:forward --></a>
+      <a class="text-link" id="releases" href="releases.html">Downloads and checksums</a>
     </div>
-    <div>
+    <div class="mb-accordion">
       <details open id="mac">
         <summary>macOS <small>Apple silicon</small></summary>
         <p>Runs on macOS 15 or later. Build with Rust, Python 3, CMake and Xcode 26 or later with the macOS 26 SDK and Metal toolchain.</p>
         <pre><code>./scripts/install-cantrip.sh <span>--build-only</span></code></pre>
-        <button class="copy" hidden><!-- icon:copy --><span aria-live="polite">Copy command</span></button>
+        <button class="copy mb-pill mb-pill-ghost" hidden><!-- icon:copy --><span aria-live="polite">Copy command</span></button>
         <p>Open <code>target/app/Cantrip.app</code>. Allow Microphone to record and Accessibility to paste.</p>
         <a href="https://github.com/misty-step/cantrip#start">Installation and rollback</a>
       </details>
@@ -138,7 +145,7 @@
         <p>Target an AVX2 machine with ALSA and a Vulkan driver. Use X11 or a compatible Wayland desktop. Check portal and clipboard support before relying on automatic paste.</p>
         <pre><code>cargo build --locked --release <span>--bin cantrip</span>
 ./target/release/cantrip</code></pre>
-        <button class="copy" hidden><!-- icon:copy --><span aria-live="polite">Copy commands</span></button>
+        <button class="copy mb-pill mb-pill-ghost" hidden><!-- icon:copy --><span aria-live="polite">Copy commands</span></button>
         <p>We checked startup on X11 and Wayland virtual desktops. Try recording and pasting in a scratch document first.</p>
         <a href="https://github.com/misty-step/cantrip/blob/master/docs/cantrip-desktop.md#linux">Linux build dependencies</a>
       </details>

@@ -16,9 +16,13 @@ struct NoteView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text(note.created.formatted(date: .long, time: .standard))
-                    .font(.system(.title2, design: .serif))
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(note.created.formatted(date: .long, time: .omitted))
+                        .font(.heading).accessibilityAddTraits(.isHeader)
+                    Text(note.created.formatted(date: .omitted, time: .standard))
+                        .font(.metadata).foregroundStyle(Color.muted)
+                }
                 if !note.complete {
                     Label("Interrupted. The recording may end early.", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(Color.cantrip)
@@ -60,7 +64,11 @@ struct NoteView: View {
                     }.onChange(of: selected) { _, _ in readText() }
                 }
                 if !words.isEmpty {
-                    Text(words).textSelection(.enabled)
+                    Text(words)
+                        .lineSpacing(4).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                        .background(Color.surface, in: RoundedRectangle(cornerRadius: 12))
                     Button {
                         UIPasteboard.general.setItems([["public.utf8-plain-text": words]], options: [.localOnly: true])
                         message = "Copied on this iPhone."
@@ -86,16 +94,18 @@ struct NoteView: View {
                         Button(words.isEmpty ? "Transcribe" : "Transcribe again") {
                             transcribing = true
                         }
+                        .buttonStyle(CantripButton(primary: words.isEmpty))
                         Text("Apple Speech may need to download a language model. Audio stays on this device.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.detail).foregroundStyle(Color.muted)
                     }
                 }
             }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
+            .buttonStyle(CantripButton())
+            .foregroundStyle(Color.ink)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
+            .padding(20)
         }
+        .background(Color.canvas)
         .navigationTitle("Voice note").navigationBarTitleDisplayMode(.inline)
         .task {
             loadVersions()

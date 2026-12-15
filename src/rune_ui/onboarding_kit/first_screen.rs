@@ -9,7 +9,6 @@ use super::super::controls::Paint;
 use super::fixture::Download;
 use super::stories::{Onboard, Step};
 
-const WINDOW: [f32; 2] = [980.0, 760.0];
 const NOTE_FROM_BOTTOM: f32 = 40.0;
 
 /// How much of the model is down, beside its percentage: `"190 of 610 MB"`.
@@ -80,13 +79,21 @@ fn shortcut(caps: &[String]) -> String {
     caps.join(if cfg!(target_os = "macos") { "" } else { "+" })
 }
 
-/// Quiet notes at the foot of the window, their first line where the
-/// last one's was.
+/// Keep the disclosure visible when setup is replayed in a resized window.
+/// The second line of the warm-microphone notice occupies the lower margin.
 fn foot(key: &str, lines: El) -> El {
     row()
         .key(key)
-        .absolute(0.0, WINDOW[1] - NOTE_FROM_BOTTOM - 18.0)
-        .w(WINDOW[0])
+        .pin(
+            Some(24.),
+            None,
+            Some(24.),
+            Some(if key == "mic-note" {
+                NOTE_FROM_BOTTOM - 18.
+            } else {
+                NOTE_FROM_BOTTOM
+            }),
+        )
         .justify_center()
         .transition(Transition::opacity())
         .child(lines)
@@ -99,13 +106,17 @@ fn marked(p: Paint, glyph: &'static Icon, copy: &str) -> El {
         .gap(6.0)
         .center_y()
         .child(icon(glyph, 13.0).key("glyph").color(p.muted()))
+        .shrink()
         .child(words(p, copy))
 }
 
 fn words(p: Paint, copy: &str) -> El {
     text(copy)
         .key("words")
-        .font(TextStyle::new(13.0, 420.0).lh(18.0))
+        .shrink()
+        .wrap()
+        .align(rune::Align::Center)
+        .font(TextStyle::new(13.0, 400.0).lh(18.0))
         .color(p.muted())
 }
 

@@ -1,0 +1,24 @@
+//! Synthetic Cantrip settings shared by all desktop previews.
+
+use super::*;
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub(in crate::rune_ui) enum CantripPreview {
+    #[default]
+    Normal,
+    Motion,
+    SetupRequired,
+    Recovery,
+}
+
+pub(in crate::rune_ui) fn cantrip_fixture(ui: &mut Ui) {
+    *ui = mac_fixture();
+    ui.history.activity.audio_ms = [180_000, 600_000, 0, 840_000, 420_000, 120_000, 540_000];
+    #[cfg(test)]
+    {
+        ui.cantrip_fixture = true;
+    }
+    ui.settings.transcription.model =
+        crate::transcription::models::TranscriptionModelId::GeminiTranscribe1;
+    ui.build_preview = Some(crate::rune_ui::sidebar::BuildKind::Release);
+}

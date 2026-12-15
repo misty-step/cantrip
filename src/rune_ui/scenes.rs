@@ -2,16 +2,10 @@
 //! opens.
 
 use super::*;
-use onboarding_kit::scenes::{FirstRun, first_run, mac_first_run};
+use onboarding_kit::scenes::{FirstRun, cantrip_first_run, first_run, mac_first_run};
 
-#[derive(Default, Clone, Copy, PartialEq, Eq)]
-pub(super) enum CantripPreview {
-    #[default]
-    Normal,
-    Motion,
-    SetupRequired,
-    Recovery,
-}
+mod preview;
+pub(super) use preview::{CantripPreview, cantrip_fixture};
 
 /// A named starting state for `--scene`.
 pub(super) type Scene = (&'static str, fn(&mut Ui));
@@ -455,11 +449,13 @@ pub(super) const SCENES: &[Scene] = &[
     }),
     // macOS and Windows surfaces, from preview data (see `platform`).
     ("cantrip-onboarding", |ui| {
-        mac_first_run(ui, onboarding::MacStep::Setup, Page::Download);
-        #[cfg(test)]
-        {
-            ui.cantrip_fixture = true;
-        }
+        cantrip_first_run(ui, onboarding::MacStep::Setup, Page::Download)
+    }),
+    ("cantrip-permissions", |ui| {
+        cantrip_first_run(ui, onboarding::MacStep::Setup, Page::Permissions)
+    }),
+    ("cantrip-ready", |ui| {
+        cantrip_first_run(ui, onboarding::MacStep::Done, Page::Ready)
     }),
     ("cantrip-settings", cantrip_fixture),
     // The still scene stays deterministic for goldens. Use this for --video.
@@ -1324,18 +1320,6 @@ fn calls_fixture(ui: &mut Ui, open: bool) {
         CALLS_NOW_MS,
         open,
     );
-}
-
-pub(super) fn cantrip_fixture(ui: &mut Ui) {
-    *ui = mac_fixture();
-    ui.history.activity.audio_ms = [180_000, 600_000, 0, 840_000, 420_000, 120_000, 540_000];
-    #[cfg(test)]
-    {
-        ui.cantrip_fixture = true;
-    }
-    ui.settings.transcription.model =
-        crate::transcription::models::TranscriptionModelId::GeminiTranscribe1;
-    ui.build_preview = Some(super::sidebar::BuildKind::Release);
 }
 
 pub(super) fn mac_fixture() -> Ui {

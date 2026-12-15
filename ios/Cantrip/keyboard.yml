@@ -11,6 +11,7 @@ targets:
         CODE_SIGN_ENTITLEMENTS: Cantrip.entitlements
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) CANTRIP_KEYBOARD
   CantripKeyboard:
+    templates: [Manaburn]
     type: app-extension
     platform: iOS
     sources: [Keyboard, Shared]

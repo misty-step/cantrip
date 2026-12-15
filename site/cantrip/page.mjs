@@ -1,9 +1,13 @@
-import { createTheme } from "./manaburn/theme.mjs"
+import { createSwapper, mountSegment } from "./manaburn/motion.mjs"
+import { mountRange } from "./manaburn/range.mjs"
+import { createTheme, THEME_MODES as modes } from "./manaburn/theme.mjs"
 import { printScreen, colors, paper, width, height } from "./strands.mjs"
 
 const theme = createTheme()
 const switcher = document.querySelector("#theme")
-const modes = ["system", "light", "dark"]
+const previews = [...document.querySelectorAll('a[href$=".png"] img')].map(img => ({
+  img, original: img.getAttribute("src"),
+}))
 function updateTheme() {
   const next = modes[(modes.indexOf(theme.preference) + 1) % modes.length]
   switcher.dataset.mode = theme.preference
@@ -12,39 +16,54 @@ function updateTheme() {
   switcher.onclick = () => {
     const apply = () => theme.set(next)
     if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      document.startViewTransition(apply)
+      // A second click can legitimately supersede a pending theme change.
+      document.startViewTransition(apply).ready.catch(error => {
+        if (error.name !== "AbortError") throw error
+      })
     } else apply()
+  }
+  const enlarged = document.querySelector("dialog[open] img")
+  for (const { img, original } of previews) {
+    const src = theme.resolved === "light" ? original.replace(".png", "-light.png") : original
+    const anchor = img.closest("a")
+    if (enlarged?.src === anchor.href) enlarged.src = src
+    img.src = anchor.href = src
   }
   switcher.hidden = false
 }
 theme.subscribe(updateTheme)
 updateTheme()
 
-function animate(canvas, button) {
-  const context = canvas.getContext("2d", { alpha: false })
+async function animate(print) {
+  const canvas = print.querySelector(".voice")
+  const button = print.querySelector("button")
+  const context = canvas.getContext("2d")
   if (!context) return
   const reduced = matchMedia("(prefers-reduced-motion: reduce)")
   const draw = printScreen()
-  const paletteFor = inks => new Uint32Array(Uint8Array.from(inks.flatMap(rgb =>
-    [rgb >> 16, rgb >> 8, rgb, 255])).buffer)
+  const paletteFor = inks => new Uint32Array(Uint8Array.from(inks.flatMap((rgb, i) =>
+    [rgb >> 16, rgb >> 8, rgb, i ? 255 : 0])).buffer)
   const palettes = { light: paletteFor(paper), dark: paletteFor(colors) }
   const frame = context.createImageData(width, height)
   const pixels = new Uint32Array(frame.data.buffer)
   let paused = reduced.matches, visible = false, elapsed = 0, last = 0, request
+  let current, pressure = 0
 
   function render() {
-    const dots = draw(elapsed / 1000)
+    const dots = draw(elapsed / 1000, pressure)
     const palette = palettes[theme.resolved]
     for (let i = 0; i < pixels.length; i++) pixels[i] = palette[dots[i]]
     context.putImageData(frame, 0, 0)
-    canvas.hidden = false
   }
   theme.subscribe(render)
   render()
+  canvas.hidden = false
+  print.querySelector("picture").hidden = true
   function paint(now) {
     if (now - last >= 1000 / 24) {
       elapsed += Math.min(80, now - last)
       last = now
+      pressure *= .94
       render()
     }
     request = requestAnimationFrame(paint)
@@ -53,6 +72,7 @@ function animate(canvas, button) {
   function update() {
     cancelAnimationFrame(request)
     button.setAttribute("aria-label", paused ? "Play animation" : "Pause animation")
+    current?.pause(paused || !visible || document.hidden)
     if (visible && !paused && !document.hidden) request = requestAnimationFrame(paint)
   }
   button.hidden = false
@@ -62,7 +82,27 @@ function animate(canvas, button) {
   new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting
     update()
-  }).observe(canvas.parentElement)
+  }).observe(print)
+
+  // The foreground stays readable on browsers without a WebGL2 field.
+  const { mountField } = await import("./manaburn/field.mjs")
+  const box = print.querySelector(".current")
+  current = mountField(box, box.querySelector("canvas"), theme.resolved)
+  current.setForm("currents")
+  current.tune({ cell: 5, count: 2, speed: .45, dot: .68 })
+  theme.subscribe(({ resolved }) => current.setTheme(resolved))
+  function touch(event) {
+    if (paused || event.target.closest("button")) return
+    const { left, top } = box.getBoundingClientRect()
+    const x = event.clientX - left, y = event.clientY - top
+    if (event.type === "pointerdown") current.poke(x, y)
+    else current.pointer(x, y)
+    pressure = 1
+  }
+  print.addEventListener("pointermove", touch)
+  print.addEventListener("pointerdown", touch)
+  print.addEventListener("pointerleave", current.leave)
+  update()
 }
 
 const format = seconds => "0:" + String(Math.floor(seconds)).padStart(2, "0")
@@ -119,12 +159,14 @@ function player(video) {
   const toggle = controls.querySelector("button")
   const seek = controls.querySelector("input")
   const clock = controls.querySelector("time")
+  const range = mountRange(seek)
   function update() {
     toggle.setAttribute("aria-label", video.paused ? "Play recording indicator" : "Pause recording indicator")
     clock.textContent = format(video.currentTime)
     seek.disabled = !Number.isFinite(video.duration)
     if (!seek.disabled) {
       seek.value = video.currentTime
+      range.sync()
       seek.setAttribute("aria-valuetext", `${format(video.currentTime)} of ${format(video.duration)}`)
     }
   }
@@ -197,9 +239,46 @@ function sample(audio) {
   update()
 
   const modes = document.querySelector(".modes")
-  modes.onchange = enableCopy(document.querySelector("#demo .copy"), () => {
+  const reset = enableCopy(document.querySelector("#demo .copy"), () => {
     const mode = modes.querySelector("input:checked").value
     return mode === "audio" ? null : modes.querySelector(`[data-mode="${mode}"]`)
+  })
+
+  // Keep the native radio group when scripts are off. Upgrade the same
+  // choices to the kit's keyboard-operated segment and spring follower.
+  const inputs = [...modes.querySelectorAll("input")]
+  const tabs = document.createElement("div")
+  tabs.className = "mb-segment"
+  tabs.setAttribute("role", "tablist")
+  tabs.setAttribute("aria-label", "What to paste")
+  const swap = createSwapper(modes.querySelector(".result"))
+  for (const input of inputs) {
+    const label = input.closest("label")
+    const button = document.createElement("button")
+    button.textContent = label.textContent
+    button.value = input.value
+    button.id = "tab-" + input.value
+    button.setAttribute("role", "tab")
+    button.setAttribute("aria-selected", input.checked)
+    button.tabIndex = input.checked ? 0 : -1
+    const panel = modes.querySelector(`[data-mode="${input.value}"]`)
+    panel.id = "example-" + input.value
+    panel.setAttribute("role", "tabpanel")
+    panel.setAttribute("aria-labelledby", button.id)
+    button.setAttribute("aria-controls", panel.id)
+    tabs.append(button)
+    label.hidden = true
+  }
+  modes.querySelector(".result").before(tabs)
+  mountSegment(tabs, {
+    manageSelection: true,
+    onSelect(index) {
+      const previous = inputs.findIndex(input => input.checked)
+      if (previous === index) return
+      inputs[index].checked = true
+      reset()
+      swap.play({ direction: Math.sign(index - previous) })
+    },
   })
 }
 
@@ -208,10 +287,13 @@ function sample(audio) {
 function compare(options) {
   const links = [...options.querySelectorAll("a")]
   const panels = links.map(link => document.getElementById(link.hash.slice(1)))
+  const swap = createSwapper(document.querySelector(".alternatives"))
   function select() {
     const index = links.findIndex(link => link.hash === location.hash)
     if (location.hash && index < 0 && options.querySelector("[aria-current]")) return
     const selected = Math.max(0, index)
+    const previous = links.findIndex(link => link.hasAttribute("aria-current"))
+    if (previous >= 0 && previous !== selected) swap.play({ direction: Math.sign(selected - previous) })
     links.forEach((link, i) => {
       if (i === selected) link.setAttribute("aria-current", "true")
       else link.removeAttribute("aria-current")
@@ -259,5 +341,10 @@ if (dialog.showModal) {
 
 const video = document.querySelector("video")
 if (video) player(video)
-const canvas = document.querySelector("canvas")
-if (canvas) animate(canvas, document.querySelector(".print button"))
+const print = document.querySelector(".print")
+if (print) animate(print)
+const guide = document.querySelector("#guide fieldset")
+if (guide) {
+  const preview = createSwapper(guide.querySelector("figure"))
+  guide.onchange = () => preview.play()
+}

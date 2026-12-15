@@ -451,7 +451,7 @@ fn plate(p: &Paint, line: El) -> El {
 }
 
 fn notice_line(notice: &Notice, dark: bool, hair: f32) -> El {
-    let c = &super::cantrip_theme::paper(dark).c;
+    let c = &super::cantrip_theme::kit(dark).c;
     let font = rune::TextStyle::new(13., 550.).lh(18.);
     let line = row()
         .key("plate")
@@ -500,7 +500,12 @@ fn notice_line(notice: &Notice, dark: bool, hair: f32) -> El {
                     .color(c.text_base),
             )
             .child(meter)
-            .child(text(count).key("count").font(font).color(c.text_muted))
+            .child(
+                text(count)
+                    .key("count")
+                    .font(font.mono())
+                    .color(c.text_muted),
+            )
         }
         Notice::Warning(message) | Notice::Info(message) => {
             let (key, mark) = if matches!(notice, Notice::Warning(_)) {
@@ -645,7 +650,10 @@ mod tests {
                 system_dark: dark,
                 scale: 2.0,
             },
-            TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES),
+            TextSystem::new(
+                &crate::rune_ui::manaburn_fonts::FONTS,
+                crate::rune_ui::manaburn_fonts::FAMILIES,
+            ),
         );
         rt.settle_all();
         rt.frame(0.0);

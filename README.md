@@ -1,10 +1,13 @@
-# Cantrip
+<p align="center"><a href="https://cantrip.mistystep.io/"><img src="site/cantrip/currents.svg" width="68" alt=""></a></p>
+<h1 align="center">Cantrip</h1>
+<p align="center"><strong>Say it once.</strong> Dictate on macOS or Linux. Keep the audio, transcript and edits.</p>
 
-**Dictation for macOS and Linux.** Press a shortcut, talk and paste the result. Keep the original WAV, use the raw transcript or ask Cantrip to edit it.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/cantrip/horizon.png">
+  <img src="site/cantrip/paper.png" width="100%" alt="Vermilion voice currents">
+</picture>
 
 [Download for Mac](https://github.com/misty-step/cantrip/releases/download/v3.8.2/cantrip-v3.8.2-aarch64-apple-darwin.zip) · [Linux preview](https://github.com/misty-step/cantrip/releases/download/v3.8.2/cantrip-v3.8.2-x86_64-unknown-linux-gnu.tar.gz) · [v3.8.2 release notes](https://github.com/misty-step/cantrip/releases/tag/v3.8.2) · [Checksums](https://github.com/misty-step/cantrip/releases/download/v3.8.2/SHA256SUMS)
-
-![Dithered waves of orange and violet light](site/cantrip/horizon.png)
 
 ## Why Cantrip?
 
@@ -25,10 +28,18 @@ Upgrading from v3.8.1 keeps your settings and archive. **Upgrading from v0.1.x?*
 | [iPhone](docs/cantrip-ios-plan.md) | iOS 26+ source preview. Device testing is pending. |
 | Windows | No verified installer yet. |
 
-<details>
-<summary>See the desktop app and a recovered take</summary>
+## Inside the app
 
-![Cantrip General in dark mode](tests/golden/rune-cantrip-settings-dark.png)
+The screenshots show the current source build. The new interface and [prompt and reasoning editor](docs/cantrip-desktop.md#customize-clean-and-elevate) are newer than v3.8.2.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="tests/golden/rune-cantrip-settings-dark.png">
+  <img src="tests/golden/rune-cantrip-settings-light.png" alt="General settings for dictation, cloud access and offline backup">
+</picture>
+
+<details>
+<summary>See how to retry an edit in History</summary>
+
 ![History with local cleanup preserved and a retry available](tests/golden/rune-cantrip-history-fallback-light.png)
 
 </details>

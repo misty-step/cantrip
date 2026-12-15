@@ -3,7 +3,6 @@ use super::settings::{desktop_shortcut, recorded_binding, validate};
 use super::*;
 use crate::transcription::models::TranscriptionSelection;
 use rune::render::Gpu;
-use rune::text::TextSystem;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
 /// Tall enough to show every General section without scrolling.
@@ -27,7 +26,7 @@ fn runtime_for(state: Ui, dark: bool, size: (f32, f32)) -> Runtime<Ui> {
         system_dark: dark,
         scale: GOLDEN_SCALE,
     };
-    let text = TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
+    let text = manaburn_fonts::fixture(&state);
     let mut rt = crate::rune_ui::offscreen::runtime(state, view, size, env, text);
     rt.poll = Some(poll);
     rt.on_key = Some(on_key);
@@ -4581,6 +4580,8 @@ fn goldens() {
             "history",
             "history-stats-strip",
             "cantrip-onboarding",
+            "cantrip-permissions",
+            "cantrip-ready",
             "cantrip-settings",
             "cantrip-local",
             "cantrip-settings-recording",

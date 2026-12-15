@@ -2,7 +2,7 @@
 
 Follow the visual language in DESIGN.md. Give General, History and Meetings dedicated destinations. General answers whether Cantrip is ready, what the shortcut will do, how speech will be recognized and edited, what remains on the computer, and which problem needs attention. Distinguish availability of a credential from verification of the service.
 
-Set page titles in Instrument Serif and controls in IBM Plex Sans. Reserve Plex Mono for measured values. Put the small folded swallow beside the name. Give it a larger halftone silhouette where the settings page has room to tell the story of catching a voice. Keep dense lists, messages and recovery actions on clear paper.
+Set page titles in Instrument Serif and controls in IBM Plex Sans. Reserve Plex Mono for measured values. Put the flowing C beside the name. Draw the listener’s changing state with wide, dithered ink currents. Keep dense lists, messages and recovery actions on clear paper.
 
 Use the same dithered filaments on the settings page and in the recording indicator. Let the strands drift gently while Ready is visible. Keep the artwork still with reduced motion. Let it reflect recording and processing without obscuring the shortcut or status. Respect reduced motion and light and dark appearance. Give every control a localized name and a keyboard path. Keep controls reachable at the smallest supported size. The menu bar or tray offers status, settings, paste last and Quit. Closing the window leaves the global listener alive.
 
