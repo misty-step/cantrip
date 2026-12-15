@@ -1151,17 +1151,49 @@ fn view(capsule: &Capsule, cx: &mut Cx<Capsule>) -> El {
         .hover_motion_within(Anim::INSTANT, Anim::INSTANT)
 }
 
+/// The title and clock share the same height as a kit row. Plex Mono's
+/// five cells fit the original 38 pt slot at 12 pt, even beside an alert.
+fn heading(p: Paint) -> rune::TextStyle {
+    if p.is_cantrip() {
+        super::manaburn_fonts::display(18., 20.).italic()
+    } else {
+        p.strong()
+    }
+}
+
+fn timer(p: Paint) -> rune::TextStyle {
+    if p.is_cantrip() {
+        rune::TextStyle {
+            size: 12.,
+            ..p.clock()
+        }
+    } else {
+        p.clock()
+    }
+}
+
+fn paint(dark: bool, scale: f32) -> Paint {
+    #[cfg(test)]
+    if tests::CANTRIP.get() && !glass::on() {
+        return Paint {
+            k: super::cantrip_theme::kit(dark),
+            hair: 1. / scale,
+        };
+    }
+    glass::paint(dark, scale)
+}
+
 fn view_body(capsule: &Capsule, cx: &mut Cx<Capsule>) -> El {
     // Recording and its summary stay dark; offers and reminders follow the host.
     let dark = matches!(
         capsule.drawn(),
         Some(State::Recording { .. } | State::Finalizing { .. } | State::Ready { .. })
     ) || cx.system_dark();
-    let p = glass::paint(dark, cx.env().scale);
+    let p = paint(dark, cx.env().scale);
     if let Some(el) = offer_surface::transition(
         capsule,
-        glass::paint(cx.system_dark(), cx.env().scale),
-        Paint::new(true, cx.env().scale),
+        paint(cx.system_dark(), cx.env().scale),
+        paint(true, cx.env().scale),
     ) {
         return el;
     }
@@ -1400,7 +1432,7 @@ fn pill_body(p: Paint, dot: El, title: &str, subtitle: &str) -> El {
                 text(title.to_owned())
                     .key("title")
                     .truncate()
-                    .font(p.k.ty.ui_medium)
+                    .font(heading(p))
                     .color(p.text())
                     .a11y_hidden(),
             )
@@ -1426,6 +1458,19 @@ mod tests {
     use super::throw::nearest_corner;
     use super::*;
     use crate::meeting::detection::MeetingSource;
+
+    // Keep upstream Linux goldens on their original font and shader.
+    thread_local! { pub(super) static CANTRIP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+
+    fn cantrip_fixture() -> impl Drop {
+        struct Restore(bool);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                CANTRIP.set(self.0);
+            }
+        }
+        Restore(CANTRIP.replace(true))
+    }
 
     type Chosen = Arc<Mutex<Vec<MeetingProviderChoice>>>;
 
@@ -1498,7 +1543,12 @@ mod tests {
         let (commands, received) = mpsc::sync_channel(4);
         let chosen = Chosen::default();
         let saved = chosen.clone();
-        let text = TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
+        let text = if CANTRIP.get() {
+            use crate::rune_ui::manaburn_fonts::{FAMILIES, FONTS};
+            TextSystem::new(&FONTS, FAMILIES)
+        } else {
+            TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES)
+        };
         let presentation = offer_surface::Presentation::for_kind(&kind, more_open);
         let size = if matches!(kind, Kind::Offer(..)) {
             presentation.window()
@@ -2535,7 +2585,7 @@ mod tests {
     fn the_agent_prompt_names_real_commands() {
         assert_eq!(
             agent_prompt("hex", "2026-11-10-1430", "Q4 launch sync", Some(258_000)),
-            "Use my Hex meeting \"Q4 launch sync\" as context. It is still recording.\n\n\
+            "Use my Cantrip meeting \"Q4 launch sync\" as context. It is still recording.\n\n\
              Read the transcript so far:\n  hex meetings show 2026-11-10-1430 --md\n\n\
              Catch up on what was said since this prompt (the first turn may repeat):\n  \
              hex meetings show 2026-11-10-1430 --from 04:18 --md\n\n\
@@ -2544,7 +2594,7 @@ mod tests {
              hex meetings show 2026-11-10-1430 --from <mm:ss> --to <mm:ss> --md\n"
         );
         let finished = agent_prompt("hex", "m", "Design sync", None);
-        assert!(finished.starts_with("Use my Hex meeting \"Design sync\" as context.\n\n"));
+        assert!(finished.starts_with("Use my Cantrip meeting \"Design sync\" as context.\n\n"));
         assert!(finished.contains("  hex meetings show m --md\n"));
         assert!(finished.contains("  hex meetings search --meeting m \"<words>\"\n"));
         assert!(!finished.contains("--from 0"));
@@ -2846,6 +2896,8 @@ mod tests {
         };
         let folder = std::path::PathBuf::from(folder);
         std::fs::create_dir_all(&folder).unwrap();
+        let _theme = cantrip_fixture();
+        let _brand = crate::desktop::i18n::fixture_brand(true);
         let mut google_meet = slack_huddle();
         google_meet.source = MeetingSource::GoogleMeet;
         google_meet.site = Some("meet.google.com".into());
@@ -2987,6 +3039,9 @@ mod tests {
                     {
                         *at = Instant::now() + Duration::from_secs(23);
                     }
+                    if let State::Recording { recording, .. } = &mut capsule.state {
+                        recording.started = Instant::now() - Duration::from_secs(258);
+                    }
                     setup(capsule);
                 });
                 let (w, h, pixels) = render(&gpu, &mut rt, size);
@@ -2998,7 +3053,7 @@ mod tests {
     }
 
     /// Review stills of the recording pill, its discard question, and the
-    /// ready panel, into `HEX_CAPSULE_SNAPS` as `capsule-*`; a no-op without
+    /// ready panel, into `HEX_CAPSULE_SNAPS/framed` as `capsule-*`; a no-op without
     /// that variable or a GPU.
     #[test]
     fn capsule_stills() {
@@ -3011,6 +3066,11 @@ mod tests {
         };
         let folder = std::path::PathBuf::from(folder);
         std::fs::create_dir_all(&folder).unwrap();
+        // Never overwrite the uncropped snapshots if both tests run.
+        let folder = folder.join("framed");
+        std::fs::create_dir_all(&folder).unwrap();
+        let _theme = cantrip_fixture();
+        let _brand = crate::desktop::i18n::fixture_brand(true);
         // Name, capsule, size, open, asking to discard, title hovered.
         type Still = (&'static str, Kind, (f32, f32), bool, bool, bool);
         let states: [Still; 5] = [

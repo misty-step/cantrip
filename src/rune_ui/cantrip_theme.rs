@@ -1,21 +1,10 @@
-//! Manaburn tokens for Rune, with Cantrip’s two-ink voice currents.
+//! Manaburn tokens for Rune, with Cantrip’s stippled voice currents.
 
 use std::sync::OnceLock;
 
 use rune::color::srgb_decode;
 use rune::{Color, Curve, Easing, El, Pixels, Spring, SurfaceFit, el};
 use rune_kit::{Kit, Radius};
-
-const BAYER_8X8: [[u8; 8]; 8] = [
-    [0, 32, 8, 40, 2, 34, 10, 42],
-    [48, 16, 56, 24, 50, 18, 58, 26],
-    [12, 44, 4, 36, 14, 46, 6, 38],
-    [60, 28, 52, 20, 62, 30, 54, 22],
-    [3, 35, 11, 43, 1, 33, 9, 41],
-    [51, 19, 59, 27, 49, 17, 57, 25],
-    [15, 47, 7, 39, 13, 45, 5, 37],
-    [63, 31, 55, 23, 61, 29, 53, 21],
-];
 
 fn srgb(r: u8, g: u8, b: u8, a: f32) -> Color {
     Color {
@@ -189,9 +178,9 @@ pub(super) fn mark(size: f32, dark: bool) -> El {
         .a11y_hidden()
 }
 
-/// Two moving plates share one ordered screen. Build only when the viewport or
+/// Cache the two moving layers of the Stipple print. Build only when the viewport or
 /// theme changes, never on an animation tick or a listener state change.
-fn dither_banner(dark: bool, w: u32, h: u32) -> [Pixels; 2] {
+fn stipple_banner(dark: bool, w: u32, h: u32) -> [Pixels; 2] {
     struct Print {
         key: (bool, u32, u32),
         plates: [Pixels; 2],
@@ -206,7 +195,7 @@ fn dither_banner(dark: bool, w: u32, h: u32) -> [Pixels; 2] {
         {
             return print.plates.clone();
         }
-        let plates = render_dither_banner(dark, w * 2, h * 2);
+        let plates = render_stipple_banner(dark, w * 2, h * 2);
         *cache = Some(Print {
             key,
             plates: plates.clone(),
@@ -215,61 +204,54 @@ fn dither_banner(dark: bool, w: u32, h: u32) -> [Pixels; 2] {
     })
 }
 
-/// Cantrip's version of Manaburn Currents. A stroke is a sharp edge followed
-/// by fine hairs curling toward the next stroke. Their changing separation
-/// concentrates the ink at the crossings, even in the reduced-motion print.
-fn render_dither_banner(dark: bool, width: u32, height: u32) -> [Pixels; 2] {
-    let (w, h) = (width as usize, height as usize);
-    let mut plates = [vec![0; w * h * 4], vec![0; w * h * 4]];
+/// A still from Current studio’s Stipple study, sampled at full signal.
+/// Separate the blue current so listening and processing can move it
+/// independently of the warmer strands. All geometry uses the 288 × 46 proof.
+fn render_stipple_banner(dark: bool, width: u32, height: u32) -> [Pixels; 2] {
+    let mut plates = [
+        vec![0u8; (width * height * 4) as usize],
+        vec![0u8; (width * height * 4) as usize],
+    ];
     let inks = if dark {
-        [[236, 232, 222, 255], [232, 91, 58, 255]]
+        [[246, 102, 66], [139, 170, 255], [255, 188, 98]]
     } else {
-        [[27, 26, 22, 255], [210, 63, 30, 255]]
+        [[210, 63, 30], [64, 92, 159], [172, 87, 28]]
     };
-    let height_px = height as f32;
-    for x in (0..w).step_by(2) {
-        let u = x as f32 / width as f32;
-        let fade = (u * 7.).min(1.) * ((1. - u) * 10.).min(1.);
-        let phase = 11.3 * u + 0.65 * (4.8 * u).sin();
-        let low = 0.053 * (phase - 0.85).sin();
-        let swell = 0.31 * (phase + 0.38).sin() * (0.89 + 0.11 * (2.9 * phase).cos());
-        let undertow = -0.24 * (phase * 0.79 + 1.65).cos();
-        let high = 0.16 * (phase * 1.65 - 0.25).sin();
-        for (a, b, plate, strength) in [
-            (high + low, undertow, 1, 0.64),
-            (undertow, swell, 0, 0.98),
-            (swell, high - low, 1, 1.15),
-        ] {
-            let pressure = 0.67 + 0.33 * (phase * 1.8 + 2.7 * plate as f32).sin();
-            for stroke in 0..14 {
-                let n = stroke as f32;
-                let f = n / 14.;
-                let y = height_px
-                    * (0.50 + a + (b - a) * 0.86 * f + f * 0.055 * (phase * 1.7 + 5. * f).sin());
-                let (breadth, power) = if stroke == 0 {
-                    (height_px * (0.012 + 0.019 * pressure), 1.28)
-                } else {
-                    (
-                        1.8 + 0.7 * (phase + n).cos(),
-                        (1. - f) * (0.74 + 0.22 * (n * 1.4).cos()),
-                    )
-                };
-                let from = (y - 4.5 * breadth).max(0.) as usize / 2 * 2;
-                let to = ((y + 4.5 * breadth) as usize).min(h);
-                for j in (from..to).step_by(2) {
-                    let rank = BAYER_8X8[(j / 2) % 8][(x / 2) % 8];
-                    let d = (j as f32 - y).abs() / breadth;
-                    let light = strength * fade * power * ((-d).exp() + 0.24 * (-5. * d).exp());
-                    if light <= (f32::from(rank) + 0.5) / 64. {
-                        continue;
-                    }
-                    let side = if light > 0.37 { 2 } else { 1 };
-                    for yy in j..j + side {
-                        for xx in x..x + side {
-                            let i = (yy * w + xx) * 4;
-                            plates[plate][i..i + 4].copy_from_slice(&inks[plate]);
-                        }
-                    }
+    let sx = f64::from(width) / 288.;
+    let sy = f64::from(height) / 46.;
+    let t = 1.15;
+    for i in 0..2110 {
+        let strand = i % 3;
+        let hash = |seed: f64| ((i as f64 * 57.1 + seed).sin() * 43758.5453).rem_euclid(1.);
+        let u = 2. * (hash(1.) + (0.068 + hash(2.) * 0.067) * t).fract() - 1.;
+        let a = 1. - u * u;
+        let lift = (hash(4.) + hash(5.) + hash(6.) - 1.5) * 10.;
+        let wake = (6. * u - 1.45 * t + strand as f64).sin() * a;
+        let trace = match strand {
+            0 => (8.4 * u - 1.8 * t + 0.45 * (t + 7. * u).sin()).sin(),
+            1 => 0.85 * (6.2 * u + 1.4 * t).cos(),
+            _ => 0.57 * (1.4 * t + u * 7. + 4.2).sin(),
+        };
+        let x = (144. + u * 137. + wake * (13. + lift)) * sx;
+        let y = a * (0.72 * 17. * trace + wake * 4.2 + lift * (0.34 + 0.65 * wake.abs()));
+        let radius = (0.28 + hash(3.).powi(3) * 0.82)
+            * (a * 2.2).min(1.)
+            * (0.95 + 0.39 * (u * 11. - t * 3.2).cos())
+            * ((23. - y.abs()) * 0.33).clamp(0., 1.);
+        if radius < 0.16 {
+            continue;
+        }
+        let y = (23. + y) * sy;
+        let r = radius * (sx * sy).sqrt();
+        let plate = &mut plates[usize::from(strand != 1)];
+        for row in (y - r - 1.) as u32..((y + r + 1.) as u32).min(height) {
+            for col in (x - r - 1.) as u32..((x + r + 1.) as u32).min(width) {
+                let d = (f64::from(col) + 0.5 - x).hypot(f64::from(row) + 0.5 - y);
+                let coverage = ((r + 0.5 - d).clamp(0., 1.) * 255.) as u8;
+                let start = ((row * width + col) * 4) as usize;
+                if coverage > plate[start + 3] {
+                    plate[start..start + 3].copy_from_slice(&inks[strand]);
+                    plate[start + 3] = coverage;
                 }
             }
         }
@@ -286,7 +268,7 @@ pub(super) enum Sky {
 
 pub(super) fn filaments(k: &Kit, w: u32, h: u32, sky: Sky, animate: bool) -> El {
     let h = h.saturating_sub(16).max(1);
-    let [ink, fire] = dither_banner(k.dark, w, h);
+    let [ink, fire] = stipple_banner(k.dark, w, h);
     let dy = h as f32
         * match sky {
             Sky::Still => 0.,
@@ -383,13 +365,13 @@ mod tests {
     }
 
     #[test]
-    fn both_cantrip_kits_and_dither_banners_build() {
+    fn both_cantrip_kits_and_stipple_banners_build() {
         for dark in [false, true] {
             let k = kit(dark);
             assert_eq!(k.dark, dark);
             assert!(k.c.bg_accent.r > k.c.bg_accent.b);
             for (w, h) in [(768, 154), (884, 182), (1024, 232)] {
-                let [banner, _] = dither_banner(dark, w, h);
+                let [banner, _] = stipple_banner(dark, w, h);
                 assert!(format!("{banner:?}").contains(&format!("{}x{}", w * 2, h * 2)));
             }
         }

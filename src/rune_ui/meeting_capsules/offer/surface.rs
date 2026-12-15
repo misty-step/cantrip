@@ -120,9 +120,10 @@ impl Presentation {
         let Kind::Offer(_, c) = kind else {
             return Self::default();
         };
-        let kit = rune_theme_opencode::kit(true);
+        let p = paint(true, 1.);
+        let kit = p.k;
         let measure = |s: &str, font| rune::text::measure(s, &[], font, None).0;
-        let title = |s: &str| measure(s, kit.ty.ui_medium);
+        let title = |s: &str| measure(s, heading(p));
         let provider = c.provider();
         let lines = [
             title(&c.offer_title()),
@@ -132,7 +133,13 @@ impl Presentation {
                 .max(measure(tr("Change anytime in Settings"), kit.ty.small)),
         ]
         .map(|w| w.ceil().min(280.0));
-        let button = |s: &str| title(s) + 22.0;
+        // Match PushSize::build_push, including the kit's wider Cantrip pills.
+        let pad = kit
+            .metrics
+            .button
+            .as_ref()
+            .map_or(11., |sizes| sizes.large.padding_x);
+        let button = |s: &str| measure(s, kit.ty.ui_medium).ceil() + pad * 2.;
         let compact = button(tr("Not now"))
             + 8.0
             + button(tr("Record"))
@@ -352,7 +359,7 @@ fn draw(p: Paint, dark: Paint, c: &Capsule, id: OfferId, candidate: &MeetingCand
                 .key("title")
                 .w_full()
                 .truncate()
-                .font(p.k.ty.ui_medium)
+                .font(heading(p))
                 .color(p.text()),
         )
         .children((!sub.is_empty()).then(|| {
@@ -416,7 +423,7 @@ fn draw(p: Paint, dark: Paint, c: &Capsule, id: OfferId, candidate: &MeetingCand
                 .blur(pending.blur)
                 .child(
                     text(tr("Starting…"))
-                        .font(dark.k.ty.ui_medium)
+                        .font(heading(dark))
                         .color(dark.muted()),
                 ),
         );

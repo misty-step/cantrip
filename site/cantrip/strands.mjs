@@ -1,64 +1,70 @@
-// One voice in two inks. The mask stays registered while the filaments move.
-// Node uses the same first frame for social links and script-free browsers.
+// The studio's Stipple listening signal. The same indexed frame draws the
+// live canvas, social and README images, footer and script-free fallback.
 export const width = 960, height = 248
-export const paper = [
-  0xece7db, 0xc8c0ac, 0x9d9989, 0x5e5a4f, 0x1b1a16,
-  0xecc1a8, 0xe58b64, 0xd23f1e, 0xbb381b, 0x8c301c,
-]
-export const colors = [
-  0x0e1115, 0x343b40, 0x717882, 0xc1c4bf, 0xece8de,
-  0x5c2a25, 0xb03c26, 0xe85b3a, 0xff9860, 0xffdfae,
-]
-const bayer = [0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5]
-const { sin, cos, exp, abs, min, max, floor } = Math
+const { sin, cos, sqrt, abs, min, max, floor } = Math
+
+// Sixteen coverage steps per ink keep the dots round at small sizes.
+function palette(ground, inks) {
+  return [ground, ...inks.flatMap(ink => Array.from({ length: 16 }, (_, i) => {
+    const mix = shift => {
+      const a = (ground >> shift) & 255, b = (ink >> shift) & 255
+      return Math.round(a + (b - a) * (i + 1) / 16)
+    }
+    return (mix(16) << 16) | (mix(8) << 8) | mix(0)
+  }))]
+}
+export const paper = palette(0xece7db, [0xd23f1e, 0x405c9f, 0xac571c])
+export const colors = palette(0x0e1115, [0xf66642, 0x8baaff, 0xffbc62])
 
 export function printScreen() {
-  let seed = 45
-  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647
   const pixels = new Uint8Array(width * height)
-  const threshold = Float32Array.from(pixels, (_, i) =>
-    (bayer[i % 4 + 4 * (floor(i / width) % 4)] + .5) / 16 + random() * .125)
-  const decay = Float32Array.from({length: 512}, (_, i) => exp(-i / 16))
+  // Use the same integer seeds as grain_seed in src/rune_hud/wisp.wgsl.
+  const grains = Array.from({ length: 2110 }, (_, i) => {
+    function hash(salt) {
+      const state = (Math.imul(i * 6 + salt, 747796405) + 2891336453) >>> 0
+      const word = Math.imul((state >>> ((state >>> 28) + 4)) ^ state, 277803737)
+      return (((word >>> 22) ^ word) >>> 0) / 4294967296
+    }
+    return {
+      start: hash(1),
+      speed: .068 + hash(2) * .067,
+      radius: .28 + hash(3) ** 3 * .82,
+      lift: (hash(4) + hash(5) + hash(6) - 1.5) * 10,
+    }
+  })
 
-  // A narrow spine trails off into irregularly spaced hairlines. Work only
-  // on the strip of the plate each strand crosses, at most two inks per dot.
-  function brush(x, y, breadth, weight, ink) {
-    const radius = 5 * breadth
-    const end = min(height, floor(y + radius))
-    for (let j = max(0, floor(y - radius)); j < end; j++) {
-      const offset = x + j * width
-      const d = abs(j - y) / breadth
-      const light = weight * (.82 * decay[floor(16*d)] + .48 * decay[min(511, floor(94*d))])
-      if (light > threshold[offset]) pixels[offset] = ink + min(3, floor(light * 3.6))
+  function dot(x, y, radius, ink) {
+    const edge = radius + .5
+    for (let j = max(0, floor(y - edge)); j <= min(height - 1, y + edge); j++) {
+      const dy = j - y
+      for (let i = max(0, floor(x - edge)); i <= min(width - 1, x + edge); i++) {
+        const dx = i - x
+        const coverage = min(16, Math.round(16 * (edge - sqrt(dx * dx + dy * dy))))
+        const index = j * width + i
+        if (coverage > 0 && (!pixels[index] || coverage > (pixels[index] - 1) % 16)) {
+          pixels[index] = ink * 16 + coverage
+        }
+      }
     }
   }
 
-  return function draw(time, amplitude = 0) {
+  return function draw(time, pressure = 0, level) {
+    const t = 1.15 + time * .72
+    const voice = sqrt(level ?? (.49 + .32 * sin(time * 4.4) + .1 * sin(time * 13)))
     pixels.fill(0)
-    for (let x = 0; x < width; x++) {
-      const u = x / width
-      const t = time * .44
-      const phase = u * 12 + .54 * sin(t - u * 3)
-      const scale = .88 + .12 * cos(4 * phase - t) + .13 * amplitude
-      const low = 10 * sin(phase - .85 + .5 * sin(t))
-      const swell = 80 * sin(phase - .28 + .33 * cos(t + 4*u)) * scale
-      const undertow = -55 * cos(phase * .83 + 1.38 + .5 * sin(t * .8)) * scale
-      const high = 28 * sin(phase * 1.74 - .25 - .54 * sin(t))
-      for (const [a, b, ink, strength] of [
-        [high + low, undertow, 5, .65],
-        [undertow, swell, 1, .95],
-        [swell, high - low, 5, 1.1],
-      ]) {
-        // Stagger the folds so the leading edges cross and separate.
-        const pressure = .72 + .28 * sin(phase * 1.8 - t + ink)
-        for (let k = 11; k >= 0; k--) {
-          const f = k / 12
-          const center = height / 2 + a + (b - a) * .68 * f + f * 6 * sin(phase * 2 + f * 4 - t)
-          const width = k ? 1.35 + .26 * cos(k + phase) : 3 + 4 * pressure
-          const weight = strength * (k ? (1-f) * (.8 + .3 * cos(k * 1.4)) : 1 + amplitude * .1)
-          brush(x, center, width, weight, ink)
-        }
-      }
+    for (let i = 0; i < grains.length; i++) {
+      const k = i % 3
+      const { start, speed, radius, lift } = grains[i]
+      const u = 2 * ((start + speed * t) % 1) - 1
+      const a = 1 - u * u
+      const trace = k === 0 ? sin(8.4 * u - 1.8 * t + .45 * sin(t + 7 * u))
+        : k === 1 ? .85 * cos(6.2 * u + 1.4 * t) : .57 * sin(1.4 * t + u * 7 + k * 2.1)
+      const wake = sin(6 * u - 1.45 * t + k) * a
+      const x = u * 137 + wake * (13 + lift)
+      const y = a * (.72 * (7 + 10 * voice) * trace + wake * 4.2 + lift * (.34 + .65 * abs(wake)))
+      const pulse = .95 + .39 * cos(u * 11 - t * 3.2)
+      const r = radius * min(1, a * 2.2) * min(1, (23 - abs(y)) * .33) * pulse
+      if (r >= .16) dot(width * (.5 + x / 288), height * (.5 + y / 46), r * (3.8 + pressure), k)
     }
     return pixels
   }

@@ -37,14 +37,14 @@
   ]
   const media = matchMedia('(prefers-reduced-motion: reduce)')
   const initial = {
-    dir: 0,
+    dir: 3,
     phase: 0,
-    face: 0,
+    face: 2,
     mode: 3,
     light: 0,
     dark: 0,
     actual: 0,
-    level: 65,
+    level: 100,
     reduce: +media.matches,
   }
   let state,

@@ -1,4 +1,4 @@
-//! Cantrip menu bar helpers: live Post-processing mode selector & refresh.
+//! Cantrip menu bar helpers for the meeting clock and editing modes.
 
 use objc2::MainThreadOnly;
 use objc2::rc::Retained;
@@ -7,6 +7,16 @@ use objc2_app_kit::{NSMenu, NSMenuItem};
 use objc2_foundation::{MainThreadMarker, NSString};
 
 use super::{Row, StatusItemTarget, add_item, plain_item};
+
+/// Tabular digits keep the mark and neighbouring menu items still as
+/// seconds change. Use the system size to respect menu bar preferences.
+pub(super) fn meeting_clock_font() -> Retained<objc2_app_kit::NSFont> {
+    use objc2_app_kit::{NSFont, NSFontWeightMedium};
+    // SAFETY: AppKit exposes the immutable system font weight as an extern static.
+    NSFont::monospacedDigitSystemFontOfSize_weight(NSFont::systemFontSize(), unsafe {
+        NSFontWeightMedium
+    })
+}
 
 pub(super) fn build_postproc_submenu(
     target: &Retained<StatusItemTarget>,

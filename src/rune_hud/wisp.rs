@@ -8,7 +8,7 @@ pub(super) const HEIGHT: f32 = 62.0;
 /// Wisp and Glass are mutually exclusive. Reuse Glass's material slots.
 pub(super) fn motion(frame: &DotFrame) -> [f32; 4] {
     // Gather during the existing fade. The stage clock stays at zero
-    // with Reduce Motion, so show the finished spark on the first frame.
+    // with Reduce Motion, so show the check mark on the first frame.
     let gather = match frame.readout {
         Readout::Done if frame.flow_seconds < 0. => 1.,
         Readout::Done => (frame.pose.clock / 0.19).clamp(0., 1.),

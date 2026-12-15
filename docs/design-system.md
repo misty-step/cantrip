@@ -37,7 +37,7 @@ copy; the look comes from the kit.
 The [dictation HUD](../src/rune_hud.rs) uses the Rune compositor on every desktop.
 The [shared shader](../src/rune_hud.wgsl) and [Cantrip indicator](../src/rune_hud/wisp.wgsl)
 compile together. Leave transparent space inside the curls and between strands.
-Reserve the central spark for a successful delivery. Check voice, pause, transcription and cleanup in
+Use Stipple at full signal with an italic serif caption and tabular figures. Reserve the check mark for successful delivery. Check voice, pause, transcription and cleanup in
 motion, with reduced motion and below the Mac camera cutout.
 
 ## Rules
@@ -250,7 +250,7 @@ cargo run -- app -- --snap /tmp/hex-modes-light.png --scene modes --theme light
 cargo run -- app -- --snap /tmp/hex-mac-settings.png --scene mac-settings
 # Ready animation, with fixture data and no microphone or native window:
 cargo run --locked --bin cantrip -- app -- --video /tmp/cantrip-ready.mp4 --scene cantrip-settings-motion --duration 6 --fps 30
-# Native indicator, including the transition into cleanup and the success spark:
+# Native indicator, including the transition into cleanup and the delivery check mark:
 frames=$(mktemp -d)
 HEX_HUD_FRAMES="$frames" scripts/check --run-ignored only rune_hud_frames
 # Without nextest, use HEX_HUD_FRAMES="$frames" scripts/check rune_hud_frames --ignored

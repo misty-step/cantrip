@@ -24,6 +24,8 @@ fn recording_motion_frames() {
     let Some(folder) = std::env::var_os("HEX_PILL_FRAMES") else {
         return;
     };
+    let _theme = cantrip_fixture();
+    let _brand = crate::desktop::i18n::fixture_brand(true);
     let folder = std::path::PathBuf::from(folder);
     let gpu = rune::render::Gpu::try_new(rune::render::Gpu::instance(), None).unwrap();
     let (w, h) = ((2.0 * RECORDING.0) as u32, (2.0 * RECORDING.1) as u32);

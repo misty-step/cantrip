@@ -7,7 +7,7 @@ Open [index.html](index.html) in a browser from this checkout. No server, microp
 - **Components** lets you test the four outputs, try a provider failure and retry the edit in History. Editing the sample prompts changes the drafts only. The examples use fixed results. Explore the paired light and dark native screenshots at the bottom.
 - **Brand kit** includes the mark, icon, palette, sample text, role tokens and downloadable prints.
 
-The motion and type choices are sketches for discussion. The [desktop contract](../../DESIGN.md) and [native fixtures](../../tests/golden) describe the implemented behavior. The studio uses Cantrip’s vendored Manaburn fonts and tokens and follows the print and interaction studies in Manaburn 2.2. Assets remain in their original locations.
+The studio opens with the desktop defaults selected. Stipple uses the full signal range, Instrument Serif italic for labels and Plex Mono for the clock and part counts. The other treatments remain available for comparison. The [desktop contract](../../DESIGN.md) and [native fixtures](../../tests/golden) describe the implemented behavior. The studio uses Cantrip’s vendored Manaburn fonts and tokens and follows the print and interaction studies in Manaburn 2.2. Assets remain in their original locations.
 
 ## Verify
 

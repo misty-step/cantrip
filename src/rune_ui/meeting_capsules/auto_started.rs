@@ -46,7 +46,7 @@ pub(super) fn view(
                     text(heading.to_owned())
                         .key("title")
                         .truncate()
-                        .font(p.strong())
+                        .font(super::heading(p))
                         .color(p.text())
                         .a11y_hidden(),
                 ),

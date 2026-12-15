@@ -88,7 +88,7 @@ pub(in crate::rune_ui::meeting_capsules) fn ready(
                         .child(
                             text(words)
                                 .key("title")
-                                .font(p.k.ty.ui_medium)
+                                .font(super::super::heading(p))
                                 .color(p.text())
                                 .truncate()
                                 .shrink()
@@ -112,7 +112,11 @@ pub(in crate::rune_ui::meeting_capsules) fn ready(
                 .children(manifest.duration_ms.map(|duration| {
                     text(format_elapsed(duration))
                         .key("elapsed")
-                        .font(p.tabular(p.meta()))
+                        .font(if p.is_cantrip() {
+                            super::super::timer(p).lh(16.)
+                        } else {
+                            p.tabular(p.meta())
+                        })
                         .color(p.muted())
                 })),
         );

@@ -108,9 +108,6 @@ pub(super) fn actions(
                 .help(tr("More"))
                 .build(p.k)
                 .w(34.0),
-            "record" => Button::new(label)
-                .variant(ButtonVariant::Submit)
-                .build_push(p.k),
             _ => Button::new(label)
                 .variant(if primary {
                     ButtonVariant::Contrast

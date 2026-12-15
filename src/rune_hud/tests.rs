@@ -388,7 +388,7 @@ fn cantrip_indicator_tracks_work_during_overlapping_jobs_and_ignores_late_events
 }
 
 #[test]
-fn the_spark_gathers_only_on_success_and_appears_immediately_with_reduced_motion() {
+fn the_check_mark_appears_only_on_success_and_immediately_with_reduced_motion() {
     for reduce in [false, true] {
         let mut now = Instant::now();
         let mut model = IndicatorModel::new(Tuning::default(), now);

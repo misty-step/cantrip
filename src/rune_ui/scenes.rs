@@ -497,10 +497,10 @@ pub(super) const SCENES: &[Scene] = &[
         cantrip_fixture(ui);
         picker::open_cleanup(ui);
     }),
-    ("cantrip-meetings", |ui| {
-        cantrip_fixture(ui);
-        ui.pane = Pane::Meetings;
-    }),
+    ("cantrip-meetings", preview::meetings),
+    ("cantrip-meetings-live", preview::meeting_live),
+    ("cantrip-meetings-setup", preview::meeting_setup),
+    ("cantrip-meetings-empty", preview::meeting_empty),
     ("cantrip-transcribing", |ui| {
         cantrip_fixture(ui);
         ui.view.as_mut().unwrap().listener.status =

@@ -10,6 +10,8 @@ An empty transcript never authorizes deletion. Keep the recording and its export
 
 Keep timestamped segments in speaking order. Distinguish available speakers without inventing identities. Link chapters, decisions and action items back to what was said. Show incomplete processing explicitly and allow resumption from retained source material. Preserve exports on expiry or removal of an internal copy. Meeting retention and export settings are separate from the dictation archive. Explicit deletion moves the meeting folder to the system Trash. Include tracked exports only when the user chooses to trash those too.
 
+Keep a visible recording signal distinct from dictation, with an elapsed clock that stays aligned as seconds change. Respect the choice to hide the menu bar timer. Let the speaker find the recording controls without disturbing the call. Use the same visual language for the offer, recording, review and recovery.
+
 ## Verification
 
 Use prerecorded two-speaker and silent tracks, no live call. Test permission denial, missing system audio, dictation during capture, interrupted import, duplicate names and a meeting with no decisions. Open a timestamp from a note, search the transcript and compare a Markdown export after deleting the internal copy.

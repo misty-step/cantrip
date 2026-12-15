@@ -70,7 +70,7 @@ export function layout(html, file) {
     <div class="clip-controls" hidden>
       <button class="mb-pill mb-icon mb-pill-ghost" aria-label="Play recording indicator">${icon("play")}${icon("pause")}</button>
       <div class="mb-range"><input aria-label="Seek in recording indicator" type="range" min="0" value="0" step="0.05" disabled></div>
-      <time class="mb-meta">0:00</time>
+      <time>0:00</time>
     </div>
     <p role="status" hidden>Video unavailable. <a href="listening.png">View the still frame</a> or <button class="retry">try again</button>.</p>
   </div>`

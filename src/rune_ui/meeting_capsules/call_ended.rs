@@ -157,7 +157,7 @@ pub(super) fn view(
             text(title.clone())
                 .key("title")
                 .truncate()
-                .font(p.k.ty.ui_medium)
+                .font(super::heading(p))
                 .color(p.text())
                 .a11y_hidden(),
         )
