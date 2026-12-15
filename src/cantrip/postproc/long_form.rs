@@ -68,7 +68,7 @@ pub(super) fn process_windows(
     for (batch_index, batch) in windows.chunks(cloud::BATCH).enumerate() {
         let start = batch_index * cloud::BATCH;
         #[cfg(not(test))]
-        cloud::progress("Processing", start, windows.len());
+        let _progress = cloud::progress("Editing", start, windows.len());
         let results = cloud::in_order(batch, |offset, chunk| {
             let body = chunk.trim();
             (!body.is_empty()).then(|| request(start + offset, body, skip_cloud))

@@ -1,5 +1,5 @@
 // The IBM Plex Sans strip from scripts/generate-readout.swift. Ten mixed-case
-// labels followed by 10 tabular figures and a colon. Row zero stores
+// labels, 10 tabular figures, a colon, an en dash and a slash. Row zero stores
 // byte advances and 16-bit horizontal offsets. One texel is half a point.
 @group(0) @binding(2) var<uniform> readout_mask: array<vec4u, 1024>;
 
@@ -8,6 +8,7 @@ fn readout_word(i: u32) -> u32 {
 }
 
 fn wisp_length(value: i32) -> f32 {
+    if (value == -11) { return 16.0 * u.wing.w; }
     if (value < 0) {
         let i = u32(-1 - value);
         return f32((readout_word(i / 4u) >> ((i % 4u) * 8u)) & 255u);
@@ -20,7 +21,12 @@ fn wisp_length(value: i32) -> f32 {
 
 fn readout_texel(x: u32, y: u32, value: i32) -> f32 {
     var column = x;
-    if (value < 0) {
+    if (value == -11) {
+        // Six atlas indices per word, prepared once per request batch.
+        let i = x / 16u;
+        let glyph = (u32(u.wing[i / 6u]) >> (4u * (i % 6u))) & 15u;
+        column = 816u + 16u * glyph + x % 16u;
+    } else if (value < 0) {
         let slot = u32(-1 - value);
         column += (readout_word(4u + slot / 2u) >> ((slot % 2u) * 16u)) & 65535u;
     } else {
@@ -33,7 +39,7 @@ fn readout_texel(x: u32, y: u32, value: i32) -> f32 {
         var index = x + 128u - u32(wisp_length(value));
         if (index >= 48u) { index += select(8u, 4u, index < 56u); }
         if (index >= 96u) { index += select(8u, 4u, index < 104u); }
-        column = 828u + 16u * glyphs[index / 16u] + index % 16u;
+        column = 816u + 16u * glyphs[index / 16u] + index % 16u;
     }
     let pos = 1024u * y + column;
     return f32((readout_word(pos / 8u) >> ((pos % 8u) * 4u)) & 15u);
@@ -61,6 +67,12 @@ fn caption(dst: ptr<function, vec4f>, p: vec2f, value: i32, color: vec3f) {
     let edge = select(mask.x, mask.x * (0.6 + 0.4*mask.x), count == 2u);
     composite(dst, INK, 0.94 * edge);
     composite(dst, color, mask.y);
+}
+
+fn divider(dst: ptr<function, vec4f>, p: vec2f) {
+    let separator = length(p - vec2f(0.0, 15.0));
+    composite(dst, INK, sstep(4.0, 2.0, separator));
+    composite(dst, GOLD, sstep(2.5, 1.0, separator));
 }
 
 // Continuous light falling on a stationary ordered screen. The gap of a
@@ -274,20 +286,33 @@ fn wisp(point: vec2f, pixel: f32) -> vec4f {
     }
     // Short work stays entirely pictorial. Leave an explicit state cue for
     // long jobs, errors and people who prefer a stationary animation.
-    let show_stage = state == -4 || work_time >= 2.0 || (still && processing);
+    let parts = processing && u.wing.w > 0.0;
+    let show_stage = parts || state == -4 || work_time >= 2.0 || (still && processing);
     if (show_stage || show_time) {
         let under = result;
         let label = select(state, output, hands_free);
         let clock = select(state, i32(work_time), processing);
         let line_pos = floor(point * 2.0) - vec2f(0.0, 12.0 * 2.0);
-        if ((hands_free || show_stage) && show_time) {
+        if (parts) {
+            // One baseline across a full batch and the last partial batch.
+            let count_width = wisp_length(-11);
+            let tail = select(0.0, 17.0 + wisp_length(clock), show_time);
+            let start = line_pos + vec2f(floor((wisp_length(label) + 17.0 + count_width + tail) * 0.5), 0.0);
+            let count = start - vec2f(wisp_length(label) + 17.0, 0.0);
+            caption(&result, start, label, GOLD);
+            divider(&result, count + vec2f(10.0, 0.0));
+            caption(&result, count, -11, PEARL);
+            if (show_time) {
+                let timer = count - vec2f(count_width + 17.0, 0.0);
+                divider(&result, timer + vec2f(10.0, 0.0));
+                caption(&result, timer, clock, PEARL);
+            }
+        } else if ((hands_free || show_stage) && show_time) {
             // Align the seam with the center. The glint and digits never
             // jitter sideways when the speaker chooses a different output.
             caption(&result, line_pos + vec2f(wisp_length(label) + 7.0, 0.0), label, GOLD);
             caption(&result, line_pos - vec2f(10.0, 0.0), clock, PEARL);
-            let separator = length(line_pos - vec2f(0.0, 15.0));
-            composite(&result, INK, sstep(4.0, 2.0, separator));
-            composite(&result, GOLD, sstep(2.5, 1.0, separator));
+            divider(&result, line_pos);
         } else if (show_time) {
             caption(&result, line_pos + vec2f(floor(wisp_length(clock) * 0.5), 0.0), clock, PEARL);
         } else {

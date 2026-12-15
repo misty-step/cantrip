@@ -5,22 +5,36 @@ use color_eyre::eyre::{Result, bail, eyre};
 
 pub(in crate::cantrip) const BATCH: usize = 3;
 
-/// The live text plate is only installed by the desktop. Keep any newer
-/// failure visible when the next stage starts, especially an archive error.
+/// Wisp uses its own caption. Keep the separate notice for alternate
+/// styles only, and never cover a more important failure there.
 #[cfg(not(test))]
-pub(in crate::cantrip) fn progress(stage: &'static str, done: usize, total: usize) {
+pub(in crate::cantrip) fn progress(
+    stage: &'static str,
+    done: usize,
+    total: usize,
+) -> Option<crate::rune_hud::parts::Batch> {
     use crate::cantrip::{checkpoints, health};
-    if total < 2
-        || checkpoints::current().is_none()
-        || health::last_fallback().is_some_and(|event| {
-            crate::history::now_ms().saturating_sub(event.timestamp_ms) < 8_000
-        })
-    {
-        return;
+    use crate::dictation::indicator::Readout;
+    if total < 2 || done >= total || checkpoints::current().is_none() {
+        return None;
     }
     let first = done + 1;
     let last = (done + BATCH).min(total);
-    crate::rune_ui::live_text::show_progress(stage, first, last, total);
+    // The notch preference only positions Wisp. It still draws its own readout.
+    if crate::labs::classic_indicator() || crate::labs::liquid_glass_hud() {
+        if !health::last_fallback().is_some_and(|event| {
+            crate::history::now_ms().saturating_sub(event.timestamp_ms) < 8_000
+        }) {
+            crate::rune_ui::live_text::show_progress(stage, first, last, total);
+        }
+        return None;
+    }
+    let readout = if stage == "Editing" {
+        Readout::Editing
+    } else {
+        Readout::Transcribing
+    };
+    Some(crate::rune_hud::parts::show(readout, first, last, total))
 }
 
 /// Keep at most one small batch in flight and join in input order, even
@@ -65,6 +79,18 @@ pub(in crate::cantrip) fn in_order<T: Sync, R: Send>(
 /// Never echo upstream bodies or error messages into diagnostics: providers
 /// can quote arbitrary private input in these fields.
 pub(in crate::cantrip) fn openrouter_text(status: u16, body: &str) -> Result<String> {
+    if status == 402
+        && let Ok(error) = serde_json::from_str::<serde_json::Value>(body)
+    {
+        // Retain only known categories. Messages can include key identifiers.
+        match error["error"]["metadata"]["limit_source"].as_str() {
+            Some("openrouter_key_limit") => bail!("OpenRouter HTTP 402: key spending limit"),
+            Some("openrouter_in_flight_budget") => {
+                bail!("OpenRouter HTTP 402: concurrent request budget")
+            }
+            _ => {}
+        }
+    }
     if !(200..300).contains(&status) {
         bail!("OpenRouter HTTP {status}");
     }
@@ -91,6 +117,29 @@ pub(in crate::cantrip) fn openrouter_text(status: u16, body: &str) -> Result<Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn credit_errors_only_expose_known_budget_categories() {
+        for (source, expected) in [
+            (
+                "openrouter_key_limit",
+                "OpenRouter HTTP 402: key spending limit",
+            ),
+            (
+                "openrouter_in_flight_budget",
+                "OpenRouter HTTP 402: concurrent request budget",
+            ),
+            ("private", "OpenRouter HTTP 402"),
+        ] {
+            let body = serde_json::json!({"error":{"metadata":{"limit_source":source},"message":"private"}});
+            assert_eq!(
+                openrouter_text(402, &body.to_string())
+                    .unwrap_err()
+                    .to_string(),
+                expected
+            );
+        }
+    }
 
     #[test]
     fn never_accepts_or_logs_partial_generation() {

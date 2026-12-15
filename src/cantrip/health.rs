@@ -97,6 +97,10 @@ pub fn clear_cleanup_warning() {
     }
 }
 
+pub(super) fn needs_cleanup_attention(reason: &str, basic: usize) -> bool {
+    basic > 0 || reason.contains("edited on device with Cleanup v3")
+}
+
 /// Give the speaker the resolution. History retains the individual model results.
 pub fn cleanup_message(reason: &str, basic: usize) -> (&'static str, &'static str) {
     let reason = reason.to_ascii_lowercase();
@@ -115,7 +119,7 @@ pub fn cleanup_message(reason: &str, basic: usize) -> (&'static str, &'static st
         )
     } else if basic == 0 {
         (
-            "Backup cleanup succeeded",
+            "Edit complete",
             "Your edited text is ready. History shows which model finished it.",
         )
     } else if reason.contains("http 401")
@@ -131,12 +135,22 @@ pub fn cleanup_message(reason: &str, basic: usize) -> (&'static str, &'static st
             },
             "Speech recognition worked. Update the cleanup key, then retry in History.",
         )
+    } else if reason.contains("openrouter http 402: key spending limit") {
+        (
+            "OpenRouter key limit",
+            "Check the spending limit on the OpenRouter key, then retry in History.",
+        )
+    } else if reason.contains("openrouter http 402: concurrent request budget") {
+        (
+            "OpenRouter is busy",
+            "Wait for other requests to finish, then retry in History.",
+        )
     } else if reason.contains("http 402") {
         (
             if gemini {
                 "Check Gemini billing"
             } else {
-                "OpenRouter needs credit"
+                "Check OpenRouter billing"
             },
             "Check your billing settings, then retry cleanup in History.",
         )
@@ -276,6 +290,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn complete_edits_stay_quiet_but_reduced_results_need_attention() {
+        assert!(!needs_cleanup_attention(
+            "failed (OpenRouter HTTP 402); used editor",
+            0
+        ));
+        assert!(!needs_cleanup_attention(
+            "edited on device with Apple Intelligence",
+            0
+        ));
+        assert!(needs_cleanup_attention(
+            "Part 2: edited on device with Cleanup v3",
+            0
+        ));
+        assert!(needs_cleanup_attention("Basic cleanup on 1 of 3 parts", 1));
+        assert_eq!(
+            cleanup_message("OpenRouter HTTP 402: key spending limit", 1).0,
+            "OpenRouter key limit"
+        );
+    }
+
+    #[test]
     fn cleanup_guidance_separates_incomplete_edits_auth_and_rate_limits() {
         assert_eq!(
             cleanup_message("OpenRouter returned an incomplete generation", 1).0,
@@ -298,10 +333,7 @@ mod tests {
             "OpenRouter denied access"
         );
         assert_eq!(cleanup_message("Gemini HTTP 429", 1).0, "Gemini is busy");
-        assert_eq!(
-            cleanup_message("OpenRouter HTTP 503", 0).0,
-            "Backup cleanup succeeded"
-        );
+        assert_eq!(cleanup_message("OpenRouter HTTP 503", 0).0, "Edit complete");
     }
 
     #[test]

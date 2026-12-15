@@ -10,6 +10,21 @@ Check [General](../tests/golden/rune-cantrip-settings-dark.png), [History](../te
 
 Run `scripts/check rune_ui::accessibility_tests rune_ui::cantrip_theme rune_ui::manaburn_fonts rune_ui::live_text rune_ui::onboarding_kit rune_hud::` for control behavior, font selection, shared colors, animation and transitions. See [the site guide](../site/README.md) for browser checks and [DESIGN.md](../DESIGN.md) for asset generation.
 
+## Progress on long recordings
+
+Wisp draws the active batch on the same line as the stage and elapsed time. Compare [Transcribing in dark mode](../tests/golden/rune-cantrip-parts-transcribing-dark.png) and [light mode](../tests/golden/rune-cantrip-parts-transcribing-light.png), then [Editing in dark mode](../tests/golden/rune-cantrip-parts-editing-dark.png) and [light mode](../tests/golden/rune-cantrip-parts-editing-light.png). The range identifies work in flight. For example, 10–12/12 means the last three requests are running.
+
+Run `scripts/check rune_hud:: dictation::indicator::` to cover concurrent jobs, completion, output changes and reduced motion. Render the synthetic frames on a Mac with the cargo-test fallback to `scripts/check`. With nextest, replace `--ignored` with `--run-ignored only`.
+
+```sh
+frames=$(mktemp -d)
+CANTRIP_HUD_CLOCKS=1 CANTRIP_HUD_PARTS=1 HEX_HUD_FRAMES="$frames/dark" scripts/check --ignored rune_hud_frames
+CANTRIP_HUD_CLOCKS=1 CANTRIP_HUD_PARTS=1 HEX_HUD_FRAMES="$frames/light" HEX_HUD_THEME=light \
+  HEX_HUD_REDUCE_MOTION=1 HEX_HUD_BUFFERS=1 scripts/check --ignored rune_hud_frames
+```
+
+Inspect frames 0011–0013 for the first batch, double-digit range and final single part with its clock. Frame 0014 must clear the count. Repeat with `HEX_HUD_EARS=1` to check the caption below the Mac camera. The notch setting changes Wisp’s placement. Classic and Liquid Glass keep the separate progress notice.
+
 ## Prompts and reasoning
 
 Run `scripts/check cantrip::config cantrip::postproc prompt_editor desktop::i18n::` for the settings writer, provider payloads, native editing interactions and translations. Use the [dark](../tests/golden/rune-cantrip-prompts-dark.png) and [light](../tests/golden/rune-cantrip-prompts-light.png) fixtures as visual references.
