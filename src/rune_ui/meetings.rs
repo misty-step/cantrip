@@ -501,10 +501,15 @@ pub(super) fn cancel_edit(ui: &mut Ui) -> bool {
 
 /// The setup screen while Meetings is off; otherwise the header's view
 /// switch and Start/Stop, then the recordings or the settings.
-pub(super) fn pane(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> (Vec<El>, El) {
+pub(super) fn pane(
+    ui: &Ui,
+    p: Paint,
+    sheet: super::paper::Sheet,
+    layer: &mut Vec<El>,
+) -> (Vec<El>, El) {
     if !available(ui) {
         if !crate::policy::Policy::current().locks(crate::policy::Lock::Meetings) {
-            return (Vec::new(), setup::setup(ui, p, layer));
+            return (Vec::new(), setup::setup(ui, p, sheet.compact, layer));
         }
         let content = page("content").child(card(
             p,
@@ -513,7 +518,7 @@ pub(super) fn pane(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> (Vec<El>, El) {
         ));
         return (Vec::new(), super::scroll_body(p.k, "scroll", content));
     }
-    let action = recording_action(ui, p);
+    let action = recording_action(ui, p, sheet);
     if ui.meetings.view == View::Settings {
         let content = page("content")
             .children(setup::cloud_notice(ui, p))
@@ -582,13 +587,23 @@ fn search(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
 }
 
 /// Start recording, or the active recording's elapsed time and Stop.
-fn recording_action(ui: &Ui, p: Paint) -> El {
+fn recording_action(ui: &Ui, p: Paint, sheet: super::paper::Sheet) -> El {
     let pane = &ui.meetings;
     let busy = |label: &str| {
-        text(label)
+        let label = text(label)
             .key("meeting-busy")
             .font(DESCRIPTION)
-            .color(p.muted())
+            .color(p.muted());
+        if p.is_cantrip() {
+            row()
+                .key("meeting-progress")
+                .gap(8.)
+                .center_y()
+                .child(Loader::new().build(p.k))
+                .child(label.font(super::manaburn_fonts::display(22., 28.).italic()))
+        } else {
+            label
+        }
     };
     let active = pane.active();
     let action = match active.map(|meeting| meeting.status) {
@@ -600,6 +615,16 @@ fn recording_action(ui: &Ui, p: Paint) -> El {
             .key("stop-meeting-control")
             .gap(12.0)
             .center_y()
+            .children(
+                (p.is_cantrip() && sheet.width >= 760 && !crate::labs::meeting_microphone_mute())
+                    .then(|| {
+                        // The print signals an active capture, independent of which
+                        // meeting is open. Keep motion out of the transcript itself.
+                        let animate =
+                            sheet.motion && ui.live() && ui.is_on_screen() && ui.modal.is_none();
+                        setup::signal(p, 128, 48, super::cantrip_theme::Sky::Recording, animate)
+                    }),
+            )
             .child(
                 row()
                     .key("elapsed-group")
@@ -886,8 +911,10 @@ fn recordings(ui: &Ui, p: Paint, layer: &mut Vec<El>, action: El) -> (Vec<El>, E
     }
     notices.extend(setup::cloud_notice(ui, p));
     let empty = pane.meetings.is_empty();
-    let body = if empty {
-        empty_state(ui, p)
+    // Keep the same controls during startup, including on an empty
+    // library. A pending request replaces the one start action.
+    let (actions, body) = if empty {
+        (Vec::new(), empty_state(ui, p, action))
     } else {
         let mut list = col().key("meetings-list").label(tr("Meetings"));
         let mut day: Option<&str> = None;
@@ -945,16 +972,10 @@ fn recordings(ui: &Ui, p: Paint, layer: &mut Vec<El>, action: El) -> (Vec<El>, E
             ),
         };
         let column = ld::list_column(p, search(ui, p, layer), "meetings-scroll", list);
-        ld::body(p, "meetings-body", column, detail)
+        (vec![action], ld::body(p, "meetings-body", column, detail))
     };
-    // An empty pane's own Start recording is the one main action.
-    let idle = pane.active().is_none() && !pane.start_pending && !pane.stop_pending;
     (
-        if empty && idle {
-            Vec::new()
-        } else {
-            vec![action]
-        },
+        actions,
         col()
             .key("meetings-pane")
             .grow(1.0)
@@ -966,7 +987,7 @@ fn recordings(ui: &Ui, p: Paint, layer: &mut Vec<El>, action: El) -> (Vec<El>, E
 
 /// The first-run pane, with Start recording as its one action
 /// and where meetings are kept.
-fn empty_state(ui: &Ui, p: Paint) -> El {
+fn empty_state(ui: &Ui, p: Paint, action: El) -> El {
     use crate::app_settings::MeetingPolicy;
     // Says what happens next, from the answer setup chose.
     let hint = match ui.settings.meetings.default_policy {
@@ -974,6 +995,18 @@ fn empty_state(ui: &Ui, p: Paint) -> El {
         MeetingPolicy::AlwaysRecord => tr("Hex starts recording when a call starts."),
         MeetingPolicy::NeverOffer => tr("Record a call to get its transcript and notes here."),
     };
+    if p.is_cantrip() {
+        return col()
+            .key("meetings-empty")
+            .grow(1.)
+            .shrink()
+            .center()
+            .gap(METRICS.section_gap)
+            .pb(METRICS.gutter)
+            .child(setup::intro(p, tr("No meetings yet"), hint, false))
+            .child(action)
+            .child(setup::kept_note(ui, p));
+    }
     col()
         .key("meetings-empty")
         .grow(1.0)

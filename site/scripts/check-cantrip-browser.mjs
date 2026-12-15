@@ -19,6 +19,19 @@ try {
     await page.goto(base.href)
     await page.waitForSelector('.print button[aria-label="Play animation"]')
     await fits()
+    await page.evaluate(() => document.fonts.ready)
+    for (const selector of [".transport time", ".clip-controls time"]) {
+      const widths = await page.locator(selector).evaluate(node => {
+        const original = node.textContent
+        const values = ["0", "1"].map(digit => {
+          node.textContent = original.replace(/\d/g, digit)
+          return node.getBoundingClientRect().width
+        })
+        node.textContent = original
+        return values
+      })
+      assert.equal(widths[0], widths[1], "Changing the time moves the seek bar")
+    }
     const motion = page.locator(".print button")
     assert(await motion.locator("svg:last-child").isVisible())
     await motion.click()
@@ -46,6 +59,21 @@ try {
         return media.paused && media.currentTime >= media.duration - 0.1
       }, selector)
     }
+    await page.click(".clip-controls button")
+    await page.waitForFunction(() => !document.querySelector("video").paused)
+    for (const [state, scene] of [
+      ["silent", "no-audio"], ["recognition", "parts-transcribing"], ["edit", "parts-editing"],
+    ]) {
+      await page.click(`label[for="${state}"]`)
+      const preview = page.locator(`.stage .${state} img`)
+      assert(await preview.isVisible())
+      await preview.evaluate(image => image.decode())
+      assert.equal(await preview.getAttribute("src"), scene + (mobile ? ".png" : "-light.png"))
+      assert(await page.evaluate(() => document.querySelector("video").paused))
+      await fits()
+    }
+    await page.locator("#edit").press("ArrowRight")
+    assert(await page.isVisible("video"))
     for (const mode of ["raw", "elevate", "audio", "clean"]) {
       await page.locator(`.modes [role="tab"][value="${mode}"]`).click()
       assert(await page.isVisible(`.result [data-mode="${mode}"]`))
@@ -69,6 +97,15 @@ try {
     assert.equal(await page.locator("dialog img").getAttribute("src"), await previewLink.evaluate(link => link.href))
     await page.keyboard.press("Escape")
     await page.waitForSelector("dialog", { state: "hidden" })
+    await page.goto(new URL("#record-a-meeting", base).href)
+    await page.waitForSelector("#record-a-meeting[open]")
+    for (const scene of ["meetings-setup", "meetings-live"]) {
+      const preview = page.locator(`#record-a-meeting img[src^="${scene}"]`)
+      assert.equal(await preview.getAttribute("src"), scene + (mobile ? ".png" : "-light.png"))
+      await preview.scrollIntoViewIfNeeded()
+      await preview.evaluate(img => img.decode())
+      await fits()
+    }
     await page.goto(new URL("#linux", base).href)
     await page.waitForSelector("#linux[open]")
     for (const flag of await page.locator("pre code span").all()) {
@@ -116,6 +153,8 @@ try {
   assert(await plain.isVisible('.result a[download]'))
   await plain.click('label[for="prompts"]')
   assert(await plain.isVisible("figure .prompts img"))
+  await plain.click('label[for="silent"]')
+  assert(await plain.isVisible(".stage .silent img"))
   await plain.goto(new URL("compare.html", base).href)
   assert.equal(await plain.locator(".alternatives section:visible").count(), 6)
   console.log("Passed native media and comparisons without JavaScript")

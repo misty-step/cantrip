@@ -64,9 +64,7 @@ pub(super) fn gemini_config(model: &str, effort: &str) -> Option<serde_json::Val
     }
 }
 
-// For an explicit thinking request, allow extra generation time and use
-// the provider's output limit. Otherwise a short passage can spend the
-// entire normal answer allowance on reasoning before writing a word.
+// Extended thinking needs additional time. Each route budgets its own output.
 pub(super) fn extended(effort: &str) -> bool {
     matches!(effort, "low" | "medium" | "high" | "xhigh" | "max")
 }

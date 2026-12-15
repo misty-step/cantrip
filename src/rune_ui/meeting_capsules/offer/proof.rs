@@ -185,6 +185,22 @@ fn the_offers_buttons_take_the_pointer_while_its_body_grabs() {
 }
 
 #[test]
+fn cantrip_offer_leaves_the_full_action_inset_on_both_pages() {
+    let _theme = cantrip_fixture();
+    let _brand = crate::desktop::i18n::fixture_brand(true);
+    for dark in [true, false] {
+        for (rules, key) in [(false, "record"), (true, "always-record")] {
+            let (mut rt, _, _) = runtime(offer(slack_huddle()), rules, dark, PANEL);
+            landed(&mut rt);
+            let [x, _, w, _] = laid_out(&rt, "pill");
+            let [ax, _, aw, _] = laid_out(&rt, key);
+            let inset = x + w - ax - aw;
+            assert!(inset >= ACTIONS_INSET - 1., "{key} inset {inset}");
+        }
+    }
+}
+
+#[test]
 fn the_offer_has_no_default_key_and_names_each_focus_target() {
     let key = |rt: &mut Runtime<Capsule>, key| {
         rt.key(rune::KeyEvent {

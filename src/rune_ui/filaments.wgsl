@@ -1,5 +1,5 @@
 // Manaburn Currents. Bend the strands along the advancing wave and move
-// in integral physical pixels to preserve the ordered halftone screen.
+// in integral physical pixels to keep individual grains sharp.
 @fragment
 fn fs_main(input: RuneShaderIn) -> @location(0) vec4<f32> {
     let x = input.uv.x;

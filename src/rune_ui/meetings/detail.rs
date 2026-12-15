@@ -114,11 +114,12 @@ pub(super) fn detail(ui: &Ui, p: Paint, meeting: &Meeting, layer: &mut Vec<El>) 
     };
     // The source first, after its small icon, then when and how long.
     let mut meta_line: Vec<String> = meeting.app.clone().into_iter().collect();
-    meta_line.extend([
-        day_label(&meeting.day).to_string(),
-        meeting.clock.clone(),
-        length(meeting.duration_ms),
-    ]);
+    meta_line.extend([day_label(&meeting.day).to_string(), meeting.clock.clone()]);
+    // The live timer belongs to the toolbar. Keep the final duration on
+    // the document when the toolbar switches back to Start recording.
+    if !p.is_cantrip() || meeting.status != Status::Recording || pane.stop_pending {
+        meta_line.push(length(meeting.duration_ms));
+    }
     let mut meta: Vec<El> = status_tag(p, meeting.status, pane.stop_pending)
         .into_iter()
         .collect();
@@ -301,7 +302,7 @@ pub(super) fn chapters(p: Paint, meeting: &Meeting, copied: &dyn Fn(&str) -> boo
                 .child(
                     text(crate::meeting::format_duration(chapter.start_ms))
                         .key("clock")
-                        .font(p.tabular(p.description()))
+                        .font(timestamp(p, p.description()))
                         .color(p.faint())
                         .pt(1.0),
                 )
@@ -519,8 +520,12 @@ pub(super) fn transcript(
                 if index == turn_count {
                     return text(tr("Listening…"))
                         .key("listening")
-                        .font(p.k.ty.small)
-                        .color(p.faint());
+                        .font(if p.is_cantrip() {
+                            super::super::manaburn_fonts::display(20., 24.).italic()
+                        } else {
+                            p.k.ty.small
+                        })
+                        .color(if p.is_cantrip() { p.muted() } else { p.faint() });
                 }
                 let turn = &turns[index];
                 if selecting {
@@ -546,16 +551,20 @@ pub(super) fn transcript(
         .virtual_rows_version((&meeting.id, selecting, listening))
 }
 
-/// A section of the detail's body (Summary, Chapters, Transcript): a muted
-/// label, as a settings section's, so it frames the 14 pt words under it
-/// rather than reading as more of them.
+/// A quiet editorial break between notes, chapters and the transcript.
 pub(super) fn body_heading(p: Paint, key: &str, label: &str) -> El {
-    text(label)
-        .key(key)
-        .role("heading")
-        .level(3)
-        .font(p.label())
-        .color(p.muted())
+    let heading = text(label).key(key).role("heading").level(3);
+    if p.is_cantrip() {
+        heading
+            .font(super::super::manaburn_fonts::display(23., 28.).italic())
+            .color(p.text())
+    } else {
+        heading.font(p.label()).color(p.muted())
+    }
+}
+
+fn timestamp(p: Paint, style: rune::TextStyle) -> rune::TextStyle {
+    p.tabular(if p.is_cantrip() { style.mono() } else { style })
 }
 
 impl Turn {
@@ -601,34 +610,47 @@ pub(super) fn turn_line(p: Paint, index: usize, turn: &Turn, imported: bool) -> 
                 .color(p.faint()),
         );
     }
+    // Keep the text column aligned across turns, even with named speakers,
+    // multi-hour clocks and the checkboxes used when selecting lines.
+    let cantrip = p.is_cantrip();
+    let (line, speaker) = if cantrip {
+        (row().gap(METRICS.row_px), col().w(76.).gap(4.).pt(2.))
+    } else {
+        (col().gap(2.), row().gap(8.))
+    };
+    let name = text(turn.speaker(imported).into_owned()).key("name");
+    let name = if cantrip {
+        let ink = if imported {
+            p.muted()
+        } else if turn.mine {
+            p.accent()
+        } else {
+            p.k.c.info.fg
+        };
+        name.font(p.label()).color(ink).wrap()
+    } else {
+        name.font(p.k.ty.small_medium).color(p.muted())
+    };
+    let words = text(turn.text.clone())
+        .key("text")
+        .font(p.k.ty.body)
+        .color(p.text())
+        .wrap();
     els.push(
-        col()
-            .key(format!("turn{index}"))
-            .gap(2.0)
+        line.key(format!("turn{index}"))
             .child(
-                row()
-                    .key("speaker")
-                    .gap(8.0)
-                    .child(
-                        text(turn.speaker(imported).into_owned())
-                            .key("name")
-                            .font(p.k.ty.small_medium)
-                            .color(p.muted()),
-                    )
-                    .child(
-                        text(crate::meeting::format_duration(turn.start_ms))
-                            .key("clock")
-                            .font(p.tabular(p.meta()))
-                            .color(p.faint()),
-                    ),
+                speaker.key("speaker").child(name).child(
+                    text(crate::meeting::format_duration(turn.start_ms))
+                        .key("clock")
+                        .font(timestamp(p, p.meta()))
+                        .color(p.faint()),
+                ),
             )
-            .child(
-                text(turn.text.clone())
-                    .key("text")
-                    .font(p.k.ty.body)
-                    .color(p.text())
-                    .wrap(),
-            ),
+            .child(if cantrip {
+                words.grow(1.).shrink().min_w(0.)
+            } else {
+                words
+            }),
     );
     els
 }

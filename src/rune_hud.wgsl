@@ -131,7 +131,8 @@ struct DotUniforms {
     // release, completion time and direct audio delivery.
     glass: vec4f,
     // Hover Lock -> Submit's widened pill: the dots' own plate middle from the
-    // pill's (pt) and its half width; zero when not widened.
+    // pill's (pt) and its half width; zero when not widened. Wisp reuses
+    // this space for three packed words of count glyphs and their length.
     wing: vec4f,
 }
 

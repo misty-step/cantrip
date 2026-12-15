@@ -22,3 +22,24 @@ pub(in crate::rune_ui) fn cantrip_fixture(ui: &mut Ui) {
         crate::transcription::models::TranscriptionModelId::GeminiTranscribe1;
     ui.build_preview = Some(crate::rune_ui::sidebar::BuildKind::Release);
 }
+
+pub(super) fn meetings(ui: &mut Ui) {
+    cantrip_fixture(ui);
+    ui.pane = Pane::Meetings;
+}
+
+pub(super) fn meeting_live(ui: &mut Ui) {
+    meetings(ui);
+    ui.meetings.select("preview-live".into());
+}
+
+pub(super) fn meeting_setup(ui: &mut Ui) {
+    meetings(ui);
+    ui.settings.meetings.enabled = false;
+    ui.platform.system_audio = false;
+}
+
+pub(super) fn meeting_empty(ui: &mut Ui) {
+    meetings(ui);
+    ui.meetings = meetings::MeetingsPane::default();
+}

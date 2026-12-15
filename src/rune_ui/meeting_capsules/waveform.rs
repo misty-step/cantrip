@@ -429,12 +429,25 @@ impl Compositor<Capsule> for Ink {
             .as_ref()
             .is_none_or(|(key, p)| *key != dev || p.format != f.format)
         {
-            self.painter = Some((dev, Painter::dots_only(f.device, f.format)));
+            let create = Painter::meeting;
+            #[cfg(test)]
+            let create = if super::tests::CANTRIP.get() {
+                create
+            } else {
+                Painter::dots_only
+            };
+            self.painter = Some((dev, create(f.device, f.format)));
         }
         let painter = &self.painter.as_ref().unwrap().1;
         // The field is composited after the UI, so it must inherit the
         // header's presented opacity explicitly during the offer handoff.
-        drawn.pose.opacity = opacity * wave.fade;
+        // The legacy grid stores the envelope per dot. Stipple draws its
+        // grains directly, so apply the same attack and release here.
+        drawn.pose.opacity = opacity * wave.fade * wave.presence.x;
+        #[cfg(test)]
+        if !super::tests::CANTRIP.get() {
+            drawn.pose.opacity = opacity * wave.fade;
+        }
         let uniforms = painter.write(drawn, Default::default(), target, |buf, bytes| {
             f.queue.write_buffer(buf, 0, bytes)
         });

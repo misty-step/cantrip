@@ -13,7 +13,7 @@
   <meta property="og:description" content="Say it once. Retry a failed edit from the saved transcript.">
   <meta property="og:url" content="https://cantrip.mistystep.io/">
   <meta property="og:image" content="https://cantrip.mistystep.io/horizon.png">
-  <meta property="og:image:alt" content="Cantrip’s vermilion and ivory sound waves">
+  <meta property="og:image:alt" content="A voice traced in vermilion, blue and gold dots">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="mark.svg">
   <link rel="stylesheet" href="style.css">
@@ -49,7 +49,7 @@
           <!-- waveform -->
           <input type="range" aria-label="Seek in sample" min="0" value="0" max="6.5" step="0.01">
         </div>
-        <time class="mb-meta">0:00 / 0:06</time>
+        <time>0:00 / 0:06</time>
       </div>
       <audio controls preload="none" src="review.wav" aria-label="Sample voice message"></audio>
       <p role="status" class="problem" hidden>Audio unavailable. Try again or read the transcript.</p>
@@ -113,16 +113,34 @@
     </div>
   </section>
 
-  <section class="wrap indicator" id="indicator">
+  <section class="wrap indicator" id="indicator" aria-labelledby="signal-title">
     <div>
-      <h2 class="mb-display">See what the mic <em>hears.</em></h2>
-      <p>Hold your shortcut to talk or double-tap to go hands-free. Switch outputs mid-take with an assigned shortcut. On Mac, hover to see the timer.</p>
-      <p>If the mic goes quiet, the waves flatten and <strong>No audio</strong> appears. Recording continues.</p>
+      <h2 class="mb-display" id="signal-title">See what the mic <em>hears.</em></h2>
+      <p>Hold your shortcut to talk or double-tap to go hands-free. On Mac, hover over the wave to see the timer. Hands-free, you’ll also see the selected output.</p>
+      <p>Switch from audio to text mid-take with an assigned shortcut. When you stop, watch the same dots draw together to transcribe and fold back to edit.</p>
     </div>
-    <div class="monitor">
-      <!-- player -->
-      <a href="no-audio.png"><img src="no-audio.png" width="640" height="256" loading="lazy" alt="Enlarge the Mac indicator showing a silent input and the elapsed time"></a>
-    </div>
+    <fieldset class="monitor">
+      <legend class="mb-sr">Preview the Mac recording indicator</legend>
+      <input id="clip" type="radio" name="signal" checked><label for="clip">Video</label>
+      <input id="silent" type="radio" name="signal"><label for="silent">No audio</label>
+      <input id="recognition" type="radio" name="signal"><label for="recognition">Transcribing</label>
+      <input id="edit" type="radio" name="signal"><label for="edit">Editing</label>
+      <div class="stage">
+        <!-- player -->
+        <div class="silent">
+          <a href="no-audio.png"><img src="no-audio.png" width="640" height="256" loading="lazy" alt="Enlarge the No audio warning and elapsed time"></a>
+          <p>Check your mic. Cantrip is still recording.</p>
+        </div>
+        <div class="recognition">
+          <a href="parts-transcribing.png"><img src="parts-transcribing.png" width="640" height="256" loading="lazy" alt="Enlarge transcription progress on a long recording"></a>
+          <p>Cantrip is transcribing parts 10 through 12 of 12.</p>
+        </div>
+        <div class="edit">
+          <a href="parts-editing.png"><img src="parts-editing.png" width="640" height="256" loading="lazy" alt="Enlarge editing progress on a long transcript"></a>
+          <p>Cantrip is editing the last part. The original stays in History.</p>
+        </div>
+      </div>
+    </fieldset>
   </section>
 
   <section class="wrap index" id="get">
@@ -163,6 +181,15 @@
         <p>Audio pastes a WAV into apps that accept files. It skips transcription and editing.</p>
         <p>Raw keeps the transcript. Clean removes stumbles. Elevate rewrites the message. Each can have its own shortcut.</p>
         <a href="https://github.com/misty-step/cantrip/blob/master/docs/cantrip-desktop.md#recording-shortcuts">Set up recording shortcuts</a>
+      </details>
+      <details id="record-a-meeting">
+        <summary>Record a meeting <small>macOS</small></summary>
+        <p>Turn on Meetings and allow system audio to capture both sides of the call. Choose <strong>Ask each time</strong> and Cantrip will offer to record when it detects a call. Check that everyone agrees before you start.</p>
+        <a class="preview" href="meetings-setup.png"><img width="1960" height="1520" loading="lazy" src="meetings-setup.png" alt="Enlarge meeting setup with system audio, call detection and retention"></a>
+        <p>Watch the transcript arrive as people speak. Choose <strong>Stop &amp; transcribe</strong> to finish. If transcription fails, you can still open the saved audio.</p>
+        <a class="preview" href="meetings-live.png"><img width="1960" height="1520" loading="lazy" src="meetings-live.png" alt="Enlarge a live meeting with a recording timer and timestamped speaker turns"></a>
+        <p>Cloud transcription can send both sides of the call to your provider. Choose local transcription to keep the audio on this device.</p>
+        <a href="https://github.com/misty-step/cantrip/blob/master/docs/cantrip-meetings.md">Meeting controls and storage</a>
       </details>
       <details id="vocabulary">
         <summary>Vocabulary and activity</summary>

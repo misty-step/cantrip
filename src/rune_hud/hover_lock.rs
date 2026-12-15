@@ -486,6 +486,7 @@ mod tests {
             no_audio: false,
             readout: crate::dictation::indicator::Readout::Recording(0),
             work_seconds: 0,
+            parts: [0.; 4],
             caption_alpha: 0.,
             work_mix: 0.,
             saving: false,

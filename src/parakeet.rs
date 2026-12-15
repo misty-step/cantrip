@@ -531,6 +531,7 @@ impl DictationWorker {
             let transcriber = model
                 .activate(&selection)
                 .map_err(|error| error.to_string())?;
+            let _hud = crate::rune_hud::parts::job(job_id.value());
             crate::cantrip::checkpoints::with_dir(directory.as_deref(), || {
                 crate::dictation::vocabulary::for_capture(&screen_terms, || {
                     transcriber.transcribe(samples)
@@ -891,6 +892,7 @@ fn process_job_text(
     {
         processing();
     }
+    let _hud = crate::rune_hud::parts::job(job.job_id.value());
     crate::cantrip::checkpoints::with_dir(crate::history::Recording::dir(&job.recording), || {
         profiles.process_cancellable(
             &job.text,

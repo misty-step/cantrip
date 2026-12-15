@@ -77,10 +77,13 @@ if !macOnly {
 try render(currents, size: 256, inset: 0).write(to: assets.appendingPathComponent("cantrip-currents.png"))
 
 func template(recording: Bool = false) -> Data {
-    let dot = recording ? #"<circle cx="116" cy="114" r="14"/>"# : ""
+    // Give the recording dot a clear notch of its own. Template images
+    // have only alpha, so this must also be legible without a red tint.
+    let scale = recording ? #"transform="translate(0 4) scale(.85)""# : ""
+    let dot = recording ? #"<circle cx="109" cy="109" r="20"/>"# : ""
     return Data("""
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="3 2 128 128">
-      <path d="\(outline)"/>\(dot)
+      <path \(scale) d="\(outline)"/>\(dot)
     </svg>
     """.utf8)
 }

@@ -8,6 +8,14 @@ use super::{
     DOT_BYTES, DOT_UNIFORM_BINDING, DOT_UNIFORM_BYTES, DotUniforms, Target, bytes, packed_dots,
 };
 
+#[derive(Clone, Copy, PartialEq)]
+enum Surface {
+    Hud,
+    Meeting,
+    #[cfg(test)]
+    Dots,
+}
+
 /// The HUD's shaders, ready to draw into targets of one format.
 pub(crate) struct Painter {
     pub(crate) format: wgpu::TextureFormat,
@@ -17,7 +25,9 @@ pub(crate) struct Painter {
     dots: wgpu::Buffer,
     bind: wgpu::BindGroup,
     pipeline: wgpu::RenderPipeline,
+    surface: Surface,
     classic_pipeline: Option<wgpu::RenderPipeline>,
+    stipple_pipeline: Option<wgpu::RenderPipeline>,
 }
 
 impl Painter {
@@ -35,21 +45,26 @@ impl Painter {
         format: wgpu::TextureFormat,
         linear: bool,
     ) -> Painter {
-        Self::pipeline(device, format, linear, false)
+        Self::pipeline(device, format, linear, Surface::Hud)
     }
 
-    /// A field drawn directly in an existing surface. The dot geometry and
-    /// colour response are the HUD's; nothing paints between the dots.
+    /// A compact, caption-free signal in the existing meeting header.
+    pub(crate) fn meeting(device: &wgpu::Device, format: wgpu::TextureFormat) -> Painter {
+        Self::pipeline(device, format, format.is_srgb(), Surface::Meeting)
+    }
+
+    #[cfg(test)]
     pub(crate) fn dots_only(device: &wgpu::Device, format: wgpu::TextureFormat) -> Painter {
-        Self::pipeline(device, format, format.is_srgb(), true)
+        Self::pipeline(device, format, format.is_srgb(), Surface::Dots)
     }
 
     fn pipeline(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         linear: bool,
-        dots_only: bool,
+        surface: Surface,
     ) -> Painter {
+        let dots_only = surface != Surface::Hud;
         let immediates = device.features().contains(wgpu::Features::IMMEDIATES)
             && device.limits().max_immediate_size >= DOT_UNIFORM_BYTES;
         let source = concat!(
@@ -80,7 +95,11 @@ impl Painter {
         let dots = buffer("hex hud dots", DOT_BYTES);
         let entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
+            visibility: if binding == 0 {
+                wgpu::ShaderStages::VERTEX_FRAGMENT
+            } else {
+                wgpu::ShaderStages::FRAGMENT
+            },
             ty: wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Uniform,
                 has_dynamic_offset: false,
@@ -130,13 +149,13 @@ impl Painter {
             immediate_size: if immediates { DOT_UNIFORM_BYTES } else { 0 },
         });
         // Display values; a linear target decodes them.
-        let make_pipeline = |entry_point: &str, constants: &[(&str, f64)]| {
+        let make_pipeline = |vertex: &str, entry_point: &str, constants: &[(&str, f64)]| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry_point),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &module,
-                    entry_point: Some("indicator_vertex"),
+                    entry_point: Some(vertex),
                     compilation_options: Default::default(),
                     buffers: &[],
                 },
@@ -165,16 +184,29 @@ impl Painter {
             ("dots_only", f64::from(dots_only)),
         ];
         let classic_constants = [("linear_target", f64::from(linear))];
-        let pipeline = make_pipeline("dot_scope_fragment", &dot_constants);
-        let classic_pipeline =
-            (!dots_only).then(|| make_pipeline("classic_indicator_fragment", &classic_constants));
+        let pipeline = if surface == Surface::Meeting {
+            make_pipeline("meeting_vertex", "stipple_fragment", &classic_constants)
+        } else {
+            make_pipeline("indicator_vertex", "dot_scope_fragment", &dot_constants)
+        };
+        let classic_pipeline = (!dots_only).then(|| {
+            make_pipeline(
+                "indicator_vertex",
+                "classic_indicator_fragment",
+                &classic_constants,
+            )
+        });
+        let stipple_pipeline = (!dots_only)
+            .then(|| make_pipeline("stipple_vertex", "stipple_fragment", &classic_constants));
         Painter {
             format,
             dot_uniforms,
             dots,
             bind,
             pipeline,
+            surface,
             classic_pipeline,
+            stipple_pipeline,
         }
     }
 
@@ -203,7 +235,9 @@ impl Painter {
         if let Some(buffer) = &self.dot_uniforms {
             write(buffer, bytes(&uniforms));
         }
-        write(&self.dots, &packed_dots(frame));
+        if self.surface != Surface::Meeting {
+            write(&self.dots, &packed_dots(frame));
+        }
         uniforms
     }
 
@@ -254,6 +288,20 @@ impl Painter {
         pass.set_bind_group(0, &self.bind, &[]);
         if self.dot_uniforms.is_none() {
             pass.set_immediates(0, bytes(uniforms));
+        }
+        if self.surface == Surface::Meeting {
+            pass.draw(0..3, 0..2110);
+            return;
+        }
+        // Match the Wisp selector in dot_scope_fragment. Silent input has
+        // only a stationary sign, so skip both flows of 2,110 grains.
+        if uniforms.field[1] < -0.5
+            && uniforms.field[1] != -10.0
+            && let Some(stipple) = &self.stipple_pipeline
+        {
+            pass.set_pipeline(stipple);
+            pass.draw(0..3, 0..2 * 2110);
+            pass.set_pipeline(&self.pipeline);
         }
         pass.draw(0..3, 0..1);
     }

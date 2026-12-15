@@ -88,7 +88,11 @@ pub fn try_dictation_hook(
         PostProcMode::Raw => "Raw",
     };
     let outcome = process_with_policy(corrected, ctx_label.as_deref(), &cfg, local_only);
-    if let Some(reason) = &outcome.fallback_reason {
+    // Preserve every provider switch on the history receipt. Only interrupt
+    // the speaker when the requested generative edit wasn't delivered.
+    if let Some(reason) = outcome.fallback_reason.as_deref()
+        && super::health::needs_cleanup_attention(reason, outcome.basic_windows)
+    {
         let (summary, detail) = super::health::cleanup_message(reason, outcome.basic_windows);
         super::health::record_fallback("Post-processing", summary, detail);
         #[cfg(not(test))]
@@ -387,9 +391,18 @@ fn build_openrouter_payload_for_target(
             { "role": "user", "content": user_content }
         ]
     });
-    if !reasoning::extended(effort) {
-        payload["max_tokens"] = long_form::output_tokens(stage1_text).into();
-    }
+    // Without max_tokens OpenRouter can reserve the model's entire output
+    // window against the key, even for a one-sentence edit. Reasoning shares
+    // the answer budget, so give it separate headroom for every section.
+    let thinking = match effort {
+        "minimal" => 1024,
+        "low" => 4096,
+        "medium" => 8192,
+        "high" => 16384,
+        "xhigh" | "max" => 32768,
+        _ => 0,
+    };
+    payload["max_tokens"] = (long_form::output_tokens(stage1_text) + thinking).into();
     if !effort.is_empty() && effort != "default" {
         payload["reasoning"] = serde_json::json!({ "effort": effort });
     }
@@ -578,6 +591,25 @@ mod tests {
     }
 
     #[test]
+    fn every_routed_editor_reserves_a_section_plus_room_to_think() {
+        let model = "example/editor";
+        let budget = |text, effort| {
+            let p = build_openrouter_payload_for_target("Edit", text, None, model, effort, &[]);
+            p["max_tokens"].as_u64().unwrap()
+        };
+        let full = "x".repeat(4096);
+        for &effort in reasoning::levels(model) {
+            let small = budget("x", effort);
+            assert!(small >= 513 && small < 65536);
+            assert_eq!(budget(&full, effort) - small, 4095);
+            if reasoning::extended(effort) {
+                assert!(small > budget("x", "none"));
+            }
+        }
+        assert_eq!(budget("x", "medium"), 8192 + 513);
+    }
+
+    #[test]
     fn editing_prompts_and_efforts_are_specific_to_style_and_model() {
         let mut cfg = Config::default();
         cfg.vocabulary.terms = vec!["SampleTerm".into()];
@@ -597,7 +629,7 @@ mod tests {
         assert!(prompt.starts_with("Keep these\nline breaks.\n\n"));
         assert_eq!(prompt.matches("SampleTerm").count(), 1);
         assert_eq!(payload["reasoning"]["effort"], "high");
-        assert!(payload.get("max_tokens").is_none());
+        assert_eq!(payload["max_tokens"], 16384 + 512 + "some text".len());
         assert_eq!(payload["provider"]["data_collection"], "deny");
         let mut seen = Vec::new();
         let result = run_with_fallback("sample", &cfg.post_processing, |_, effort, _, _| {

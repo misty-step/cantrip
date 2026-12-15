@@ -174,7 +174,7 @@ fn join_windows(
     let mut skip_cloud = false;
     for batch in windows.chunks(cloud::BATCH) {
         #[cfg(not(test))]
-        cloud::progress("Transcribing", parts.len(), windows.len());
+        let _progress = cloud::progress("Transcribing", parts.len(), windows.len());
         let attempts = cloud::in_order(batch, |offset, window| {
             transcribe(parts.len() + offset, window, skip_cloud)
         });

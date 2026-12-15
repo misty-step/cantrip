@@ -4,14 +4,31 @@ Open **Meetings**. Allow microphone and **System audio** access so Cantrip can h
 
 Before enabling Meetings, check **General → More settings → Speech model**. Meetings uses the same speech selection and audio permission as dictation. With cloud transcription enabled, your speech providers can receive audio from both sides of the call. Choose a local speech model or deny cloud audio to keep the recording on this device. Check **Meetings → Settings** separately for summaries. If you choose OpenCode, its configured model receives transcript text.
 
+The screenshots show the current source build. The published Mac app has an earlier interface.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../tests/golden/rune-cantrip-meetings-setup-dark.png">
+  <img src="../tests/golden/rune-cantrip-meetings-setup-light.png" alt="Meeting setup with system audio, consent preferences, optional calendar access and retention">
+</picture>
+
 ## Decide when to record
 
 1. Leave **When a call starts** on **Ask each time**, then select **Turn on Meetings**.
 2. When Cantrip recognizes a call, choose **Record** or **Not now**. If there’s no prompt, use **Start recording** in Meetings or **Record meeting** in the menu bar. Make sure everyone knows you’re recording.
-3. Watch the recording indicator. **Microphone is silent** means Cantrip is receiving silence from your mic. Check the selected input and mute switch. System audio captures other participants separately.
+3. Look for the recording dot beside the Cantrip mark in the menu bar. The elapsed time stays visible unless you hide it in Labs. Hover over the floating indicator for recording controls. **Microphone is silent** means Cantrip is receiving silence from your mic. Check the selected input and mute switch. System audio captures other participants separately.
 4. Choose **Stop & transcribe** in the menu bar. Open the meeting to read the timestamped transcript and review any notes.
 
+<p align="center">
+  <img src="../tests/golden/rune-cantrip-call-recording-open-dark.png" width="300" alt="Meeting controls with elapsed time, Stop, Copy transcript and Open in Cantrip">
+  <img src="../tests/golden/rune-cantrip-call-ready-dark.png" width="300" alt="A finished meeting with the transcript available to copy">
+</p>
+
 In **Meetings → Settings → Calls**, make exceptions for individual apps and websites. **Always record** starts capture without a prompt. **Don’t offer** leaves manual recording available. Turning Meetings off stops an active recording and keeps what you captured.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../tests/golden/rune-cantrip-meetings-live-dark.png">
+  <img src="../tests/golden/rune-cantrip-meetings-live-light.png" alt="Live meeting with speaker names and times beside the text">
+</picture>
 
 ## Find the recording again
 

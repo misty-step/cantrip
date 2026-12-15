@@ -101,13 +101,13 @@ The selector uses [OpenRouter reasoning levels](https://openrouter.ai/docs/guide
 
 ## Follow a dictation
 
-While the microphone is open, [three waves of light](../design/cantrip-gallery/cantrip-hud.mp4) follow the input level. The trails swell as you speak and settle during pauses. On Mac, the mode and timer appear for about a second and a half when you start hands-free from the keyboard or change output. Hover over the waves to see them again. For a held shortcut, hovering shows just the time. Clicks and typing still go to the app underneath. On a Mac with the notch indicator enabled, look just below the camera.
+While the microphone is open, [three waves of light](../design/cantrip-gallery/cantrip-hud.mp4) follow the input level. In the current source build, each wave is made of small dots. The trails swell as you speak and settle during pauses. On Mac, the mode and timer appear for about a second and a half when you start hands-free from the keyboard or change output. Hover over the waves to see them again. For a held shortcut, hovering shows just the time. Clicks and typing still go to the app underneath. On a Mac with the notch indicator enabled, look just below the camera.
 
 A crossed-out microphone and **No audio** appear after two seconds without an initial signal or if audio callbacks stop. After sound has been detected, a quiet pause gets six seconds. Recording continues. Check your mute switch, microphone choice and input level. The warning clears as soon as the signal returns. Background noise can count as sound.
 
-When you stop recording, fine trails flow inward during transcription and curl around each other during cleanup. An amber ripple means Cantrip is saving a WAV. The light gathers into a single spark when the job succeeds. A red cross means something went wrong.
+When you stop recording, fine trails flow inward during transcription and curl around each other during cleanup. An amber ripple means Cantrip is saving a WAV. A check mark between two amber trails confirms delivery in the source build. In v3.8.2 a spark marks success. A red cross means something went wrong.
 
-After two seconds, **Transcribing**, **Editing** or **Saving** identifies the current step. On long takes, a small meter shows the active parts and total count. After five seconds, a clock shows how long you’ve been waiting. With Reduce Motion on, each shape holds still. Brightness follows your voice, and each step and the final spark appear immediately.
+After two seconds, **Transcribing**, **Editing** or **Saving** identifies the current step. In the source build, a long take shows the part count beside the stage as soon as a batch starts. **Editing · 4–6/8** means Cantrip is editing parts four through six of eight. After five seconds, a clock shows how long you’ve been waiting. With Reduce Motion on, each shape holds still. Brightness follows your voice, and each step and the final confirmation appear immediately.
 
 ## Offline backup
 
@@ -131,6 +131,10 @@ Preparation checks availability. Recognition and editing can still make mistakes
 Open General to change either model or switch between Raw, Clean and Elevate. Choose Vocabulary under Dictation. Language and shortcut behavior live in More settings. Missing required keys and an unassigned shortcut appear at the top. A configured key may still be rejected by the provider. Correct its source before retrying. A service rate limit calls for a later retry.
 
 Clean and Elevate use the first complete, nonempty edit. If a provider fails, sends an empty or malformed response, or reports that it stopped early, Cantrip gives the next available editor the original section and the same instructions. If every editor fails, that section gets basic cleanup.
+
+In the source build, a complete edit from a backup model finishes quietly. History shows the model used and the reason for switching. A partial edit or a fallback to basic cleanup still gets a warning.
+
+An OpenRouter 402 can mean the key cannot cover the maximum cost of a request, even if the account has credit. Cantrip requests room for each section and its reasoning level separately. For a **key spending limit**, check the key’s remaining allowance. For a **concurrent request budget**, wait for other requests to finish. [OpenRouter limits](https://openrouter.ai/docs/api-reference/limits) explains both.
 
 Models can change meaning. Compare important details with the original transcript in History. Choose **Retry cleanup** to edit the saved text again without sending audio.
 

@@ -23,7 +23,7 @@ h2.mb-display { font-size: clamp(2.75rem, 4.65vw, 4.25rem) }
 .bar { justify-content: space-between; padding-block: var(--mb-space-5); border-bottom: var(--mb-hairline) }
 .brand { font: 400 2.375rem/1 var(--mb-display); letter-spacing: var(--mb-display-tracking); min-height: var(--mb-tap) }
 .bar nav { gap: var(--mb-space-1) }
-.bar nav a, .options a, #guide label, .text-link {
+.bar nav a, .options a, #guide label, .monitor label, .text-link {
   display: flex; align-items: center; min-height: var(--mb-tap);
   border-radius: var(--mb-pill-radius); font-weight: 500; cursor: pointer;
 }
@@ -38,8 +38,8 @@ h2.mb-display { font-size: clamp(2.75rem, 4.65vw, 4.25rem) }
 .text-link { width: fit-content; text-decoration: underline; text-underline-offset: .3em; text-decoration-color: var(--mb-line) }
 .text-link, .sources a { font-size: .9375rem }
 
-/* One unframed print. The halftone field catches the pointer under a live
-   two-ink waveform. Keep every layer below the type and playback controls. */
+/* One unframed print. The halftone field catches the pointer under the
+   live stipple. Keep every layer below the type and playback controls. */
 .hero { text-align: center; padding-top: clamp(52px, 6.2vw, 104px) }
 .hero h1 { font-size: clamp(4.5rem, 12.5vw, 12.5rem) }
 .pitch {
@@ -48,7 +48,7 @@ h2.mb-display { font-size: clamp(2.75rem, 4.65vw, 4.25rem) }
 }
 .hero .actions { justify-content: center }
 .print {
-  --mb-field-intensity: .22;
+  --mb-field-intensity: .1;
   position: relative; overflow: clip; isolation: isolate;
   height: clamp(180px, 23vw, 420px); margin-top: var(--mb-space-2);
 }
@@ -58,7 +58,7 @@ h2.mb-display { font-size: clamp(2.75rem, 4.65vw, 4.25rem) }
 }
 .print picture, .print .voice {
   position: absolute; inset: 0; width: 100%; height: 100%;
-  image-rendering: pixelated; object-fit: cover;
+  object-fit: cover;
 }
 .print img { width: 100%; height: 100%; object-fit: cover }
 .print button { position: absolute; bottom: var(--mb-space-3); right: max(var(--mb-gutter), (100% - var(--page)) / 2) }
@@ -79,6 +79,7 @@ audio, .wave, .wave svg, video { width: 100% }
 .wave svg { height: 100%; stroke: var(--mb-ink); stroke-width: 2; stroke-linecap: round }
 .wave .played { stroke: var(--mb-accent) }
 time { white-space: nowrap }
+.transport time, .clip-controls time { font: 400 .875rem/1 var(--mb-mono); font-variant-numeric: tabular-nums }
 .result, blockquote {
   margin-top: var(--mb-space-6); text-wrap: pretty; line-height: 1.5;
   font-size: clamp(1.1875rem, 1.75vw, 1.5rem); min-height: 5.75em;
@@ -87,7 +88,7 @@ blockquote i { font-style: normal; color: var(--mb-muted) }
 .speaking, .speaking i { color: var(--mb-accent-text) }
 .modes .mb-segment { --mb-seg-width: 25%; width: min(100%, 392px) }
 .modes label { position: relative; display: inline-grid; place-items: center; min-height: var(--mb-tap); width: 22%; border-radius: var(--mb-pill-radius); cursor: pointer }
-.modes label input, #guide input { position: absolute; width: 1px; height: 1px; opacity: 0 }
+.modes label input, #guide input, .monitor > input { position: absolute; width: 1px; height: 1px; opacity: 0 }
 .modes label:has(:checked) { background: var(--mb-cta-bg); color: var(--mb-cta-fg) }
 [data-mode] { display: none; margin: 0 }
 .modes:has([value=clean]:checked) [data-mode=clean],
@@ -121,7 +122,7 @@ figure a { display: none }
 #history:checked ~ figure .history, #meetings:checked ~ figure .meetings { display: block }
 figure img, .choice img, details img { border-radius: var(--mb-card-radius); border: var(--mb-hairline) }
 #guide .text-link { margin-top: var(--mb-space-4) }
-#guide input:focus-visible + label, label:has(input:focus-visible), .wave:focus-within { outline: 2px solid var(--mb-accent); outline-offset: 3px }
+fieldset input:focus-visible + label, label:has(input:focus-visible), .wave:focus-within { outline: 2px solid var(--mb-accent); outline-offset: 3px }
 dialog {
   border: 0; background: transparent; padding: 0; max-width: 96vw; max-height: 94dvh;
   overflow: visible;
@@ -135,9 +136,19 @@ dialog button { position: absolute; top: var(--mb-space-2); right: var(--mb-spac
 #get, .indicator, .choice { grid-template-columns: minmax(0, .82fr) minmax(0, 1.18fr) }
 .indicator { align-items: center; border-top: none }
 .index p, .indicator p, .choice p, .alternatives p { font-size: 1.125rem; max-width: 55ch }
-.monitor { display: grid; gap: var(--mb-space-5); grid-template-columns: 1fr 1fr; align-items: center }
-.player { grid-column: 1 / -1; text-align: center }
-.monitor > a { grid-column: 1 / -1; width: 55%; justify-self: center }
+.monitor { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; position: relative }
+.monitor label { padding-inline: clamp(6px, 1.2vw, 16px); font-size: .9375rem }
+.monitor input:checked + label { background: var(--mb-cta-bg); color: var(--mb-cta-fg) }
+.stage { width: 100%; text-align: center; margin-top: var(--mb-space-4) }
+.stage > div { display: none }
+#clip:checked ~ .stage .player, #silent:checked ~ .stage .silent,
+#recognition:checked ~ .stage .recognition, #edit:checked ~ .stage .edit { display: block }
+.stage a[href$=".png"]:has(img) { display: block }
+.stage img { width: 100% }
+.stage > div:not(.player) p {
+  margin: 0; min-height: 52px; display: grid; place-items: center;
+  font-size: .9375rem; color: var(--mb-muted);
+}
 .monitor img, video { border-radius: var(--mb-card-radius); border: var(--mb-hairline) }
 .clip-controls { gap: var(--mb-space-3) }
 .clip-controls .mb-range { flex-grow: 1 }
@@ -199,7 +210,7 @@ footer {
 }
 .signature img {
   flex: none; width: max(75%, 70vw); max-width: none; height: 1.05em; margin-top: .1em;
-  object-fit: cover; object-position: left; image-rendering: pixelated;
+  object-fit: cover; object-position: left;
   mask-image: linear-gradient(to right, transparent, black 12%);
 }
 .imprint { padding-block: var(--mb-space-4); border-top: var(--mb-hairline); justify-content: space-between; color: var(--mb-muted); font-size: .875rem }
@@ -281,7 +292,7 @@ footer {
   a:not(.mb-pill,.brand,[aria-current]):hover, .retry:hover, summary:hover {
     color: var(--mb-accent-text); text-decoration-color: currentColor;
   }
-  .bar nav a:hover, .options a:not([aria-current]):hover, #guide input:not(:checked) + label:hover { background: var(--tint) }
+  .bar nav a:hover, .options a:not([aria-current]):hover, fieldset input:not(:checked) + label:hover { background: var(--tint) }
 }
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth }
@@ -294,7 +305,7 @@ footer {
   blockquote span, blockquote i { transition: color var(--mb-tint-time) }
   [aria-busy] { animation: loading .6s alternate infinite }
   @keyframes loading { to { opacity: .45 } }
-  main { animation: arrive var(--mb-lift-time) var(--mb-ease-out) }
+  main, .stage > div { animation: arrive var(--mb-lift-time) var(--mb-ease-out) }
   @keyframes arrive { from { opacity: .75; translate: 0 4px } }
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--mb-press-time) }
 }

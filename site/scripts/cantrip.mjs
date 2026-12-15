@@ -25,11 +25,12 @@ const kit = [
   ...[400,500,600].map(weight => `fonts/ibm-plex-sans-latin-${weight}-normal.woff2`),
   ...[400,500].map(weight => `fonts/ibm-plex-mono-latin-${weight}-normal.woff2`)]
 mkdirSync(new URL("manaburn/fonts/", out), { recursive: true })
-const assets = [...kit.map(file => "manaburn/" + file), "github.svg", "github-license.txt", "review.wav", "mark.svg", "currents.svg", "horizon.png", "paper.png", "page.mjs", "strands.mjs", "listening.png", "style.css", "_redirects", "_headers", "evals/latest.json"]
+const assets = [...kit.map(file => "manaburn/" + file), "github.svg", "github-license.txt", "review.wav", "mark.svg", "currents.svg", "horizon.png", "paper.png", "page.mjs", "strands.mjs", "style.css", "_redirects", "_headers", "evals/latest.json"]
 for (const file of assets) {
   copyFileSync(new URL("site/cantrip/" + file, root), new URL(file, out))
 }
 copyFileSync(new URL("design/cantrip-gallery/cantrip-hud.mp4", root), new URL("cantrip-hud.mp4", out))
+copyFileSync(new URL("tests/golden/rune-cantrip-recording-dark.png", root), new URL("listening.png", out))
 writeFileSync(new URL("health.json", out), JSON.stringify({
   status: "ok", service: "cantrip-site", environment, revision, release,
 }) + "\n")
@@ -49,7 +50,7 @@ function waveform(wav) {
       peak = Math.max(peak, Math.abs(wav.readInt16LE(data + 8 + j*2)))
     }
     const h = Math.max(1, Math.round(19 * Math.sqrt(peak / 32768)))
-    return `<path d="M${i*4+2} ${22-h}v${2*h}"/>`
+    return `<path data-peak="${(peak / 32768).toFixed(3)}" d="M${i*4+2} ${22-h}v${2*h}"/>`
   })
   return `<svg viewBox="0 0 ${bins*4} 44" preserveAspectRatio="none" aria-hidden="true">${bars.join("")}</svg>`
 }
@@ -71,7 +72,9 @@ for (const file of pages) {
     ? page.replace("<!-- waveform -->", waveform(readFileSync(new URL("review.wav", out))))
     : page)
 }
-const previews = ["settings", "local", "cloud-picker", "prompts", "history-fallback", "meetings", "no-audio"]
+const previews = ["settings", "local", "cloud-picker", "prompts", "history-fallback", "meetings",
+  "meetings-setup", "meetings-live",
+  "no-audio", "parts-transcribing", "parts-editing"]
 const previewFiles = previews.flatMap(scene => ["dark", "light"].map(theme => {
   // Keep existing dark image links stable.
   const file = scene + (theme === "dark" ? ".png" : "-light.png")
@@ -80,7 +83,7 @@ const previewFiles = previews.flatMap(scene => ["dark", "light"].map(theme => {
 }))
 
 // Refuse to publish leftover previews or unexpected files from earlier builds.
-const expected = [...assets, ...pages, "manaburn", "manaburn/fonts", "evals", "cantrip-hud.mp4", "health.json", ...previewFiles]
+const expected = [...assets, ...pages, "manaburn", "manaburn/fonts", "evals", "cantrip-hud.mp4", "listening.png", "health.json", ...previewFiles]
 assert.deepEqual(readdirSync(out, { recursive: true }).sort(), expected.sort())
 const read = file => readFileSync(new URL(file, out), "utf8")
 for (const file of [...pages, "style.css"]) {

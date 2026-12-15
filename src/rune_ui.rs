@@ -1564,7 +1564,7 @@ fn view(ui: &Ui, cx: &mut Cx<Ui>) -> El {
         ),
         Pane::Modes => modes::pane(ui, p, &mut layer),
         Pane::History => history::pane(ui, p, &mut layer),
-        Pane::Meetings => meetings::pane(ui, p, &mut layer),
+        Pane::Meetings => meetings::pane(ui, p, sheet, &mut layer),
         #[cfg(hex_capture)]
         Pane::Annotate => (
             scrawl::header_actions(ui, p),

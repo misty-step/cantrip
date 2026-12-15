@@ -46,11 +46,14 @@ async function animate(print) {
   const palettes = { light: paletteFor(paper), dark: paletteFor(colors) }
   const frame = context.createImageData(width, height)
   const pixels = new Uint32Array(frame.data.buffer)
+  const peaks = Array.from(document.querySelectorAll(".wave path"), bar => Number(bar.dataset.peak))
   let paused = reduced.matches, visible = false, elapsed = 0, last = 0, request
   let current, pressure = 0
 
   function render() {
-    const dots = draw(elapsed / 1000, pressure)
+    // Use the same sample envelope as the seek control, including after a seek.
+    const bin = audio && !audio.paused ? Math.floor(peaks.length * audio.currentTime / audio.duration) : -1
+    const dots = draw(elapsed / 1000, pressure, peaks[bin])
     const palette = palettes[theme.resolved]
     for (let i = 0; i < pixels.length; i++) pixels[i] = palette[dots[i]]
     context.putImageData(frame, 0, 0)
@@ -171,6 +174,10 @@ function player(video) {
     }
   }
   bindTransport(video, toggle, seek, error, update)
+  // A first play can still be loading when the visitor chooses a still.
+  const pauseIfHidden = () => { if (!document.querySelector("#clip").checked) video.pause() }
+  video.closest(".monitor").addEventListener("change", pauseIfHidden)
+  video.addEventListener("play", pauseIfHidden)
   video.onclick = document.querySelector(".retry").onclick = () => toggle.click()
   video.controls = false
   controls.hidden = false

@@ -1,24 +1,30 @@
 // Run from the project root. Rasterize only the HUD's fixed labels and
-// tabular figures using the same IBM Plex Sans face as the native controls.
+// tabular figures. Match the Serif option in Current studio at 2×.
 import AppKit
 
-let path = "assets/fonts/ibm-plex-sans-latin-600-normal.ttf"
-let provider = CGDataProvider(url: URL(fileURLWithPath: path) as CFURL)!
-let font = CTFontCreateWithGraphicsFont(CGFont(provider)!, 22, nil, nil)
+func face(_ name: String, size: CGFloat) -> CTFont {
+    let path = "assets/fonts/\(name).ttf"
+    let provider = CGDataProvider(url: URL(fileURLWithPath: path) as CFURL)!
+    return CTFontCreateWithGraphicsFont(CGFont(provider)!, size, nil, nil)
+}
+let labelFont = face("instrument-serif-latin-400-italic", size: 28)
+let figureFont = face("ibm-plex-mono-latin-400-normal", size: 22)
 let width = 1024, height = 32
 let bitmap = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
     bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)!
 bitmap.setFillColor(gray: 1, alpha: 1)
 let labels = ["Transcribing", "Editing", "Done", "Error", "Audio", "Raw", "Clean", "Elevate", "Saving", "No audio"]
-let digits = (0...9).map(String.init) + [":"]
+let digits = (0...9).map(String.init) + [":", "–", "/"]
 var cursor = 0
-let digitsStart = 828
+let cell = 14
+let digitsStart = width - digits.count * cell
 var bytes = Data(count: width * height / 2)
 for (i, title) in (labels + digits).enumerated() {
+    let font = i < labels.count ? labelFont : figureFont
     let line = CTLineCreateWithAttributedString(NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: NSColor.white]))
     let length = CTLineGetTypographicBounds(line, nil, nil, nil)
-    let offset = i < labels.count ? cursor : digitsStart + (i - labels.count) * 16
-    let span = i < labels.count ? Int(ceil(length)) + 10 : 16
+    let offset = i < labels.count ? cursor : digitsStart + (i - labels.count) * cell
+    let span = i < labels.count ? Int(ceil(length)) + 12 : cell
     precondition(offset + span <= width)
     if i < labels.count {
         bytes[16 + 2*i] = UInt8(offset & 255)
@@ -26,7 +32,7 @@ for (i, title) in (labels + digits).enumerated() {
         cursor += span
         precondition(cursor <= digitsStart)
     }
-    bitmap.textPosition = CGPoint(x: Double(offset) + ((Double(span) - length) / 2).rounded(), y: 9)
+    bitmap.textPosition = CGPoint(x: Double(offset) + ((Double(span) - length) / 2).rounded(), y: i < labels.count ? 8 : 10)
     CTLineDraw(line, bitmap)
     if i < labels.count { bytes[i] = UInt8(span) }
 }
@@ -43,7 +49,8 @@ for y in 1..<height {
                 shade = max(shade, proximity * Double(mask[idx + dy * width + dx]))
             }
         }
-        let value = mask[idx] > 0 ? 8 + mask[idx] / 32 : UInt8((7 * shade / 255).rounded())
+        let fringe = min(1, Double(min(y, height - y)) / 3)
+        let value = mask[idx] > 0 ? 8 + mask[idx] / 32 : UInt8((7 * fringe * shade / 255).rounded())
         bytes[idx / 2] |= value << (4 * (idx % 2))
     }
 }

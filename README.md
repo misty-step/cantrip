@@ -4,7 +4,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/cantrip/horizon.png">
-  <img src="site/cantrip/paper.png" width="100%" alt="Vermilion voice currents">
+  <img src="site/cantrip/paper.png" width="100%" alt="Cantrip’s voice signal in vermilion, blue and gold dots">
 </picture>
 
 [Download for Mac](https://github.com/misty-step/cantrip/releases/download/v3.8.2/cantrip-v3.8.2-aarch64-apple-darwin.zip) · [Linux preview](https://github.com/misty-step/cantrip/releases/download/v3.8.2/cantrip-v3.8.2-x86_64-unknown-linux-gnu.tar.gz) · [v3.8.2 release notes](https://github.com/misty-step/cantrip/releases/tag/v3.8.2) · [Checksums](https://github.com/misty-step/cantrip/releases/download/v3.8.2/SHA256SUMS)
@@ -30,17 +30,36 @@ Upgrading from v3.8.1 keeps your settings and archive. **Upgrading from v0.1.x?*
 
 ## Inside the app
 
-The screenshots show the current source build. The new interface and [prompt and reasoning editor](docs/cantrip-desktop.md#customize-clean-and-elevate) are newer than v3.8.2.
+These screenshots show the source build. The Stipple indicator and [prompt and reasoning editor](docs/cantrip-desktop.md#customize-clean-and-elevate) are newer than v3.8.2.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="tests/golden/rune-cantrip-settings-dark.png">
   <img src="tests/golden/rune-cantrip-settings-light.png" alt="General settings for dictation, cloud access and offline backup">
 </picture>
 
+The dots rise with your voice. On longer takes, the [indicator](docs/cantrip-desktop.md#follow-a-dictation) shows which parts are in progress. A check mark confirms delivery.
+
+<p align="center">
+  <img src="tests/golden/rune-cantrip-recording-dark.png" width="48%" alt="Three waves of dots responding to speech">
+  <img src="tests/golden/rune-cantrip-parts-editing-dark.png" width="48%" alt="Editing the last of 13 parts after seven seconds">
+</p>
+
 <details>
 <summary>See how to retry an edit in History</summary>
 
 ![History with local cleanup preserved and a retry available](tests/golden/rune-cantrip-history-fallback-light.png)
+
+</details>
+
+<details>
+<summary>Record a meeting and follow the transcript</summary>
+
+On Mac, turn on [Meetings](docs/cantrip-meetings.md) to get a prompt when a call starts. Allow system audio to capture other people on the call. Check that everyone agrees before you record.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="tests/golden/rune-cantrip-meetings-dark.png">
+  <img src="tests/golden/rune-cantrip-meetings-light.png" alt="A saved meeting with a summary, speakers and timestamps beside a live call">
+</picture>
 
 </details>
 
