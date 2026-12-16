@@ -7,6 +7,8 @@ struct NoteView: View {
     @ObservedObject var book: Notebook
     @ObservedObject private var recorder = Recorder.shared
     @ObservedObject private var queue = TranscriptionQueue.shared
+    @State private var providers = Provider.connected
+    @State private var upload: Provider?
     @State private var source: URL?
     @State private var versions = [URL]()
     @State private var raw: URL?
@@ -39,35 +41,7 @@ struct NoteView: View {
                         .accessibilityAddTraits(.updatesFrequently)
                 }
                 Divider()
-                if queue.unsaved[note.id] != nil {
-                    Text("Transcript not saved. Copy it before closing Cantrip, or free up space and retry.")
-                        .font(.detail).foregroundStyle(Color.cantrip)
-                } else if let status = queue.status(note) {
-                    HStack {
-                        if queue.isBusy(note) { ProgressView() }
-                        Text(status).font(.detail)
-                    }
-                }
-                if queue.unsaved[note.id] != nil {
-                    Button("Retry save") { queue.retrySave(note) }
-                } else if raw != nil {
-                    versionsBar
-                    editing
-                } else if !queue.isBusy(note), source != nil {
-                    Button("Transcribe") { queue.enqueue(note) }
-                        .buttonStyle(CantripButton(primary: true))
-                    Text("Apple Speech may need to download a language. Audio stays on this iPhone.")
-                        .font(.detail).foregroundStyle(Color.muted)
-                }
-                if !words.isEmpty {
-                    delivery
-                    Text(words).lineSpacing(5).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier("note-text")
-                }
-                if raw != nil && source != nil && queue.status(note) != nil && !busy {
-                    Button("Retry transcription") { queue.enqueue(note) }
-                }
+                transcription
             }
             .buttonStyle(CantripButton())
             .foregroundStyle(Color.ink)
@@ -88,7 +62,7 @@ struct NoteView: View {
         .confirmationDialog("Delete this voice note?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete recording and text", role: .destructive) { deleteNote() }
         } message: {
-            Text("This permanently deletes the recording, transcripts and edits from this iPhone.")
+            Text("This deletes the recording, transcripts and edits from this iPhone. Copies in Files stay there.")
         }
         .task {
             loadVersions()
@@ -106,6 +80,47 @@ struct NoteView: View {
         }
         .onChange(of: mode) { _, _ in message = nil; loadFiles() }
         .onDisappear { recorder.stopPlayback() }
+    }
+
+    private var notice: String? {
+        guard let file else { return nil }
+        if mode != nil { return book.notices[file] }
+        return raw == versions.first ? queue.notices[note.id] : nil
+    }
+
+    @ViewBuilder private var transcription: some View {
+        if queue.unsaved[note.id] != nil {
+            Text("Transcript not saved. Copy it before closing Cantrip, or free up space and retry.")
+                .font(.detail).foregroundStyle(Color.cantrip)
+        } else if let status = queue.status(note) {
+            HStack {
+                if queue.isBusy(note) { ProgressView() }
+                Text(status).font(.detail)
+            }
+        }
+        if queue.unsaved[note.id] != nil {
+            Button("Retry save") { queue.retrySave(note) }
+        } else if raw != nil {
+            versionsBar
+            editing
+        } else if !queue.isBusy(note), source != nil {
+            Button("Transcribe") { queue.enqueue(note) }
+                .buttonStyle(CantripButton(primary: true))
+            Text("Apple Speech processes audio on this iPhone. It may need to download a language.")
+                .font(.detail).foregroundStyle(Color.muted)
+        }
+        if let notice {
+            Text(notice).font(.detail).foregroundStyle(Color.muted)
+        }
+        if !words.isEmpty {
+            delivery
+            Text(words).lineSpacing(5).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("note-text")
+        }
+        if raw != nil && source != nil && queue.status(note) != nil && !busy {
+            Button("Retry transcription") { queue.enqueue(note) }
+        }
     }
 
     private var heading: some View {
@@ -142,6 +157,13 @@ struct NoteView: View {
                 }
             }
         }
+        .confirmationDialog("Send this recording to \(upload?.rawValue ?? "the cloud")?",
+                            isPresented: Binding(get: { upload != nil }, set: { if !$0 { upload = nil } }),
+                            titleVisibility: .visible, presenting: upload) { provider in
+            Button("Send audio to \(provider.rawValue)") { queue.enqueue(note, provider: provider) }
+        } message: { _ in
+            Text("This sends the recording for transcription once. If it fails, Cantrip tries Apple Speech.")
+        }
     }
 
     private var actions: some View {
@@ -150,6 +172,13 @@ struct NoteView: View {
             if raw != nil, source != nil {
                 Button("Transcribe again", systemImage: "waveform") { queue.enqueue(note) }
                     .disabled(busy)
+            }
+            if source != nil {
+                ForEach(providers) { provider in
+                    Button("Transcribe with \(provider.rawValue)", systemImage: "cloud") {
+                        upload = provider
+                    }.disabled(busy)
+                }
             }
             if let summary {
                 Text(summary.bytes.formatted(.byteCount(style: .file)) + " on this iPhone")
@@ -188,7 +217,7 @@ struct NoteView: View {
     @ViewBuilder private var editing: some View {
         if let mode, let raw {
             if let job = activeJob, job.running {
-                ProgressView("Editing on this iPhone…")
+                ProgressView(job.provider.map { "Editing with \($0.rawValue)…" } ?? "Editing on this iPhone…")
             } else if let job = activeJob, job.unsaved != nil {
                 Text(job.error ?? "Edit not saved.").font(.detail).foregroundStyle(Color.cantrip)
                 Button("Retry save") { book.retrySave(note) }
@@ -197,7 +226,7 @@ struct NoteView: View {
                     Text(error).font(.detail).foregroundStyle(Color.cantrip)
                 }
                 if let reason = LocalEdits.unavailableReason {
-                    if files.isEmpty { Text(reason).font(.detail).foregroundStyle(Color.muted) }
+                    if files.isEmpty && providers.isEmpty { Text(reason).font(.detail).foregroundStyle(Color.muted) }
                 } else {
                     if files.isEmpty {
                         Text(mode == .clean ? "Remove filler words and repetitions. Keep your phrasing."
@@ -211,6 +240,12 @@ struct NoteView: View {
                     }
                     .buttonStyle(CantripButton(primary: files.isEmpty))
                     .disabled(busy)
+                }
+                ForEach(providers) { provider in
+                    Button("Send transcript to \(provider.rawValue)", systemImage: "cloud") {
+                        message = nil
+                        book.generate(mode, note: note, source: raw, provider: provider)
+                    }.disabled(busy)
                 }
             }
         }

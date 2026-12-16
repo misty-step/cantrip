@@ -24,6 +24,8 @@ private struct NotesView: View {
     @ObservedObject private var recorder = Recorder.shared
     @ObservedObject private var queue = TranscriptionQueue.shared
     @StateObject private var book = Notebook()
+    @StateObject private var folder = FolderLink()
+    @State private var showConnections = false
     @State private var query = ""
     @State private var results = Set<URL>()
     @State private var showSearch = false
@@ -36,17 +38,18 @@ private struct NotesView: View {
         var takes: [Take]
         var transcripts: Int
         var changes: Int
+        var link: Int
     }
 
     var body: some View {
-        let key = IndexKey(takes: recorder.notes, transcripts: queue.revision, changes: book.revision)
+        let key = IndexKey(takes: recorder.notes, transcripts: queue.revision, changes: book.revision, link: folder.revision)
         NavigationStack {
             List {
                 if !showSearch || recorder.recording {
                     CapturePanel(
                         seconds: recorder.recording ? recorder.seconds : nil,
                         level: recorder.level, source: recorder.recording ? recorder.source : "",
-                        noSound: recorder.noSound, asking: recorder.asking, message: recorder.message
+                        noSound: recorder.noSound, asking: recorder.asking, message: recorder.message, linked: folder.enabled
                     ) {
                         if recorder.recording { recorder.stop() }
                         else { Task { await recorder.start() } }
@@ -75,6 +78,11 @@ private struct NotesView: View {
             .background(Color.canvas)
             .navigationTitle("Cantrip").navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if !recorder.recording && !showSearch {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Connections", systemImage: "slider.horizontal.3") { showConnections = true }
+                    }
+                }
                 ToolbarItem(placement: .principal) {
                     HStack(spacing: 6) {
                         Image(uiImage: Manaburn.mark).renderingMode(.template)
@@ -102,19 +110,26 @@ private struct NotesView: View {
                 NoteView(note: note, book: book)
             }
         }
+        .sheet(isPresented: $showConnections) { Connections(folder: folder) }
         .onChange(of: phase, initial: true) { _, phase in
             if phase == .active {
                 recorder.reload()
                 queue.resume(recorder.notes)
+                folder.revision += 1
             }
         }
         .onChange(of: recorder.recording) { _, active in
-            if active { closeSearch() }
+            if active { closeSearch(); showConnections = false }
         }
         .onChange(of: recorder.noSound) { _, silent in
             if silent { AccessibilityNotification.Announcement("No sound detected. Check the microphone.").post() }
         }
-        .task(id: key) { await book.refresh(key.takes) }
+        .task(id: key) {
+            if folder.enabled { folder.update(key.takes) }
+            let before = book.titleRevision
+            await book.refresh(key.takes)
+            if !Task.isCancelled && book.titleRevision != before { folder.update(key.takes) }
+        }
         .task(id: SearchKey(query: term, notes: recorder.notes, titles: book.entries.mapValues(\.title),
                             changes: book.revision, transcripts: queue.revision)) {
             guard !term.isEmpty else { results = []; searching = false; return }

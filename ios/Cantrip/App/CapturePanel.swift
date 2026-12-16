@@ -7,6 +7,7 @@ struct CapturePanel: View {
     let noSound: Bool
     let asking: Bool
     let message: String?
+    var linked = false
     var press: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduce
@@ -38,7 +39,8 @@ struct CapturePanel: View {
                         .font(.detail).foregroundStyle(Color.muted)
                 }
             } else {
-                Text("Notes stay on this iPhone. Share a copy to keep a backup.")
+                Text(linked ? "Completed notes also copy to Files."
+                            : "Notes stay on this iPhone. Share a copy to keep a backup.")
                     .font(.detail).foregroundStyle(Color.muted)
                     .frame(maxWidth: 268)
             }

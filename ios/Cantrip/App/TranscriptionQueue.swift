@@ -38,6 +38,9 @@ import UIKit
     }
 
     @Published private var stages: [URL: Stage] = [:]
+    // An explicit cloud request lives for one attempt. Relaunch always resumes locally.
+    private var requests: [URL: Provider] = [:]
+    @Published private(set) var notices: [URL: String] = [:]
     private var pending: [Take] = []
     private var running = false
     private let recognize: Recognize
@@ -50,7 +53,7 @@ import UIKit
         switch stages[note.id] {
         case .checking, .ready, nil: nil
         case .queued: "Waiting to transcribe…"
-        case .transcribing: "Transcribing on this iPhone…"
+        case .transcribing: requests[note.id].map { "Transcribing with \($0.rawValue)…" } ?? "Transcribing on this iPhone…"
         case .saving: "Saving transcript…"
         case .paused: "Transcription paused. Reopen Cantrip or retry."
         case .failed(let cause): cause.message
@@ -94,7 +97,7 @@ import UIKit
 
     /// A completed recording or a user-requested retry. Only an explicit
     /// request can start work on an interrupted recording.
-    func enqueue(_ note: Take) {
+    func enqueue(_ note: Take, provider: Provider? = nil) {
         guard unsaved[note.id] == nil else { return }
         switch stages[note.id] {
         case .queued, .transcribing, .saving: return
@@ -103,6 +106,8 @@ import UIKit
         do {
             try Receipt.write(note, failure: nil)
             stages[note.id] = .queued
+            requests[note.id] = provider
+            notices[note.id] = nil
             pending.append(note)
             advance()
         } catch {
@@ -121,6 +126,7 @@ import UIKit
 
     func forget(_ note: Take) {
         guard !isBusy(note) else { return }
+        notices[note.id] = nil
         stages[note.id] = nil
         unsaved[note.id] = nil
     }
@@ -129,6 +135,7 @@ import UIKit
         guard !running, !pending.isEmpty else { return }
         running = true
         let note = pending.removeFirst()
+        let provider = requests[note.id]
         stages[note.id] = .transcribing
         #if os(iOS)
         let time = ProcessingTime()
@@ -139,11 +146,17 @@ import UIKit
             #endif
             let result = await Task.detached(priority: .userInitiated) { [recognize] in
                 do {
-                    let text = try await recognize(note.playable())
+                    let audio = try note.playable()
+                    let result = try await Processed.run(provider: provider) { destination in
+                        try await Provider.transcribe(audio, send: destination.send)
+                    } local: {
+                        try await recognize(audio)
+                    }
+                    let text = result.words
                     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                         throw NoteError.noWords
                     }
-                    return Self.save(text, for: note)
+                    return Self.save(text, for: note, notice: result.notice)
                 } catch is CancellationError {
                     // An interrupted attempt stays pending on disk.
                     return Result.paused
@@ -158,14 +171,14 @@ import UIKit
     }
 
     private enum Result: Sendable {
-        case saved, paused, unsaved(String), failed(Problem)
+        case saved(String?), paused, unsaved(String), failed(Problem)
     }
 
-    private nonisolated static func save(_ text: String, for note: Take) -> Result {
+    private nonisolated static func save(_ text: String, for note: Take, notice: String? = nil) -> Result {
         do {
             try note.save(text)
             try? FileManager.default.removeItem(at: Receipt.url(note))
-            return .saved
+            return .saved(notice)
         } catch {
             _ = Receipt.recordFailure(note, .save)
             return .unsaved(text)
@@ -173,10 +186,12 @@ import UIKit
     }
 
     private func finish(_ note: Take, _ result: Result) {
+        requests[note.id] = nil
         switch result {
         case .paused: stages[note.id] = .paused
         case .failed(let reason): stages[note.id] = .failed(reason)
-        case .saved:
+        case .saved(let notice):
+            notices[note.id] = notice
             unsaved[note.id] = nil
             stages[note.id] = .ready
             revision += 1

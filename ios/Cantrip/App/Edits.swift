@@ -5,7 +5,7 @@ enum EditMode: String, CaseIterable, Sendable {
     case clean, elevate
 
     // Match the desktop defaults in src/cantrip/config/editor.rs.
-    fileprivate var instructions: String {
+    var instructions: String {
         switch self {
         case .clean:
             """

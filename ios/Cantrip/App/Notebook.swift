@@ -5,11 +5,15 @@ import Foundation
     @Published private(set) var entries = [URL: NoteSummary]()
     @Published private(set) var edit = [URL: Edit]()
     @Published private(set) var revision = 0
+    private(set) var titleRevision = 0
+    @Published private(set) var notices = [URL: String]()
     private var attemptedTitles = Set<URL>()
 
     struct Edit {
         let source: URL
         let mode: EditMode
+        var provider: Provider?
+        var notice: String?
         var error: String?
         var unsaved: String?
         var running: Bool { error == nil }
@@ -38,7 +42,10 @@ import Foundation
                 if Task.isCancelled { attemptedTitles.remove(source) }
                 continue
             }
-            try? Data(title.utf8).write(to: note.generatedTitle(for: source), options: .atomic)
+            do {
+                try Data(title.utf8).write(to: note.generatedTitle(for: source), options: .atomic)
+                titleRevision += 1
+            } catch { continue }
             if let summary = entries[note.id], summary.transcript == source {
                 entries[note.id] = NoteSummary(note)
             }
@@ -74,15 +81,21 @@ import Foundation
 
     // Outlive navigation. Each try always reads the chosen raw revision, even
     // if an earlier edit is on screen or a new transcription finishes meanwhile.
-    func generate(_ mode: EditMode, note: Take, source: URL) {
+    func generate(_ mode: EditMode, note: Take, source: URL, provider: Provider? = nil) {
         guard !protected(note) else { return }
-        let job = Edit(source: source, mode: mode)
+        let job = Edit(source: source, mode: mode, provider: provider)
         edit[note.id] = job
         Task {
             do {
                 let raw = try String(contentsOf: source, encoding: .utf8)
-                let text = try await LocalEdits.make(mode, text: raw)
-                await save(job, text, note: note)
+                let result = try await Processed.run(provider: provider) { destination in
+                    try await destination.send(.transcript(raw, instructions: mode.instructions))
+                } local: {
+                    try await LocalEdits.make(mode, text: raw)
+                }
+                var completed = job
+                completed.notice = result.notice
+                await save(completed, result.words, note: note)
             } catch {
                 var failed = job
                 failed.error = (error as? EditError)?.errorDescription ?? "Couldn’t edit this version. Your transcript is still here."
@@ -100,9 +113,10 @@ import Foundation
 
     private func save(_ job: Edit, _ text: String, note: Take) async {
         do {
-            _ = try await Task.detached {
+            let saved = try await Task.detached {
                 try note.saveEdit(text, for: job.source, mode: job.mode)
             }.value
+            notices[saved] = job.notice
             edit[note.id] = nil
             revision += 1
         } catch {
