@@ -25,9 +25,29 @@ Open the note and tap **Copy**, then paste into the destination. Only an explici
   <img src="../ios/Cantrip/Tests/RecordingBanner.png" width="340" alt="Native preview of starting, recording, no sound and stale Lock Screen states">
 </p>
 
+## Optional connections
+
+Tap the sliders at the top left. A new installation needs no sign-in. Apple Speech handles sound and Apple Intelligence handles edits on compatible phones. You can use either of these options independently.
+
+### Use a cloud model for one version
+
+Save a personal Gemini or OpenRouter API key in **Connections**. The key stays in this phone’s Keychain and is available only while unlocked. Saving it makes no network request. Requests use your provider account and may cost money. Remove a saved key from the same screen.
+
+- For a new transcript, open **Note options**, choose the provider and confirm **Send audio**. Cantrip splits a long WAV into parts of up to three minutes. Gemini uses Gemini Transcribe 1. OpenRouter routes to Gemini 3.8 Flash with data collection set to deny.
+- For an edit, select the desired raw revision and choose **Clean** or **Elevate**. **Send transcript** sends that revision and the edit instructions to Gemini 3.8 Flash through the named provider. Audio stays out of this request.
+- If the request fails, Cantrip tries the entire input locally. An unsuccessful edit leaves the original and all prior versions available. Cancellation or relaunch never replays an upload. Note titles are generated locally.
+
+### Keep copies in your own storage account
+
+Choose **Connections → Choose a folder** and select a private folder in iCloud Drive or a compatible provider in [Files](https://developer.apple.com/documentation/uikit/providing-access-to-directories). Confirm before any copy. Anyone who can read that folder can play the recordings and read the text. Cantrip adds no encryption to those files. Use only a location you trust.
+
+While open, Cantrip copies existing and new completed notes into a `Cantrip` subfolder. Each note has a WAV, a recording manifest with its checksum, and individual text versions. Open those files on another device through the same storage provider. **Copy now** retries a transfer. Check the provider for upload status. **Restore missing notes** imports complete folders after checking their audio. It skips notes already on the phone. **Disconnect folder** stops future copies and leaves both sets of files in place.
+
+This preview uses your storage account. It has no Cantrip login, shared provider billing or automatic two-way merge with desktop History. Local deletion leaves copies in Files. Interrupted recordings need manual export.
+
 ## Storage and recovery
 
-- Cantrip saves each recording in its own protected folder on the phone, excluded from automatic backups. There is no automatic sync. Export anything you want to keep elsewhere before deleting the app or its data. Deleting a note after confirmation removes its audio and all text versions.
+- Cantrip saves each recording in its own protected folder on the phone, excluded from automatic backups. Copies in Files are off by default. Export anything you want to keep elsewhere before deleting the app or its data. Deleting a note after confirmation removes its audio and all text versions.
 - Voice notes shows the total file size. Note options shows individual usage. Mono WAV uses about 86 MB for 45 minutes. Repairing an interrupted recording can require space for a second copy.
 - A successful stop checks the length and reads the last frame. During capture Cantrip requests a disk sync about every five seconds and when entering the background. The recorder can still buffer data. These checkpoints cannot guarantee how many seconds survive a crash.
 - For an interrupted note, check where playback ends. Cantrip tries to rebuild a playable copy from complete samples without changing the original. Choose **Transcribe** yourself. Start another recording to continue.
@@ -43,7 +63,14 @@ xcodegen generate
 xcodebuild -project Cantrip.xcodeproj -scheme Cantrip -destination 'generic/platform=iOS Simulator' build
 ```
 
-For a device, open the generated project, select your Apple Developer team for **Cantrip** and **CantripWidgets**, choose your iPhone, then build and run. Use the same team for both identifiers.
+### Install on a personal iPhone
+
+1. Install the full [Xcode](https://developer.apple.com/xcode/) with iOS support. Add your Apple Account under **Xcode → Settings → Accounts**. A [Personal Team](https://developer.apple.com/help/account/basics/about-your-developer-account) works for testing. Its provisioning expires after seven days. Run the same project again to refresh it.
+2. Open `ios/Cantrip/Cantrip.xcodeproj`. Select the same team for **Cantrip** and **CantripWidgets** in **Signing & Capabilities** with automatic signing enabled. If your team cannot register Misty Step’s identifier, change the project-level **CANTRIP_BUNDLE_ID** to a unique personal identifier. Both targets inherit it. Keep it stable to keep using the same local archive.
+3. Connect your unlocked iPhone by cable, trust the Mac, select it as the Run destination and enable [Developer Mode](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device) when prompted. Choose the **Cantrip** scheme and press **Run**. Grant microphone permission in Cantrip.
+4. After setup you can also use [the install helper](../scripts/install-iphone.sh) from the repository root. Run `scripts/install-iphone.sh --check` to check the SDK, pairing and team. `scripts/install-iphone.sh --install` allows Xcode to provision and install a signed Debug build on the single wired iPhone. It does not launch the app. To override the project, set `CANTRIP_TEAM` and `CANTRIP_BUNDLE_ID` in your shell.
+
+### Distribution
 
 | Product | Bundle identifier |
 | --- | --- |
@@ -68,10 +95,12 @@ The demo requires Full Access for its shared handoff. Choose **Send to keyboard*
 | Deny microphone access, disable Live Activities or remove language assets | Specific instructions for recovery. The in-app recorder remains available when only Live Activities are off |
 | Interrupt recognition and editing, retry offline with downloaded assets | Audio and previous versions survive. Reopening restores pending recognition. No duplicate saved result |
 | Simulate storage pressure, upgrade and restore | Check write failures, remaining files, backup exclusion, export and confirmed single-note deletion |
+| Save a restricted test key and explicitly transcribe or edit synthetic content | Only the selected input leaves the device. Test a revoked key and an offline retry. Verify prior versions and remove the key |
+| Connect a private test folder, open the files from another device, then restore on a fresh installation | Verify the recording checksum, every version and the title. Disconnect and check that new notes remain local |
 | Enable VoiceOver, larger text, reduced motion and Dark Mode | Readable recording controls, elapsed time, errors and accessible actions |
 
 ## Developer checks
 
-From `ios/Cantrip`, run `./check.sh` on macOS 26+ to exercise synthetic audio recovery, abrupt process exits, save failures, concurrent publication, queue retries, long edits, search, deletion and the keyboard handoff. `Tests/check-edits.sh --live` adds a synthetic smoke test on a Mac with Apple Intelligence available. Neither check plays sound or opens the microphone.
+From `ios/Cantrip`, run `./check.sh` on macOS 26+ to exercise synthetic audio recovery, abrupt process exits, save failures, concurrent publication, queue retries, long edits, search, deletion, provider request boundaries, local fallback, folder recovery and the keyboard handoff. `Tests/check-edits.sh --live` adds a synthetic smoke test on a Mac with Apple Intelligence available. Neither check plays sound or opens the microphone.
 
 [Cantrip iPhone CI](../.github/workflows/cantrip-iphone.yml) runs `Tests/build-ios.sh` to compile the unsigned release and keyboard variant. `Tests/verify-ios.sh /tmp/cantrip-proof` creates a disposable simulator for a launch and synthetic note walkthrough. The simulator ZIP is only for Simulator. The [library](../ios/Cantrip/Tests/Library.png), [capture panel](../ios/Cantrip/Tests/CapturePanel.png) and [Live Activity](../ios/Cantrip/Tests/RecordingBanner.png) component previews use synthetic values on Mac Catalyst. See the [iPhone intent](../intent/ios.md) for the acceptance criteria.

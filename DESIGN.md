@@ -62,7 +62,7 @@ Render light and dark, smallest supported width and normal desktop size. Inspect
 
 ## iPhone
 
-Use the same ink streams in the [capture panel](ios/Cantrip/Tests/CapturePanel.png). Before a take, the mark and headline introduce the app. While recording, show elapsed time in Plex Mono, the actual microphone level in the waveform and a single Stop action. When the input is silent, flatten the print and name the problem. Keep the keyboard compact. Use the mark to identify Cantrip and give insertion priority over decoration.
+Use the shared Stipple particle field in the [capture panel](ios/Cantrip/Tests/CapturePanel.png). Before a take, the mark and headline introduce the app. While recording, show elapsed time in Plex Mono, the actual microphone level in the waveform and a single Stop action. When the input is silent, flatten the print and name the problem. Keep the keyboard compact. Use the mark to identify Cantrip and give insertion priority over decoration.
 
 Below the iPhone capture panel, lead with the note title and a quiet line of time, length and status. Use the same voice for queue, silence and save failures. Keep the archive searchable. Give an open note one reading surface with selectable versions, explicit copy, audio playback and sharing. Keep recording controls visible during search or navigation. The Live Activity shows recording state and elapsed time without transcript excerpts.
 

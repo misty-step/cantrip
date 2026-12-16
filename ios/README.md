@@ -1,6 +1,6 @@
 # Cantrip for iPhone
 
-The [Cantrip source preview](Cantrip/project.yml) records to a local archive, transcribes automatically and offers on-device editing, Shortcuts and a Live Activity. The insertion keyboard is a separate experiment. Follow the [Cantrip build and test guide](../docs/cantrip-ios-plan.md). The following guide describes the inherited Hex targets.
+The [Cantrip source preview](Cantrip/project.yml) records to a local archive, transcribes automatically and offers on-device editing, Shortcuts and a Live Activity. Cloud models and copies in Files are opt-in. The insertion keyboard is a separate experiment. Follow the [Cantrip build and test guide](../docs/cantrip-ios-plan.md). The following guide describes the inherited Hex targets.
 
 # Hex for iPhone
 
