@@ -25,7 +25,7 @@ Upgrading from v3.8.1 keeps your settings and archive. **Upgrading from v0.1.x?*
 | --- | --- |
 | [macOS 15+ on Apple silicon](docs/cantrip-desktop.md#mac) | Unzip the signed, notarized app and move it to Applications. Allow Microphone to record and Accessibility to paste. |
 | [Linux x86-64 preview](docs/cantrip-desktop.md#linux) | Extract the archive and run `./cantrip`. Requires AVX2, a Vulkan driver and Ubuntu 24.04 or compatible. Tested on virtual X11 and Wayland desktops. |
-| [iPhone](docs/cantrip-ios-plan.md) | iOS 26+ source preview. Device testing is pending. |
+| [iPhone](docs/cantrip-ios-plan.md) | iOS 26+ source preview with voice notes, local editing and Shortcuts. Device testing is pending. |
 | Windows | No verified installer yet. |
 
 ## Inside the app

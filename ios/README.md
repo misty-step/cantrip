@@ -1,6 +1,6 @@
 # Cantrip for iPhone
 
-The [Cantrip source preview](Cantrip/project.yml) has its own app identity, local recording archive and optional insertion keyboard. Follow the [Cantrip build and test guide](../docs/cantrip-ios-plan.md). The following guide describes the inherited Hex targets.
+The [Cantrip source preview](Cantrip/project.yml) records to a local archive, transcribes automatically and offers on-device editing, Shortcuts and a Live Activity. The insertion keyboard is a separate experiment. Follow the [Cantrip build and test guide](../docs/cantrip-ios-plan.md). The following guide describes the inherited Hex targets.
 
 # Hex for iPhone
 
@@ -54,7 +54,7 @@ xcodegen generate
 xcodebuild test -project HEXMobile.xcodeproj -scheme HEXMobile -destination "id=<SIM_UDID>"
 ```
 
-No CI job compiles or tests the iOS targets, so these checks run only in a local
+No Cantrip CI job compiles or tests the inherited Hex iOS targets, so these checks run only in a local
 `xcodebuild test`. The emoji index files are generated and committed: after
 changing `scripts/emoji-aliases-en.txt` or the sources, run
 `scripts/build-emoji-data.py`.
