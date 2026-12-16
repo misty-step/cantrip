@@ -8,6 +8,14 @@ An active recording must survive locking the phone where the system allows backg
 
 The phone works alone. A keyboard may insert a deliberately shared result once in a supported field. Never hand microphone ownership, the archive or credentials to the extension. Keep the containing app usable when a field excludes keyboards or access is denied. Follow the same explicit audio and transcript choices as the desktop before enabling any cloud route.
 
+## First iPhone beta
+
+A completed take starts on-device transcription automatically, independently of the detail screen. Opening another note, starting a new recording or locking the phone must not discard work. When iOS interrupts processing, resume unfinished work when the app can run again. Never overwrite an earlier revision. Let a person retry a failed job explicitly. After an interrupted capture let them review and choose whether to transcribe. Never treat a partial take as complete.
+
+Search the local library by title and transcript. Give each note a useful title, allow renaming, show storage use and confirm deletion of one note with all its versions. Make it clear the archive is local and excluded from backup. Offer optional Clean and Elevate on compatible devices. Each edit starts from the selected raw transcript. Preserve that source and previous edits if generation fails.
+
+A shortcut should let the user start and stop without finding the app. Make the live session visible, keep private content off the lock screen and route controls to the same recorder. If capture cannot start safely, explain how to record in the app. Copy and sharing remain explicit. No account, keyboard extension, API key or network inference is required.
+
 ## Evidence
 
 Record synthetic speech, silence and a long note. Interrupt capture and processing independently. Reopen, verify the last confirmed playable samples and compare every completed transcript with its previous version. Retry a failed stage, copy the result and export the original. Test keyboard refusal, screen lock, call interruption, device changes and denied permissions on physical iPhones. Distinguish implementation experiments from a signed, supported release.
