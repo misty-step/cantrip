@@ -1,5 +1,5 @@
 import Foundation
-#if canImport(FoundationModels) && !HEX_NO_FOUNDATION_MODELS
+#if canImport(FoundationModels)
 import FoundationModels
 #endif
 
@@ -39,50 +39,21 @@ private let contextWindowMarker = "context-window:"
 /// A refused or guardrail-blocked transcript, which retrying won't change.
 private let refusalMarker = "refused:"
 
-#if canImport(FoundationModels) && !HEX_NO_FOUNDATION_MODELS
+#if canImport(FoundationModels)
+/// Build the same guided responses on Macs with just the Command Line
+/// Tools. The FoundationModels SDK ships there without the @Generable macro.
 @available(macOS 26.0, *)
-@Generable
-private struct GeneratedNotes {
-    @Guide(description: "A short, specific meeting title of at most eight words, without dates or the word meeting")
-    let title: String
-    @Guide(description: "At most two short sentences on what the meeting covered and concluded")
-    let summary: String
-}
-
-@available(macOS 26.0, *)
-@Generable
-private struct GeneratedTitle {
-    @Guide(description: "A short, specific meeting title of at most eight words, without dates or the word meeting")
-    let title: String
-}
-
-/// Field order is generation order: the new lines are named on their own
-/// before the model compares them with the current chapter.
-@available(macOS 26.0, *)
-@Generable
-private struct GeneratedChapter {
-    @Guide(description: "A short name of two to five words for what the new lines are about, lowercase except names, without the word meeting")
-    let title: String
-    @Guide(description: "One short sentence on what the new lines cover")
-    let summary: String
-    @Guide(description: "true when the new lines are still about the current chapter, false when the conversation moved to a different topic")
-    let sameTopic: Bool
-}
-
-@available(macOS 26.0, *)
-@Generable
-private struct GeneratedChapterLines {
-    @Guide(description: "The L numbers of every line about the chapter after, in order")
-    let lines: [Int]
-}
-
-@available(macOS 26.0, *)
-private func respond<Content: Generable>(
+private func respond(
     instructions: String,
     prompt: String,
-    generating type: Content.Type,
+    name: String,
+    properties: [DynamicGenerationSchema.Property],
     maximumResponseTokens: Int
-) async throws -> Content {
+) async throws -> GeneratedContent {
+    let schema = try GenerationSchema(
+        root: DynamicGenerationSchema(name: name, properties: properties),
+        dependencies: []
+    )
     let model = SystemLanguageModel(
         useCase: .general,
         guardrails: .permissiveContentTransformations
@@ -91,7 +62,7 @@ private func respond<Content: Generable>(
     do {
         return try await session.respond(
             to: prompt,
-            generating: type,
+            schema: schema,
             options: GenerationOptions(temperature: 0.2, maximumResponseTokens: maximumResponseTokens)
         ).content
     } catch LanguageModelSession.GenerationError.exceededContextWindowSize(let context) {
@@ -135,33 +106,30 @@ private func respondText(
 
 @available(macOS 26.0, *)
 private func generate(instructions: String, prompt: String, titleOnly: Bool) async throws -> BridgeNotes {
-    let model = SystemLanguageModel(
-        useCase: .general,
-        guardrails: .permissiveContentTransformations
-    )
-    let session = LanguageModelSession(model: model, instructions: instructions)
-    do {
-        if titleOnly {
-            let response = try await session.respond(
-                to: prompt,
-                generating: GeneratedTitle.self,
-                options: GenerationOptions(temperature: 0.2, maximumResponseTokens: 60)
-            )
-            return BridgeNotes(title: response.content.title, summary: "")
-        }
-        let response = try await session.respond(
-            to: prompt,
-            generating: GeneratedNotes.self,
-            options: GenerationOptions(temperature: 0.2, maximumResponseTokens: 220)
+    var properties = [
+        DynamicGenerationSchema.Property(
+            name: "title",
+            description: "A specific subject or decision in at most eight words, without dates or the word meeting",
+            schema: .init(type: String.self)
         )
-        return BridgeNotes(title: response.content.title, summary: response.content.summary)
-    } catch LanguageModelSession.GenerationError.exceededContextWindowSize(let context) {
-        throw BridgeError("\(contextWindowMarker) \(context.debugDescription)")
-    } catch LanguageModelSession.GenerationError.refusal(_, let context) {
-        throw BridgeError("\(refusalMarker) \(context.debugDescription)")
-    } catch LanguageModelSession.GenerationError.guardrailViolation(let context) {
-        throw BridgeError("\(refusalMarker) \(context.debugDescription)")
+    ]
+    if !titleOnly {
+        properties.append(.init(
+            name: "summary",
+            description: "At most two short sentences on what the meeting covered and concluded",
+            schema: .init(type: String.self)
+        ))
     }
+    let content = try await respond(
+        instructions: instructions, prompt: prompt,
+        name: titleOnly ? "GeneratedTitle" : "GeneratedNotes",
+        properties: properties,
+        maximumResponseTokens: titleOnly ? 60 : 220
+    )
+    return BridgeNotes(
+        title: try content.value(String.self, forProperty: "title"),
+        summary: titleOnly ? "" : try content.value(String.self, forProperty: "summary")
+    )
 }
 #endif
 
@@ -216,7 +184,7 @@ private func writeError(
 /// 3 model not ready, 4 unsupported macOS, 5 unknown reason.
 @_cdecl("hex_apple_intelligence_availability")
 public func hexAppleIntelligenceAvailability() -> Int32 {
-    #if canImport(FoundationModels) && !HEX_NO_FOUNDATION_MODELS
+    #if canImport(FoundationModels)
     guard #available(macOS 26.0, *) else { return 4 }
     switch SystemLanguageModel.default.availability {
     case .available:
@@ -237,7 +205,7 @@ public func hexAppleIntelligenceAvailability() -> Int32 {
 
 @_cdecl("hex_apple_intelligence_context_size")
 public func hexAppleIntelligenceContextSize() -> Int {
-    #if canImport(FoundationModels) && !HEX_NO_FOUNDATION_MODELS
+    #if canImport(FoundationModels)
     // `contextSize` arrived with the macOS 26.4 SDK (Swift 6.3). An older
     // Xcode then builds without it and reports no context size, and the Rust
     // excerpt budget falls back to the on-device model's documented
@@ -262,7 +230,7 @@ public func hexAppleIntelligenceNotes(
     _ timeoutMs: UInt64,
     _ errorOutput: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
 ) -> UnsafeMutablePointer<CChar>? {
-    #if canImport(FoundationModels) && !HEX_NO_FOUNDATION_MODELS
+    #if canImport(FoundationModels)
     guard #available(macOS 26.0, *), let instructions, let prompt else {
         writeError(BridgeError("Apple Intelligence requires macOS 26."), to: errorOutput)
         return nil
@@ -331,7 +299,7 @@ public func hexAppleIntelligenceChapter(
     _ timeoutMs: UInt64,
     _ errorOutput: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
 ) -> UnsafeMutablePointer<CChar>? {
-    #if canImport(FoundationModels) && !HEX_NO_FOUNDATION_MODELS
+    #if canImport(FoundationModels)
     guard #available(macOS 26.0, *) else {
         writeError(BridgeError("Apple Intelligence requires macOS 26."), to: errorOutput)
         return nil
@@ -340,13 +308,19 @@ public func hexAppleIntelligenceChapter(
         let chapter = try await respond(
             instructions: instructions,
             prompt: prompt,
-            generating: GeneratedChapter.self,
+            name: "GeneratedChapter",
+            // Name the new lines before comparing them to the previous chapter.
+            properties: [
+                .init(name: "title", description: "A short name of two to five words for what the new lines are about, lowercase except names, without the word meeting", schema: .init(type: String.self)),
+                .init(name: "summary", description: "One short sentence on what the new lines cover", schema: .init(type: String.self)),
+                .init(name: "sameTopic", description: "true when the new lines are still about the current chapter, false when the conversation moved to a different topic", schema: .init(type: Bool.self))
+            ],
             maximumResponseTokens: 120
         )
         return BridgeChapter(
-            title: chapter.title,
-            summary: chapter.summary,
-            same_topic: chapter.sameTopic
+            title: try chapter.value(String.self, forProperty: "title"),
+            summary: try chapter.value(String.self, forProperty: "summary"),
+            same_topic: try chapter.value(Bool.self, forProperty: "sameTopic")
         )
     }
     #else
@@ -362,7 +336,7 @@ public func hexAppleIntelligenceChapterLines(
     _ timeoutMs: UInt64,
     _ errorOutput: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
 ) -> UnsafeMutablePointer<CChar>? {
-    #if canImport(FoundationModels) && !HEX_NO_FOUNDATION_MODELS
+    #if canImport(FoundationModels)
     guard #available(macOS 26.0, *) else {
         writeError(BridgeError("Apple Intelligence requires macOS 26."), to: errorOutput)
         return nil
@@ -371,10 +345,13 @@ public func hexAppleIntelligenceChapterLines(
         let lines = try await respond(
             instructions: instructions,
             prompt: prompt,
-            generating: GeneratedChapterLines.self,
+            name: "GeneratedChapterLines",
+            properties: [
+                .init(name: "lines", description: "The L numbers of every line about the chapter after, in order", schema: .init(arrayOf: .init(type: Int.self)))
+            ],
             maximumResponseTokens: 240
         )
-        return BridgeChapterLines(lines: lines.lines)
+        return BridgeChapterLines(lines: try lines.value([Int].self, forProperty: "lines"))
     }
     #else
     writeError(BridgeError("Apple Intelligence requires macOS 26."), to: errorOutput)
@@ -390,7 +367,7 @@ public func hexAppleIntelligenceText(
     _ timeoutMs: UInt64,
     _ errorOutput: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
 ) -> UnsafeMutablePointer<CChar>? {
-    #if canImport(FoundationModels) && !HEX_NO_FOUNDATION_MODELS
+    #if canImport(FoundationModels)
     guard #available(macOS 26.0, *) else {
         writeError(BridgeError("Apple Intelligence requires macOS 26."), to: errorOutput)
         return nil
@@ -424,7 +401,7 @@ private let prewarmHoldNanoseconds: UInt64 = 6_000_000_000
 /// once; does nothing before macOS 26 or without FoundationModels.
 @_cdecl("hex_apple_intelligence_prewarm")
 public func hexAppleIntelligencePrewarm(_ instructions: UnsafePointer<CChar>?) {
-    #if canImport(FoundationModels) && !HEX_NO_FOUNDATION_MODELS
+    #if canImport(FoundationModels)
     guard #available(macOS 26.0, *), let instructions else { return }
     let instructionText = String(cString: instructions)
     Task.detached(priority: .userInitiated) {

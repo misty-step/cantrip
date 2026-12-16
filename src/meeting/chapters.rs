@@ -935,7 +935,7 @@ fn clean_summary(summary: &str) -> String {
     truncate_words(text.trim_matches(['"', '“', '”']), MAX_SUMMARY_CHARS)
 }
 
-const STOP_WORDS: &[&str] = &[
+pub(super) const STOP_WORDS: &[&str] = &[
     "the",
     "and",
     "for",
@@ -959,7 +959,7 @@ const STOP_WORDS: &[&str] = &[
     "update",
 ];
 
-fn content_words(text: &str) -> BTreeSet<String> {
+pub(super) fn content_words(text: &str) -> BTreeSet<String> {
     text.split(|character: char| !character.is_alphanumeric())
         .filter(|word| word.chars().count() >= 3)
         .map(|word| {

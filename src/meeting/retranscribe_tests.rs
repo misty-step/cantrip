@@ -246,3 +246,78 @@ fn a_language_is_offered_only_by_models_that_take_one() {
     assert_eq!(choices_for(TranscriptionModelId::ParakeetV3), None);
     assert_eq!(language_hint(TranscriptionModelId::ParakeetV3, "nl"), None);
 }
+
+#[test]
+fn recovery_exports_the_topic_then_notes_refine_it_and_a_rename_wins() {
+    let id = "1790000000260-3007";
+    let root = fixture_root("recover-title", id);
+    let directory = root.join(id);
+    let mut manifest = read_manifest(&directory).unwrap();
+    manifest.status = MeetingStatus::Failed;
+    manifest.notes = None;
+    manifest.title = super::super::default_title(manifest.app.as_deref(), manifest.created_at_ms);
+    manifest.title_source = None;
+    let original = manifest.title.clone();
+    let entries = [TranscriptEntry::new(
+        crate::meeting::MeetingSource::System,
+        0,
+        5_000,
+        "The launch schedule.",
+    )];
+    recover_to(
+        &root.join("exports"),
+        &directory,
+        &mut manifest,
+        &entries,
+        |_| {},
+    )
+    .unwrap();
+    let export = manifest.export_path.as_ref().unwrap();
+    let title =
+        if crate::app_settings::meeting_summaries() == crate::app_settings::MeetingSummaries::Off {
+            original.as_str()
+        } else {
+            "Launch schedule"
+        };
+    assert_eq!(Library::new(&root).meeting(id).unwrap().title(), title);
+    assert!(
+        fs::read_to_string(export)
+            .unwrap()
+            .starts_with(&format!("# {title}\n"))
+    );
+    assert!(
+        !export
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .contains("Launch schedule")
+    );
+
+    let refine = || {
+        super::super::notes::publish_notes(
+            &directory,
+            InProgress::claim(id).unwrap(),
+            MeetingNotes {
+                title: "Move launch to Monday".into(),
+                ..Default::default()
+            },
+            false,
+            false,
+        )
+        .unwrap()
+    };
+    assert_eq!(display_title(&refine()), "Move launch to Monday");
+    assert!(
+        fs::read_to_string(export)
+            .unwrap()
+            .starts_with("# Move launch to Monday\n")
+    );
+    super::super::rename_meeting_with(&directory, "Budget check", false).unwrap();
+    assert_eq!(display_title(&refine()), "Budget check");
+    assert!(
+        fs::read_to_string(export)
+            .unwrap()
+            .starts_with("# Budget check\n")
+    );
+    fs::remove_dir_all(root).unwrap();
+}
