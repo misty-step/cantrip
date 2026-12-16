@@ -46,6 +46,10 @@ def check(binary, root):
     assert fresh_terms["terms"] == [] and fresh_terms["config_replacements"] == 0
     phrase = "You can trip if you play right here."
     assert run("postproc", "--mode", "raw", phrase).decode().strip() == phrase
+    receipt = json.loads(run("postproc", "--mode", "raw", "--json", phrase))
+    assert receipt["version"] == 1 and receipt["text"] == phrase
+    assert not receipt["used_model"] and not receipt["access_denied"]
+    assert receipt["fallback"] is None and receipt["basic_windows"] == 0
     config.write_text(
         "cloud_access = 'local'\n[vocabulary]\nterms=['Red Kite']\nreplacements=[{from='sun vale',to='SunVale'}]\n"
     )
