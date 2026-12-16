@@ -148,17 +148,6 @@ extension Take {
     func saveEdit(_ text: String, for source: URL, mode: EditMode) throws -> URL {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw EditError.failed }
         let prefix = try editPrefix(for: source, mode: mode)
-        let first = try edits(withPrefix: prefix).first?.deletingPathExtension().lastPathComponent
-        let sequence = (first.flatMap { Int($0.dropFirst(prefix.count)) } ?? 0) + 1
-        let file = folder.appending(path: prefix + String(format: "%08d.txt", sequence))
-        // A move publishes the entire file and refuses to replace a concurrent edit.
-        let pending = folder.appending(path: ".edit-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: pending) }
-        try Data(text.utf8).write(to: pending, options: .withoutOverwriting)
-        let handle = try FileHandle(forWritingTo: pending)
-        defer { try? handle.close() }
-        try handle.synchronize()
-        try FileManager.default.moveItem(at: pending, to: file)
-        return file.resolvingSymlinksInPath()
+        return try publish(text, prefix: prefix, latest: edits(withPrefix: prefix).first)
     }
 }

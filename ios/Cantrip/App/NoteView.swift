@@ -65,7 +65,7 @@ struct NoteView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("note-text")
                 }
-                if raw != nil && queue.status(note) != nil && !busy {
+                if raw != nil && source != nil && queue.status(note) != nil && !busy {
                     Button("Retry transcription") { queue.enqueue(note) }
                 }
             }
@@ -92,6 +92,7 @@ struct NoteView: View {
         }
         .task {
             loadVersions()
+            guard note.hasAudio else { return }
             do { source = try await Task.detached { [note] in try note.playable() }.value }
             catch { message = "Can’t prepare playback. Check storage or share the original." }
         }
@@ -113,7 +114,10 @@ struct NoteView: View {
             let stamp = note.created.formatted(date: .abbreviated, time: .shortened)
             Text(summary?.length.map { "\(stamp)  ·  \($0)" } ?? stamp)
                 .font(.metadata).foregroundStyle(Color.muted)
-            if !note.complete {
+            if !note.hasAudio {
+                Label("Recording unavailable. Saved text is still here.", systemImage: "exclamationmark.triangle")
+                    .font(.detail).foregroundStyle(Color.cantrip)
+            } else if !note.complete {
                 Label("Interrupted. Check where the recording ends.", systemImage: "exclamationmark.triangle")
                     .font(.detail).foregroundStyle(Color.cantrip)
             }
@@ -132,8 +136,10 @@ struct NoteView: View {
                           systemImage: recorder.playback == nil ? "play.fill" : "stop.fill")
                 }.disabled(recorder.recording || recorder.asking)
             }
-            ShareLink(item: source ?? note.audio, subject: Text("Cantrip recording")) {
-                Label("Share WAV", systemImage: "square.and.arrow.up")
+            if note.hasAudio {
+                ShareLink(item: source ?? note.audio, subject: Text("Cantrip recording")) {
+                    Label("Share WAV", systemImage: "square.and.arrow.up")
+                }
             }
         }
     }

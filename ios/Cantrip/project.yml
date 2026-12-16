@@ -45,6 +45,10 @@ targets:
         NSSpeechRecognitionUsageDescription: Transcribe your saved recordings on this iPhone.
         NSSupportsLiveActivities: true
         UIBackgroundModes: [audio]
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         UILaunchScreen: {}
     scheme:
       testTargets: [CantripUITests]

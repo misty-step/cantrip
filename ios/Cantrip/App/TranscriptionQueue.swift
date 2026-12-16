@@ -1,5 +1,27 @@
 import Combine
 import Foundation
+#if os(iOS)
+import UIKit
+
+/// A little time to finish short takes after a Lock Screen stop. Long takes
+/// may be suspended. The receipt, not this assertion, guarantees a retry.
+@MainActor private final class ProcessingTime {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init() {
+        id = UIApplication.shared.beginBackgroundTask(withName: "Save transcription") { [weak self] in
+            self?.end()
+        }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        let current = id
+        id = .invalid
+        UIApplication.shared.endBackgroundTask(current)
+    }
+}
+#endif
 
 /// One on-device recognizer, owned by the app rather than a detail screen.
 /// The recording, its capture marker and its raw revisions are authoritative.
@@ -108,7 +130,13 @@ import Foundation
         running = true
         let note = pending.removeFirst()
         stages[note.id] = .transcribing
+        #if os(iOS)
+        let time = ProcessingTime()
+        #endif
         Task {
+            #if os(iOS)
+            defer { time.end() }
+            #endif
             let result = await Task.detached(priority: .userInitiated) { [recognize] in
                 do {
                     let text = try await recognize(note.playable())

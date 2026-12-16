@@ -1,4 +1,5 @@
 import AVFAudio
+import Darwin
 import Foundation
 
 /// The directory is the identity. No separate index can orphan an interrupted note.
@@ -8,6 +9,7 @@ struct Take: Identifiable, Hashable, Sendable {
 
     var id: URL { folder }
     var audio: URL { folder.appending(path: "audio.wav") }
+    var hasAudio: Bool { FileManager.default.fileExists(atPath: audio.path) }
     var complete: Bool { FileManager.default.fileExists(atPath: marker.path) }
     private var marker: URL { folder.appending(path: "captured") }
 
@@ -30,7 +32,9 @@ struct Take: Identifiable, Hashable, Sendable {
                 else { return nil }
                 let created = try folder.resourceValues(forKeys: [.creationDateKey]).creationDate ?? .distantPast
                 let take = Take(folder: folder.resolvingSymlinksInPath(), created: created)
-                return FileManager.default.fileExists(atPath: take.audio.path) ? take : nil
+                if take.hasAudio { return take }
+                // A missing WAV must never hide surviving text.
+                return (try? take.versions().isEmpty) == false ? take : nil
             }
             .sorted { $0.created > $1.created }
     }
@@ -61,6 +65,7 @@ struct Take: Identifiable, Hashable, Sendable {
     /// Recover only the recorder's mono PCM format. A crash can leave a valid
     /// RIFF file with a stale size. Repair a separate copy, never the source.
     func playable() throws -> URL {
+        guard hasAudio else { throw NoteError.empty }
         guard !complete else { return audio }
         let handle = try FileHandle(forReadingFrom: audio)
         defer { try? handle.close() }
@@ -118,18 +123,31 @@ struct Take: Identifiable, Hashable, Sendable {
         guard !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw NoteError.noWords
         }
-        let first = try versions().first?.deletingPathExtension().lastPathComponent.dropFirst(4)
-        let sequence = (first.flatMap { Int($0) } ?? 0) + 1
-        let file = folder.appending(path: String(format: "raw-%08d.txt", sequence))
+        _ = try publish(transcript, prefix: "raw-", latest: versions().first)
+    }
+
+    /// A concurrent writer may see the same sequence. The kernel must claim
+    /// the destination and publish the bytes in one operation. A preflight
+    /// existence check followed by a regular rename can lose an acknowledged save.
+    func publish(_ text: String, prefix: String, latest: URL?) throws -> URL {
+        let digits = latest?.deletingPathExtension().lastPathComponent.dropFirst(prefix.count)
+        var sequence = digits.flatMap { Int($0) } ?? 0
         let pending = folder.appending(path: ".transcript-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: pending) }
-        try Data(transcript.utf8).write(to: pending, options: .withoutOverwriting)
+        try Data(text.utf8).write(to: pending, options: .withoutOverwriting)
         let handle = try FileHandle(forWritingTo: pending)
         defer { try? handle.close() }
         try handle.synchronize()
-        // Publishing by move rejects a collision instead of replacing an
-        // earlier revision if two transcription requests finish together.
-        try FileManager.default.moveItem(at: pending, to: file)
+        while sequence < 99_999_999 {
+            sequence += 1
+            let file = folder.appending(path: prefix + String(format: "%08d.txt", sequence))
+            if renamex_np(pending.path, file.path, UInt32(RENAME_EXCL)) == 0 {
+                return file.resolvingSymlinksInPath()
+            }
+            let code = errno
+            guard code == EEXIST else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
+        }
+        throw CocoaError(.fileWriteOutOfSpace)
     }
 }
 
