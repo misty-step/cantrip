@@ -16,6 +16,12 @@ Search the local library by title and transcript. Give each note a useful title,
 
 A shortcut should let the user start and stop without finding the app. Make the live session visible, keep private content off the lock screen and route controls to the same recorder. If capture cannot start safely, explain how to record in the app. Copy and sharing remain explicit. No account, keyboard extension, API key or network inference is required.
 
+## Optional connections
+
+Start with Apple Speech for transcription and Apple Intelligence for editing where available. Keep recording, local search and export available even when neither model can run. Let people explicitly choose Gemini or OpenRouter for a transcription or an edit, separately. Explain whether the recording or only a transcript will be sent. A failure may return to the device. Never silently expand permission, route to another cloud, submit a backlog or send titles for automatic generation. Keep provider credentials on the device and outside every export.
+
+A person may connect their own storage account through Files independently of model selection. Make the scope and destination explicit before copying any notes. Preserve original sound, transcript revisions, edits and titles. Never publish a partial recording as complete, erase a local note because a remote file is gone, or replace a different version. Distinguish a completed local copy from confirmed remote delivery. Disconnecting must leave local work intact. A managed Cantrip identity and automatic reconciliation between different platforms need separate delivery and evidence.
+
 ## Evidence
 
 Record synthetic speech, silence and a long note. Interrupt capture and processing independently. Reopen, verify the last confirmed playable samples and compare every completed transcript with its previous version. Retry a failed stage, copy the result and export the original. Test keyboard refusal, screen lock, call interruption, device changes and denied permissions on physical iPhones. Distinguish implementation experiments from a signed, supported release.

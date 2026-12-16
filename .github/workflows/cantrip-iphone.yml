@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - "ios/Cantrip/**"
+      - "scripts/stipple.py"
+      - "src/stipple.rs"
+      - "src/rune_hud/wisp.wgsl"
+      - "site/cantrip/strands.mjs"
       - "assets/fonts/**"
       - "assets/icons/cantrip-currents.png"
       - "site/cantrip/manaburn/fonts/**"
@@ -33,6 +37,8 @@ jobs:
           xcodebuild -version
           command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
           xcodegen version
+      - name: Verify shared desktop, site and phone signal
+        run: python3 ../../scripts/stipple.py --check
       - name: Check local data and recovery
         run: ./check.sh
       - name: Build the standalone app and keyboard variant

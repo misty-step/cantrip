@@ -290,7 +290,7 @@ impl Painter {
             pass.set_immediates(0, bytes(uniforms));
         }
         if self.surface == Surface::Meeting {
-            pass.draw(0..3, 0..2110);
+            pass.draw(0..3, 0..crate::stipple::COUNT);
             return;
         }
         // Match the Wisp selector in dot_scope_fragment. Silent input has
@@ -300,7 +300,7 @@ impl Painter {
             && let Some(stipple) = &self.stipple_pipeline
         {
             pass.set_pipeline(stipple);
-            pass.draw(0..3, 0..2 * 2110);
+            pass.draw(0..3, 0..2 * crate::stipple::COUNT);
             pass.set_pipeline(&self.pipeline);
         }
         pass.draw(0..3, 0..1);

@@ -34,6 +34,12 @@ History uses search above a time-ordered list and a wider reading column. Use ty
 
 Use Manaburn’s tokens. Paper pairs #ECE7DB and #F3EFE5 with #1B1A16 ink, #5E5A4F secondary text and #BB381B small accent text. Slate pairs #0E1115 and #13171C with #ECE8DE ink, #9AA2AB secondary text and #E85B3A vermilion. Use Instrument Serif for display and page titles, IBM Plex Sans for ordinary reading and controls, and IBM Plex Mono for measurements. Keep the display face out of dense rows. Use ink pills for primary actions, flat sheets with hairline rules, 12–16 point corners, a four-point rhythm, and tactile feedback. Pair color with text for every state.
 
+## One Stipple signal
+
+The listening print on iPhone, in desktop settings, in the desktop indicator and on the site comes from [one particle definition](scripts/stipple.py). Regenerate with `python3 scripts/stipple.py` and check drift with `python3 scripts/stipple.py --check`. Scale the 288 × 46 composition to the surface. Use scattered round grains of three inks, with the same seeds, trajectories and taper. A static cover is full signal. Live input controls the crests. Silence collapses to a dotted rule and a readable warning. Reduce Motion fixes the positions while intensity carries the level. No solid ribbons or centerpiece.
+
+On iPhone keep Record one tap away. Put cloud choices behind a single settings button. Show the destination beside each explicit transfer, separate storage from inference and keep local defaults visible. Use ordinary platform controls with the Cantrip paper and slate palettes.
+
 ## Dictation in motion
 
 Use one compact Instrument Serif italic readout with steady Plex figures for mode, clock, stage and part counts. Keep a single baseline and steady figures as the words change. A complete backup edit can end with the ordinary delivery gesture. Keep the provider switch in History. Reserve interrupting notices for results that need attention.
