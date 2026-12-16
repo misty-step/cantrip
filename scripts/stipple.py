@@ -104,18 +104,33 @@ def indent(code, n):
     return "\n".join(" " * n + line for line in code.splitlines())
 
 
-def web():
-    return f"""{HEADER}
-export const paper = palette(0xece7db, [{inks(LIGHT)}])
-export const colors = palette(0x0e1115, [{inks(DARK)}])
-const grains = Array.from({{ length: {COUNT} }}, (_, i) => {{
+def seeds():
+    return f"""const grains = Array.from({{ length: {COUNT} }}, (_, i) => {{
   function hash(salt) {{
     const state = (Math.imul(i * 6 + salt, {MULT}) + {ADD}) >>> 0
     const word = Math.imul((state >>> ((state >>> 28) + 4)) ^ state, {PERM})
     return (((word >>> 22) ^ word) >>> 0) / 4294967296
   }}
   return {{ start: hash(1), rate: hash(2), seed: hash(3), l1: hash(4), l2: hash(5), l3: hash(6) }}
-}})
+}})"""
+
+
+def studio():
+    # The design playground also paints experimental non-listening stages.
+    return HEADER + "\n" + indent(seeds(), 2) + f"""
+  function listening(i, t, voice) {{
+    const strand = i % 3, k = strand
+    const {{ start, rate, seed, l1, l2, l3 }} = grains[i]
+{frame("js")}
+    return [px, py, r]
+  }}"""
+
+
+def web():
+    return f"""{HEADER}
+export const paper = palette(0xece7db, [{inks(LIGHT)}])
+export const colors = palette(0x0e1115, [{inks(DARK)}])
+{seeds()}
 
 function paint(t, voice, pressure, dot) {{
   for (let i = 0; i < grains.length; i++) {{
@@ -184,6 +199,7 @@ def main():
     generated = {
         "ios/Cantrip/App/Stipple.swift": swift(),
         "src/stipple.rs": rust(),
+        "design/current-studio/motion.js": section("design/current-studio/motion.js", studio()),
         "site/cantrip/strands.mjs": section("site/cantrip/strands.mjs", web()),
         "src/rune_hud/wisp.wgsl": section("src/rune_hud/wisp.wgsl", wgsl()),
     }

@@ -125,6 +125,8 @@ rustPlatform.buildRustPackage (finalAttrs: {
       ../ios/HEXMobile/CleanupV3/CleanupV3Engine.swift
       # The Labs registry's published copy: a Rust test compares it to the registry.
       ../site/src/labs.json
+      # The Stipple palette test compares native and web Manaburn roles.
+      ../site/cantrip/manaburn/roles.json
       # The general Hex agent skill embedded by src/agent_install.rs.
       ../site/public/skill.md
       # Third-party model and component notices: verified by Rust tests and shipped with the package.

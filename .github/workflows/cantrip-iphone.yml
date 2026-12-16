@@ -4,6 +4,7 @@ on:
     paths:
       - "ios/Cantrip/**"
       - "scripts/stipple.py"
+      - "design/current-studio/motion.js"
       - "src/stipple.rs"
       - "src/rune_hud/wisp.wgsl"
       - "site/cantrip/strands.mjs"
