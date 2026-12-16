@@ -1,0 +1,226 @@
+import Combine
+import Foundation
+
+/// One on-device recognizer, owned by the app rather than a detail screen.
+/// The recording, its capture marker and its raw revisions are authoritative.
+@MainActor final class TranscriptionQueue: ObservableObject {
+    static let shared = TranscriptionQueue(recognize: LocalSpeech.recognize)
+    typealias Recognize = @Sendable (URL) async throws -> String
+
+    @Published private(set) var unsaved: [URL: String] = [:]
+    @Published private(set) var revision = 0
+
+    private enum Stage {
+        case checking, ready, queued, transcribing, saving, paused
+        case failed(Problem)
+    }
+
+    @Published private var stages: [URL: Stage] = [:]
+    private var pending: [Take] = []
+    private var running = false
+    private let recognize: Recognize
+
+    init(recognize: @escaping Recognize) {
+        self.recognize = recognize
+    }
+
+    func status(_ note: Take) -> String? {
+        switch stages[note.id] {
+        case .checking, .ready, nil: nil
+        case .queued: "Waiting to transcribe…"
+        case .transcribing: "Transcribing on this iPhone…"
+        case .saving: "Saving transcript…"
+        case .paused: "Transcription paused. Reopen Cantrip or retry."
+        case .failed(let cause): cause.message
+        }
+    }
+
+    func isBusy(_ note: Take) -> Bool {
+        switch stages[note.id] {
+        case .checking, .queued, .transcribing, .saving: true
+        default: false
+        }
+    }
+
+    /// Called at launch and when returning to the foreground. Scan older notes
+    /// first. A new request, deletion or stop may supersede the scan.
+    func resume(_ notes: [Take]) {
+        let unchecked = notes.reversed().filter {
+            switch stages[$0.id] {
+            case nil, .paused: true
+            default: false
+            }
+        }
+        guard !unchecked.isEmpty else { return }
+        var checking = stages
+        for note in unchecked { checking[note.id] = .checking }
+        stages = checking
+        Task {
+            let restored = await Task.detached(priority: .utility) {
+                unchecked.map { ($0, Receipt.recover($0)) }
+            }.value
+            var scanned = stages
+            for (note, stage) in restored {
+                guard case .checking = scanned[note.id] else { continue }
+                scanned[note.id] = stage
+                if case .queued = stage { pending.append(note) }
+            }
+            stages = scanned
+            advance()
+        }
+    }
+
+    /// A completed recording or a user-requested retry. Only an explicit
+    /// request can start work on an interrupted recording.
+    func enqueue(_ note: Take) {
+        guard unsaved[note.id] == nil else { return }
+        switch stages[note.id] {
+        case .queued, .transcribing, .saving: return
+        default: break
+        }
+        do {
+            try Receipt.write(note, failure: nil)
+            stages[note.id] = .queued
+            pending.append(note)
+            advance()
+        } catch {
+            stages[note.id] = .failed(.storage)
+        }
+    }
+
+    func retrySave(_ note: Take) {
+        guard let text = unsaved[note.id], !isBusy(note) else { return }
+        stages[note.id] = .saving
+        Task {
+            let result = await Task.detached { Self.save(text, for: note) }.value
+            finish(note, result)
+        }
+    }
+
+    func forget(_ note: Take) {
+        guard !isBusy(note) else { return }
+        stages[note.id] = nil
+        unsaved[note.id] = nil
+    }
+
+    private func advance() {
+        guard !running, !pending.isEmpty else { return }
+        running = true
+        let note = pending.removeFirst()
+        stages[note.id] = .transcribing
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { [recognize] in
+                do {
+                    let text = try await recognize(note.playable())
+                    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                        throw NoteError.noWords
+                    }
+                    return Self.save(text, for: note)
+                } catch is CancellationError {
+                    // An interrupted attempt stays pending on disk.
+                    return Result.paused
+                } catch {
+                    return Result.failed(Receipt.recordFailure(note, Problem(error)))
+                }
+            }.value
+            finish(note, result)
+            running = false
+            advance()
+        }
+    }
+
+    private enum Result: Sendable {
+        case saved, paused, unsaved(String), failed(Problem)
+    }
+
+    private nonisolated static func save(_ text: String, for note: Take) -> Result {
+        do {
+            try note.save(text)
+            try? FileManager.default.removeItem(at: Receipt.url(note))
+            return .saved
+        } catch {
+            _ = Receipt.recordFailure(note, .save)
+            return .unsaved(text)
+        }
+    }
+
+    private func finish(_ note: Take, _ result: Result) {
+        switch result {
+        case .paused: stages[note.id] = .paused
+        case .failed(let reason): stages[note.id] = .failed(reason)
+        case .saved:
+            unsaved[note.id] = nil
+            stages[note.id] = .ready
+            revision += 1
+        case .unsaved(let text):
+            unsaved[note.id] = text
+            stages[note.id] = .failed(.save)
+            revision += 1
+        }
+    }
+
+    private enum Problem: String, Codable, Sendable {
+        case empty, noWords, unavailable, recognition, storage, save
+
+        init(_ error: Error) {
+            switch error {
+            case NoteError.empty: self = .empty
+            case NoteError.noWords: self = .noWords
+            case NoteError.unavailable: self = .unavailable
+            default: self = .recognition
+            }
+        }
+
+        var message: String? {
+            switch self {
+            case .empty: NoteError.empty.errorDescription
+            case .noWords: NoteError.noWords.errorDescription
+            case .unavailable: NoteError.unavailable.errorDescription
+            case .recognition: "Couldn’t transcribe. Check language downloads and try again."
+            case .storage: "Couldn’t save transcription status. Check free space and retry."
+            case .save: "Transcript not saved. Your audio is still available."
+            }
+        }
+    }
+
+    /// No speech or file paths. A new revision published before termination
+    /// satisfies an outstanding request even if its receipt wasn't removed.
+    private struct Receipt: Codable, Sendable {
+        let previous: String
+        let failure: Problem?
+
+        static func url(_ note: Take) -> URL {
+            note.folder.appending(path: "transcription.json")
+        }
+
+        static func write(_ note: Take, failure: Problem?) throws {
+            let receipt = Receipt(previous: try note.versions().first?.lastPathComponent ?? "", failure: failure)
+            try JSONEncoder().encode(receipt).write(to: url(note), options: .atomic)
+        }
+
+        static func recordFailure(_ note: Take, _ problem: Problem) -> Problem {
+            do {
+                try write(note, failure: problem)
+                return problem
+            } catch {
+                return .storage
+            }
+        }
+
+        static func recover(_ note: Take) -> Stage {
+            do {
+                let latest = try note.versions().first?.lastPathComponent
+                if FileManager.default.fileExists(atPath: url(note).path) {
+                    let receipt = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url(note)))
+                    guard receipt.previous == (latest ?? "") else { return .ready }
+                    if let problem = receipt.failure { return .failed(problem) }
+                    return .queued
+                }
+                // Includes termination between publication of 'captured' and enqueue.
+                return note.complete && latest == nil ? .queued : .ready
+            } catch {
+                return .failed(.storage)
+            }
+        }
+    }
+}

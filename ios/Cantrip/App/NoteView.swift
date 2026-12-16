@@ -4,100 +4,69 @@ import UIKit
 
 struct NoteView: View {
     let note: Take
-    @Binding var unsaved: String?
+    @ObservedObject var book: Notebook
+    @ObservedObject private var recorder = Recorder.shared
+    @ObservedObject private var queue = TranscriptionQueue.shared
     @State private var source: URL?
-    @State private var player: AVAudioPlayer?
     @State private var versions = [URL]()
-    @State private var selected = 0
-    @State private var savedWords = ""
-    private var words: String { unsaved ?? savedWords }
+    @State private var raw: URL?
+    @State private var mode: EditMode?
+    @State private var files = [URL]()
+    @State private var file: URL?
+    @State private var text = ""
     @State private var message: String?
-    @State private var transcribing = false
+    @State private var draft = ""
+    @State private var renaming = false
+    @State private var deleting = false
+
+    private var summary: NoteSummary? { book.entries[note.id] }
+    private var job: Notebook.Edit? { book.edit[note.id] }
+    private var activeJob: Notebook.Edit? {
+        guard let job, job.source == raw, job.mode == mode else { return nil }
+        return job
+    }
+    private var unsaved: String? { queue.unsaved[note.id] ?? activeJob?.unsaved }
+    private var words: String { unsaved ?? text }
+    private var busy: Bool { queue.isBusy(note) || book.protected(note) || queue.unsaved[note.id] != nil }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(note.created.formatted(date: .long, time: .omitted))
-                        .font(.heading).accessibilityAddTraits(.isHeader)
-                    Text(note.created.formatted(date: .omitted, time: .standard))
-                        .font(.metadata).foregroundStyle(Color.muted)
-                }
-                if !note.complete {
-                    Label("Interrupted. The recording may end early.", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(Color.cantrip)
-                }
-                if let source {
-                    Button {
-                        if let player, player.isPlaying { stopPlayback(); return }
-                        do {
-                            let session = AVAudioSession.sharedInstance()
-                            try session.setCategory(.playback)
-                            try session.setActive(true)
-                            let audio = try AVAudioPlayer(contentsOf: source)
-                            guard audio.play() else { throw NoteError.empty }
-                            player = audio
-                        } catch {
-                            try? AVAudioSession.sharedInstance().setActive(false)
-                            message = "Can’t play this audio. The file is still available to share."
-                        }
-                    } label: {
-                        Label(player == nil ? "Play recording" : "Stop playback",
-                              systemImage: player == nil ? "play.fill" : "stop.fill")
-                    }
-                }
-                ShareLink(item: source ?? note.audio, subject: Text("Cantrip recording")) {
-                    Label("Share audio", systemImage: "square.and.arrow.up")
+            VStack(alignment: .leading, spacing: 20) {
+                heading
+                audio
+                if let message {
+                    Text(message).font(.detail).foregroundStyle(Color.cantrip)
+                        .accessibilityAddTraits(.updatesFrequently)
                 }
                 Divider()
-                if let unsaved {
-                    Label("Transcript not saved. Copy it before closing Cantrip, or free space and try again.",
-                          systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(Color.cantrip)
-                    Button("Retry save") { save(unsaved) }
+                if queue.unsaved[note.id] != nil {
+                    Text("Transcript not saved. Copy it before closing Cantrip, or free up space and retry.")
+                        .font(.detail).foregroundStyle(Color.cantrip)
+                } else if let status = queue.status(note) {
+                    HStack {
+                        if queue.isBusy(note) { ProgressView() }
+                        Text(status).font(.detail)
+                    }
                 }
-                if unsaved == nil && versions.count > 1 {
-                    Picker("Transcript", selection: $selected) {
-                        ForEach(versions.indices, id: \.self) { index in
-                            Text("Version \(versions.count - index)").tag(index)
-                        }
-                    }.onChange(of: selected) { _, _ in readText() }
+                if queue.unsaved[note.id] != nil {
+                    Button("Retry save") { queue.retrySave(note) }
+                } else if raw != nil {
+                    versionsBar
+                    editing
+                } else if !queue.isBusy(note), source != nil {
+                    Button("Transcribe") { queue.enqueue(note) }
+                        .buttonStyle(CantripButton(primary: true))
+                    Text("Apple Speech may need to download a language. Audio stays on this iPhone.")
+                        .font(.detail).foregroundStyle(Color.muted)
                 }
                 if !words.isEmpty {
-                    Text(words)
-                        .lineSpacing(4).textSelection(.enabled)
+                    delivery
+                    Text(words).lineSpacing(5).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(16)
-                        .background(Color.surface, in: RoundedRectangle(cornerRadius: 12))
-                    Button {
-                        UIPasteboard.general.setItems([["public.utf8-plain-text": words]], options: [.localOnly: true])
-                        message = "Copied on this iPhone."
-                    } label: { Label("Copy text", systemImage: "doc.on.doc") }
-                    ShareLink(item: words) { Label("Share text", systemImage: "square.and.arrow.up") }
-                    #if CANTRIP_KEYBOARD
-                    Button {
-                        do {
-                            guard let group = Transfer.container else { throw NoteError.unavailable }
-                            try Transfer.offer(words, in: group)
-                            message = "Switch to the Cantrip keyboard and tap Insert within two minutes."
-                        } catch {
-                            message = "Can’t reach the keyboard. Copy the text instead."
-                        }
-                    } label: { Label("Send to keyboard", systemImage: "keyboard") }
-                    #endif
+                        .accessibilityIdentifier("note-text")
                 }
-                if let message { Text(message).foregroundStyle(Color.cantrip) }
-                if source != nil && unsaved == nil {
-                    if transcribing {
-                        ProgressView("Transcribing on this iPhone…")
-                    } else {
-                        Button(words.isEmpty ? "Transcribe" : "Transcribe again") {
-                            transcribing = true
-                        }
-                        .buttonStyle(CantripButton(primary: words.isEmpty))
-                        Text("Apple Speech may need to download a language model. Audio stays on this device.")
-                            .font(.detail).foregroundStyle(Color.muted)
-                    }
+                if raw != nil && queue.status(note) != nil && !busy {
+                    Button("Retry transcription") { queue.enqueue(note) }
                 }
             }
             .buttonStyle(CantripButton())
@@ -107,66 +76,203 @@ struct NoteView: View {
         }
         .background(Color.canvas)
         .navigationTitle("Voice note").navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { actions } }
+        .alert("Rename note", isPresented: $renaming) {
+            TextField("Title", text: $draft)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") {
+                do { try book.rename(note, to: draft) }
+                catch { message = "Couldn’t save the title. Check available space." }
+            }.disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .confirmationDialog("Delete this voice note?", isPresented: $deleting, titleVisibility: .visible) {
+            Button("Delete recording and text", role: .destructive) { deleteNote() }
+        } message: {
+            Text("This permanently deletes the recording, transcripts and edits from this iPhone.")
+        }
         .task {
             loadVersions()
             do { source = try await Task.detached { [note] in try note.playable() }.value }
-            catch { message = NoteError.empty.errorDescription }
+            catch { message = "Can’t prepare playback. Check storage or share the original." }
         }
-        .task(id: transcribing) {
-            guard transcribing, let source else { return }
-            message = nil
-            defer { transcribing = false }
+        .onChange(of: queue.revision) { _, _ in
+            if (try? note.versions()) != versions { loadVersions() }
+        }
+        .onChange(of: book.revision) { _, _ in
+            if let mode, let raw, (try? note.edits(for: raw, mode: mode)) != files {
+                loadFiles()
+            }
+        }
+        .onChange(of: mode) { _, _ in message = nil; loadFiles() }
+        .onDisappear { recorder.stopPlayback() }
+    }
+
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(summary?.title ?? "Voice note").font(.heading).accessibilityAddTraits(.isHeader)
+            let stamp = note.created.formatted(date: .abbreviated, time: .shortened)
+            Text(summary?.length.map { "\(stamp)  ·  \($0)" } ?? stamp)
+                .font(.metadata).foregroundStyle(Color.muted)
+            if !note.complete {
+                Label("Interrupted. Check where the recording ends.", systemImage: "exclamationmark.triangle")
+                    .font(.detail).foregroundStyle(Color.cantrip)
+            }
+        }
+    }
+
+    private var audio: some View {
+        HStack {
+            if let source {
+                Button {
+                    if recorder.playback != nil { recorder.stopPlayback(); return }
+                    do { try recorder.play(source) }
+                    catch { message = "Can’t play this audio. You can still share it." }
+                } label: {
+                    Label(recorder.playback == nil ? "Play" : "Stop",
+                          systemImage: recorder.playback == nil ? "play.fill" : "stop.fill")
+                }.disabled(recorder.recording || recorder.asking)
+            }
+            ShareLink(item: source ?? note.audio, subject: Text("Cantrip recording")) {
+                Label("Share WAV", systemImage: "square.and.arrow.up")
+            }
+        }
+    }
+
+    private var actions: some View {
+        Menu {
+            Button("Rename", systemImage: "pencil") { draft = summary?.title ?? ""; renaming = true }
+            if raw != nil, source != nil {
+                Button("Transcribe again", systemImage: "waveform") { queue.enqueue(note) }
+                    .disabled(busy)
+            }
+            if let summary {
+                Text(summary.bytes.formatted(.byteCount(style: .file)) + " on this iPhone")
+            }
+            Button("Delete note", systemImage: "trash", role: .destructive) { deleting = true }
+                .disabled(busy)
+        } label: {
+            Label("Note options", systemImage: "ellipsis")
+        }
+    }
+
+    @ViewBuilder private var versionsBar: some View {
+        if versions.count > 1 {
+            Picker("Transcript", selection: Binding(
+                get: { raw }, set: { raw = $0; mode = nil; loadFiles() }
+            )) {
+                ForEach(versions.indices, id: \.self) { index in
+                    Text("Transcript \(versions.count - index)").tag(Optional(versions[index]))
+                }
+            }
+        }
+        Picker("Text version", selection: $mode) {
+            Text("Raw").tag(EditMode?.none)
+            Text("Clean").tag(EditMode?.some(.clean))
+            Text("Elevate").tag(EditMode?.some(.elevate))
+        }.pickerStyle(.segmented)
+        if files.count > 1 {
+            Picker("Edit", selection: $file) {
+                ForEach(files.indices, id: \.self) { index in
+                    Text("Edit \(files.count - index)").tag(Optional(files[index]))
+                }
+            }.onChange(of: file) { _, _ in read() }
+        }
+    }
+
+    @ViewBuilder private var editing: some View {
+        if let mode, let raw {
+            if let job = activeJob, job.running {
+                ProgressView("Editing on this iPhone…")
+            } else if let job = activeJob, job.unsaved != nil {
+                Text(job.error ?? "Edit not saved.").font(.detail).foregroundStyle(Color.cantrip)
+                Button("Retry save") { book.retrySave(note) }
+            } else {
+                if let error = activeJob?.error {
+                    Text(error).font(.detail).foregroundStyle(Color.cantrip)
+                }
+                if let reason = LocalEdits.unavailableReason {
+                    Text(reason).font(.detail).foregroundStyle(Color.muted)
+                } else {
+                    if files.isEmpty {
+                        Text(mode == .clean ? "Remove filler words and repetitions. Keep your phrasing."
+                                           : "Reshape the transcript into polished prose in your voice.")
+                            .font(.detail).foregroundStyle(Color.muted)
+                    }
+                    let action = mode == .clean ? "Clean up" : "Elevate"
+                    Button(files.isEmpty ? action : "Edit again") {
+                        message = nil
+                        book.generate(mode, note: note, source: raw)
+                    }
+                    .buttonStyle(CantripButton(primary: files.isEmpty))
+                    .disabled(busy)
+                }
+            }
+        }
+        if let job, activeJob == nil, job.running || job.unsaved != nil {
+            Button(job.running ? "View edit in progress" : "View unsaved edit") {
+                raw = job.source
+                mode = job.mode
+                loadFiles()
+            }
+        }
+    }
+
+    @ViewBuilder private var delivery: some View {
+        HStack {
+            Button {
+                UIPasteboard.general.setItems([["public.utf8-plain-text": words]], options: [.localOnly: true])
+                message = "Copied on this iPhone."
+                AccessibilityNotification.Announcement("Copied").post()
+            } label: { Label("Copy", systemImage: "doc.on.doc") }
+                .buttonStyle(CantripButton(primary: true))
+            ShareLink(item: words) { Label("Share", systemImage: "square.and.arrow.up") }
+        }
+        #if CANTRIP_KEYBOARD
+        Button("Send to keyboard") {
             do {
-                let result = try await LocalSpeech.recognize(source)
-                save(result)
-            } catch let error as NoteError {
-                message = error.errorDescription
-            } catch {
-                message = "Transcription failed. Your original audio is still here. Check storage and language support, then retry."
-            }
+                guard let group = Transfer.container else { throw NoteError.unavailable }
+                try Transfer.offer(words, in: group)
+                message = "Switch to the Cantrip keyboard and tap Insert within two minutes."
+            } catch { message = "Can’t reach the keyboard. Copy the text instead." }
         }
-        .task(id: player != nil) {
-            guard let player else { return }
-            while player.isPlaying && !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(200))
-            }
-            if self.player === player { stopPlayback() }
-        }
-        .onDisappear { stopPlayback() }
+        #endif
     }
 
-    private func save(_ result: String) {
-        message = nil
+    private func deleteNote() {
+        guard !busy, recorder.activeID != note.id else { return }
         do {
-            try note.save(result)
-            unsaved = nil
-            loadVersions()
-        } catch NoteError.noWords {
-            message = NoteError.noWords.errorDescription
-        } catch {
-            unsaved = result
-        }
-    }
-
-    private func stopPlayback() {
-        guard let player else { return }
-        player.stop()
-        self.player = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            recorder.stopPlayback()
+            try note.deleteConfirmed(in: URL.applicationSupportDirectory.appending(path: "Takes", directoryHint: .isDirectory))
+            queue.forget(note)
+            book.forget(note)
+            recorder.open = nil
+            recorder.reload()
+        } catch { message = "Couldn’t delete the note. Try again." }
     }
 
     private func loadVersions() {
         do {
             versions = try note.versions()
-            selected = 0
-            readText()
+            raw = job?.source ?? versions.first
+            mode = job?.mode
+            loadFiles()
         } catch { message = "Can’t list saved transcripts." }
     }
 
-    private func readText() {
-        savedWords = ""
-        guard versions.indices.contains(selected) else { return }
-        do { savedWords = try String(contentsOf: versions[selected], encoding: .utf8) }
+    private func loadFiles() {
+        files = []
+        if let mode, let raw {
+            do { files = try note.edits(for: raw, mode: mode) }
+            catch { message = "Can’t list saved edits." }
+        }
+        file = mode == nil ? raw : files.first
+        read()
+    }
+
+    private func read() {
+        text = ""
+        guard let file else { return }
+        do { text = try String(contentsOf: file, encoding: .utf8) }
         catch { message = "Can’t read this version. Try another one or export the recording." }
     }
 }

@@ -24,10 +24,10 @@ test -f "$app/PrivacyInfo.xcprivacy"
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = io.mistystep.cantrip.mobile
 xcodegen generate --spec keyboard.yml
 xcodebuild -quiet -scheme Cantrip -project CantripKeyboardDemo.xcodeproj \
-    -destination 'generic/platform=iOS Simulator' -derivedDataPath "$work/keyboard" build
+    -destination 'generic/platform=iOS Simulator' -derivedDataPath "$work/phone" build
 # Generate the canonical standalone project last. Both projects write the app plist.
 xcodegen generate
-runtime=$(xcrun simctl list runtimes available --json | python3 -c '
+runtime=$(xcrun simctl list runtimes --json | python3 -c '
 import json, sys
 ios = [r for r in json.load(sys.stdin)["runtimes"] if ".iOS-" in r["identifier"] and r["isAvailable"]]
 print(max(ios, key=lambda r: tuple(map(int, r["version"].split("."))))["identifier"])')
@@ -43,3 +43,10 @@ sleep 4
 xcrun simctl io "$phone" screenshot "$proof/launch.png"
 xcrun simctl terminate "$phone" io.mistystep.cantrip.mobile
 ditto -c -k --keepParent "$sim" "$proof/Cantrip-Simulator.zip"
+xcodebuild -quiet test -scheme Cantrip -project Cantrip.xcodeproj -configuration Debug \
+    -destination "platform=iOS Simulator,id=$phone" -derivedDataPath "$work/phone" \
+    -parallel-testing-enabled NO -resultBundlePath "$work/Review.xcresult" || failed=1
+if [[ -d "$work/Review.xcresult" ]]; then
+    xcrun xcresulttool export attachments --path "$work/Review.xcresult" --output-path "$proof/walkthrough"
+fi
+exit "${failed:-0}"

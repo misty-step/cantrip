@@ -23,10 +23,14 @@ targets:
     platform: iOS
     sources:
       - App
+      - Live
       - ../../assets/fonts/ibm-plex-mono-latin-400-normal.ttf
       - ../../assets/fonts/instrument-serif-latin-400-normal.ttf
       - ../../assets/fonts/instrument-serif-latin-400-italic.ttf
       - ../../site/cantrip/manaburn/fonts/OFL-InstrumentSerif.txt
+    dependencies:
+      - target: CantripWidgets
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.mistystep.cantrip.mobile
@@ -39,6 +43,45 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSMicrophoneUsageDescription: Record voice notes and keep the audio on this iPhone.
         NSSpeechRecognitionUsageDescription: Transcribe your saved recordings on this iPhone.
+        NSSupportsLiveActivities: true
         UIBackgroundModes: [audio]
         UILaunchScreen: {}
-    scheme: {}
+    scheme:
+      testTargets: [CantripUITests]
+  CantripUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests/UI]
+    dependencies:
+      - target: Cantrip
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: io.mistystep.cantrip.mobile.uitests
+        TEST_TARGET_NAME: Cantrip
+  CantripWidgets:
+    templates: [Manaburn]
+    type: app-extension
+    platform: iOS
+    sources:
+      - Live
+      - Widgets
+      - ../../assets/fonts/ibm-plex-mono-latin-400-normal.ttf
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.mistystep.cantrip.mobile.widgets
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) CANTRIP_WIDGET
+        SKIP_INSTALL: YES
+    info:
+      path: build/CantripWidgets-Info.plist
+      properties:
+        CFBundleDisplayName: Cantrip
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIAppFonts:
+          - ibm-plex-sans-latin-400-normal.ttf
+          - ibm-plex-sans-latin-600-normal.ttf
+          - ibm-plex-mono-latin-400-normal.ttf
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension

@@ -1,0 +1,115 @@
+import Combine
+import Foundation
+
+@MainActor final class Notebook: ObservableObject {
+    @Published private(set) var entries = [URL: NoteSummary]()
+    @Published private(set) var edit = [URL: Edit]()
+    @Published private(set) var revision = 0
+    private var attemptedTitles = Set<URL>()
+
+    struct Edit {
+        let source: URL
+        let mode: EditMode
+        var error: String?
+        var unsaved: String?
+        var running: Bool { error == nil }
+    }
+
+    func refresh(_ notes: [Take]) async {
+        let work = Task.detached(priority: .utility) {
+            var entries = [URL: NoteSummary]()
+            for note in notes {
+                if Task.isCancelled { break }
+                entries[note.id] = NoteSummary(note)
+            }
+            return entries
+        }
+        let read = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+        guard !Task.isCancelled else { return }
+        entries = read
+        for note in notes {
+            guard !Task.isCancelled else { return }
+            guard let summary = read[note.id], summary.needsTitle,
+                  let source = summary.transcript, attemptedTitles.insert(source).inserted else { continue }
+            let text = await Task.detached(priority: .utility) {
+                try? String(contentsOf: source, encoding: .utf8)
+            }.value
+            guard let text, let title = await LocalEdits.title(for: text), !Task.isCancelled else {
+                if Task.isCancelled { attemptedTitles.remove(source) }
+                continue
+            }
+            try? Data(title.utf8).write(to: note.generatedTitle(for: source), options: .atomic)
+            if let summary = entries[note.id], summary.transcript == source {
+                entries[note.id] = NoteSummary(note)
+            }
+        }
+    }
+
+    func find(_ query: String, in notes: [Take]) async -> Set<URL> {
+        let titles = entries.mapValues(\.title)
+        let work = Task.detached(priority: .utility) {
+            var matches = Set<URL>()
+            for note in notes {
+                if Task.isCancelled { break }
+                if note.matches(query, title: titles[note.id] ?? "") { matches.insert(note.id) }
+            }
+            return matches
+        }
+        return await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+    }
+
+    func rename(_ note: Take, to title: String) throws {
+        try note.rename(title)
+        revision += 1
+    }
+
+    func protected(_ note: Take) -> Bool {
+        edit[note.id]?.running == true || edit[note.id]?.unsaved != nil
+    }
+
+    func forget(_ note: Take) {
+        edit[note.id] = nil
+        entries[note.id] = nil
+    }
+
+    // Outlive navigation. Each try always reads the chosen raw revision, even
+    // if an earlier edit is on screen or a new transcription finishes meanwhile.
+    func generate(_ mode: EditMode, note: Take, source: URL) {
+        guard !protected(note) else { return }
+        let job = Edit(source: source, mode: mode)
+        edit[note.id] = job
+        Task {
+            do {
+                let raw = try String(contentsOf: source, encoding: .utf8)
+                let text = try await LocalEdits.make(mode, text: raw)
+                await save(job, text, note: note)
+            } catch {
+                var failed = job
+                failed.error = (error as? EditError)?.errorDescription ?? "Couldn’t edit this version. Your transcript is still here."
+                edit[note.id] = failed
+            }
+        }
+    }
+
+    func retrySave(_ note: Take) {
+        guard var job = edit[note.id], let text = job.unsaved, !job.running else { return }
+        job.error = nil
+        edit[note.id] = job
+        Task { await save(job, text, note: note) }
+    }
+
+    private func save(_ job: Edit, _ text: String, note: Take) async {
+        do {
+            _ = try await Task.detached {
+                try note.saveEdit(text, for: job.source, mode: job.mode)
+            }.value
+            edit[note.id] = nil
+            revision += 1
+        } catch {
+            var failed = job
+            failed.error = "Edit not saved. Copy it before closing Cantrip or free space and retry."
+            failed.unsaved = text
+            edit[note.id] = failed
+        }
+    }
+}

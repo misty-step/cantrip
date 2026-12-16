@@ -19,15 +19,17 @@ struct Take: Identifiable, Hashable, Sendable {
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
                                               ofItemAtPath: directory.path)
         #endif
-        return Take(folder: directory, created: Date())
+        return Take(folder: directory.resolvingSymlinksInPath(), created: Date())
     }
 
     static func list(in root: URL) throws -> [Take] {
         try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.creationDateKey])
             .compactMap { folder in
-                guard UUID(uuidString: folder.lastPathComponent) != nil else { return nil }
+                guard UUID(uuidString: folder.lastPathComponent) != nil,
+                      try folder.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true
+                else { return nil }
                 let created = try folder.resourceValues(forKeys: [.creationDateKey]).creationDate ?? .distantPast
-                let take = Take(folder: folder, created: created)
+                let take = Take(folder: folder.resolvingSymlinksInPath(), created: created)
                 return FileManager.default.fileExists(atPath: take.audio.path) ? take : nil
             }
             .sorted { $0.created > $1.created }

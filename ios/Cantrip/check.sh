@@ -7,3 +7,5 @@ trap 'rm -f "$scratch/ArchiveTests"; rmdir "$scratch"' EXIT
 xcrun swiftc -swift-version 6 App/Archive.swift Shared/Transfer.swift Tests/ArchiveTests.swift \
     -o "$scratch/ArchiveTests"
 "$scratch/ArchiveTests"
+Tests/check-queue.sh
+Tests/check-edits.sh
