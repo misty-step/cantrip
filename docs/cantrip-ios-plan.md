@@ -29,6 +29,11 @@ Open the note and tap **Copy**, then paste into the destination. Only an explici
 
 Tap the sliders at the top left. A new installation needs no sign-in. Apple Speech handles sound and Apple Intelligence handles edits on compatible phones. You can use either of these options independently.
 
+<p align="center">
+  <img src="images/iphone-record.png" width="260" alt="Cantrip on first launch with the Stipple print and a single Record button">
+  <img src="images/iphone-connections.png" width="260" alt="Connections shows on-device models, two optional providers and a folder picker">
+</p>
+
 ### Use a cloud model for one version
 
 Save a personal Gemini or OpenRouter API key in **Connections**. The key stays in this phone’s Keychain and is available only while unlocked. Saving it makes no network request. Requests use your provider account and may cost money. Remove a saved key from the same screen.
@@ -45,6 +50,17 @@ While open, Cantrip copies existing and new completed notes into a `Cantrip` sub
 
 This preview uses your storage account. It has no Cantrip login, shared provider billing or automatic two-way merge with desktop History. Local deletion leaves copies in Files. Interrupted recordings need manual export.
 
+### Bring desktop takes to iPhone
+
+The [desktop copy tool](../scripts/cantrip-files.py) works on an existing desktop take folder or the entire desktop archive. Point it at a **private** folder your provider makes available on both devices. Choose the parent of the `Cantrip` subfolder. The first command only counts eligible recordings. The second copies the selected recordings and text in readable form. Use Python 3.10 or later.
+
+```sh
+python3 scripts/cantrip-files.py "/path/to/one-take" "/path/to/private-folder"
+python3 scripts/cantrip-files.py "/path/to/one-take" "/path/to/private-folder" --copy
+```
+
+On iPhone, connecting the folder also authorizes **outgoing copies of all completed phone notes**. After the storage provider finishes, tap **Restore missing notes**. The phone reads complete 16 kHz mono WAVs, raw transcripts and known Clean or Elevate versions. Other desktop outputs remain available as text in Files. The tool skips incomplete captures, meetings, retries, logs and provider receipts. Rerun to add new takes. Conflicting files are left alone. For the reverse direction, open the phone’s WAVs and text from the same folder on your desktop.
+
 ## Storage and recovery
 
 - Cantrip saves each recording in its own protected folder on the phone, excluded from automatic backups. Copies in Files are off by default. Export anything you want to keep elsewhere before deleting the app or its data. Deleting a note after confirmation removes its audio and all text versions.
@@ -55,7 +71,7 @@ This preview uses your storage account. It has no Cantrip login, shared provider
 
 ## Build and sign
 
-Install Xcode 26 or later with the iOS SDK and XcodeGen. From the repository root, run these commands.
+If you have the generated Xcode kit, skip to [Install on a personal iPhone](#install-on-a-personal-iphone). To build from source, install Xcode 26 or later with the iOS SDK and XcodeGen. From the repository root, run these commands.
 
 ```sh
 cd ios/Cantrip
@@ -100,6 +116,8 @@ The demo requires Full Access for its shared handoff. Choose **Send to keyboard*
 | Enable VoiceOver, larger text, reduced motion and Dark Mode | Readable recording controls, elapsed time, errors and accessible actions |
 
 ## Developer checks
+
+From the repository root, `scripts/iphone-kit.sh` packages the committed revision with a generated Xcode project. `python3 scripts/test-cantrip-files.py` verifies the desktop export with synthetic audio. On macOS 26+ it also compiles and runs the phone’s Swift restore code against that export.
 
 From `ios/Cantrip`, run `./check.sh` on macOS 26+ to exercise synthetic audio recovery, abrupt process exits, save failures, concurrent publication, queue retries, long edits, search, deletion, provider request boundaries, local fallback, folder recovery and the keyboard handoff. `Tests/check-edits.sh --live` adds a synthetic smoke test on a Mac with Apple Intelligence available. Neither check plays sound or opens the microphone.
 

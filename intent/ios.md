@@ -22,6 +22,8 @@ Start with Apple Speech for transcription and Apple Intelligence for editing whe
 
 A person may connect their own storage account through Files independently of model selection. Make the scope and destination explicit before copying any notes. Preserve original sound, transcript revisions, edits and titles. Never publish a partial recording as complete, erase a local note because a remote file is gone, or replace a different version. Distinguish a completed local copy from confirmed remote delivery. Disconnecting must leave local work intact. A managed Cantrip identity and automatic reconciliation between different platforms need separate delivery and evidence.
 
+A desktop user may explicitly publish completed dictation takes into the same folder format. Keep that action separate from connecting the phone. Preview the scope first. Publish only original sound and named text outputs, with the minimum data to restore them. Do not copy provider receipts, window context, account data, unfinished captures, or private logs. Never rewrite a conflicting note or treat a device-side deletion as a request to delete the other copy.
+
 ## Evidence
 
 Record synthetic speech, silence and a long note. Interrupt capture and processing independently. Reopen, verify the last confirmed playable samples and compare every completed transcript with its previous version. Retry a failed stage, copy the result and export the original. Test keyboard refusal, screen lock, call interruption, device changes and denied permissions on physical iPhones. Distinguish implementation experiments from a signed, supported release.
