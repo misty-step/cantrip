@@ -32,6 +32,8 @@ Older guides describe upstream Hex clients, installation commands and release pr
 
 ## Engineering Reference & Contracts
 
+- [Voice-to-code benchmark](../eval/voice-to-code/README.md) covers repeatable tasks, blind review, delivery failures and paired results.
+
 - [Cantrip verification](cantrip-verification.md) records the tested recovery cases, remaining uncertainties and repeatable checks.
 - [`../AGENTS.md`](../AGENTS.md): workflow, repo layout, cross-cutting invariants, and verification commands.
 - [`../ROADMAP.md`](../ROADMAP.md): active validation gates, unshipped work, and deliberate deferrals.

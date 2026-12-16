@@ -81,6 +81,7 @@ pub(crate) mod seen_calls;
 mod speakers;
 pub(crate) mod sweep;
 pub mod tags;
+mod title;
 mod transcript;
 mod turn;
 mod warning;
@@ -262,11 +263,11 @@ pub struct MeetingManifest {
     pub export_error: Option<String>,
     #[serde(default)]
     pub echo_suppressed_utterances: u64,
-    /// A title generated from the transcript while recording; shown only
-    /// while `title` is the default and no notes title exists.
+    /// A title generated while recording or extracted locally at publication.
+    /// Shown only while `title` is the default and no notes title exists.
     #[serde(default)]
     pub provisional_title: Option<String>,
-    /// Apple Intelligence notes generated after final publication.
+    /// The selected writer's notes generated after final publication.
     #[serde(default)]
     pub notes: Option<MeetingNotes>,
     #[serde(default)]
@@ -801,10 +802,12 @@ fn record_speakers(directory: &Path, manifest: &mut MeetingManifest, speakers: S
     }
 }
 
-/// Records where the title came from, which live chapters read; with
-/// `meetings.live_chapters` off, a manifest that has neither stays as it was.
+/// Remember ambiguous sources even with chapters off. In particular, a
+/// manually entered title that looks like the default is still the user's.
 fn set_title_source(manifest: &mut MeetingManifest, source: TitleSource) {
+    let source = title::source(&manifest.title, source);
     if manifest.title_source.is_some()
+        || manifest.title_source() != source
         || !manifest.chapters.is_empty()
         || crate::app_settings::meeting_live_chapters()
     {
@@ -935,6 +938,7 @@ fn transcribe(
     );
     // Transcription takes a while; the headings use a rename made meanwhile.
     keep_rename(directory, manifest);
+    title::at_publication(manifest, &transcript);
     publish_transcript_files(directory, manifest, &transcript)?;
     export_final_markdown(manifest, &transcript);
     let _ = fs::remove_file(directory.join(FINAL_PENDING_FILE));

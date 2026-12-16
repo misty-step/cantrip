@@ -92,6 +92,9 @@ pub enum CantripCli {
         /// Override mode (`clean`, `elevate`, `raw`).
         #[arg(long)]
         mode: Option<String>,
+        /// Include a versioned delivery receipt with the edited text.
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -109,6 +112,9 @@ pub fn run_cli(command: CantripCli) -> Result<()> {
             "cloud_vocabulary",
             "Check the configuration and desktop settings.",
         )),
+        CantripCli::Postproc { json: true, .. } => {
+            Some(("cloud_postproc", "Check the input and editor settings."))
+        }
         _ => None,
     };
     let result = execute(command);
@@ -214,7 +220,7 @@ fn execute(command: CantripCli) -> Result<()> {
             println!("{final_text}");
             Ok(())
         }
-        CantripCli::Postproc { text, mode } => {
+        CantripCli::Postproc { text, mode, json } => {
             let mut cfg = config::Config::load()?;
             if let Some(m) = mode.as_deref() {
                 cfg.post_processing.mode = match m {
@@ -234,6 +240,30 @@ fn execute(command: CantripCli) -> Result<()> {
                 }
             };
             let outcome = postproc::process(&input, None, &cfg);
+            if json {
+                // Do not include upstream diagnostics or echo the original request.
+                let fallback = outcome
+                    .fallback_reason
+                    .as_deref()
+                    .map(|reason| health::cleanup_message(reason, outcome.basic_windows).0);
+                let denied = outcome
+                    .fallback_reason
+                    .as_deref()
+                    .is_some_and(|reason| reason.contains("HTTP 403"));
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "version": 1,
+                        "text": outcome.text,
+                        "access_denied": denied,
+                        "used_model": outcome.used_model,
+                        "basic_windows": outcome.basic_windows,
+                        "fallback": fallback,
+                        "latency_ms": outcome.latency_ms,
+                    })
+                );
+                return Ok(());
+            }
             if let Some(reason) = &outcome.fallback_reason {
                 eprintln!(
                     "{} — {reason}",

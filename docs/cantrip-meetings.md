@@ -32,6 +32,10 @@ In **Meetings → Settings → Calls**, make exceptions for individual apps and 
 
 ## Find the recording again
 
+With **Summaries** on, an unnamed call gets a short title about the discussion, such as **Fixing duplicate order emails**. Cantrip uses an early title, chapter or phrase from the transcript while the notes writer finishes. If the writer is unavailable, that local title stays. A silent recording keeps its original name. You can rename a meeting at any time after it finishes. Cantrip keeps your name when you generate notes again.
+
+Choose **On this Mac** for Apple Intelligence or **OpenCode** to send the transcript to your configured OpenCode model. Cantrip never switches between them automatically. **Off** disables automatic titles and summaries. On Linux and Windows, enable OpenCode summaries to turn on automatic titles. The Markdown heading follows the title unless you edited it. Enable **Descriptive meeting file names** if you want the filename to follow it too.
+
 The meeting list and search are separate from dictation History. If you see **No speech was transcribed**, choose **Reveal files** to open the folder with the saved audio. The recording stays in Meetings, including when a final pass after a restart finds no words. If Cantrip quit during capture, reopen it with Meetings enabled and the speech model ready so it can finish the transcript.
 
 Check meeting and audio retention in **Meetings → Settings**. Automatic expiry leaves exported Markdown alone. **Trash recording & Markdown** moves both to the Trash. The dictation archive has its own retention settings.
