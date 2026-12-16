@@ -12,6 +12,12 @@ plutil -lint "$app/PrivacyInfo.xcprivacy"
 test -f "$app/PrivacyInfo.xcprivacy"
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = io.mistystep.cantrip.mobile
 test -f "$app/PlugIns/CantripWidgets.appex/Info.plist"
+python3 - "$app/Info.plist" <<'PYTHON'
+import plistlib, sys
+with open(sys.argv[1], "rb") as info:
+    if plistlib.load(info)["UIDeviceFamily"] != [1]:
+        sys.exit("Unexpected device families in the iPhone app")
+PYTHON
 xcodegen generate --spec keyboard.yml
 xcodebuild -quiet -scheme Cantrip -project CantripKeyboardDemo.xcodeproj \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath "$work/phone" build

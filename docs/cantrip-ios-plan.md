@@ -4,6 +4,10 @@ Record a thought, find it later and share the recording or the words. The iOS 26
 
 **Source preview.** There is no Cantrip TestFlight or App Store download yet. Physical iPhone testing is pending. Use disposable notes until the [device checks](#verify-on-an-iphone) pass.
 
+<p align="center">
+  <img src="../ios/Cantrip/Tests/Library.png" width="680" alt="Capture and library components rendered in light and dark with a synthetic interrupted take and a silent recording">
+</p>
+
 ## Record a note
 
 1. Open Cantrip and tap **Record**. Allow microphone access. Check the input name, length and moving ink. **No sound detected** means the signal has been very quiet or stopped advancing for two seconds. Recording continues through pauses.
@@ -70,4 +74,4 @@ The demo requires Full Access for its shared handoff. Choose **Send to keyboard*
 
 From `ios/Cantrip`, run `./check.sh` on macOS 26+ to exercise synthetic audio recovery, abrupt process exits, save failures, concurrent publication, queue retries, long edits, search, deletion and the keyboard handoff. `Tests/check-edits.sh --live` adds a synthetic smoke test on a Mac with Apple Intelligence available. Neither check plays sound or opens the microphone.
 
-[Cantrip iPhone CI](../.github/workflows/cantrip-iphone.yml) runs `Tests/build-ios.sh` to compile the unsigned release and keyboard variant. `Tests/verify-ios.sh /tmp/cantrip-proof` creates a disposable simulator for a launch and synthetic note walkthrough. The simulator ZIP is only for Simulator. The [capture panel](../ios/Cantrip/Tests/CapturePanel.png) and [Live Activity](../ios/Cantrip/Tests/RecordingBanner.png) component previews use synthetic values on Mac Catalyst. See the [iPhone intent](../intent/ios.md) for the acceptance criteria.
+[Cantrip iPhone CI](../.github/workflows/cantrip-iphone.yml) runs `Tests/build-ios.sh` to compile the unsigned release and keyboard variant. `Tests/verify-ios.sh /tmp/cantrip-proof` creates a disposable simulator for a launch and synthetic note walkthrough. The simulator ZIP is only for Simulator. The [library](../ios/Cantrip/Tests/Library.png), [capture panel](../ios/Cantrip/Tests/CapturePanel.png) and [Live Activity](../ios/Cantrip/Tests/RecordingBanner.png) component previews use synthetic values on Mac Catalyst. See the [iPhone intent](../intent/ios.md) for the acceptance criteria.

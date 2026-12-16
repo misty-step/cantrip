@@ -5,11 +5,13 @@ options:
 settings:
   base:
     SWIFT_VERSION: 6.0
-    TARGETED_DEVICE_FAMILY: "1"
     CURRENT_PROJECT_VERSION: 1
     MARKETING_VERSION: 0.1.0
 targetTemplates:
   Manaburn:
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1"
     sources:
       - Brand
       - ../../assets/icons/cantrip-currents.png
@@ -62,6 +64,7 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: io.mistystep.cantrip.mobile.uitests
+        TARGETED_DEVICE_FAMILY: "1"
         TEST_TARGET_NAME: Cantrip
   CantripWidgets:
     templates: [Manaburn]
