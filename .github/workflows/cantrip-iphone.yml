@@ -1,0 +1,46 @@
+name: Cantrip iPhone
+on:
+  pull_request:
+    paths:
+      - "ios/Cantrip/**"
+      - "assets/fonts/**"
+      - "assets/icons/cantrip-currents.png"
+      - "site/cantrip/manaburn/fonts/**"
+      - ".github/workflows/cantrip-iphone.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  iphone:
+    name: Device build and iPhone simulator
+    runs-on: macos-26
+    timeout-minutes: 24
+    defaults:
+      run:
+        working-directory: ios/Cantrip
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Select iOS toolchain
+        run: |
+          xcodebuild -version
+          command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          xcodegen version
+      - name: Check local data and recovery
+        run: ./check.sh
+      - name: Build for iPhone and exercise a clean simulator
+        run: Tests/verify-ios.sh "$RUNNER_TEMP/proof"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: cantrip-iphone-simulator
+          path: ${{ runner.temp }}/proof/
+          if-no-files-found: warn
+          retention-days: 7
