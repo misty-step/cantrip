@@ -14,7 +14,7 @@ final class KeyboardViewController: UIInputViewController {
         view.backgroundColor = Manaburn.canvas
         view.tintColor = Manaburn.ink
 
-        let mark = UIImageView(image: UIImage(named: "cantrip-currents")?.withRenderingMode(.alwaysTemplate))
+        let mark = UIImageView(image: Manaburn.mark.withRenderingMode(.alwaysTemplate))
         mark.contentMode = .scaleAspectFit
         mark.tintColor = Manaburn.accent
         mark.isAccessibilityElement = false

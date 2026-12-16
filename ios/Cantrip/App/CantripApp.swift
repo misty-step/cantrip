@@ -12,6 +12,9 @@ import UIKit
     var body: some Scene {
         WindowGroup {
             NotesView().font(.copy).tint(.cantrip)
+                #if DEBUG && targetEnvironment(simulator)
+                .preferredColorScheme(CommandLine.arguments.contains("--preview-dark") ? .dark : nil)
+                #endif
         }
     }
 }
@@ -74,7 +77,7 @@ private struct NotesView: View {
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     HStack(spacing: 6) {
-                        Image("cantrip-currents").renderingMode(.template)
+                        Image(uiImage: Manaburn.mark).renderingMode(.template)
                             .resizable().scaledToFit().frame(width: 23, height: 23)
                             .foregroundStyle(Color(uiColor: Manaburn.accent))
                             .accessibilityHidden(true)

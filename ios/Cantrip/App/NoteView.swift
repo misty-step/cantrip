@@ -197,7 +197,7 @@ struct NoteView: View {
                     Text(error).font(.detail).foregroundStyle(Color.cantrip)
                 }
                 if let reason = LocalEdits.unavailableReason {
-                    Text(reason).font(.detail).foregroundStyle(Color.muted)
+                    if files.isEmpty { Text(reason).font(.detail).foregroundStyle(Color.muted) }
                 } else {
                     if files.isEmpty {
                         Text(mode == .clean ? "Remove filler words and repetitions. Keep your phrasing."

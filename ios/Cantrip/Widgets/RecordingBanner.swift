@@ -2,7 +2,7 @@ import SwiftUI
 
 struct Mark: View {
     var warning: Bool
-    var image = Image("cantrip-currents")
+    var image = Image(uiImage: Manaburn.mark)
 
     var body: some View {
         Group {
@@ -40,7 +40,7 @@ struct RecordingBanner<Stop: View>: View {
     let stale: Bool
     let noSound: Bool
     let elapsed: Text?
-    var image = Image("cantrip-currents")
+    var image = Image(uiImage: Manaburn.mark)
     @ViewBuilder let stop: () -> Stop
 
     private var status: LocalizedStringKey {

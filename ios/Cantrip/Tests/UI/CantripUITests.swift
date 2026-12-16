@@ -4,7 +4,12 @@ final class CantripUITests: XCTestCase {
     @MainActor func testReviewSavedTake() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["--sample-notes", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Record"].firstMatch.waitForExistence(timeout: 30))
+        capture("First launch")
+        app.terminate()
+        app.launchArguments.append("--sample-notes")
         app.launch()
         let search = app.buttons["Search notes"].firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 15))
@@ -38,9 +43,10 @@ final class CantripUITests: XCTestCase {
         app.alerts.buttons["Save"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "plans")).firstMatch.waitForExistence(timeout: 8))
         app.terminate()
-        app.launchArguments = []
+        app.launchArguments = ["--preview-dark"]
         app.launch()
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "plans")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "plans")).firstMatch.waitForExistence(timeout: 15))
+        capture("Library dark")
     }
 
     @MainActor private func capture(_ name: String) {

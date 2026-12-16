@@ -28,15 +28,7 @@ sim="$work/phone/Build/Products/Debug-iphonesimulator/Cantrip.app"
 ditto -c -k --keepParent "$sim" "$proof/Cantrip-Simulator.zip"
 python3 -c 'import subprocess, sys; subprocess.run(["xcrun", "simctl", "bootstatus", sys.argv[1], "-b"], check=True, timeout=300)' "$phone"
 xcrun simctl install "$phone" "$sim"
-xcrun simctl launch "$phone" io.mistystep.cantrip.mobile
-sleep 4
-xcrun simctl io "$phone" screenshot "$proof/launch.png"
-xcrun simctl terminate "$phone" io.mistystep.cantrip.mobile
-xcrun simctl ui "$phone" appearance dark
-xcrun simctl launch "$phone" io.mistystep.cantrip.mobile --sample-notes
-sleep 5
-xcrun simctl io "$phone" screenshot "$proof/library-dark.png"
-xcrun simctl terminate "$phone" io.mistystep.cantrip.mobile
+# Let XCTest wait for the Record control before taking the first screenshot.
 xcrun simctl ui "$phone" appearance light
 xcodebuild -quiet test -scheme Cantrip -project Cantrip.xcodeproj -configuration Debug \
     -destination "platform=iOS Simulator,id=$phone" -derivedDataPath "$work/phone" \
