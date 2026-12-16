@@ -9,3 +9,7 @@ Use a deterministic speech fixture with numbered markers and a unique ending. Va
 Give an independent reviewer the built application, these intents, the design and synthetic fixtures. Withhold implementation and patches. Require a visual walkthrough, ordered transcript comparisons, request counts, file ownership, crash recovery and timing evidence for every supported platform. Treat an untested case as unknown. Rebuild from these requirements alone periodically. Record every material discrepancy as a missing requirement or failed implementation and repeat the affected exercise.
 
 Disable the cloud, verify a 45-minute take with real local inference and replay the exact transcript after removing access to the speech weights. Start with an existing independent editor service. Prove that repeated local edits start private workers, release them at the end of each take and never contact or stop that existing service. Hide generative weights, then all models. Verify the readiness state, preserved text and ability to retry at each step.
+
+## Dictating work to an agent
+
+Measure how often a single take produces work the speaker would accept without another prompt. Compare Audio, Raw, Clean and Elevate on the same request, starting revision and agent budget. Judge the result blind against the speaker's intended outcome, corrections and limits. Include failed deliveries, fallbacks, time and cost. Keep recordings, prompts and private projects out of shared results. Use fresh tasks to check whether improvements generalize beyond repeatable regression cases.
