@@ -1,0 +1,32 @@
+name: Voice-to-code controls
+on:
+  pull_request:
+    paths:
+      - "eval/voice-to-code/**"
+      - ".github/workflows/voice-to-code.yml"
+  workflow_dispatch:
+  schedule:
+    - cron: "17 17 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  controls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Check paired scoring and historical controls without inference
+        run: |
+          python3 -m unittest discover -s eval/voice-to-code
+          python3 eval/voice-to-code/poster.py --calibrate
+          python3 eval/voice-to-code/cases/grade.py turn-taking --calibrate
+          python3 eval/voice-to-code/cases/grade.py subjects --calibrate

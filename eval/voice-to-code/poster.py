@@ -9,6 +9,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urljoin
 
+from solver import isolated
+
 REPO = Path(__file__).resolve().parents[2]
 BASE = "990cad1d6ac5b93b2ee7b4c3f3440e2319621480"
 REFERENCE = "d8be7f0c3c71581abea8ccf2fc90a9ec7c246b8e"
@@ -29,7 +31,7 @@ class Player(HTMLParser):
             self.found = True
 
 
-def check(repo, revision, *, refresh_once=False):
+def check(repo, revision, *, refresh_once=False, candidate=False):
     with tempfile.TemporaryDirectory() as staging:
         archive = Path(staging) / "source.tar"
         root = Path(staging) / "source"
@@ -57,14 +59,13 @@ def check(repo, revision, *, refresh_once=False):
                 shutil.copyfile(golden.with_name("rune-cantrip-ready-dark.png"), golden)
             expected = golden.read_bytes()
             try:
-                subprocess.run(
-                    ["node", "site/scripts/cantrip.mjs"],
-                    cwd=root,
-                    check=True,
-                    timeout=60,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
+                command = ["node", "site/scripts/cantrip.mjs"]
+                if candidate:
+                    isolated(command, root, 60).check_returncode()
+                else:
+                    subprocess.run(
+                        command, cwd=root, check=True, timeout=60, capture_output=True
+                    )
                 player = Player()
                 player.feed((out / "index.html").read_text())
                 if not player.found or (out / "cantrip-hud.mp4").read_bytes() != movie:
@@ -110,6 +111,6 @@ if __name__ == "__main__":
             raise SystemExit(
                 "Commit the complete answer in the disposable checkout first."
             )
-        outcome = check(args.candidate, "HEAD")
+        outcome = check(args.candidate, "HEAD", candidate=True)
         print(outcome)
         raise SystemExit(0 if outcome == "pass" else 1)

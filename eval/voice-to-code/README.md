@@ -1,92 +1,82 @@
-# Cantrip voice-to-code eval
+# Which shortcut gets the job done in one take?
 
-**Which shortcut gets your work done in one take?** Record a real request once. Give four fresh coding agents the same starting point and a different version of that request. Count a success when you would accept the result without a correction, another prompt or a manual fix.
+One recording, one commit, four fresh agents. We judge the work by asking **would you accept it without another prompt or a manual fix?** A second reviewer gets the goal and the anonymous results. They can accept any number of answers, including none.
 
-## First trial
-
-Try this small historical Cantrip bug. Describe it in your own words, with as much backtracking as feels natural.
-
-> The little video on our home page has a poster that we have to keep updating. I was going to ask you to refresh it. Actually, make every site build pick up the dark recording screenshot from the goldens automatically, even if we delete the extra copy in the site. Keep the public listening.png URL and the same inline video. Leave the design alone.
-
-Start at `990cad1d`. The duplicate and the original screenshot happened to match that day. A visual check alone rewards doing nothing. The private grader builds the site, changes the screenshot, builds again, then removes the duplicate and tries a third input. It checks the image bytes, inline player markup and video output. Review the diff separately for unrelated changes, broken docs and weakened checks. The later release is a control for the poster behavior only. Many patches can pass.
-
-From the Cantrip root with Python 3.12+, Git, Node 22.2+ and the two historical commits available locally:
-
-```sh
-python3 eval/voice-to-code/poster.py --calibrate
-python3 eval/voice-to-code/stage.py . 990cad1d cantrip-poster-02
-```
-
-The first command should reject the old behavior and a one-time image refresh, then accept the shipped behavior. The second prepares a **new** run. Use a fresh ID per run. Any local repository and committed revision work with `stage.py`. The pilot grader applies only to this task.
-
-- Four clean, detached worktrees appear under `~/.codex/worktrees/<run>-{a,b,c,d}/<repo>`. Each has its own shallow Git store and no remote. Keep the store alongside the worktree. Never give a solver the live checkout.
-- The dispatcher alone sees `~/.local/share/cantrip-evals/<run>/dispatch.json`. Follow its randomized mode assignment and launch order. Give the reviewer only a copy of `review.csv` and anonymized artifacts.
-- These scripts handle staging, one behavioral check and scoring. They do not record, submit prompts, start agents, enforce a sandbox, schedule jobs or deploy anything.
-
-## One take, four inputs
-
-| Shortcut | Exactly what the agent receives |
-| --- | --- |
-| Audio | The original WAV as a native audio attachment |
-| Raw | The saved speech recognition result |
-| Clean | One Clean edit of that same recognition result |
-| Elevate | One Elevate edit of that same recognition result |
-
-1. **Freeze the task before generating outputs.** Privately record the starting commit, ordinary context, required behaviors, explicit exclusions, final decisions after corrections and what would count as a useful answer. Only grade asks inferable from the take and shared context. If a task calls for a diagnosis or a question, score that outcome. Keep advisory tasks separate from mergeable work.
-2. **Generate one set of inputs.** For a controlled CLI replay, transcribe the WAV once with `cantrip cloud transcribe`, then supply the identical text over stdin to `cantrip cloud postproc --mode clean` and `--mode elevate` independently. Never edit the Clean output again to get Elevate. Freeze language, vocabulary, prompt versions, provider, model, effort and window context. Record the actual route, retry and fallback status. Exit zero can still mean basic cleanup. CLI replay lacks some [desktop transformations and context](../../src/dictation/processor.rs). Label it separately from a full shortcut test.
-3. **Prove the audio path first.** Check a synthetic pair with the same words but different numbers of tones, including a cue near the end. Require correct answers from the target agent without access to tools, captions or text hints. Verify the attachment type and duration. Codex app-server's local schema exposes `localAudio`. A filename in a text prompt does not test it. A successful probe demonstrates usable audio information, without identifying the provider's internal processing. If unsupported, report the limit. Never substitute a transcript for Audio.
-4. **Run fresh sessions.** Pin the same audio-capable model build, reasoning effort, tools, instructions, screenshots, CPU allocation and agent time limit. Supply just the assigned input. No shared chats, memories, writable caches or follow-up hints. Expose only one slot in each isolated worker. Deny access to sibling folders, solutions, later history, private data, publication and the network beyond approved inference. An ordinary worktree alone gives no such protection.
-5. **Preserve every outcome.** Allow one agent turn with normal tool use. Set the same agent deadline per case before dispatch. For the starter task try ten minutes. Stop at the pre-agreed spend cap. Lost inputs, mode-specific timeouts and missing answers count against their assigned mode. Score a delivered fallback as delivered, flag its route and keep it in its original arm. If the evaluation machine breaks, log the invalid block and repeat all four together.
-
-Use only opt-in material with approved providers. Keep WAVs, texts, acceptance notes and patches private, outside this repository and isolated from the other agents. Share only synthetic fixtures and aggregate results.
-
-## Review and reveal
-
-Have the dispatcher commit each complete answer locally in the disposable checkout. Run the trusted grader from outside the candidate in an isolated, credential-free worker. Candidate builds execute arbitrary code.
-
-```sh
-python3 eval/voice-to-code/poster.py --candidate "$CANDIDATE"
-```
-
-Give a blind reviewer the frozen goal, test evidence, anonymous diff and running result. Hide mode, prompt, session narration, timing and spend. Test required behavior and existing functionality. Accept any implementation that satisfies the request. For UI, compare matched screenshots and interactions. Judge each answer independently before ranking the close calls. Allow ties.
-
-Enter 1 or 0 for behavior, scope and willingness to accept in `review.csv`. All three must pass. Use a short failure code such as `lost_correction`, `overreach`, `regression`, `delivery` or `timeout`. Use zeroes for a missing answer. Freeze all reviews before revealing the key.
-
-```sh
-runs="$HOME/.local/share/cantrip-evals"
-python3 eval/voice-to-code/score.py "$runs/cantrip-poster-02"
-```
-
-Supply multiple run directories together for one batch. Give each distinct task one vote. Keep repeats, historical exercises and deliberately hard cases out of the fresh-task score. The script reports acceptances and **wins / losses / ties against Clean**. A win means Clean failed on the same task. Inspect every loss, particularly missed limits and invented commitments. Diagnose the first divergence in the saved inputs only after grading. Audio versus Raw covers the whole speech path. Clean and Elevate versus Raw isolate the effects of editing. None alone establishes a causal benefit from tone.
-
-## Regular suite
-
-An eligible task is one you would actually hand off, with a reproducible starting point, enough context to grade and permission to use every provider involved. Decide eligibility before seeing any transcript. Count unsupported upload lengths as delivery failures in the product results. Show the subset all four agents actually received separately when studying prompt quality.
-
-| Set | Sampling rule | Purpose |
+| Mode | Agent input | What we learn |
 | --- | --- | --- |
-| Rehearsal | The poster case above, plus an independent duplicate Clean run on selected cases | Check the grader, routing and ordinary agent variation |
-| Regression | Freeze two cases from each family below across at least three projects. Run four short cases on pipeline changes and all twelve before a release | Catch regressions cheaply and inspect individual failures |
-| Fresh work | Select the first four eligible distinct real requests each week before seeing outputs. Run all four modes on each | Estimate the default for actual use with 16 agent runs per week |
+| Audio | Native WAV attachment | How well the agent uses the original recording |
+| Raw | One recognition result | How much a separate speech model helps |
+| Clean | A light edit of Raw | Whether removing verbal clutter helps |
+| Elevate | An independent rewrite of Raw | Whether restructuring preserves intent |
 
-Start with these six families. Change projects and tasks as they become familiar.
+[First pilot results](../results/2026-12-16-voice-to-code.md) · Eight patches reviewed across two tasks.
 
-| Family | Example of what matters |
-| --- | --- |
-| Precise maintenance | Preserve a URL, identifier, number, shortcut or spoken acronym |
-| Mid-sentence reversal | Follow the final decision and discard the abandoned idea |
-| Scope restraint | Investigate a failure without editing files or changing credentials |
-| UI judgment | Preserve an existing interaction while improving a specific state, with identical screenshots |
-| Multi-file feature | Cover configuration, migration, failure path and documentation when requested |
-| Long design brief | Catch a quiet constraint at the start and a correction near the end of a 15 or 45+ minute take |
+## Rehearse without credentials
 
-Include short commands and ordinary 2–5 minute rambles. Rotate at least one 15+ minute request and a 45+ minute stress case through release checks. Freeze the four artifacts when testing agent drift. Regenerate from the same audio when testing Cantrip changes. On every fourth pilot task, give an extra fresh session the exact same Clean input. This makes 51 runs for the twelve-case pilot. Keep those three duplicates out of the headline score. If two identical prompts disagree as often as two modes, increase replication before attributing individual wins to the input.
+From a full clone with Git, Bash 5, Python 3.12+ and Node 22.2+, run the same [controls as CI](../../.github/workflows/voice-to-code.yml). They need no microphone, credentials or inference.
 
-**Decision rule to try.** Treat the first twelve tasks as a pilot. Check cost, disagreement and task difficulty. Then freeze a fresh batch size and model version before scoring. For example, 40 tasks over ten weeks costs 160 agent runs. Use the pilot's frequency of split decisions to decide if a larger batch is affordable. Small differences may remain unresolved.
+```sh
+python3 -m unittest discover -s eval/voice-to-code
+python3 eval/voice-to-code/poster.py --calibrate
+python3 eval/voice-to-code/cases/grade.py turn-taking --calibrate
+python3 eval/voice-to-code/cases/grade.py subjects --calibrate
+```
 
-- Preselect Audio versus Clean as the primary comparison. Report paired net wins per 100 requests and the exact two-sided paired test on disagreements. Look once at the planned endpoint. Keep Raw and Elevate exploratory and confirm any unexpected winner on fresh tasks.
-- A proposed bar for switching is at least ten extra accepted results per 100 requests, paired p below .05 and no unresolved serious safety or scope failures. Otherwise keep the existing default and report the uncertainty. Recheck surprising wins with new takes.
-- Separately log end-of-speech to delivery and to accepted result, fallback rate, agent time, retries and total cost per accepted task including failures. Charge each text mode for recognition once and only its own edit. Report upload time for Audio. Never include the wait for other arms in a mode's latency.
-- Look for a split by duration or request type. Test any proposed automatic routing rule on a new batch using only information available before dispatch. The best of four in hindsight is an upper bound.
+The first case catches a subtle failure. On the starting commit the recording poster and the screenshot it should track happen to be identical. A one-time image refresh looks perfect. The grader changes the screenshot twice, removes the duplicate and rebuilds. The original and the superficial fix must fail. The shipped build must pass.
 
-Keep existing [speech](../report.md) and [editing](../run_postproc_bakeoff.py) checks for diagnosing failures. For background, see [Anthropic on evaluating agent outcomes](https://www.anthropic.com/research/demystifying-evals-for-ai-agents) and [OpenAI on overly specific tests and benchmark leakage](https://openai.com/index/why-we-no-longer-evaluate-swe-bench-verified/).
+## Run one live trial on macOS
+
+Use a **trusted, public project** and a synthetic brief first. The live path sends the recording to the selected Codex model. Cantrip also uses the configured speech and editing providers, subject to its own permissions. This requires an audio-capable Codex app-server, file-backed Codex sign-in, Command Line Tools, ripgrep, Node, Python, Bash 5 and GNU coreutils. Put the audio-capable client and standalone ripgrep ahead of older copies on PATH. Use a current Cantrip build with `cloud postproc --json`.
+
+| Case | Starting revision | Synthetic brief | Grader |
+| --- | --- | --- | --- |
+| Poster | `990cad1d` | [Refresh the recording image](poster.txt) | `poster.py` |
+| Turn-taking | `7c4c7cab` | [A short interruption](cases/turn-taking.txt) | `cases/grade.py turn-taking` |
+| Commit subjects | `3d2cd516` | [Correct an abandoned idea](cases/subjects.txt) | `cases/grade.py subjects` |
+
+Choose an unused run ID. The example synthesizes speech directly to a file. Set `VOICE_MODEL` to the selected audio-capable Codex model ID. The command spends model quota.
+
+```sh
+set -e
+umask 077
+: "${VOICE_MODEL:?Set VOICE_MODEL first}"
+run="poster-$(date +%Y%m%d-%H%M%S)"
+bench=eval/voice-to-code
+private="$HOME/.local/share/cantrip-evals/$run"
+python3 "$bench/stage.py" . 990cad1d "$run"
+say -v Samantha -o "$private/input.wav" --file-format=WAVE --data-format=LEI16@16000 -f "$bench/poster.txt"
+python3 "$bench/run.py" "$run" "$private/input.wav" --model "$VOICE_MODEL" --effort medium --seconds 600
+```
+
+- **Staging** creates four detached worktrees at `~/.codex/worktrees/<run>-{a,b,c,d}/cantrip`. Each has a separate shallow Git store with one revision and no remote. Assignment, launch order and review order are independently shuffled. For another trusted repository pass its path to `stage.py` and its directory name to `run.py --repo`.
+- **Preflight** checks the file, model capabilities and two equal-length audio clips with different tone counts. It stops before uploading the task if the agent cannot distinguish them. This tests short-clip transport. Check duration limits separately for long takes.
+- **Execution** transcribes once and sends identical text to the two editors. Each solver has one timed turn in a fresh session with command access to its own slot, no command network, and no plugins or operator tools. The runner limits each stage separately. A timeout, empty output or missing response stays in the results. The runner never pushes, deploys or modifies the source checkout.
+- **Privacy** keeps the dispatch key, recording, generated texts, versions, timings and token counts under the private run directory. Share only the blank review sheet and anonymous artifacts. Do not commit trial files or print dictation, model responses or credentials into logs. Keep personal archives and real work out of unattended runs.
+
+This is a CLI replay. Desktop context, paste behavior and [per-app transformations](../../src/dictation/processor.rs) require a separate shortcut test. The versioned edit receipt includes text, model use, basic sections and a short fallback description. A successful exit can still mean the model was skipped. Use the delivered result under its assigned shortcut and inspect the route after judging.
+
+## Review before revealing
+
+Freeze required behaviors, final decisions, exclusions and shared screenshots before generating outputs. Give the reviewer only evidence available from the original request and project. For UI, compare the running results in the same conditions. Judge a request for a diagnosis on the diagnosis. The included runner and graders target changes to files.
+
+1. Inspect each anonymous checkout. Record timeouts and absent changes as failures. Commit only the proposed changes inside that disposable checkout, with hooks and signing disabled. Keep the original project untouched.
+2. Run the case grader from this checkout. Candidate mode runs the build or test in a fresh macOS sandbox without sign-in. Inspect the diff as well, including removed tests and out-of-scope behavior. The [two additional cases](cases/README.md) have their own checks.
+3. Give the independent reviewer a **copy** of `review.csv` outside the run folder. Enter 1 or 0 for behavior, scope and acceptance as-is. Require all three. Give failures a reason such as `lost_correction`, `scope`, `delivery` or `timeout`. Freeze all votes, then put the completed sheet back.
+4. Reveal the paired results. Keep human approvals and automated or agent reviews in separate reports.
+
+```sh
+python3 "$bench/poster.py" --candidate "$HOME/.codex/worktrees/$run-a/cantrip"
+# After all four reviews
+python3 "$bench/score.py" "$private"
+```
+
+Pass multiple distinct run directories together for a batch. A win means the candidate passed on a task where Clean failed. Report net wins per hundred requests, individual serious losses, median elapsed time, retries, delivery failures and cost per accepted task. The time estimate adds the applicable Cantrip stages to that agent’s wall time. Token usage is available in each slot receipt. Compute money spent separately from actual provider charges. Keep a failed provider route visible even when the local backup worked.
+
+## Cadence and decision
+
+- **On changes and weekly**, CI calibrates the three historical cases and the runner tests without model credentials. Rotate one synthetic four-way live trial weekly on a trusted Mac. These are regression checks.
+- **For a default decision**, enroll the first four eligible, explicitly approved fresh requests each week before seeing their transcripts. Include ordinary 2–5 minute takes and corrections. Keep a separate stress set for 15- and 45-minute briefs. Preserve a fixed set across projects covering precise maintenance, reversals, scope restraint, design, multi-file changes and long dictations.
+- **During the twelve-task pilot**, repeat the exact Clean input on every fourth task to estimate ordinary coding variation. That makes 51 runs. Keep duplicates out of the headline score. Freeze model, effort, prompts, vocabulary, budget and shared context for the whole batch.
+- **Before confirmation**, choose the sample size using pilot disagreement and budget. For example, forty fresh tasks take 160 agent runs. Compare Audio against Clean once at the planned endpoint. A proposed threshold is at least ten additional acceptances per hundred requests, a two-sided exact paired p below .05 and no unresolved serious scope failures. Otherwise keep the default. Confirm surprising Raw or Elevate wins on new work.
+
+The four modes compare complete workflows. They cannot isolate the contribution of prosody. Keep [speech](../report.md) and [editing](../run_postproc_bakeoff.py) checks for diagnosis. See [Anthropic on evaluating outcomes](https://www.anthropic.com/research/demystifying-evals-for-ai-agents) and [OpenAI on overly specific tests and benchmark leakage](https://openai.com/index/why-we-no-longer-evaluate-swe-bench-verified/).

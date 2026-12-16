@@ -13,3 +13,5 @@ Disable the cloud, verify a 45-minute take with real local inference and replay 
 ## Dictating work to an agent
 
 Measure how often a single take produces work the speaker would accept without another prompt. Compare Audio, Raw, Clean and Elevate on the same request, starting revision and agent budget. Judge the result blind against the speaker's intended outcome, corrections and limits. Include failed deliveries, fallbacks, time and cost. Keep recordings, prompts and private projects out of shared results. Use fresh tasks to check whether improvements generalize beyond repeatable regression cases.
+
+Run a synthetic audio check before comparing modalities. A transport that loses the audio, silently supplies captions or cannot handle the requested length must be identified. Freeze a single recognition result for both independent edits. The runner must leave the original project, the operator's desktop and the other candidates untouched. Keep the review anonymous until every result is accounted for. Repeat calibrated, credential-free checks on changes and on a weekly schedule. Keep live model runs explicit and bounded.

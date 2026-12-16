@@ -141,6 +141,8 @@ History remains a bounded recent index. Its retention setting in `settings.json`
 
 ## Verification
 
+[Voice-to-code benchmark](eval/voice-to-code/README.md) · One take, four isolated coding agents. Compare Audio, Raw, Clean and Elevate by reviewing the work each agent produces.
+
 [Product and intents](PRODUCT.md) · [Visual design](DESIGN.md) · [Developer guide](AGENTS.md) · [Verification report](docs/cantrip-verification.md) · [Preview the website](site/README.md)
 
 ```sh
