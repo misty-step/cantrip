@@ -152,15 +152,7 @@ fn schedule(model: &mut IndicatorModel, start: Instant, reduce: bool) -> Vec<Dot
             for _ in 0..45 {
                 model.step(now, 1.0 / 60.0, reduce);
             }
-            let mut frame = model.frame();
-            if std::env::var_os("CANTRIP_HUD_PARTS").is_some() {
-                frame.parts = match seconds {
-                    360001 => parts::glyphs(1, 3, 12),
-                    360005 => parts::glyphs(10, 12, 12),
-                    360008 => parts::glyphs(13, 13, 13),
-                    _ => [0.; 4],
-                };
-            }
+            let frame = model.frame();
             frames.push(frame);
         }
         // Matched pairs for verifying caption-independent geometry. The
@@ -168,7 +160,6 @@ fn schedule(model: &mut IndicatorModel, start: Instant, reduce: bool) -> Vec<Dot
         for i in [6, 13] {
             let mut bare = frames[i].clone();
             bare.caption_alpha = 0.;
-            bare.parts = [0.; 4];
             frames.push(bare);
         }
         return frames;

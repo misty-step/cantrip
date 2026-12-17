@@ -37,11 +37,11 @@ These screenshots show the source build. The Stipple indicator and [prompt and r
   <img src="tests/golden/rune-cantrip-settings-light.png" alt="General settings for dictation, cloud access and offline backup">
 </picture>
 
-The dots rise with your voice. On longer takes, the [indicator](docs/cantrip-desktop.md#follow-a-dictation) shows which parts are in progress. A final glint of gold confirms delivery.
+The dots rise with your voice. On longer takes, the [indicator](docs/cantrip-desktop.md#follow-a-dictation) shows the current stage and elapsed time. A final glint of gold confirms delivery.
 
 <p align="center">
   <img src="tests/golden/rune-cantrip-recording-dark.png" width="48%" alt="Three waves of dots responding to speech">
-  <img src="tests/golden/rune-cantrip-parts-editing-dark.png" width="48%" alt="Editing the last of 13 parts after seven seconds">
+  <img src="tests/golden/rune-cantrip-parts-editing-dark.png" width="48%" alt="Editing after seven seconds">
 </p>
 
 <details>

@@ -8,33 +8,16 @@ pub(in crate::cantrip) const BATCH: usize = 3;
 /// Wisp uses its own caption. Keep the separate notice for alternate
 /// styles only, and never cover a more important failure there.
 #[cfg(not(test))]
-pub(in crate::cantrip) fn progress(
-    stage: &'static str,
-    done: usize,
-    total: usize,
-) -> Option<crate::rune_hud::parts::Batch> {
+pub(in crate::cantrip) fn progress(stage: &'static str) {
     use crate::cantrip::{checkpoints, health};
-    use crate::dictation::indicator::Readout;
-    if total < 2 || done >= total || checkpoints::current().is_none() {
-        return None;
-    }
-    let first = done + 1;
-    let last = (done + BATCH).min(total);
-    // The notch preference only positions Wisp. It still draws its own readout.
-    if crate::labs::classic_indicator() || crate::labs::liquid_glass_hud() {
-        if !health::last_fallback().is_some_and(|event| {
+    if (crate::labs::classic_indicator() || crate::labs::liquid_glass_hud())
+        && checkpoints::current().is_some()
+        && !health::last_fallback().is_some_and(|event| {
             crate::history::now_ms().saturating_sub(event.timestamp_ms) < 8_000
-        }) {
-            crate::rune_ui::live_text::show_progress(stage, first, last, total);
-        }
-        return None;
+        })
+    {
+        crate::rune_ui::live_text::show_progress(stage);
     }
-    let readout = if stage == "Editing" {
-        Readout::Editing
-    } else {
-        Readout::Transcribing
-    };
-    Some(crate::rune_hud::parts::show(readout, first, last, total))
 }
 
 /// Keep at most one small batch in flight and join in input order, even
