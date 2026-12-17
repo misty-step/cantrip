@@ -52,17 +52,22 @@ const MAX_CHUNK_PEAK: f32 = 0.891;
 /// 20 ms of digital silence reported as a level, in dBFS: an energy of 1e-12.
 const SILENT_FRAME: f32 = -120.0;
 
-/// A chunk with no 20 ms frame this loud is silence and is not transcribed.
+/// A chunk needs two 20 ms frames this loud to pass the level gate.
 const SILENT_DB: f32 = -60.0;
 
-/// Whether every 20 ms frame of `samples` is below [`SILENT_DB`]: the one rule
-/// the silence gate and the raise share, so a chunk the gate will skip is
-/// never raised into audio.
+/// A lone click in silence must not trigger gain or cloud inference, even
+/// when the speech detector is unavailable. Match the track's two-frame rule
+/// without raising the level threshold for quiet speakers.
 pub(super) fn silent(samples: &[f32]) -> bool {
     let threshold = 10_f32.powf(SILENT_DB / 10.0);
-    samples.chunks(FRAME).all(|frame| {
-        frame.iter().map(|sample| sample * sample).sum::<f32>() / (frame.len() as f32) < threshold
-    })
+    samples
+        .chunks(FRAME)
+        .filter(|frame| {
+            frame.iter().map(|sample| sample * sample).sum::<f32>() / (frame.len() as f32)
+                >= threshold
+        })
+        .nth(1)
+        .is_none()
 }
 
 /// Two loudest 20 ms frames of one second, in dBFS.
@@ -205,6 +210,16 @@ mod tests {
             level.hear(frame);
         }
         level.loud_dbfs().unwrap()
+    }
+
+    #[test]
+    fn isolated_clicks_are_quiet_but_short_soft_speech_still_reaches_the_detector() {
+        let mut samples = vec![0.0; BLOCK];
+        samples[FRAME] = 1.0;
+        assert!(silent(&samples));
+        // 160 ms at -54 dBFS, below the gain target even for a quiet track.
+        samples[FRAME..9 * FRAME].fill(0.002);
+        assert!(!silent(&samples));
     }
 
     #[test]

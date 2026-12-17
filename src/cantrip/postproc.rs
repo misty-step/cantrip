@@ -487,7 +487,7 @@ fn call_cloud_target(
             timeout,
             &serde_json::to_vec(&payload)?,
             usage,
-            true,
+            |body| super::transcribe::gemini_text(body, true),
         );
     }
     let api_key = secrets::openrouter_api_key()?;

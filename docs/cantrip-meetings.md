@@ -11,6 +11,12 @@ The screenshots show the current source build. The published Mac app has an earl
   <img src="../tests/golden/rune-cantrip-meetings-setup-light.png" alt="Meeting setup with system audio, consent preferences, optional calendar access and retention">
 </picture>
 
+## Quiet moments and recovery
+
+Cantrip checks each track for speech before sending audio. When Gemini Transcribe 1 finishes a section without generating any words, Cantrip checks that section locally. It keeps words the local model finds. If both hear nothing, the transcript moves on without an alert or a second cloud request. A provider error still triggers your configured backups. Turn off **OpenRouter fallback** in the speech model picker to go straight from Gemini to local recovery.
+
+Routine meeting recovery stays out of the dictation overlay. If recognition fails, Cantrip keeps recording and retries the affected track from its WAV when you stop. Check Meetings for any remaining gaps and use **Reveal files** to find the original audio.
+
 ## Decide when to record
 
 1. Leave **When a call starts** on **Ask each time**, then select **Turn on Meetings**.
