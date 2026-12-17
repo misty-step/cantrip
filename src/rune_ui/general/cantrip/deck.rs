@@ -225,12 +225,7 @@ pub(super) fn choices(ui: &Ui, p: Paint, compact: bool) -> El {
                 }
             },
         );
-        row()
-            .key("connections")
-            .gap(8.)
-            .child(account)
-            .child(keys)
-            .into()
+        row().key("connections").gap(8.).child(account).child(keys)
     } else {
         keys
     };
