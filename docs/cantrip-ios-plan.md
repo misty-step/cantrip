@@ -27,7 +27,9 @@ Open the note and tap **Copy**, then paste into the destination. Only an explici
 
 ## Optional connections
 
-Tap the sliders at the top left. A new installation needs no sign-in. Apple Speech handles sound and Apple Intelligence handles edits on compatible phones. You can use either of these options independently.
+Open Cantrip on your iPhone, return to the notes list and finish recording or searching. Tap the **person icon at the top left** to open **Connections**. **Cantrip account** is the first row. You can still use Apple Speech and Apple Intelligence without pairing.
+
+If you see sliders or a list starting with Apple Speech, check which project Xcode ran. Older kits used the same app name, bundle identifier and version as the first account preview. This kit uses **0.2.0 (2)**. Close the older Cantrip project, open the project inside the newly extracted kit and run the Cantrip scheme on your phone. Keep the same signing team and bundle identifier. You do not need to delete the app or its notes.
 
 <p align="center">
   <img src="images/iphone-record.png" width="260" alt="Cantrip on first launch with the Stipple print and a single Record button">
