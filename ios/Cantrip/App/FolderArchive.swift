@@ -82,7 +82,8 @@ enum FolderArchive {
             try JSONEncoder().encode(seal).write(to: marker, options: [.atomic])
         } else {
             let seal = try readSeal(marker)
-            guard try size(note.audio) == seal.bytes, try digest(note.audio) == seal.sha256
+            guard try size(note.audio) == seal.bytes, try digest(note.audio) == seal.sha256,
+                  try digest(audio) == seal.sha256
             else { throw Issue.conflict }
         }
         for file in try fm.contentsOfDirectory(at: note.folder, includingPropertiesForKeys: nil) {

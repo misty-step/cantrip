@@ -49,7 +49,26 @@ import Foundation
         precondition(bytes.count == 2 && bytes.allSatisfy { $0 <= 5_760_000 })
         precondition(bytes.reduce(0, +) == 181 * 32_000)
 
+        for body in [
+            #"{"choices":[{"finish_reason":"stop","message":{"content":"bad","refusal":"declined"}}]}"#,
+            #"{"error":{},"choices":[{"finish_reason":"stop","message":{"content":"bad"}}]}"#,
+        ] {
+            do {
+                _ = try Provider.router.read(Data(body.utf8), status: 200)
+                fatalError("Accepted an error or refusal")
+            } catch Provider.Failure.incomplete {}
+        }
+        let limit = #"{"error":{"metadata":{"limit_source":"openrouter_key_limit"}}}"#
+        do {
+            _ = try Provider.router.read(Data(limit.utf8), status: 403)
+            fatalError("Missed a key limit")
+        } catch Provider.Failure.quota {}
         for provider in Provider.allCases {
+            do {
+                let wrongKey = provider == .gemini ? "sk-or-example" : "AIza-example"
+                _ = try provider.request(for: .audio(Data([0])), key: wrongKey)
+                fatalError("Routed a credential to a different provider")
+            } catch Provider.Failure.rejected {}
             for mode in EditMode.allCases { try checkEditRequest(provider, mode) }
             let recording = try provider.request(for: .audio(Data([0, 1, 2])), key: "test-key")
             let bytes = String(decoding: recording.httpBody!, as: UTF8.self)
@@ -126,6 +145,16 @@ import Foundation
         let revisions = try recovered.versions()
         let edits = try recovered.edits(for: revisions[1], mode: .clean)
         precondition(recovered.complete && NoteSummary(recovered).title == "Garden" && edits.count == 1)
+        let wav = copy.appending(path: "audio.wav")
+        let original = try Data(contentsOf: wav)
+        var modified = original
+        modified[0] ^= 1
+        try modified.write(to: wav)
+        do {
+            try FolderArchive.publish(take, to: destination)
+            fatalError("Reported success for a damaged copy of the same length")
+        } catch FolderArchive.Issue.conflict {}
+        try original.write(to: wav)
         try Data("different".utf8).write(to: copy.appending(path: raw.lastPathComponent))
         do {
             try FolderArchive.publish(take, to: destination)

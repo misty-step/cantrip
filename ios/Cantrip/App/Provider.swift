@@ -14,6 +14,14 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
          kSecAttrAccount as String: rawValue]
     }
 
+    private func check(_ key: String) throws {
+        guard !key.isEmpty, key.utf8.allSatisfy({ (33...126).contains($0) }) else { throw Failure.rejected }
+        switch self {
+        case .gemini: guard !key.hasPrefix("sk-") else { throw Failure.rejected }
+        case .router: guard !key.hasPrefix("AIza") && !key.hasPrefix("AQ.") else { throw Failure.rejected }
+        }
+    }
+
     func updateKey(_ input: String?) throws {
         guard let input else {
             let status = SecItemDelete(query as CFDictionary)
@@ -21,7 +29,7 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
             return
         }
         let key = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty, key.utf8.allSatisfy({ (33...126).contains($0) }) else { throw Failure.keychain }
+        try check(key)
         let fields = [kSecValueData as String: Data(key.utf8),
                       kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly] as [String: Any]
         var status = SecItemUpdate(query as CFDictionary, fields as CFDictionary)
@@ -38,6 +46,7 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
               let bytes = result as? Data, let value = String(data: bytes, encoding: .utf8), !value.isEmpty
         else { throw Failure.keychain }
+        try check(value)
         return value
     }
 
@@ -62,6 +71,7 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
     }
 
     func request(for input: Input, key: String) throws -> URLRequest {
+        try check(key)
         var request: URLRequest
         let body: [String: Any]
         switch self {
@@ -113,7 +123,14 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
 
     func read(_ data: Data, status: Int) throws -> String {
         switch status {
-        case 401, 403: throw Failure.rejected
+        case 403:
+            if self == .router,
+               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let error = object["error"] as? [String: Any],
+               let metadata = error["metadata"] as? [String: Any],
+               metadata["limit_source"] as? String == "openrouter_key_limit" { throw Failure.quota }
+            throw Failure.rejected
+        case 401: throw Failure.rejected
         case 402, 429: throw Failure.quota
         case 200...299: break
         default: throw Failure.connection
@@ -121,6 +138,7 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw Failure.incomplete
         }
+        guard json["error"] == nil || json["error"] is NSNull else { throw Failure.incomplete }
         let text: String
         switch self {
         case .gemini:
@@ -132,7 +150,9 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
         case .router:
             guard let choice = (json["choices"] as? [[String: Any]])?.first,
                   choice["finish_reason"] as? String == "stop",
+                  choice["error"] == nil || choice["error"] is NSNull,
                   let message = choice["message"] as? [String: Any],
+                  message["refusal"] == nil || message["refusal"] is NSNull,
                   let result = message["content"] as? String else { throw Failure.incomplete }
             text = result
         }
