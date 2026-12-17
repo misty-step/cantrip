@@ -10,7 +10,10 @@ struct Take: Identifiable, Hashable, Sendable {
     var id: URL { folder }
     var audio: URL { folder.appending(path: "audio.wav") }
     var hasAudio: Bool { FileManager.default.fileExists(atPath: audio.path) }
-    var complete: Bool { FileManager.default.fileExists(atPath: marker.path) }
+    var complete: Bool {
+        let values = try? marker.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        return values?.isRegularFile == true && values?.isSymbolicLink == false
+    }
     private var marker: URL { folder.appending(path: "captured") }
 
     static func start(in root: URL) throws -> Take {
@@ -47,19 +50,56 @@ struct Take: Identifiable, Hashable, Sendable {
         try handle.synchronize()
     }
 
-    func finish(recorded: TimeInterval) throws {
+    // File imports have exact frame counts. For a live recording only,
+    // the recorder's pre-stop clock can lead the file by an I/O buffer.
+    func finish(recorded: TimeInterval, confirmedBuffer: TimeInterval = 0) throws {
         try checkpoint()
         let file = try AVAudioFile(forReading: audio)
         let rate = file.processingFormat.sampleRate
-        // A readable header or a nonempty prefix is not proof that the tail
-        // reached disk. Allow one frame for the clock's rounding.
-        guard file.length > 0, Double(file.length) + 1 >= recorded * rate,
+        let allowance = confirmedBuffer.isFinite ? min(max(confirmedBuffer, 0), 0.050, recorded * 0.01) : 0
+        guard recorded.isFinite, recorded > 0, rate.isFinite, rate > 0, file.length > 0,
+              Double(file.length) + 1 >= (recorded - allowance) * rate,
               let tail = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 1)
         else { throw NoteError.incomplete }
         file.framePosition = file.length - 1
         try file.read(into: tail, frameCount: 1)
         guard tail.frameLength == 1 else { throw NoteError.incomplete }
         try Data().write(to: marker, options: .atomic)
+    }
+
+    private var report: URL { folder.appending(path: "recording-check.json") }
+
+    var warning: String {
+        let result = (try? Data(contentsOf: report)).flatMap { try? JSONDecoder().decode(RecordingCheck.self, from: $0) }
+        return result?.issue.message ?? "Can’t verify how this recording ended. Check the audio."
+    }
+
+    /// A clean Stop needs independent confirmation from the audio writer
+    /// and a readable file through the expected end. Only that path marks
+    /// the recording complete. Keep diagnostics free of speech and paths.
+    func finalize(_ stop: RecordingStop, recorded: Double, buffer: Double) -> RecordingIssue? {
+        let issue: RecordingIssue
+        switch stop {
+        case .confirmed:
+            do {
+                try finish(recorded: recorded, confirmedBuffer: buffer)
+                return nil
+            } catch NoteError.incomplete {
+                issue = .short
+            } catch {
+                issue = .verification
+            }
+        case .interrupted: issue = .interrupted
+        case .encoderFailed: issue = .encoder
+        case .unconfirmed: issue = .unconfirmed
+        case .storageFailed: issue = .storage
+        }
+        try? checkpoint()
+        let file = try? AVAudioFile(forReading: audio)
+        let check = RecordingCheck(issue: issue, clock: recorded, buffer: buffer,
+                                   frames: file?.length, rate: file?.processingFormat.sampleRate)
+        try? JSONEncoder().encode(check).write(to: report, options: .atomic)
+        return issue
     }
 
     /// Recover only the recorder's mono PCM format. A crash can leave a valid
@@ -163,7 +203,55 @@ enum NoteError: LocalizedError {
     }
 }
 
+enum RecordingStop: Sendable {
+    case confirmed, interrupted, encoderFailed, unconfirmed, storageFailed
+}
+
+/// The writer and the last disk checkpoint can finish in either order.
+/// Success cannot erase a failure. A later interruption after Stop has
+/// already been confirmed belongs to the next session.
+struct RecordingEnd {
+    private(set) var result: RecordingStop?
+
+    mutating func receive(_ event: RecordingStop) {
+        if result == nil || event == .storageFailed || (event == .encoderFailed && result == .confirmed) {
+            result = event
+        }
+    }
+}
+
+enum RecordingIssue: String, Codable, Sendable {
+    case interrupted, encoder, short, verification, unconfirmed, storage
+
+    var message: String {
+        switch self {
+        case .interrupted: "Recording interrupted. Check where the audio ends."
+        case .encoder: "The recorder reported a write error. Check the saved audio."
+        case .short: "The audio may end early. Check the last few seconds."
+        case .verification: "Can’t verify the saved file. Check the audio and available storage."
+        case .unconfirmed: "The recorder didn’t confirm the stop. Check the saved audio."
+        case .storage: "Recording stopped. Check storage and review the saved audio."
+        }
+    }
+}
+
+private struct RecordingCheck: Codable {
+    let issue: RecordingIssue
+    let clock: Double
+    let buffer: Double
+    let frames: Int64?
+    let rate: Double?
+}
+
 struct InputWatch {
+    /// Weight sustained voice more than isolated clicks. Clip only at
+    /// the top of the useful speech range, leaving room for syllables.
+    static func level(average: Float, peak: Float) -> Double {
+        guard average.isFinite, peak.isFinite, peak > -62 else { return 0 }
+        let db = 0.75 * Double(average) + 0.25 * Double(peak)
+        return min(1, max(0, (db + 55) / 43))
+    }
+
     private var lastSignal = 0.0
     private var lastFrame = 0.0
     private var audioTime = 0.0

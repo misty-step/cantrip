@@ -24,6 +24,12 @@ A person may connect their own storage account through Files independently of mo
 
 A desktop user may explicitly publish completed dictation takes into the same folder format. Keep that action separate from connecting the phone. Preview the scope first. Publish only original sound and named text outputs, with the minimum data to restore them. Do not copy provider receipts, window context, account data, unfinished captures, or private logs. Never rewrite a conflicting note or treat a device-side deletion as a request to delete the other copy.
 
+## Recording on an iPhone
+
+Keep audio-session operations and file finalization off the UI thread. After Stop, wait for recording to finish and check the file against the duration before confirming success. Distinguish an interruption, a damaged or short recording, a failed save and a pending check. A warning should identify what failed and keep the playable original. An earlier callback cannot finalize a later take. Expose only non-content diagnostics.
+
+Drive the Stipple field with fresh microphone levels. Speech should visibly move the particles and quiet should let them settle. Keep the controls responsive. Honor Reduce Motion and avoid invalidating the whole notebook on every sample. Use a concise plain-text title in the transcript’s language. When a generated title cannot be trusted, use words from the transcript.
+
 ## Evidence
 
 Record synthetic speech, silence and a long note. Interrupt capture and processing independently. Reopen, verify the last confirmed playable samples and compare every completed transcript with its previous version. Retry a failed stage, copy the result and export the original. Test keyboard refusal, screen lock, call interruption, device changes and denied permissions on physical iPhones. Distinguish implementation experiments from a signed, supported release.

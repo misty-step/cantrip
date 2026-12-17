@@ -18,6 +18,18 @@ import Foundation
         let latest = try note.versions()[0]
         try Data("Old title".utf8).write(to: note.generatedTitle(for: raw))
         precondition(NoteSummary(note).title == "A newer idea")
+        // Old or restored generated titles are checked without rewriting any source.
+        let subject = note.generatedTitle(for: latest)
+        try Data("## **A newer idea**".utf8).write(to: subject)
+        precondition(NoteSummary(note).title == "A newer idea")
+        let bad = "**El calendario de la próxima semana**"
+        try Data(bad.utf8).write(to: subject)
+        let fallback = NoteSummary(note)
+        precondition(fallback.title == "A newer idea" && !fallback.needsTitle)
+        let stored = try String(contentsOf: subject, encoding: .utf8)
+        precondition(stored == bad)
+        try note.rename("**Mi título**")
+        precondition(NoteSummary(note).title == "**Mi título**")
         try note.rename("Saturday")
         try Data("Late automatic title".utf8).write(to: note.generatedTitle(for: latest))
         let all = try Take.list(in: root)

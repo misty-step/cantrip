@@ -2,10 +2,10 @@
 
 Record a thought, find it later and share the recording or the words. The iOS 26+ [standalone app](../ios/Cantrip/project.yml) works without a Cantrip account, a Mac, an API key or a third-party keyboard.
 
-**Source preview.** There is no Cantrip TestFlight or App Store download yet. Physical iPhone testing is pending. Use disposable notes until the [device checks](#verify-on-an-iphone) pass.
+**Source preview.** There is no Cantrip TestFlight or App Store download yet. The first device test exposed issues with Stop, the meter and note titles. The fixes still need a physical retest. Use disposable notes until the [device checks](#verify-on-an-iphone) pass.
 
 <p align="center">
-  <img src="../ios/Cantrip/Tests/Library.png" width="680" alt="Capture and library components rendered in light and dark with a synthetic interrupted take and a silent recording">
+  <img src="../ios/Cantrip/Tests/Library.png" width="680" alt="Capture and library components rendered in light and dark with a synthetic take that needs review and a silent recording">
 </p>
 
 ## Record a note
@@ -13,7 +13,7 @@ Record a thought, find it later and share the recording or the words. The iOS 26
 1. Open Cantrip and tap **Record**. Allow microphone access. Check the input name, length and moving ink. **No sound detected** means the signal has been very quiet or stopped advancing for two seconds. Recording continues through pauses.
 2. Tap **Stop**. Cantrip checks the recording and starts transcription on this iPhone. You can open another note while it works. Apple Speech uses the phone’s language and may need to download speech assets first. On supported languages Cantrip can also use Apple’s local dictation model.
 3. Open the note to play it, share a WAV or copy text. **Clean** removes filler and repetition. **Elevate** reorganizes your words. Choose an edit and tap its action to run it locally with Apple Intelligence on a compatible, enabled device. Every edit starts from the selected **Raw** transcript. An unavailable editor leaves the other versions readable.
-4. Search by title or words in any saved transcript or edit. A new transcript gets a short title when the on-device model can write one. Otherwise the first few words identify the note. Open **Note options** to rename, transcribe again or delete a note. A name you choose wins over later automatic titles.
+4. Search by title or words in any saved transcript or edit. Cantrip requests a short, plain title in the transcript’s language. If the model is unavailable or the proposed title looks wrong, the first few words identify the note. This check also applies to older automatic titles. Open **Note options** to rename, transcribe again or delete a note. A name you choose wins over later automatic titles.
 
 ### Record from another app
 
@@ -65,8 +65,8 @@ On iPhone, connecting the folder also authorizes **outgoing copies of all comple
 
 - Cantrip saves each recording in its own protected folder on the phone, excluded from automatic backups. Copies in Files are off by default. Export anything you want to keep elsewhere before deleting the app or its data. Deleting a note after confirmation removes its audio and all text versions.
 - Voice notes shows the total file size. Note options shows individual usage. Mono WAV uses about 86 MB for 45 minutes. Repairing an interrupted recording can require space for a second copy.
-- A successful stop checks the length and reads the last frame. During capture Cantrip requests a disk sync about every five seconds and when entering the background. The recorder can still buffer data. These checkpoints cannot guarantee how many seconds survive a crash.
-- For an interrupted note, check where playback ends. Cantrip tries to rebuild a playable copy from complete samples without changing the original. Choose **Transcribe** yourself. Start another recording to continue.
+- After Stop, Cantrip waits for the recorder to confirm the write, checks the file length and reads its last frame. The two clocks can differ slightly. Only a confirmed recording gets a tolerance of one I/O buffer, capped at 50 ms and 1% of the take. Imports still use the original frame check. During capture Cantrip requests a disk sync about every five seconds and when entering the background. The recorder can still buffer data. These checkpoints cannot guarantee how many seconds survive a crash.
+- For any note marked **Check audio**, open it for the reason and listen to the end. A missing completion marker alone cannot prove an interruption. Older notes with no record of the cause stay unverified. Cantrip tries to rebuild a playable copy from complete samples without changing the original. Choose **Transcribe** yourself. Start another recording to continue.
 - A completed recording queues automatically. After termination reopen Cantrip to resume outstanding work from the WAV. A failed attempt stays visible for manual retry. Successful retries append a version. If the phone runs out of space saving text, copy the unsaved result before closing Cantrip or free space and tap **Retry save**. Unsaved text held in memory can disappear if iOS terminates Cantrip.
 
 ## Build and sign
@@ -103,6 +103,19 @@ The demo requires Full Access for its shared handoff. Choose **Send to keyboard*
 
 ## Verify on an iPhone
 
+For an upgrade, save a separate copy of any important WAV first. Run over the existing installation with the same team and bundle identifier. Deleting the app removes the local archive.
+
+### First recording after an upgrade
+
+1. Record directly on the phone. Use a disposable 33-second English note. Say “first marker”, speak softly, then loudly, pause in a quiet room for at least three seconds and resume. End with “last marker” and tap **Stop** once.
+2. The particles should expand on louder syllables, settle in quiet and restart with your voice. **No sound detected** appears after two seconds below the signal threshold. The timer and Stop button must keep working. Repeat with Reduce Motion enabled and look for brightness changes.
+3. Check that the new note opens without a warning. Play the beginning and end, compare the length, check the raw words and confirm a plain English title. Reopen the app and check again. A prior unverified recording should remain playable with its warning. Check that a manual title survives.
+4. Repeat with an intentional interruption. A partial recording must stay available with a reason to review it. A later recording must finish independently. Repeat once in a Release build without the debugger before judging frame pacing.
+
+If the warning recurs, record the exact message and the stop action. When storage permits, the note folder contains a local `recording-check.json` for failed checks under `Library/Application Support/Takes` in the app container. Compare the recorder clock in seconds with frames divided by sample rate. The report also gives the buffer duration and failure category. No speech, identifiers or paths belong in this report. Keep the container private. A console warning alone cannot establish that audio was lost.
+
+### Before distribution
+
 | Test | Evidence to check |
 | --- | --- |
 | Record for 5, 15, 45 and 90 minutes, locking the phone during capture | Compare elapsed time, playback, first and last spoken markers and the last transcript words |
@@ -121,4 +134,4 @@ From the repository root, `scripts/iphone-kit.sh` packages the committed revisio
 
 From `ios/Cantrip`, run `./check.sh` on macOS 26+ to exercise synthetic audio recovery, abrupt process exits, save failures, concurrent publication, queue retries, long edits, search, deletion, provider request boundaries, local fallback, folder recovery and the keyboard handoff. `Tests/check-edits.sh --live` adds a synthetic smoke test on a Mac with Apple Intelligence available. Neither check plays sound or opens the microphone.
 
-[Cantrip iPhone CI](../.github/workflows/cantrip-iphone.yml) runs `Tests/build-ios.sh` to compile the unsigned release and keyboard variant. `Tests/verify-ios.sh /tmp/cantrip-proof` creates a disposable simulator for a launch and synthetic note walkthrough. The simulator ZIP is only for Simulator. The [library](../ios/Cantrip/Tests/Library.png), [capture panel](../ios/Cantrip/Tests/CapturePanel.png) and [Live Activity](../ios/Cantrip/Tests/RecordingBanner.png) component previews use synthetic values on Mac Catalyst. See the [iPhone intent](../intent/ios.md) for the acceptance criteria.
+[Cantrip iPhone CI](../.github/workflows/cantrip-iphone.yml) runs `Tests/build-ios.sh` to compile the unsigned release and keyboard variant. `Tests/verify-ios.sh /tmp/cantrip-proof` creates a disposable simulator for a launch and synthetic note walkthrough. Launch a Debug build in a disposable simulator with `--sample-meter` to cycle through soft, loud and silent synthetic input without opening a microphone. This exercises the display only. The simulator ZIP is only for Simulator. The [library](../ios/Cantrip/Tests/Library.png), [capture panel](../ios/Cantrip/Tests/CapturePanel.png) and [Live Activity](../ios/Cantrip/Tests/RecordingBanner.png) component previews use synthetic values on Mac Catalyst. See the [iPhone intent](../intent/ios.md) for the acceptance criteria.

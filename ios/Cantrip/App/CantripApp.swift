@@ -11,10 +11,17 @@ import UIKit
 
     var body: some Scene {
         WindowGroup {
-            NotesView().font(.copy).tint(.cantrip)
+            Group {
                 #if DEBUG && targetEnvironment(simulator)
-                .preferredColorScheme(CommandLine.arguments.contains("--preview-dark") ? .dark : nil)
+                if CommandLine.arguments.contains("--sample-meter") {
+                    SampleMeter()
+                } else {
+                    NotesView().preferredColorScheme(CommandLine.arguments.contains("--preview-dark") ? .dark : nil)
+                }
+                #else
+                NotesView()
                 #endif
+            }.font(.copy).tint(.cantrip)
         }
     }
 }
@@ -48,8 +55,9 @@ private struct NotesView: View {
                 if !showSearch || recorder.recording {
                     CapturePanel(
                         seconds: recorder.recording ? recorder.seconds : nil,
-                        level: recorder.level, source: recorder.recording ? recorder.source : "",
-                        noSound: recorder.noSound, asking: recorder.asking, message: recorder.message, linked: folder.enabled
+                        level: 0, source: recorder.recording ? recorder.source : "",
+                        noSound: recorder.noSound, asking: recorder.asking, message: recorder.message, linked: folder.enabled,
+                        meter: recorder.meter, saving: recorder.asking && recorder.activeID != nil
                     ) {
                         if recorder.recording { recorder.stop() }
                         else { Task { await recorder.start() } }

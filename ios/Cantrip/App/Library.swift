@@ -23,14 +23,15 @@ struct NoteSummary: Sendable {
         }
         let raw = try? note.versions().first
         transcript = raw
-        let manual = note.folder.appending(path: "title.txt")
-        let label = Self.read(manual) ?? raw.flatMap { Self.read(note.generatedTitle(for: $0)) }
-        needsTitle = label == nil && raw != nil
-        if let label {
-            title = label
+        let manual = Self.read(note.folder.appending(path: "title.txt"))
+        let generated = manual == nil ? raw.flatMap { Self.read(note.generatedTitle(for: $0)) } : nil
+        needsTitle = manual == nil && generated == nil && raw != nil
+        if let manual {
+            title = manual
         } else if let raw, let excerpt = Self.read(raw) {
             let words = excerpt.prefix(90).split(whereSeparator: \.isWhitespace)
-            title = words.prefix(9).joined(separator: " ") + (words.count > 9 || excerpt.count > 90 ? "…" : "")
+            let preview = words.prefix(9).joined(separator: " ") + (words.count > 9 || excerpt.count > 90 ? "…" : "")
+            title = generated.flatMap { NoteTitle.checked($0, for: excerpt) } ?? preview
         } else {
             title = "Voice note · " + note.created.formatted(date: .omitted, time: .shortened)
         }

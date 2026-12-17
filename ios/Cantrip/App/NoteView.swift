@@ -133,7 +133,7 @@ struct NoteView: View {
                 Label("Recording unavailable. Saved text is still here.", systemImage: "exclamationmark.triangle")
                     .font(.detail).foregroundStyle(Color.cantrip)
             } else if !note.complete {
-                Label("Interrupted. Check where the recording ends.", systemImage: "exclamationmark.triangle")
+                Label(note.warning, systemImage: "exclamationmark.triangle")
                     .font(.detail).foregroundStyle(Color.cantrip)
             }
         }
@@ -144,8 +144,10 @@ struct NoteView: View {
             if let source {
                 Button {
                     if recorder.playback != nil { recorder.stopPlayback(); return }
-                    do { try recorder.play(source) }
-                    catch { message = "Can’t play this audio. You can still share it." }
+                    Task {
+                        do { try await recorder.play(source) }
+                        catch { message = "Can’t play this audio. You can still share it." }
+                    }
                 } label: {
                     Label(recorder.playback == nil ? "Play" : "Stop",
                           systemImage: recorder.playback == nil ? "play.fill" : "stop.fill")

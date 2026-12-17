@@ -1,11 +1,30 @@
 import Foundation
+import NaturalLanguage
 
 @main struct EditTests {
     static func main() async throws {
+        titles()
         try revisions()
         try await longTake()
         print("PASS independent edits, retries, source identity, long input, failure and cancellation")
         if CommandLine.arguments.contains("--live") { try await smokeTest() }
+    }
+
+    private static func titles() {
+        let note = "We need to prepare for the school robotics workshop. Each student will get a kit with spare wheels and batteries."
+        let spanish = "Necesitamos preparar el taller de robótica de la escuela para que cada alumno pueda construir su propio robot."
+        precondition(NoteTitle.language(of: note)?.rawValue == "en")
+        precondition(NoteTitle.checked("## **School robotics workshop**", for: note) == "School robotics workshop")
+        precondition(NoteTitle.checked("“Workshop plans for the new school year”", for: note) ==
+            "Workshop plans for the new school year")
+        precondition(NoteTitle.checked("**Taller de robótica de la escuela**", for: note) == nil)
+        precondition(NoteTitle.checked("## 夏休みの工作教室の準備", for: note) == nil)
+        precondition(NoteTitle.checked("**Taller de robótica de la escuela**", for: spanish) ==
+            "Taller de robótica de la escuela")
+        precondition(NoteTitle.checked("New title\nHere is a summary", for: note) == nil)
+        precondition(NoteTitle.checked("**", for: note) == nil)
+        precondition(NoteTitle.checked(String(repeating: "Word ", count: 9), for: note) == nil)
+        print("PASS language-specific plain titles, short names and malformed output")
     }
 
     private static func revisions() throws {

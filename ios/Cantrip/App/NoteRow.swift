@@ -18,7 +18,7 @@ struct NoteRow: View {
                 Text(length.map { "\(stamp)  ·  \($0)" } ?? stamp)
                     .font(.metadata).foregroundStyle(Color.muted)
                 if interrupted {
-                    Label("Interrupted", systemImage: "exclamationmark.triangle")
+                    Label("Check audio", systemImage: "exclamationmark.triangle")
                         .font(.detail).foregroundStyle(Color.cantrip)
                 }
                 if let status {

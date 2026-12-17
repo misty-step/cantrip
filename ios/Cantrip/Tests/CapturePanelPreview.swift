@@ -3,7 +3,32 @@ import UIKit
 
 /// A deterministic capture-panel sheet for manual comparison on Mac Catalyst.
 @main struct CapturePanelPreview {
+    @MainActor static func checkMeter() {
+        let meter = InputMeter()
+        meter.update(0, at: 0)
+        precondition(!meter.audible && meter.sample(at: 1).phase == 0)
+        meter.update(1, at: 1)
+        let first = meter.sample(at: 1 + 1.0 / 60)
+        let next = meter.sample(at: 1 + 1.0 / 30)
+        precondition(first.level > 0.5 && next.level > first.level && next.phase > first.phase)
+        meter.update(0.1, at: 1 + 1.0 / 30)
+        let softer = meter.sample(at: 1.1)
+        precondition(softer.phase > next.phase && softer.level < next.level)
+        precondition(meter.sample(at: 2).phase == meter.sample(at: 5).phase)
+        meter.update(.nan, at: 5)
+        precondition(meter.audible && meter.sample(at: 5.02).level < softer.level)
+        meter.update(0, at: 5.25)
+        precondition(!meter.audible && meter.sample(at: 6).level == 0)
+        meter.update(0.5, at: 6)
+        precondition(meter.audible)
+        meter.update(0, at: 7)
+        precondition(meter.audible && meter.sample(at: 7.05).level > 0)
+        meter.update(0, at: 7.25)
+        precondition(!meter.audible && meter.sample(at: 30).phase == meter.sample(at: 7.25).phase)
+    }
+
     @MainActor static func main() throws {
+        checkMeter()
         let path = URL(fileURLWithPath: "../../assets/fonts", isDirectory: true)
         let fonts = try FileManager.default.contentsOfDirectory(at: path, includingPropertiesForKeys: nil)
         Manaburn.register(fonts.filter { $0.pathExtension == "ttf" })
