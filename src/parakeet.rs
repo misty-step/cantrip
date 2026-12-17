@@ -526,6 +526,7 @@ impl DictationWorker {
         let retain_audio = crate::dictation::diagnostics::enabled();
         let copied = (keep_recording || retain_audio).then(|| samples.clone());
         let prepare_ms = submitted_at.elapsed().as_millis();
+        let (context, check) = context.for_recognition(target.processes());
         let offline = Box::new(move |model: &mut WarmTranscriber, samples: Vec<f32>| {
             let _busy = DictationInference::begin();
             let transcriber = model
@@ -534,7 +535,7 @@ impl DictationWorker {
             let _hud = crate::rune_hud::parts::job(job_id.value());
             crate::cantrip::checkpoints::with_dir(directory.as_deref(), || {
                 crate::dictation::vocabulary::for_capture(&screen_terms, || {
-                    transcriber.transcribe(samples)
+                    transcriber.dictate(samples, check.as_ref())
                 })
             })
             .map_err(|error| error.to_string())

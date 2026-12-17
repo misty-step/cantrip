@@ -719,9 +719,7 @@ impl Profiles {
             && let Some(processed) = crate::cantrip::postproc::try_dictation_hook(
                 &corrected,
                 language,
-                context.flavour,
-                context.application.as_deref(),
-                context.window_title.as_deref(),
+                context,
                 &profile.transformations,
             )
         {
@@ -1548,6 +1546,7 @@ mod tests {
 
     fn context(application: &str, url: Option<&str>) -> ContextSnapshot {
         ContextSnapshot {
+            names: Default::default(),
             stt_fallback: None,
             transcription_model: None,
             application: Some(application.into()),

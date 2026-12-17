@@ -2,6 +2,8 @@
 
 pub(super) mod cloud;
 mod local;
+mod names;
+pub(crate) use names::Names;
 mod replay;
 pub(crate) use local::{LocalBackup, prepare_local_backup};
 pub(super) use replay::resume_audio;
@@ -133,6 +135,7 @@ pub(crate) fn transcribe_samples_with_fallback(
     config: &Config,
     provider_override: Option<TranscriptionProvider>,
     backup: &mut LocalBackup,
+    names: Option<&Names>,
 ) -> Result<TranscribeOutcome> {
     let dir = super::checkpoints::current();
     let request = |index, window: &[f32], skip| {
@@ -147,7 +150,22 @@ pub(crate) fn transcribe_samples_with_fallback(
         )
     };
     let tag = language.unwrap_or(&config.transcription.language);
-    if samples.len() <= WINDOW_SAMPLES {
+    let mut review = names
+        .filter(|_| {
+            config.allows_cloud_audio()
+                && !super::offline::forced()
+                && local::can_check_names(tag, backup)
+        })
+        .map(|_| {
+            config
+                .effective_vocabulary()
+                .into_iter()
+                .take(super::vocabulary::PROMPT_TERMS)
+                .collect::<Vec<_>>()
+        })
+        .filter(|v| !v.is_empty())
+        .map(names::Review::new);
+    if samples.is_empty() || (review.is_none() && samples.len() <= WINDOW_SAMPLES) {
         return request(0, samples, false)?.complete(|| backup.recognize(tag, samples));
     }
     let mut windows = Vec::new();
@@ -157,7 +175,22 @@ pub(crate) fn transcribe_samples_with_fallback(
         windows.push(window);
         remaining = tail;
     }
-    join_windows(&windows, request, |window| backup.recognize(tag, window))
+    let result = join_windows(
+        &windows,
+        request,
+        |window, check| {
+            if check {
+                backup.check_names(tag, window)
+            } else {
+                backup.recognize(tag, window)
+            }
+        },
+        review.as_mut(),
+    )?;
+    if let (Some(review), Some(names)) = (review, names) {
+        review.finish(names);
+    }
+    Ok(result)
 }
 
 /// Only deliver a complete transcript. A missing window must surface as
@@ -165,7 +198,8 @@ pub(crate) fn transcribe_samples_with_fallback(
 fn join_windows(
     windows: &[&[f32]],
     transcribe: impl Fn(usize, &[f32], bool) -> Result<Attempt> + Sync,
-    mut recognize: impl FnMut(&[f32]) -> Result<(String, String)>,
+    mut recognize: impl FnMut(&[f32], bool) -> Result<(String, String)>,
+    mut review: Option<&mut names::Review>,
 ) -> Result<TranscribeOutcome> {
     let mut parts = Vec::with_capacity(windows.len());
     let mut fallback = None;
@@ -175,16 +209,25 @@ fn join_windows(
     for batch in windows.chunks(cloud::BATCH) {
         #[cfg(not(test))]
         let _progress = cloud::progress("Transcribing", parts.len(), windows.len());
-        let attempts = cloud::in_order(batch, |offset, window| {
-            transcribe(parts.len() + offset, window, skip_cloud)
-        });
+        let request = || {
+            cloud::in_order(batch, |offset, window| {
+                transcribe(parts.len() + offset, window, skip_cloud)
+            })
+        };
+        let attempts = if let Some(active) = review.as_mut().filter(|_| !skip_cloud) {
+            active.alongside(batch, request, |audio| {
+                recognize(audio, true).ok().map(|r| r.0)
+            })
+        } else {
+            request()
+        };
         // A whole failed batch means a likely outage. Subsequent windows
         // still read valid checkpoints before going straight to local.
         skip_cloud |= attempts
             .iter()
             .all(|a| matches!(a, Ok(Attempt::Local { .. })));
         for (attempt, window) in attempts.into_iter().zip(batch) {
-            let result = attempt.and_then(|attempt| attempt.complete(|| recognize(window)));
+            let result = attempt.and_then(|attempt| attempt.complete(|| recognize(window, false)));
             let index = parts.len() + 1;
             let result = result.map_err(|error| {
                 eyre!("Audio window {index}/{} failed: {error:#}", windows.len())
@@ -725,11 +768,13 @@ mod tests {
                     })
                 }
             },
-            |audio| {
+            |audio, check| {
+                assert!(!check);
                 assert_eq!(std::thread::current().id(), owner);
                 local.push(audio[0] as usize);
                 Ok((audio[0].to_string(), "local".into()))
             },
+            None,
         )
         .unwrap();
         assert_eq!(local, [1, 3, 4, 5, 7]);
@@ -787,7 +832,8 @@ mod tests {
         let result = join_windows(
             &windows,
             |_, chunk, _| recognize(chunk).map(Attempt::Complete),
-            |_| unreachable!(),
+            |_, _| unreachable!(),
+            None,
         )
         .unwrap();
         assert_eq!(result.text, "0 1 2 3 4 5 6 7 8 9 10 11");
@@ -801,7 +847,8 @@ mod tests {
                 }
                 recognize(window).map(Attempt::Complete)
             },
-            |_| unreachable!(),
+            |_, _| unreachable!(),
+            None,
         )
         .unwrap_err();
         assert!(failure.to_string().contains("7/12"));

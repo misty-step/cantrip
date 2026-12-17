@@ -62,12 +62,13 @@ pub(crate) fn cloud_edit_allowed() -> bool {
 pub fn try_dictation_hook(
     corrected: &str,
     language: &str,
-    flavour: crate::dictation::DictationFlavour,
-    application: Option<&str>,
-    window_title: Option<&str>,
+    context: &crate::dictation::context::ContextSnapshot,
     transformations: &[String],
 ) -> Option<crate::dictation::processor::Processed> {
-    let (mut cfg, local_only) = for_take(super::config::Config::load_for_runtime_hook(), flavour)?;
+    let (mut cfg, local_only) = for_take(
+        super::config::Config::load_for_runtime_hook(),
+        context.flavour,
+    )?;
     cfg.transcription.language = language.to_owned();
     if !cfg.post_processing.enabled {
         return None;
@@ -75,11 +76,16 @@ pub fn try_dictation_hook(
     let ctx_label = cfg
         .post_processing
         .include_window_context
-        .then(|| match (application, window_title) {
-            (Some(app), Some(win)) => Some(format!("App: {app} | Window: {win}")),
-            (Some(app), None) => Some(format!("App: {app}")),
-            (None, Some(win)) => Some(format!("Window: {win}")),
-            (None, None) => None,
+        .then(|| {
+            match (
+                context.application.as_deref(),
+                context.window_title.as_deref(),
+            ) {
+                (Some(app), Some(win)) => Some(format!("App: {app} | Window: {win}")),
+                (Some(app), None) => Some(format!("App: {app}")),
+                (None, Some(win)) => Some(format!("Window: {win}")),
+                (None, None) => None,
+            }
         })
         .flatten();
     let mode_label = match cfg.post_processing.mode {
@@ -87,7 +93,13 @@ pub fn try_dictation_hook(
         PostProcMode::Elevate => "Elevate",
         PostProcMode::Raw => "Raw",
     };
-    let outcome = process_with_policy(corrected, ctx_label.as_deref(), &cfg, local_only);
+    let outcome = process_with_policy(
+        corrected,
+        ctx_label.as_deref(),
+        &cfg,
+        local_only,
+        &context.names,
+    );
     // Preserve every provider switch on the history receipt. Only interrupt
     // the speaker when the requested generative edit wasn't delivered.
     if let Some(reason) = outcome.fallback_reason.as_deref()
@@ -134,7 +146,7 @@ fn for_take(
 }
 
 pub fn process(text: &str, context_label: Option<&str>, config: &Config) -> PostProcOutcome {
-    process_with_policy(text, context_label, config, false)
+    process_with_policy(text, context_label, config, false, &Default::default())
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -165,6 +177,7 @@ fn process_with_policy(
     context_label: Option<&str>,
     config: &Config,
     local_shortcut: bool,
+    names: &super::transcribe::Names,
 ) -> PostProcOutcome {
     let started = Instant::now();
     let stage1_out = stage1::clean(
@@ -186,12 +199,22 @@ fn process_with_policy(
         };
     }
 
-    let system_prompt = build_system_prompt(config);
+    let mut vocabulary = config.effective_vocabulary();
+    vocabulary.truncate(super::vocabulary::PROMPT_TERMS);
+    let system_prompt = prompt_with_terms(config, &vocabulary);
     let dir = super::checkpoints::current();
     let local = std::sync::Mutex::new(local::Session::default());
     let local_only = route == EditRoute::Local;
     let offline = local_only || super::offline::forced();
     let mut outcome = long_form::process_windows(&stage1_out, |index, window, skip_cloud| {
+        let hints = (config.post_processing.mode == PostProcMode::Elevate)
+            .then(|| names.hints(window, &vocabulary))
+            .flatten();
+        let context = hints.as_deref().map(|s| match context_label {
+            Some(ctx) => format!("{ctx}\n{s}"),
+            None => s.to_owned(),
+        });
+        let context_label = context.as_deref().or(context_label);
         let checkpoint = dir.as_deref().and_then(|dir| {
             super::checkpoints::Window::new(
                 dir,
@@ -247,6 +270,7 @@ fn process_with_policy(
                 window,
                 &system_prompt,
                 &config.transcription.language,
+                hints.as_deref(),
             );
         }
         if local_only && result.used_model {
@@ -304,16 +328,16 @@ fn run_with_fallback(
 }
 
 fn build_system_prompt(config: &Config) -> String {
+    let mut terms = config.effective_vocabulary();
+    terms.truncate(super::vocabulary::PROMPT_TERMS);
+    prompt_with_terms(config, &terms)
+}
+fn prompt_with_terms(config: &Config, vocab: &[String]) -> String {
     let base = config.post_processing.prompt();
-    let vocab = config.effective_vocabulary();
     if vocab.is_empty() {
         base.to_owned()
     } else {
-        let preview = vocab
-            .into_iter()
-            .take(super::vocabulary::PROMPT_TERMS)
-            .collect::<Vec<_>>()
-            .join(", ");
+        let preview = vocab.join(", ");
         format!("{base}\n\nPreferred domain spellings when contextually appropriate: {preview}.")
     }
 }
@@ -600,7 +624,7 @@ mod tests {
         let full = "x".repeat(4096);
         for &effort in reasoning::levels(model) {
             let small = budget("x", effort);
-            assert!(small >= 513 && small < 65536);
+            assert!((513..65536).contains(&small));
             assert_eq!(budget(&full, effort) - small, 4095);
             if reasoning::extended(effort) {
                 assert!(small > budget("x", "none"));

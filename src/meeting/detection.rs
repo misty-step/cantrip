@@ -883,6 +883,7 @@ mod tests {
             flavour: Default::default(),
             #[cfg(target_os = "macos")]
             audio_target: None,
+            names: Default::default(),
             stt_fallback: None,
             transcription_model: None,
             application: Some(application.into()),
