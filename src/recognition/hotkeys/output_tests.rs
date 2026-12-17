@@ -187,7 +187,26 @@ fn command_and_already_streaming_takes_do_not_become_audio() {
     let mut l = Listener::new();
     l.settings.audio_dictation = None;
     l.chord(CTRL, 8);
-    assert!(!l.keys.keyboard().unwrap().allow_audio);
+    // Simulate a take already streaming to Live text. Eligibility is
+    // frozen at the press and a menu or later binding cannot change it.
+    l.keys
+        .active
+        .as_mut()
+        .unwrap()
+        .keyboard
+        .as_mut()
+        .unwrap()
+        .allow_audio = false;
+    let menu = l.keys.output_menu().unwrap();
+    assert!(
+        l.keys
+            .choose(output_menu::Selection {
+                menu,
+                output: Some(crate::dictation::indicator::ListeningOutput::Audio),
+            })
+            .is_empty()
+    );
+    assert_eq!(l.keys.listening_output(), Some(Clean));
     l.settings = bindings();
     l.chord(CTRL, 0);
     assert_eq!(l.keys.listening_output(), Some(Clean));
@@ -196,11 +215,14 @@ fn command_and_already_streaming_takes_do_not_become_audio() {
 }
 
 #[test]
-fn both_options_cycle_assigned_outputs_only_and_do_not_finish() {
+fn both_options_cycle_without_global_shortcuts_and_do_not_finish() {
     let left = OPTION_KEY_MASK | crate::app_settings::LEFT_OPTION_MASK;
     let pair = left | OPTION;
     let mut l = Listener::new();
     l.settings.clean_dictation = None;
+    l.settings.audio_dictation = None;
+    l.settings.raw_dictation = None;
+    l.settings.elevate_dictation = None;
     l.settings.cancel = Some(crate::app_settings::HotkeyBinding::cancel_default().runtime());
     l.settings.cancel_any_mode = true;
     l.send([Flags(OPTION), Flags(0), Flags(OPTION), Flags(0)]);
@@ -209,6 +231,7 @@ fn both_options_cycle_assigned_outputs_only_and_do_not_finish() {
     for (first, output) in [
         (left, Audio),
         (OPTION, Raw),
+        (OPTION, Clean),
         (OPTION, Elevate),
         (left, Audio),
     ] {
@@ -225,11 +248,98 @@ fn both_options_cycle_assigned_outputs_only_and_do_not_finish() {
         Flags(0),
     ]);
     assert_eq!(l.keys.listening_output(), Some(Audio));
-    l.settings.raw_dictation = None;
-    l.settings.elevate_dictation = None;
     l.send([Flags(OPTION), Flags(pair), Flags(0)]);
-    assert_eq!(l.keys.listening_output(), Some(Audio));
+    assert_eq!(l.keys.listening_output(), Some(Raw));
     assert!(l.starts.is_empty() && l.finishes.is_empty());
     l.send([Flags(OPTION), Flags(0)]);
+    assert_eq!(l.finishes, [true]);
+}
+
+#[test]
+fn idle_pair_opens_the_picker_without_latching_or_leaving_a_double_tap() {
+    let left = OPTION_KEY_MASK | crate::app_settings::LEFT_OPTION_MASK;
+    for first in [left, OPTION] {
+        let mut l = Listener::new();
+        l.send([Flags(first), Flags(left | OPTION), Flags(first), Flags(0)]);
+        assert!(std::mem::take(&mut l.keys.open_picker));
+        assert!(l.finishes.is_empty());
+        assert!(!l.keys.any_recording());
+        assert!(l.keys.active.is_none());
+        l.send([Flags(OPTION), Flags(0)]);
+        assert!(!l.keys.any_recording());
+        assert!(!l.keys.open_picker);
+    }
+}
+
+#[test]
+fn slow_modifiers_chords_and_clicks_are_not_an_idle_picker_gesture() {
+    let pair = OPTION | crate::app_settings::LEFT_OPTION_MASK;
+    for event in [key(8, true, pair), InputEvent::MouseDown, Flags(BOTH)] {
+        let mut l = Listener::new();
+        l.send([Flags(OPTION), Flags(pair), event, Flags(0)]);
+        assert!(!l.keys.open_picker);
+    }
+    let mut l = Listener::new();
+    l.send([Flags(OPTION)]);
+    l.at = l.at + Duration::from_secs(3);
+    l.send([Flags(pair), Flags(0)]);
+    assert!(!l.keys.open_picker);
     assert_eq!(l.finishes, [false]);
+}
+
+#[test]
+fn menu_starts_changes_and_finishes_only_the_original_take() {
+    use crate::dictation::indicator::ListeningOutput as O;
+    use output_menu::{Menu, Selection};
+    for (choice, expected) in [
+        (O::Audio, Audio),
+        (O::Raw, Raw),
+        (O::Clean, Clean),
+        (O::Elevate, Elevate),
+    ] {
+        let mut l = Listener::new();
+        let start = Selection {
+            menu: Menu::Start,
+            output: Some(choice),
+        };
+        let actions = l.keys.choose(start);
+        assert_eq!(actions, [(expected, HotkeyAction::Start)]);
+        l.keys.resolve_action(expected, HotkeyAction::Start);
+        let initial = l.keys.output_menu().unwrap();
+        assert!(l.keys.choose(start).is_empty(), "stale idle menu");
+        assert!(
+            l.keys
+                .choose(Selection {
+                    menu: initial,
+                    output: Some(choice)
+                })
+                .is_empty()
+        );
+        assert_eq!(l.keys.listening_output(), Some(expected));
+        assert!(
+            l.keys
+                .choose(Selection {
+                    menu: initial,
+                    output: Some(O::Raw)
+                })
+                .is_empty()
+        );
+        assert_eq!(l.keys.listening_output(), Some(Raw));
+        let stop = Selection {
+            menu: l.keys.output_menu().unwrap(),
+            output: None,
+        };
+        assert_eq!(l.keys.choose(stop), [(Dictation, HotkeyAction::Finish)]);
+        assert!(l.keys.resolve_action(Dictation, HotkeyAction::Finish).0);
+        assert_eq!(l.keys.output_menu(), Some(Menu::Start));
+        assert!(l.keys.choose(stop).is_empty());
+        let actions = l.keys.choose(Selection {
+            menu: Menu::Start,
+            output: Some(O::Raw),
+        });
+        assert_eq!(actions, [(Raw, HotkeyAction::Start)]);
+        l.keys.resolve_action(Raw, HotkeyAction::Start);
+        assert!(l.keys.choose(stop).is_empty(), "late stop on a new take");
+        assert_eq!(l.keys.listening_output(), Some(Raw));
+    }
 }

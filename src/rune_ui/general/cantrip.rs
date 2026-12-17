@@ -608,7 +608,7 @@ fn output_section(ui: &Ui, p: Paint) -> El {
     {
         hint.push(' ');
         hint.push_str(tr(
-            "Tap both Option keys together to cycle through assigned outputs.",
+            "Tap both Option keys together to choose a mode. While recording, tap both to cycle or click the mode.",
         ));
     }
     group.child(

@@ -682,7 +682,7 @@ fn cantrip_output_shortcuts_have_named_recorders_and_distinct_targets() {
     );
     assert!(hint.contains("Press once to record hands-free."));
     #[cfg(target_os = "macos")]
-    assert!(hint.contains("Tap both Option keys together"));
+    assert!(hint.contains("Tap both Option keys together to choose a mode."));
     for (key, label, target) in [
         (
             "audio-dictation-hotkey",

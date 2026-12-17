@@ -74,10 +74,51 @@ fn caption(dst: ptr<function, vec4f>, p: vec2f, value: i32, color: vec3f) {
     composite(dst, color, mask.y);
 }
 
-fn divider(dst: ptr<function, vec4f>, p: vec2f) {
-    let separator = length(p - vec2f(0.0, 15.0));
-    composite(dst, INK, sstep(4.0, 2.0, separator));
-    composite(dst, FIRE, sstep(3.0, 1.8, separator));
+// Keep the centerline fixed. The mode and the clock occupy opposite ends
+// of the field. Parts can use the full 15-character atlas without clipping.
+fn margins(state: i32) -> vec2f {
+    let recording = state >= 0;
+    // The completed job keeps its last stage's margins on the first frame.
+    // Release them over the same interval as the check mark gathers.
+    let working = state == -1 || state == -2 || state == -9 || state == -3;
+    let parts = working && u.wing.w > 0.0;
+    let left = select(64.0, 78.0, working);
+    let right = max(64.0, 8.0 + 7.0*u.wing.w);
+    let clock = recording || (working && u.field.w >= 5.0);
+    let label = working || u.field.y <= -5.0;
+    let alpha = select(sstep(0.0, 1.0, u.glass.x), 1.0, parts);
+    return vec2f(left*f32(label), right*f32(parts || clock)) * alpha * sstep(0.8, 0.0, u.glass.z);
+}
+
+// Listening wanders. Recognition draws two fans of thin lines toward
+// a narrow central thread. Leave their ends open, even when frozen.
+fn recognition(x: f32, k: f32, t: f32, lift: f32) -> vec2f {
+    let v = abs(x);
+    let fan = 2.0 + sstep(0.05, 0.9, v)*(17.5 + 1.4*sin(v*7.0 + t*1.9));
+    let strand = k*0.5 - 1.0 + 0.10*sin(t*2.2 + v*9.0 + k*1.7);
+    return vec2f(x*135.0, fan*strand + lift * (0.12 + 0.26*v) + 1.4*sin(x*8.0 - t));
+}
+
+// Travel all the way round a folded loop. The open counterforms survive
+// Reduce Motion. Slightly different radii let the three inks overtake one another.
+fn editing(phase: f32, k: f32, t: f32, lift: f32) -> vec2f {
+    let a = TAU*phase;
+    let x = sin(a);
+    let depth = cos(a);
+    let r = 108.0 + 8.0*sin(t*1.4 + k*1.9) + 0.74*lift;
+    let h = 16.0 + 2.8*sin(t*1.2 - x*2.4 + k*2.1);
+    let tilt = 2.8*sin(t*1.7 + k) + lift*0.34;
+    return vec2f(x*r + depth*lift*0.55, sin(2.0*a)*h + x*tilt + lift*0.35);
+}
+
+// Three staggered ripples expand from the same point. Fade the outer
+// grains before the phase wraps so the next ripple has no visible seam.
+fn saving(phase: f32, k: f32, t: f32, lift: f32) -> vec3f {
+    let age = fract(t*0.43 + k/3.0);
+    let a = TAU*phase;
+    let r = age*0.83 + 0.17;
+    let position = vec2f((r*129.0 + 0.63*lift)*cos(a), (r*22.5 + 0.26*lift)*sin(a));
+    return vec3f(position, sstep(0.0, 0.13, age)*sstep(1.0, 0.65, age));
 }
 
 // Stipple — the three filaments from the 288 × 46 Current Studio proof.
@@ -168,29 +209,41 @@ fn stipple(vertex: u32, index: u32, meeting: bool) -> StippleVaryings {
     let side = select(-1.0, 1.0, i % 2u == 1u);
     let x = select(2.0 * p - 1.0, side * (1.0 - p), incoming);
     let v = abs(x);
-    let spread = sin(1.4*t + x*7.0 + k*2.1);
-    let live = grain_live(i, x, t, voice);
-    let fans = 2.0*sin(x*6.0 - t*1.8)
-        + min(1.0, 4.2*v)*((k - 1.0)*12.0 + 5.0*sin(v*13.0 + t*2.7 + k*2.0));
-    let curl = 11.0*sin(x*7.8 + t*1.45 + k*2.1 + 1.5*sin(x*5.0 - t)) + 4.0*cos(5.0*x - t*2.3);
-    let ripple = 7.0*sin(x*16.0 - t*3.0 + k*1.7) + 1.8*spread;
-    let path = live*(1.0 - work) + fans*speech + curl*edit + ripple*save;
-    let sealed = select(1.0 + 4.0*v, 2.0 + 6.0*exp(-45.0*(v - 0.18)*(v - 0.18)), state == -4);
-    let position = grain_position(i, x, t, mix(path, sealed*spread, finish));
-    let gap = mix(1.0, clamp((abs(position.x) - 18.0)/40.0, 0.0, 1.0), finish);
-    let radius = grain_radius(i, x, t, position.y, incoming) * gap
-        * select(1.0, min(1.0, v*20.0), incoming);
+    let lift = 10.0*(grain_seed(i, 4u) + grain_seed(i, 5u) + grain_seed(i, 6u) - 1.5);
+    var position = grain_position(i, x, t, grain_live(i, x, t, voice)) * (1.0 - work);
+    var ripple = vec3f(0.0);
+    if (speech > 0.0) { position += speech * recognition(x, f32(i % 5u), t, lift); }
+    if (edit > 0.0) { position += edit * editing(p, k, t, lift); }
+    if (save > 0.0) {
+        ripple = saving(p, k, t, lift);
+        position += save * ripple.xy;
+    }
+
+    let failed = state == -4;
+    let trails = select(2.0*sin(x*9.0 - t*2.0 + k), (k - 1.0)*12.0*(1.0 - v), failed);
+    position = mix(position, vec2f(x*114.0, trails + 0.37*lift), finish);
+    let inset = select(16.0, 37.0, failed);
+    let gap = mix(1.0, sstep(inset, inset + 14.0, abs(position.x)), finish);
+    // Closed orbits have no endpoints. Move the taper away from their seam.
+    let closed = (edit + save) * (1.0 - finish);
+    let taper = mix(x, 0.38*sin(p*TAU), closed);
+    let radius = grain_radius(i, taper, t, position.y, incoming) * gap * (1.0 - 0.12*closed)
+        * select(1.0, min(1.0, v*20.0), incoming) * mix(1.0, ripple.z, save*(1.0 - finish));
     if (radius < CUTOFF) { return StippleVaryings(); }
 
     let live_ink = array<vec3f, 3>(FIRE, SLATE_BLUE, GOLD)[i % 3u];
-    let speech_ink = select(SLATE_BLUE, PEARL, k == 1.0);
-    let save_ink = select(GOLD, FIRE, k == 1.0);
-    let ink = live_ink*(1.0 - speech - save) + speech_ink*speech + save_ink*save;
-    let color = mix(ink, select(GOLD, FIRE, state == -4), finish);
+    let speech_ink = select(SLATE_BLUE, PEARL, i % 5u == 2u);
+    let edit_ink = array<vec3f, 3>(FIRE, PEARL, GOLD)[i % 3u];
+    let save_ink = mix(GOLD, FIRE, k*0.22);
+    let ink = live_ink*(1.0 - work) + speech_ink*speech + edit_ink*edit + save_ink*save;
+    let color = mix(ink, select(GOLD, FIRE, failed), finish);
 
-    // Convert points to physical pixels once. Keep a clear row for captions.
+    // Reflow the composition around its annotations. A meeting lives in
+    // a separate window with its own clock and always uses the full print.
     let scale = max(u.scale, 0.001) * max(u.plate_layout.z, 0.01) * u.backing_scale;
-    let centre = position * mix(vec2f(1.0), vec2f(0.87, 0.72), finish) - vec2f(0.0, 7.5);
+    let rails = margins(state);
+    let span = 1.0 - (rails.x + rails.y) / 288.0;
+    let centre = vec2f(position.x*span + (rails.x - rails.y)*0.5, position.y);
     var centre_px = u.plate_layout.xy * u.backing_scale + centre * scale;
     var r = radius * scale;
     if (meeting) {
@@ -217,20 +270,15 @@ fn stipple_fragment(grain: StippleVaryings) -> @location(0) vec4f {
 // The second draw carries the stationary signs and readout above the grains.
 fn wisp(point: vec2f, pixel: f32) -> vec4f {
     let state = i32(u.ears.w);
-    let still = u.field.x < 0.0;
-    let processing = state == -1 || state == -2 || state == -9;
-    let work_time = select(0.0, u.field.w, processing);
     let output = i32(u.field.y);
-    let hands_free = state >= 0 && output <= -5;
-    let show_time = (state >= 0 && u.glass.x > 0.0) || work_time >= 5.0;
     let silent = state >= 0 && output == -10;
-    let p = point + vec2f(0.0, 7.5);
-    if (abs(p.x) > 143.0 || abs(point.y) > 31.0) { return vec4f(0.0); }
+    let p = point;
+    if (abs(p.x) > 143.0 || abs(p.y) > 31.0) { return vec4f(0.0); }
     var result = vec4f(0.0);
     if (silent) {
         // The broken trace stays still. No stale gain can imply live input.
         let index = round(abs(p.x) / 2.6);
-        if (index > 6.0 && index < 41.0 && i32(index) % 4 != 0) {
+        if (index > 6.0 && index < 29.0 && i32(index) % 4 != 0) {
             let d = length(vec2f(abs(p.x) - 2.6*index, p.y));
             composite(&result, INK, coverage(d - 1.42, pixel*0.6));
             composite(&result, GOLD, coverage(d - 0.82, pixel*0.6));
@@ -247,8 +295,9 @@ fn wisp(point: vec2f, pixel: f32) -> vec4f {
         composite(&result, FIRE, coverage(slash-1.15, pixel));
     }
     if (state == -4 || state == -3) {
-        let cross = min(segment(p, vec2f(-6.0), vec2f(6.0), 1.2),
-            segment(p, vec2f(-6.0, 6.0), vec2f(6.0, -6.0), 1.2));
+        let error_icon = p + vec2f(20.0, 0.0);
+        let cross = min(segment(error_icon, vec2f(-5.0), vec2f(5.0), 1.1),
+            segment(error_icon, vec2f(-5.0, 5.0), vec2f(5.0, -5.0), 1.1));
         let joint = vec2f(-2.5, 5.5);
         let check = min(segment(p, vec2f(-8.0, 0.0), joint, 1.2),
             segment(p, joint, vec2f(8.5, -6.0), 1.2));
@@ -257,41 +306,39 @@ fn wisp(point: vec2f, pixel: f32) -> vec4f {
         composite(&result, INK, coverage(d - 1.0, pixel)*opacity);
         composite(&result, select(PEARL, FIRE, state == -4), coverage(d, pixel)*opacity);
     }
-    // Short work stays entirely pictorial. Leave an explicit state cue for
-    // long jobs, errors and people who prefer a stationary animation.
-    let parts = processing && u.wing.w > 0.0;
-    let show_stage = parts || state == -4 || work_time >= 2.0 || (still && processing);
-    if (show_stage || show_time) {
+    let working = state == -1 || state == -2 || state == -9;
+    let parts = working && u.wing.w > 0.0;
+    let clock = select(state, i32(u.field.w), working);
+    let timer = state >= 0 || (working && clock >= 5);
+    let alpha = select(sstep(0.35, 1.0, u.glass.x), 1.0, parts);
+    if (state == -4) {
+        caption(&result, floor(p*2.0) + vec2f(16.0, 16.0), state, PEARL);
+    } else if (alpha > 0.0 && (working || state >= 0)) {
         let under = result;
-        let label = select(state, output, hands_free);
-        let clock = select(state, i32(work_time), processing);
-        let line_pos = floor(point * 2.0) - vec2f(0.0, 12.0 * 2.0);
-        if (parts) {
-            // One baseline across a full batch and the last partial batch.
-            let count_width = wisp_length(-11);
-            let tail = select(0.0, 17.0 + wisp_length(clock), show_time);
-            let start = line_pos + vec2f(floor((wisp_length(label) + 17.0 + count_width + tail) * 0.5), 0.0);
-            let count = start - vec2f(wisp_length(label) + 17.0, 0.0);
-            caption(&result, start, label, PEARL);
-            divider(&result, count + vec2f(10.0, 0.0));
-            caption(&result, count, -11, PEARL);
-            if (show_time) {
-                let timer = count - vec2f(count_width + 17.0, 0.0);
-                divider(&result, timer + vec2f(10.0, 0.0));
-                caption(&result, timer, clock, PEARL);
+        let label = select(output, state, working);
+        let picker = u.glass.w < -0.5;
+        let pos = floor(p*2.0) + vec2f(0.0, 16.0);
+        if (working || output <= -5) {
+            let center = select(-112.0, -105.0, working);
+            let offset = floor(wisp_length(label)*0.5) + select(0.0, 10.0, picker);
+            caption(&result, pos + vec2f(offset - 2.0*center, 0.0), label, PEARL);
+            if (picker) {
+                let tip = p - vec2f(center + offset*0.5 - 7.0, 1.8);
+                let chevron = segment(vec2f(abs(tip.x), tip.y), vec2f(0.0), vec2f(3.0, -3.0), 0.75);
+                composite(&result, INK, coverage(chevron - 1.25, pixel));
+                composite(&result, GOLD, coverage(chevron, pixel));
             }
-        } else if ((hands_free || show_stage) && show_time) {
-            // Align the seam with the center. The dot and digits never
-            // jitter sideways when the speaker chooses a different output.
-            caption(&result, line_pos + vec2f(wisp_length(label) + 7.0, 0.0), label, PEARL);
-            caption(&result, line_pos - vec2f(10.0, 0.0), clock, PEARL);
-            divider(&result, line_pos);
-        } else if (show_time) {
-            caption(&result, line_pos + vec2f(floor(wisp_length(clock) * 0.5), 0.0), clock, PEARL);
-        } else {
-            caption(&result, line_pos + vec2f(floor(wisp_length(label) * 0.5), 0.0), label, PEARL);
         }
-        if (state >= 0) { result = mix(under, result, u.glass.x); }
+        let right = 288.0 - max(64.0, 8.0 + 7.0*u.wing.w);
+        if (parts) {
+            let count = pos - vec2f(right - floor(wisp_length(-11)*0.5), select(0.0, 14.0, timer));
+            caption(&result, count, -11, select(SLATE_BLUE, GOLD, state == -2));
+        }
+        if (timer) {
+            let time = pos - vec2f(right - floor(wisp_length(clock)*0.5), select(0.0, -14.0, parts));
+            caption(&result, time, clock, PEARL);
+        }
+        result = mix(under, result, alpha);
     }
     // The real surface is transparent. Fade the last scattered pixels before
     // the camera clearance or overlay boundary can cut a straight edge.

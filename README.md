@@ -90,9 +90,11 @@ General checks for a key without contacting the provider. In **More settings**, 
 
 ## Paste audio or text
 
-In **General → More settings → Recording shortcuts**, assign only the outputs you use. On Mac, tap a key combination once to record hands-free and again to finish. During a take, choose another shortcut to switch the output for the whole recording. With the standard Option shortcut, double-tap either Option to start, tap both together to cycle through assigned outputs, then tap one to finish. Your default mode stays the same. The current output and timer appear briefly. Hover over the waves to see them again.
+On Mac, double-tap Option to record in your usual mode. For a different output, tap **both Option keys together** and choose Audio, Raw, Clean or Elevate. You can also start from **Dictation** in the menu bar.
 
-| Shortcut | What lands in the focused app |
+During a hands-free take, tap both keys together to cycle or hover the waves and click the mode. The choice applies to the whole take. Tap Option once to finish. Your default stays the same. Dedicated shortcuts in **General → More settings → Recording shortcuts** are optional.
+
+| Output | What lands in the focused app |
 | --- | --- |
 | Audio file | A WAV attachment with the pauses and laughter intact. Cantrip skips recognition and editing. |
 | Raw transcript | The words returned by the speech model, before cleanup. |

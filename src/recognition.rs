@@ -41,6 +41,7 @@ use events::handle_dictation_event;
 #[cfg(hex_capture)]
 use guards::paste_picker_paused;
 use guards::{Release, WarmRelease, capture_boundary, capture_refusal, paste_last_refusal};
+pub(crate) use hotkeys::output_menu;
 use hotkeys::{Hotkeys, Shortcut};
 use output::{finish_dictation, finish_dictation_with, interrupted_dictation};
 
@@ -111,6 +112,8 @@ pub enum RecognitionControl {
     /// Transitions an actively held hold-to-talk dictation into hands-free
     /// locked mode (Labs › Liquid Glass HUD, macOS).
     LockActive,
+    /// A scoped choice from the hands-free output menu.
+    Output(output_menu::Selection),
     /// `hex capture` (the `capture` experiment; see `capture_host`).
     #[cfg(hex_capture)]
     ScrawlCapture {
@@ -398,6 +401,28 @@ pub fn listen(
                             pending_jobs: dictation_worker.pending_count(),
                             microphone_unavailable: input.is_recovering(),
                         });
+                    }
+                    RecognitionControl::Output(selection) => {
+                        if programmatic.is_none()
+                            && !crate::shortcut_pause::suspended()
+                            && !crate::app_settings::hotkey_capture_active()
+                            && !input.is_recovering()
+                            && (selection.menu != output_menu::Menu::Start || !input.is_recording())
+                        {
+                            capture_actions::keyboard_event(
+                                capture_actions::Trigger::Menu(selection),
+                                CaptureInstant::now(),
+                                &mut hotkeys,
+                                &input,
+                                &dictation_worker,
+                                &mut context,
+                                &mut events,
+                                indicator,
+                                &mut release,
+                                #[cfg(hex_capture)]
+                                &mut paste_lab,
+                            )?;
+                        }
                     }
                     RecognitionControl::LockActive => {
                         if crate::labs::liquid_glass_hud() && hotkeys.lock_active() {
@@ -933,7 +958,7 @@ pub fn listen(
                 continue;
             }
             capture_actions::keyboard_event(
-                input_event,
+                capture_actions::Trigger::Key(input_event),
                 capture_at,
                 &mut hotkeys,
                 &input,
@@ -1032,6 +1057,14 @@ pub fn listen(
                 }
                 event => handle_dictation_event(event, &mut events, indicator)?,
             }
+        }
+        output_menu::publish(if programmatic.is_some() || hotkey_capture_suspended {
+            None
+        } else {
+            hotkeys.output_menu()
+        });
+        if std::mem::take(&mut hotkeys.open_picker) {
+            crate::macos_rune::status_item::show_output_menu(false);
         }
         // A recording capture takes Escape only while it draws (Escape stops
         // drawing); otherwise only the capture shortcut's press before it
@@ -1461,19 +1494,11 @@ mod tests {
             },
             key_code: None,
         };
-        let mut hotkeys = Hotkeys {
-            dictation: DictationHotkey::new(base, true, option),
-            second: Some(DictationHotkey::new(base, true, control)),
-            raw: None,
-            audio: None,
-            clean: None,
-            elevate: None,
-            extra: std::array::from_fn(|_| None),
-            caps_lock: DictationHotkey::new(base, false, RuntimeHotkey::default()),
-            caps_lock_enabled: false,
-            active: None,
-            suspended: false,
-        };
+        let mut hotkeys = Hotkeys::new(
+            DictationHotkey::new(base, true, option),
+            DictationHotkey::new(base, false, RuntimeHotkey::default()),
+        );
+        hotkeys.second = Some(DictationHotkey::new(base, true, control));
         let mut press = |flags: u64, ms: u64| hotkeys.process(InputEvent::Flags(flags), at(ms));
         const START: HotkeyAction = HotkeyAction::Start;
         const FINISH: HotkeyAction = HotkeyAction::Finish;
@@ -1514,19 +1539,10 @@ mod tests {
         for (index, (binding, _)) in rows.iter().enumerate() {
             bindings[index] = Some(*binding);
         }
-        let mut hotkeys = Hotkeys {
-            dictation: DictationHotkey::new(base, true, dictation),
-            second: None,
-            raw: None,
-            audio: None,
-            clean: None,
-            elevate: None,
-            extra: std::array::from_fn(|_| None),
-            caps_lock: DictationHotkey::new(base, false, RuntimeHotkey::default()),
-            caps_lock_enabled: false,
-            active: None,
-            suspended: false,
-        };
+        let mut hotkeys = Hotkeys::new(
+            DictationHotkey::new(base, true, dictation),
+            DictationHotkey::new(base, false, RuntimeHotkey::default()),
+        );
         hotkeys.rebind_extra(bindings, base);
         let cancel = crate::app_settings::HotkeyBinding::cancel_default().runtime();
         for (index, (_, mode)) in rows.iter().enumerate() {
@@ -1778,19 +1794,9 @@ mod tests {
         caps_lock.set_cancel(Some(
             crate::app_settings::HotkeyBinding::cancel_default().runtime(),
         ));
-        Hotkeys {
-            dictation: DictationHotkey::new(base, false, dictation),
-            second: None,
-            raw: None,
-            audio: None,
-            clean: None,
-            elevate: None,
-            extra: std::array::from_fn(|_| None),
-            caps_lock,
-            caps_lock_enabled: true,
-            active: None,
-            suspended: false,
-        }
+        let mut hotkeys = Hotkeys::new(DictationHotkey::new(base, false, dictation), caps_lock);
+        hotkeys.caps_lock_enabled = true;
+        hotkeys
     }
 
     fn option_binding() -> crate::app_settings::RuntimeHotkey {

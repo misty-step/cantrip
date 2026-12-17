@@ -1,12 +1,17 @@
 //! Shortcut and control transitions for dictation. Capture boundaries belong to the audio owner.
 use super::*;
 
+pub(super) enum Trigger {
+    Key(crate::suppression::InputEvent),
+    Menu(output_menu::Selection),
+}
+
 /// Handle an edge, including latching on a release that emits no Start.
 /// Choosing an output changes the destination of this one capture. It
 /// must never replay the press, move its boundary or restart the HUD.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn keyboard_event(
-    input_event: crate::suppression::InputEvent,
+    trigger: Trigger,
     capture_at: CaptureInstant,
     hotkeys: &mut Hotkeys,
     input: &DictationAudio,
@@ -21,7 +26,11 @@ pub(super) fn keyboard_event(
     // dictates as usual while the capture records, the capture's own
     // narration hearing the same microphone timeline.
     let before = hotkeys.listening_output();
-    for (shortcut, action) in hotkeys.process(input_event, capture_at) {
+    let actions = match trigger {
+        Trigger::Key(event) => hotkeys.process(event, capture_at),
+        Trigger::Menu(selection) => hotkeys.choose(selection),
+    };
+    for (shortcut, action) in actions {
         let (raw, print) = hotkeys.resolve_action(shortcut, action);
         // Only a physical edge from the owner of a shortcut recording.
         // Control requests also use CancelShortcut, but never come here.

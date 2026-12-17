@@ -66,8 +66,8 @@ static SUBMIT_ICON: Icon = Icon {
 ///
 /// Defaults to `OverlayInput::None` (exact stock click-through behavior with
 /// no AppKit event monitors or input regions). `OverlayInput::Regions` is
-/// armed only while Labs › Liquid Glass HUD is on, recording is active, and
-/// the pointer enters the pill halo.
+/// armed for the mode label while hovering the default field, or for the
+/// optional Liquid Glass Lock and Submit buttons.
 pub(super) struct HoverState {
     pub(super) hovered: bool,
     pub(super) spring: Spring,
@@ -297,6 +297,30 @@ pub(super) fn view(hud: &Hud, _cx: &mut Cx<Hud>) -> El {
         .description(tr("Dictation"))
         .live_region(LiveRegion::Polite);
 
+    // The mode and chevron are already drawn directly by the shader. Rune
+    // supplies only a hit region and an accessible button, no second UI pass.
+    #[cfg(target_os = "macos")]
+    if !crate::labs::liquid_glass_hud()
+        && !crate::labs::classic_indicator()
+        && hud.hover.input_mode == OverlayInput::Regions
+        && let Some([x, y, w, h]) = hud.mode_button()
+    {
+        hud.hover.ui_built.store(false, Ordering::Release);
+        return root.child(
+            el().key("hud-output-menu")
+                .role("button")
+                .label(tr("Change output"))
+                .absolute(x, y)
+                .size(w, h)
+                .hit()
+                .cursor(Cursor::Pointer)
+                .on_press(|hud: &mut Hud| {
+                    if hud.mode_button().is_some() {
+                        crate::macos_rune::status_item::show_output_menu(true);
+                    }
+                }),
+        );
+    }
     if !crate::labs::liquid_glass_hud()
         || crate::labs::classic_indicator()
         || !hud.hover.ui_visible()

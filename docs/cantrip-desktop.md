@@ -40,19 +40,23 @@ Use ALSA or PipeWire with ALSA compatibility. The window requires a Vulkan drive
 
 For an interrupted session or failed cleanup, follow [long dictation and recovery](../README.md#long-dictation-and-recovery). It covers text-only retries, audio recovery, retention settings and deleting stored copies.
 
+## When a name sounds wrong
+
+Compare the original transcript with the edit in History. If the speech recognizer already got a name wrong, retrying only the edit gives the editor the same mistake. Check the recording before acting on a disputed detail. Add the preferred spelling under **Vocabulary**. Reserve “Misheard as” for spellings you always want replaced.
+
+On Mac, Elevate can use an installed Parakeet v3 model while it waits for cloud speech recognition. When both readings agree on the surrounding words but differ on a name, the editor can consider a matching spelling from your vocabulary. It gets the disputed passage and the suggested spelling. The second transcript stays in memory on the Mac. This adds no cloud request and never changes the original transcript. The check is best effort and can miss a name.
+
 ## Recording shortcuts
 
-Open **General → More settings → Recording shortcuts**. Click **Set shortcut** beside any output and press a distinct key combination. New slots start unassigned. Your existing raw binding and usual dictation shortcut still work. Paste last keeps the previous text.
+On macOS, double-tap Option to start in your usual mode. To choose a different mode before you speak, tap **both Option keys together** and release. In the menu, press **A** for Audio, **R** for Raw, **C** for Clean or **E** for Elevate. You can also click a row or use the arrow keys and Return. Escape dismisses the menu. The gesture uses the standard **Option** binding with either side enabled and **Hold or double-tap** selected.
 
-On macOS, press an output shortcut with a letter or other key once to start hands-free. Press the same shortcut again to finish. During any hands-free keyboard take, a different output shortcut changes what the entire recording will produce. The clock keeps running. Escape stays with your editor. Modifier-only shortcuts keep their usual activation behavior.
+- **Start with the mouse** from the Cantrip menu bar icon → **Dictation**.
+- **Change output** for the entire hands-free take by tapping both Option keys together to cycle. Or hover the signal and click the mode at its left. The original recording keeps running.
+- **Finish** by tapping Option once or choosing **Stop Dictation** from either menu. Outside the menu, Escape stays with your editor.
 
-If your main shortcut is **Option** with either side enabled, try this with Hold or double-tap selected.
+No extra global shortcuts are required. If another app needs a shortcut, clear its binding under **General → More settings → Recording shortcuts**. Optional keyed output shortcuts still start hands-free on one press, switch to a different output or finish on a second press of the selected shortcut. Modifier-only shortcuts retain their activation behavior. Choosing an output for one take leaves your default alone.
 
-1. Double-tap right or left Option to start.
-2. Tap both Option keys together to cycle through the assigned outputs below. You can also use an output shortcut directly.
-3. Tap Option once to finish. Check the result in the original app.
-
-When an Audio file key is assigned, recordings that can switch to audio defer recognition until you finish. This keeps the whole take out of transcription if you choose Audio. Live text and spoken stop phrases need streaming and are unavailable on those takes. Ordinary holds keep their normal behavior.
+When Audio is available during a take, Cantrip waits until you finish before starting recognition. If Live text or a spoken stop phrase needs streaming and you haven't assigned an Audio key, Audio is unavailable once text recording starts. Choose Audio at the start to keep that recording out of recognition. Ordinary holds keep their normal behavior.
 
 | Output | Settings key | Result |
 | --- | --- | --- |
@@ -101,13 +105,13 @@ The selector uses [OpenRouter reasoning levels](https://openrouter.ai/docs/guide
 
 ## Follow a dictation
 
-While the microphone is open, [three waves of light](../design/cantrip-gallery/cantrip-hud.mp4) follow the input level. In the current source build, each wave is made of small dots. The trails swell as you speak and settle during pauses. On Mac, the mode and timer appear for about a second and a half when you start hands-free from the keyboard or change output. Hover over the waves to see them again. For a held shortcut, hovering shows just the time. Clicks and typing still go to the app underneath. On a Mac with the notch indicator enabled, look just below the camera.
+While the microphone is open, [three waves of light](../design/cantrip-gallery/cantrip-hud.mp4) follow the input level. In the current source build, each wave is made of small dots. The trails swell as you speak and settle during pauses. On Mac, the mode and timer appear for about a second and a half when you start hands-free from the keyboard or change output. Hover over the waves to see them again. For a held shortcut, hovering shows just the time. On a hands-free take, click the mode to choose a different output. The rest of the indicator lets clicks through. Typing stays with your app when the menu is closed. On a Mac with the notch indicator enabled, look just below the camera.
 
 A crossed-out microphone and **No audio** appear after two seconds without an initial signal or if audio callbacks stop. After sound has been detected, a quiet pause gets six seconds. Recording continues. Check your mute switch, microphone choice and input level. The warning clears as soon as the signal returns. Background noise can count as sound.
 
 When you stop recording, fine trails flow inward during transcription and curl around each other during cleanup. An amber ripple means Cantrip is saving a WAV. A check mark between two amber trails confirms delivery in the source build. In v3.8.2 a spark marks success. A red cross means something went wrong.
 
-After two seconds, **Transcribing**, **Editing** or **Saving** identifies the current step. In the source build, a long take shows the part count beside the stage as soon as a batch starts. **Editing · 4–6/8** means Cantrip is editing parts four through six of eight. After five seconds, a clock shows how long you’ve been waiting. With Reduce Motion on, each shape holds still. Brightness follows your voice, and each step and the final confirmation appear immediately.
+After two seconds, **Transcribing**, **Editing** or **Saving** identifies the current step. In the source build, a long take shows the stage at left and the part count at right as soon as a batch starts. **4–6/8** means Cantrip is working on parts four through six of eight. After five seconds, a clock shows how long you’ve been waiting. With Reduce Motion on, each shape holds still. Brightness follows your voice, and each step and the final confirmation appear immediately.
 
 ## Offline backup
 

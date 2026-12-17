@@ -237,7 +237,7 @@ pub enum ListeningOutput {
 }
 
 impl ListeningOutput {
-    fn resolve(flavour: super::DictationFlavour) -> Self {
+    pub(crate) fn resolve(flavour: super::DictationFlavour) -> Self {
         use super::DictationFlavour;
         match flavour {
             DictationFlavour::Audio => Self::Audio,
@@ -712,8 +712,14 @@ impl IndicatorModel {
                     return;
                 };
                 self.stage = Stage::Processing;
-                self.caption_alpha = 0.;
                 let age = now.saturating_duration_since(job.submitted);
+                // Open the margins for the stage over the last quarter
+                // second. Brief jobs complete without a flash of text.
+                self.caption_alpha = if reduce {
+                    1.
+                } else {
+                    ((age.as_secs_f32() - 1.75) / 0.25).clamp(0., 1.)
+                };
                 self.work_seconds = age.as_secs();
                 self.work_mix = if reduce {
                     1.

@@ -18,19 +18,21 @@ fn panel(layout: Layout) -> Placed {
 }
 
 #[test]
-fn wisp_sensor_covers_the_strands_and_caption_but_skips_transparent_margins() {
+fn wisp_sensor_covers_both_readout_edges_but_skips_transparent_margins() {
     let placed = panel(Layout::default());
     let inside = |x: f64, y: f64| wisp_contains(placed, 1.0, (-500.0 + x, 300.0 - y));
     for x in [-112.0, 112.0] {
         assert!(inside(x, -4.0));
         assert!(!inside(x, 22.0));
     }
-    for y in -4..=28 {
+    for y in -26..=26 {
         assert!(inside(0.0, f64::from(y)), "gap at {y}");
     }
     assert!(inside(-68.0, 25.0));
     assert!(inside(78.0, 25.0));
-    assert!(!inside(140.0, 0.0));
+    assert!(inside(-143.0, 0.0));
+    assert!(inside(143.0, 0.0));
+    assert!(!inside(146.0, 0.0));
     assert!(!inside(0.0, -35.0));
     assert!(!inside(0.0, 35.0));
 }
@@ -99,4 +101,43 @@ fn wisp_hover_reveals_the_clock_while_keeping_the_recording_click_through() {
             .handle(HudEvent::Submitted { job_id: 1 }, now, true);
         assert!(!hud.sync_pointer_hover(spark), "the take has ended");
     }
+}
+
+#[test]
+fn only_the_visible_hands_free_mode_is_a_menu_target() {
+    let mut hud = hud(true);
+    let placed = panel(Layout::default());
+    hud.set_placed(placed);
+    let start = Instant::now();
+    hud.model.handle(HudEvent::Started, start, true);
+    hud.model.handle(HudEvent::Holding(false), start, true);
+    hud.model.handle(
+        HudEvent::ListeningOutput(DictationFlavour::Clean),
+        start,
+        true,
+    );
+    let active = start + Duration::from_millis(160);
+    for frame in 1..=10 {
+        hud.drawn = Some(
+            hud.model
+                .step(start + Duration::from_millis(frame * 16), 0.016, true),
+        );
+    }
+    let [x, y, w, h] = hud.mode_button().unwrap();
+    assert_eq!([w, h], [64.0, 32.0]);
+    assert!(x + w < WINDOW.0 * 0.5);
+    assert_eq!(y + h * 0.5, WINDOW.1 * 0.5);
+    assert!(hud.sync_pointer_hover(Some((-612.0, 300.0))));
+    assert_eq!(hud.hover.input_mode, rune::OverlayInput::Regions);
+    assert!(!pointer_over_hud(), "no Glass control");
+    assert!(hud.sync_pointer_hover(None));
+    assert_eq!(hud.hover.input_mode, rune::OverlayInput::None);
+    hud.drawn.as_mut().unwrap().caption_alpha = 0.;
+    assert!(hud.mode_button().is_none());
+    let silent = active + Duration::from_secs(3);
+    hud.drawn = Some(hud.model.step(silent, 0.016, true));
+    assert!(hud.mode_button().is_none());
+    hud.model
+        .handle(HudEvent::Submitted { job_id: 1 }, silent, true);
+    assert!(hud.mode_button().is_none());
 }
