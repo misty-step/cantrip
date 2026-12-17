@@ -13,6 +13,8 @@ Cantrip works without an account. The private beta connects **one Mac and one iP
 2. On the iPhone, tap the person icon, then **Cantrip account → Scan Mac code**. Allow the camera and scan the QR code in Cantrip. It expires after five minutes.
 3. Check all eight characters on both screens. Approve on the Mac only if they match. If you see a different code, cancel and start over.
 
+<img src="images/iphone-account.png" alt="Pair with your Mac in Connections on iPhone" width="260">
+
 A new account shares nothing. A replacement phone can read notes already stored in the account. To pair a different phone, disconnect the old one on your Mac first.
 
 ## Use a key on both devices
