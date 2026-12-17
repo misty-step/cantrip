@@ -2,6 +2,11 @@
 
 Cantrip works without an account. The private beta connects **one Mac and one iPhone** with 1 GB of shared storage. Your Mac holds the account key. There’s no password reset, so keep your originals and keep access to this Mac.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/mac-account-dark.png">
+  <img src="images/mac-account-light.png" alt="The Cantrip account window on Mac before pairing" width="480">
+</picture>
+
 ## Connect
 
 1. On an invited Mac, open **General → Account → Create Cantrip account**. Choose **Pair iPhone**.

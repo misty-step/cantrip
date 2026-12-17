@@ -31,7 +31,7 @@ Tap the sliders at the top left. A new installation needs no sign-in. Apple Spee
 
 <p align="center">
   <img src="images/iphone-record.png" width="260" alt="Cantrip on first launch with the Stipple print and a single Record button">
-  <img src="images/iphone-connections.png" width="260" alt="Connections shows on-device models, two optional providers and a folder picker">
+  <img src="images/iphone-connections.png" width="260" alt="Connections shows the Cantrip account, on-device models, cloud keys and Files">
 </p>
 
 ### Use a cloud model for one version
