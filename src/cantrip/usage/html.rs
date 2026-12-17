@@ -34,7 +34,7 @@ p{max-width:64ch;margin:.45rem 0}
 table{width:100%;border-collapse:collapse}
 th,td{text-align:right;padding:.65rem 0 .65rem .8rem;white-space:nowrap}
 thead th{font-weight:400;color:var(--muted);font-size:.81rem}
-th:first-child{text-align:left;padding-left:0;white-space:normal;overflow-wrap:anywhere;font-weight:400}
+th:first-child{text-align:left;min-width:6rem;padding-left:0;white-space:normal;overflow-wrap:anywhere;font-weight:400}
 tbody tr{border-top:1px solid var(--line)}
 tbody tr:hover{background:var(--surface)}
 .track{display:block;margin-top:.35rem;height:5px;background:var(--line)}
