@@ -328,6 +328,11 @@ impl<'a, M: ChunkTranscriber> RollingWorker<'a, M> {
             Ok(())
         })();
         if let Err(error) = result {
+            // The encoded prefix may include lines the writer never persisted.
+            // Rebuild atomically on the next snapshot, even if only coverage
+            // advances. Never append to a partial JSON line.
+            self.coverage_appends = 0;
+            self.last_covered_ms = None;
             tracing::warn!(%error, "could not write rolling meeting transcript");
         }
     }
@@ -1045,6 +1050,50 @@ mod tests {
             "expected settled prefix to advance well past 2 min, got {}",
             cache.settled_len()
         );
+    }
+
+    #[test]
+    fn live_snapshot_recovers_from_a_failed_rewrite_before_appending() {
+        let dir =
+            std::env::temp_dir().join(format!("cantrip-rolling-retry-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut worker = RollingWorker::new(&dir, NumberedTranscriber(0), LiveNames::default());
+        worker.tracks[0] = Some(bare_rolling_track(MeetingSource::System));
+        let path = dir.join(ROLLING_FILE);
+        let blocked = dir.join(format!("{ROLLING_FILE}.tmp"));
+        fs::create_dir(&blocked).unwrap();
+        fs::write(&path, b"{").unwrap();
+        worker.tracks[0].as_mut().unwrap().pending += 4 * RATE;
+        worker.pending.push_back((
+            0,
+            Chunk {
+                start: 0,
+                overlap: 0,
+                tail: 0,
+                samples: vec![0.08_f32; 4 * RATE],
+            },
+        ));
+        let now = Instant::now();
+        assert!(worker.step_next(now));
+        assert_eq!(worker.snapshots_written, 0);
+        fs::remove_dir(blocked).unwrap();
+        worker.write_snapshot_at(now + SNAPSHOT_BACKLOG_INTERVAL);
+        let view: RollingView = crate::meeting::read_ndjson::<RollingLine>(&path)
+            .unwrap()
+            .into_iter()
+            .collect();
+        assert_eq!(view.entries.len(), 1);
+        assert_eq!(view.entries[0].text, "Turn 1.");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

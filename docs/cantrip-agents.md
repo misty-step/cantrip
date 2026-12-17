@@ -33,6 +33,12 @@ A new profile starts local. Existing TOML files without the top-level `cloud_acc
 - `changed` reports a completed write. `would_change` says whether the requested change differed from the original. `dry_run` distinguishes previews. Repeating an identical write leaves the file untouched.
 - Stop on a nonzero exit. For access, model and vocabulary operations, a failed request with `--json` returns a versioned `error` object with a code and a safe message. Invalid command-line syntax still prints usage. Leave a malformed file intact and report the problem. Avoid copying configuration, keys, dictated text or vocabulary into logs.
 
+## Read along during a meeting
+
+Use `cantrip meetings live` for the current provisional transcript or `cantrip meetings live --follow` to keep up with revisions. The first line of the stream is a snapshot. On each later line, keep the first `replace_from` entries and replace everything after them with `entries`. The stream stays with the original meeting. See [live meeting output](transcript-cli.md) for the file path, failure states and MCP access.
+
+These commands read the local meeting library. They never start recording. A connected agent may send its inputs to a remote service, so check what the participants agreed to share.
+
 ## Change one model
 
 Name the preference you need. An omitted ID reads it. Preview a new ID before saving, then verify it with a second read.

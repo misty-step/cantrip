@@ -1,6 +1,47 @@
 //! Library discovery and cache ownership; disk reads never hold the cache lock.
 use super::*;
 
+/// A read-only subscription to one recorder. Subsequent reads do not search
+/// the library again, even if another recording starts before this one ends.
+pub struct LiveRecording {
+    directory: PathBuf,
+    stamp: Fingerprint,
+    pub meeting: Arc<Meeting>,
+}
+
+impl LiveRecording {
+    pub fn path(&self) -> PathBuf {
+        self.directory
+            .join(crate::meeting::transcript::ROLLING_FILE)
+    }
+
+    /// Re-open on change. A speaker correction can replace the entire file.
+    pub fn refresh(&mut self) -> Result<bool> {
+        let stamp = fingerprint(&self.directory);
+        if self.stamp == stamp {
+            return Ok(false);
+        }
+        let meeting = load(&self.directory, &self.meeting.id, stamp.in_progress)?;
+        if meeting.manifest.id != self.meeting.id
+            || meeting.start_ms() != self.meeting.start_ms()
+            || !crate::meeting::retention::readable(
+                &meeting.manifest,
+                meeting.status,
+                self.directory
+                    .join(crate::meeting::FINAL_PENDING_FILE)
+                    .exists(),
+                crate::app_settings::meeting_retention(),
+                crate::desktop::events::now_ms(),
+            )
+        {
+            return Err(eyre!("The recording is no longer available."));
+        }
+        self.stamp = stamp;
+        self.meeting = Arc::new(meeting);
+        Ok(true)
+    }
+}
+
 impl Library {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self {
@@ -11,6 +52,66 @@ impl Library {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// MCP cursors carry offsets, not a meeting id. A subsequent call must
+    /// pin the id returned in the heading instead of jumping to another call.
+    pub(super) fn transcript_subject(&self, query: &TranscriptQuery) -> Result<Arc<Meeting>> {
+        if query.meeting_id.trim() != "live" {
+            return self.meeting(&query.meeting_id);
+        }
+        if query.cursor.is_some() {
+            return Err(eyre!(
+                "Use the meeting id from the transcript heading to continue with a cursor."
+            ));
+        }
+        Ok(self.recording()?.meeting)
+    }
+
+    /// Only attach to a held recording lock. A stale manifest, a newer
+    /// import or a background final pass must never act as a live call.
+    pub fn recording(&self) -> Result<LiveRecording> {
+        let mut found = None;
+        let entries = match fs::read_dir(&self.root) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Err(eyre!("No meeting is recording."));
+            }
+            Err(error) => return Err(error.into()),
+        };
+        for entry in entries {
+            let entry = entry?;
+            let directory = entry.path();
+            let Some(id) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if id.starts_with('.')
+                || !entry.file_type()?.is_dir()
+                || !recorder_holds_lock(&directory)
+            {
+                continue;
+            }
+            let stamp = fingerprint(&directory);
+            let meeting = load(&directory, &id, stamp.in_progress)?;
+            if !meeting.in_progress
+                || meeting.status != MeetingStatus::Recording
+                || meeting.manifest.imported
+                || meeting.manifest.id != id
+            {
+                continue;
+            }
+            if found.is_some() {
+                return Err(eyre!(
+                    "More than one meeting is recording. Use `cantrip meetings list` and `cantrip meetings show ID`."
+                ));
+            }
+            found = Some(LiveRecording {
+                directory,
+                stamp,
+                meeting: Arc::new(meeting),
+            });
+        }
+        found.ok_or_else(|| eyre!("No meeting is recording."))
     }
 
     /// Every readable meeting, newest first.
