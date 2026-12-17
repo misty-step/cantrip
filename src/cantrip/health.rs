@@ -30,9 +30,25 @@ struct CachedReadiness {
 }
 
 static READINESS_CACHE: OnceLock<Mutex<Option<CachedReadiness>>> = OnceLock::new();
+static OPENROUTER_LIMIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn openrouter_limit_reached() -> bool {
+    OPENROUTER_LIMIT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_openrouter_limit_reached(reached: bool) {
+    OPENROUTER_LIMIT.store(reached, std::sync::atomic::Ordering::Relaxed);
+}
+
 static LAST_FALLBACK: OnceLock<Mutex<Option<FallbackEvent>>> = OnceLock::new();
 thread_local! {
     static STT_RUN: std::cell::RefCell<Option<SttRunMeta>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn invalidate_key_readiness() {
+    if let Some(cache) = READINESS_CACHE.get() {
+        *cache.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
 }
 
 /// Returns cached API key readiness (15 s TTL) safe to call from the UI loop.
@@ -107,6 +123,12 @@ pub fn cleanup_message(reason: &str, basic: usize) -> (&'static str, &'static st
     // The name of a routed OpenRouter model may also contain "gemini".
     // Use the actual provider error to identify the credential.
     let gemini = reason.contains("gemini http ") || reason.contains("gemini api key ");
+    if reason.contains("editor departed from transcript") {
+        return (
+            "Kept your words",
+            "The edit strayed from the transcript. Retry in History.",
+        );
+    }
     if basic == 0 && reason.contains("edited on device with cleanup v3") {
         (
             "Used local cleanup",
@@ -135,7 +157,7 @@ pub fn cleanup_message(reason: &str, basic: usize) -> (&'static str, &'static st
             },
             "Speech recognition worked. Update the cleanup key, then retry in History.",
         )
-    } else if reason.contains("openrouter http 402: key spending limit") {
+    } else if reason.contains("key spending limit") {
         (
             "OpenRouter key limit",
             "Check the spending limit on the OpenRouter key, then retry in History.",

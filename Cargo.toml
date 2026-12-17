@@ -128,6 +128,7 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 transcribe-cpp = "=0.6.0"
 transcribe-rs = { git = "https://github.com/cjpais/transcribe-rs", rev = "e37c66b6df43af51fde8dec34f98a07aaf09564c", features = ["onnx"], optional = true }
 unicode-normalization = "0.1.25"
+unicode-segmentation = "1.13"
 url = "2.5.8"
 zeroize = "1.9.0"
 # Hex's HTTPS (`net`): model downloads, update checks, and transformation
@@ -151,12 +152,15 @@ objc2-foundation = "0.3.2"
 objc2-service-management = { version = "0.3.2", features = ["SMAppService"] }
 ratatui = "0.30.2"
 screencapturekit = { version = "=11.0.0", features = ["macos_15_0"] }
+security-framework = "3.7.0"
+security-framework-sys = "2.17.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The `xx-hotkey-v1` modifiers `wayland_scanner` generates in
 # `src/linux/input/compositor_hotkeys.rs` are `bitflags`; wayland-client
 # already depends on it, so this adds no crate to Cargo.lock.
 bitflags = "2.13.2"
+arboard = { version = "3.6.1", default-features = false, features = ["wayland-data-control"] }
 ctrlc = { version = "3.5.2", features = ["termination"] }
 ed25519-dalek = { version = "2.2.0", default-features = false, features = ["std"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["alloc"] }

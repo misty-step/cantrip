@@ -79,14 +79,17 @@ pub(in crate::cantrip) fn in_order<T: Sync, R: Send>(
 /// Never echo upstream bodies or error messages into diagnostics: providers
 /// can quote arbitrary private input in these fields.
 pub(in crate::cantrip) fn openrouter_text(status: u16, body: &str) -> Result<String> {
-    if status == 402
+    if matches!(status, 402 | 403)
         && let Ok(error) = serde_json::from_str::<serde_json::Value>(body)
     {
         // Retain only known categories. Messages can include key identifiers.
         match error["error"]["metadata"]["limit_source"].as_str() {
-            Some("openrouter_key_limit") => bail!("OpenRouter HTTP 402: key spending limit"),
+            Some("openrouter_key_limit") => {
+                crate::cantrip::health::set_openrouter_limit_reached(true);
+                bail!("OpenRouter HTTP {status}: key spending limit")
+            }
             Some("openrouter_in_flight_budget") => {
-                bail!("OpenRouter HTTP 402: concurrent request budget")
+                bail!("OpenRouter HTTP {status}: concurrent request budget")
             }
             _ => {}
         }
@@ -99,6 +102,7 @@ pub(in crate::cantrip) fn openrouter_text(status: u16, body: &str) -> Result<Str
     if response.get("error").is_some_and(|value| !value.is_null()) {
         bail!("OpenRouter returned a provider error (HTTP {status})");
     }
+    crate::cantrip::health::set_openrouter_limit_reached(false);
     let choice = &response["choices"][0];
     if choice["finish_reason"] != "stop"
         || !choice["error"].is_null()
@@ -139,6 +143,20 @@ mod tests {
                 expected
             );
         }
+    }
+
+    #[test]
+    fn key_limit_403_is_distinct_from_a_permissions_error() {
+        let limit =
+            r#"{"error":{"message":"private","metadata":{"limit_source":"openrouter_key_limit"}}}"#;
+        assert_eq!(
+            openrouter_text(403, limit).unwrap_err().to_string(),
+            "OpenRouter HTTP 403: key spending limit"
+        );
+        assert_eq!(
+            openrouter_text(403, "private").unwrap_err().to_string(),
+            "OpenRouter HTTP 403"
+        );
     }
 
     #[test]

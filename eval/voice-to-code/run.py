@@ -59,7 +59,8 @@ def transform(folder, source, mode, timeout):
             command.extend(["postproc", "--mode", mode, "--json"])
             data = source.read_bytes()
         result = subprocess.run(
-            command, check=False, input=data, timeout=timeout, capture_output=True
+            command, check=False, input=data, timeout=timeout, capture_output=True,
+            env={**os.environ, "CANTRIP_USAGE_SOURCE": "eval"},
         )
         if result.returncode or not result.stdout.strip():
             row["status"] = "empty" if not result.returncode else "failed"

@@ -18,8 +18,10 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use color_eyre::eyre::{Result, WrapErr, bail, eyre};
 use serde::Serialize;
 
+use super::catalog::Provider;
 use super::config::{Config, MAX_GEMINI_VOCAB_TERMS, TranscriptionProvider};
 use super::secrets;
+use super::usage::Request;
 
 const GEMINI_API_BASE: &str = "https://generativelanguage.googleapis.com";
 const OPENROUTER_CHAT_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
@@ -313,7 +315,7 @@ fn transcribe_window(
         return Ok(Attempt::Local { checkpoint, reason });
     }
     Ok(route_window(config, primary, checkpoint, |provider| {
-        transcribe_wav_for_provider(&wav, language, config, provider)
+        transcribe_wav_for_provider(&wav, language, config, provider, Request::speech(dir))
     }))
 }
 
@@ -371,6 +373,7 @@ fn transcribe_wav_for_provider(
     language: Option<&str>,
     config: &Config,
     provider: TranscriptionProvider,
+    usage: Request,
 ) -> Result<String> {
     if !Config::current_cloud_access().audio() {
         bail!("Cloud speech permission changed");
@@ -378,11 +381,11 @@ fn transcribe_wav_for_provider(
     match provider {
         TranscriptionProvider::Gemini => {
             let api_key = secrets::gemini_api_key()?;
-            transcribe_gemini_wav(wav, language, config, api_key.as_str())
+            transcribe_gemini_wav(wav, language, config, api_key.as_str(), usage)
         }
         TranscriptionProvider::Openrouter => {
             let api_key = secrets::openrouter_api_key()?;
-            transcribe_openrouter_wav(wav, language, config, api_key.as_str())
+            transcribe_openrouter_wav(wav, language, config, api_key.as_str(), usage)
         }
         TranscriptionProvider::Local => {
             bail!("local transcription provider requested on cloud transcription path")
@@ -492,12 +495,12 @@ fn transcribe_gemini_wav(
     language: Option<&str>,
     config: &Config,
     api_key: &str,
+    usage: Request,
 ) -> Result<String> {
     let model = config.transcription.model.trim();
     let timeout = audio_timeout(wav, config);
     let body = serde_json::to_vec(&build_gemini_inline_payload(wav, language, config))?;
-    let response = gemini_generate(model, api_key, timeout, &body)?;
-    parse_gemini_response(&response)
+    gemini_generate(model, api_key, timeout, &body, usage, false)
 }
 
 pub(super) fn gemini_generate(
@@ -505,6 +508,8 @@ pub(super) fn gemini_generate(
     api_key: &str,
     timeout: Duration,
     body: &[u8],
+    usage: Request,
+    require_stop: bool,
 ) -> Result<String> {
     if !super::catalog::valid_id(super::catalog::Provider::Gemini, model) {
         bail!("Invalid Gemini model");
@@ -521,12 +526,21 @@ pub(super) fn gemini_generate(
         .header("x-goog-api-key", api_key)
         .header("Content-Type", "application/json")
         .send(body)
-        .map_err(|_| eyre!("Gemini request failed"))?;
+        .map_err(|_| {
+            usage.record(Provider::Gemini, model, 0, "", false);
+            eyre!("Gemini request failed")
+        })?;
     let status = resp.status().as_u16();
-    let body = resp
-        .body_mut()
-        .read_to_string()
-        .map_err(|_| eyre!("Could not read Gemini response"))?;
+    let body = resp.body_mut().read_to_string().map_err(|_| {
+        usage.record(Provider::Gemini, model, status, "", false);
+        eyre!("Could not read Gemini response")
+    })?;
+    let result = decode_gemini(status, &body, api_key, require_stop);
+    usage.record(Provider::Gemini, model, status, &body, result.is_ok());
+    result
+}
+
+fn decode_gemini(status: u16, body: &str, api_key: &str, require_stop: bool) -> Result<String> {
     if matches!(status, 401 | 403) || (status == 400 && body.contains("API_KEY_INVALID")) {
         secrets::forget_gemini(api_key);
         if status == 400 {
@@ -536,7 +550,11 @@ pub(super) fn gemini_generate(
     if !(200..300).contains(&status) {
         bail!("Gemini HTTP {status}");
     }
-    Ok(body)
+    if require_stop {
+        gemini_text(body, true)
+    } else {
+        parse_gemini_response(body)
+    }
 }
 
 pub fn parse_gemini_response(body: &str) -> Result<String> {
@@ -632,20 +650,30 @@ fn transcribe_openrouter_wav(
     language: Option<&str>,
     config: &Config,
     api_key: &str,
+    usage: Request,
 ) -> Result<String> {
     let model = config.transcription.openrouter_model.trim();
     if model.is_empty() {
         bail!("cantrip config [transcription].openrouter_model is empty");
     }
     let timeout = audio_timeout(wav, config);
+    let payload = build_openrouter_audio_payload(wav, language, config);
+    openrouter_generate(model, api_key, timeout, &payload, usage)
+}
+
+pub(super) fn openrouter_generate(
+    model: &str,
+    api_key: &str,
+    timeout: Duration,
+    payload: &serde_json::Value,
+    usage: Request,
+) -> Result<String> {
     let agent = crate::net::agent(OPENROUTER_CHAT_URL, |b| {
         b.max_redirects(0)
             .timeout_global(Some(timeout))
             .http_status_as_error(false)
     });
-    let payload = build_openrouter_audio_payload(wav, language, config);
-
-    let payload_bytes = serde_json::to_vec(&payload)?;
+    let payload_bytes = serde_json::to_vec(payload)?;
     let mut resp = agent
         .post(OPENROUTER_CHAT_URL)
         .header("Authorization", &format!("Bearer {api_key}"))
@@ -653,17 +681,22 @@ fn transcribe_openrouter_wav(
         .header("X-Title", "Cantrip")
         .header("Content-Type", "application/json")
         .send(&payload_bytes)
-        .map_err(|_| eyre!("OpenRouter audio request failed"))?;
+        .map_err(|_| {
+            usage.record(Provider::OpenRouter, model, 0, "", false);
+            eyre!("OpenRouter request failed")
+        })?;
 
     let status = resp.status().as_u16();
-    let body = resp
-        .body_mut()
-        .read_to_string()
-        .wrap_err("failed to read OpenRouter audio response")?;
+    let body = resp.body_mut().read_to_string().map_err(|_| {
+        usage.record(Provider::OpenRouter, model, status, "", false);
+        eyre!("Could not read OpenRouter response")
+    })?;
     if matches!(status, 401 | 403) {
         secrets::forget_openrouter(api_key);
     }
-    cloud::openrouter_text(status, &body)
+    let result = cloud::openrouter_text(status, &body);
+    usage.record(Provider::OpenRouter, model, status, &body, result.is_ok());
+    result
 }
 
 #[cfg(test)]

@@ -14,6 +14,7 @@ pub mod postproc;
 pub mod secrets;
 pub mod stage1;
 pub mod transcribe;
+pub(crate) mod usage;
 mod vocabulary;
 
 use std::path::PathBuf;
@@ -53,6 +54,15 @@ pub enum CantripCli {
         /// Output a versioned JSON object.
         #[arg(long)]
         json: bool,
+    },
+    /// Summarize local cloud usage receipts and provider-reported costs.
+    Costs {
+        /// Include all days and individual take totals as versioned JSON.
+        #[arg(long)]
+        json: bool,
+        /// Write a standalone offline report to stdout.
+        #[arg(long, conflicts_with = "json")]
+        html: bool,
     },
     /// Count compatible models using configured credentials (metadata only).
     Catalog,
@@ -99,6 +109,12 @@ pub enum CantripCli {
 }
 
 pub fn run_cli(command: CantripCli) -> Result<()> {
+    if matches!(
+        &command,
+        CantripCli::Transcribe { .. } | CantripCli::Postproc { .. }
+    ) {
+        usage::start_cli();
+    }
     let failure = match &command {
         CantripCli::Access { json: true, .. } => Some((
             "cloud_access",
@@ -111,6 +127,10 @@ pub fn run_cli(command: CantripCli) -> Result<()> {
         CantripCli::Vocabulary { json: true } => Some((
             "cloud_vocabulary",
             "Check the configuration and desktop settings.",
+        )),
+        CantripCli::Costs { json: true, .. } => Some((
+            "cloud_costs",
+            "Could not read local usage receipts. Check archive permissions.",
         )),
         CantripCli::Postproc { json: true, .. } => {
             Some(("cloud_postproc", "Check the input and editor settings."))
@@ -145,6 +165,7 @@ fn execute(command: CantripCli) -> Result<()> {
             json,
         } => config::model_command(slot, id.as_deref(), dry_run, json),
         CantripCli::Vocabulary { json } => vocabulary::command(json),
+        CantripCli::Costs { json, html } => usage::command(json, html),
         CantripCli::Catalog => {
             catalog::summary();
             Ok(())

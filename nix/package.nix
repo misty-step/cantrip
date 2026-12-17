@@ -127,6 +127,8 @@ rustPlatform.buildRustPackage (finalAttrs: {
       ../site/src/labs.json
       # The Stipple palette test compares native and web Manaburn roles.
       ../site/cantrip/manaburn/roles.json
+      ../site/cantrip/mark.svg
+      ../site/cantrip/manaburn/fonts
       # The general Hex agent skill embedded by src/agent_install.rs.
       ../site/public/skill.md
       # Third-party model and component notices: verified by Rust tests and shipped with the package.

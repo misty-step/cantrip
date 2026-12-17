@@ -33,12 +33,23 @@ Use ALSA or PipeWire with ALSA compatibility. The window requires a Vulkan drive
 
 ## First take
 
-1. In General, click the shortcut to change it. Under **Cloud access**, **Transcription** allows a provider to receive audio from dictation and meetings. **Editing** allows a provider to receive dictation transcripts. New profiles start with both switches off. Existing profiles keep their selections. Under **More settings**, choose the microphone and models. Prepare a local model or [configure provider keys](../README.md#start).
+1. In General, click the shortcut to change it. Under **Cloud access**, **Transcription** allows a provider to receive audio from dictation and meetings. **Editing** allows a provider to receive dictation transcripts. New profiles start with both switches off. Existing profiles keep their selections. Under **More settings**, choose the microphone and models. Prepare a local model or [configure provider keys](#api-keys).
 2. Under **Dictation**, choose **Raw** to skip generative editing. **Clean** and **Elevate** can send transcript text for editing, including when recognition runs locally.
 3. Dictate into a scratch note. Check the inserted text and its History entry. Try a short take before relying on the setup for a long brief.
 4. Open General → More settings → Local archive and check available disk space. The default archive keeps new intentional recordings and their text independently of History. Budget roughly 115 MB per hour. Include it in your backups.
 
 For an interrupted session or failed cleanup, follow [long dictation and recovery](../README.md#long-dictation-and-recovery). It covers text-only retries, audio recovery, retention settings and deleting stored copies.
+
+## API keys
+
+1. In **General**, choose **API keys** beside **Cloud access**. This works even with both switches off.
+2. Choose **Google AI Studio keys** for [Gemini](https://aistudio.google.com/apikey) or **OpenRouter keys** for [OpenRouter](https://openrouter.ai/settings/keys). Create a personal API key and copy it. Keep management credentials out of Cantrip.
+3. Back in Cantrip, choose **Paste and save** for that provider. If a key already exists, choose **Paste and replace**. The API keys panel reads your clipboard only when you press the button and leaves its contents intact. Clear it afterward if needed.
+4. Enable **Transcription** for cloud speech or **Editing** for cloud cleanup. Choose models in **More settings** and try a short dictation. Cloud requests can cost money.
+
+**Key found** means Cantrip located a credential. Saving sends no request and doesn’t verify access, funding or model availability. For **Key spending limit reached**, check the [OpenRouter key’s allowance](https://openrouter.ai/settings/keys) or replace it. Retry a failed edit from History.
+
+On Mac, Settings saves to Keychain under `io.mistystep.cantrip.api-keys`. On Linux, it saves to a private file under `keys/` in Cantrip’s application data directory. The account or filename is `GEMINI_API_KEY` or `OPENROUTER_API_KEY`. Settings takes precedence over older credentials without overwriting them. [Environment variables](../README.md#start) take priority over Settings. If you see **Set by** followed by a variable name, change or remove that variable and restart Cantrip.
 
 ## When a name sounds wrong
 
@@ -138,11 +149,11 @@ Preparation checks availability. Recognition and editing can still make mistakes
 
 Open General to change either model or switch between Raw, Clean and Elevate. Choose Vocabulary under Dictation. Language and shortcut behavior live in More settings. Missing required keys and an unassigned shortcut appear at the top. A configured key may still be rejected by the provider. Correct its source before retrying. A service rate limit calls for a later retry.
 
-Clean and Elevate use the first complete, nonempty edit. If a provider fails, sends an empty or malformed response, or reports that it stopped early, Cantrip gives the next available editor the original section and the same instructions. If every editor fails, that section gets basic cleanup.
+Clean and Elevate quote your words for editing, even when you customize the instructions. The desktop app keeps the transcript if the result strays too far, drops the question mark from a standalone question, or reduces a longer request to a single word. **Kept your words** means that you can retry from History. A strong paraphrase can trigger this check and some misleading replies can slip through. If a provider fails, sends an empty or malformed response, or reports that it stopped early, Cantrip gives the next available editor the original section and the same instructions. If every editor fails, that section gets basic cleanup.
 
 In the source build, a complete edit from a backup model finishes quietly. History shows the model used and the reason for switching. A partial edit or a fallback to basic cleanup still gets a warning.
 
-An OpenRouter 402 can mean the key cannot cover the maximum cost of a request, even if the account has credit. Cantrip requests room for each section and its reasoning level separately. For a **key spending limit**, check the key’s remaining allowance. For a **concurrent request budget**, wait for other requests to finish. [OpenRouter limits](https://openrouter.ai/docs/api-reference/limits) explains both.
+In General, open **API keys** to check for a key spending limit after a 402 or 403. An OpenRouter 402 can mean the key cannot cover the maximum cost of a request, even if the account has credit. Cantrip requests room for each section and its reasoning level separately. For a **key spending limit**, check the key’s remaining allowance. For a **concurrent request budget**, wait for other requests to finish. [OpenRouter limits](https://openrouter.ai/docs/api-reference/limits) explains both.
 
 Models can change meaning. Compare important details with the original transcript in History. Choose **Retry cleanup** to edit the saved text again without sending audio.
 

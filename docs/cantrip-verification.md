@@ -1,6 +1,12 @@
 # Cantrip verification
 
-The wording checks and repair attempts described below reflect v3.8.1. For current builds, [verify that the first complete edit is accepted](../intent/integrity.md#verification) and that a failed request leaves the original available.
+The wording checks and repair attempts described below reflect v3.8.1. For current builds, [check request preservation and editing quality](../intent/integrity.md#verification) and that a failed request leaves the original available.
+
+## Desktop API keys
+
+Run `scripts/check api_key paper_settings desktop::i18n::`. Compare the [light](../tests/golden/rune-cantrip-api-keys-light.png) and [dark](../tests/golden/rune-cantrip-api-keys-dark.png) fixtures. Open the panel from the [missing-key warning](../tests/golden/rune-cantrip-setup-required-light.png) and with [both cloud switches off](../tests/golden/rune-cantrip-local-dark.png). Confirm that closing the panel leaves both switches unchanged.
+
+The fixture never opens a provider page or reads a real clipboard. To test persistence separately, use a disposable OS account and synthetic key-shaped input. Check that a wrong-provider paste leaves the previous credential intact. Save, replace and restart with both cloud switches off. Check for **Key found** and confirm no key value appears in the UI, exported settings or diagnostics. Test an environment override separately. The panel should name the variable and offer no replacement button for its provider.
 
 ## Manaburn visual checks
 

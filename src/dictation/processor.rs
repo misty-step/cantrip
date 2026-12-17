@@ -648,6 +648,7 @@ impl Profiles {
         }
         // An empty voice command stays local. Denied rewrites leave the words intact.
         if source == Source::Dictation
+            && context.flavour.edit().is_none()
             && let Some(phrase) = voice_prompt
             && let Some(instruction) =
                 crate::dictation::voice_prompt::instruction(&corrected, phrase)
@@ -2060,6 +2061,26 @@ mod tests {
             assert_eq!(result.text, transcript);
             assert!(!result.nothing);
             assert!(result.observation.is_none(), "no generation attempted");
+        }
+    }
+
+    #[test]
+    fn explicit_edit_modes_cannot_invoke_the_voice_command_lab() {
+        use crate::dictation::DictationFlavour::{Clean, Elevate};
+        let profiles = Profiles::new(Profile::new("default", ""));
+        for flavour in [Clean, Elevate] {
+            let mut ctx = context("Zed", None);
+            ctx.flavour = flavour;
+            let out = profiles.process_cancellable_with(
+                "rewrite this thanks a lot",
+                "en",
+                &ctx,
+                &AtomicBool::new(false),
+                Source::Dictation,
+                Some("rewrite this"),
+            );
+            assert!(!out.nothing);
+            assert!(out.text.to_lowercase().contains("rewrite this"));
         }
     }
 

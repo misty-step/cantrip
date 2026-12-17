@@ -20,6 +20,8 @@ In More settings, put Prompts and reasoning beside the editing choices. Use a wi
 
 Setup shares the voice print with General. Let the circular download meter give way to the C in the permissions guide and on completion. Keep the disclosure centered near the foot of the current window, including when setup is replayed at a different size.
 
+General gives API keys a plainly named entry alongside model choices. Show Gemini and OpenRouter separately and explain how to get and save a key without exposing it. A saved key and a verified provider are different states.
+
 General pairs the listening status and clickable shortcut with a print of the same filaments as the live indicator. Keep the masthead clear of native window controls and align the padded shortcut with the status text. Give the visible Ready strands a slow ripple. Keep the text still. Use short fades for hover and page entry, a light press response on actions, and immediate list selection. Honor Reduce Motion throughout. Let the ink draw together during recording and spread out into legible strands during processing. Omit healthy credentials and pipeline diagrams. Show only incomplete setup the chosen route actually needs. An unassigned shortcut gets a visible Set shortcut action.
 
 Under Cloud access, pair transcription and editing switches with plain descriptions of the data each can send. Group vocabulary and the output style under Dictation. Show the effective route, including local processing when cloud access is withheld. Keep optional model overrides one disclosure away. Visualize only activity available in retained History. Empty or unavailable data stays quiet.

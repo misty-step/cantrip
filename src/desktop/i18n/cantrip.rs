@@ -2,6 +2,19 @@
 /// Polish, Simplified Chinese, Japanese, German, Spanish, Ukrainian.
 #[rustfmt::skip]
 pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
+    ("API keys", ["Klucze API", "API 密钥", "API キー", "API-Schlüssel", "Claves de API", "Ключі API"]),
+    ("Key found", ["Znaleziono klucz", "已找到密钥", "キーあり", "Schlüssel gefunden", "Clave encontrada", "Ключ знайдено"]),
+    ("No key found", ["Nie znaleziono klucza", "未找到密钥", "キーなし", "Kein Schlüssel gefunden", "Sin clave", "Ключ не знайдено"]),
+    ("Set by {}", ["Ustawiono przez {}", "由 {} 设置", "{} で設定済み", "Festgelegt durch {}", "Definida por {}", "Задано через {}"]),
+    ("Key spending limit reached", ["Osiągnięto limit wydatków dla klucza", "密钥支出已达上限", "キーの利用上限に達しました", "Ausgabenlimit des Schlüssels erreicht", "Se alcanzó el límite de gasto de la clave", "Досягнуто ліміту витрат ключа"]),
+    ("Copy a {} API key and try again.", ["Skopiuj klucz API {} i spróbuj ponownie.", "请复制 {} API 密钥后重试。", "{} の API キーをコピーして再試行してください。", "Kopiere einen API-Schlüssel von {} und versuche es erneut.", "Copia una clave de API de {} y vuelve a intentarlo.", "Скопіюйте ключ API {} і спробуйте ще раз."]),
+    ("Couldn’t save the key. Try again.", ["Nie udało się zapisać klucza. Spróbuj ponownie.", "无法保存密钥，请重试。", "キーを保存できませんでした。もう一度お試しください。", "Schlüssel konnte nicht gespeichert werden. Versuche es erneut.", "No se pudo guardar la clave. Vuelve a intentarlo.", "Не вдалося зберегти ключ. Спробуйте ще раз."]),
+    ("Paste and replace", ["Wklej i zastąp", "粘贴并替换", "貼り付けて置換", "Einfügen und ersetzen", "Pegar y reemplazar", "Вставити й замінити"]),
+    ("Paste and save", ["Wklej i zapisz", "粘贴并保存", "貼り付けて保存", "Einfügen und speichern", "Pegar y guardar", "Вставити й зберегти"]),
+    ("{} keys", ["Klucze {}", "{} 密钥", "{} のキー", "{}-Schlüssel", "Claves de {}", "Ключі {}"]),
+    ("Copy a key from your provider, then paste it below to save it in Keychain.", ["Skopiuj klucz od dostawcy i wklej go poniżej, aby zapisać go w pęku kluczy.", "从提供商处复制密钥，粘贴到下方即可存入钥匙串。", "プロバイダのキーをコピーし、下に貼り付けてキーチェーンに保存します。", "Kopiere den Schlüssel deines Anbieters und füge ihn unten ein, um ihn im Schlüsselbund zu speichern.", "Copia una clave de tu proveedor y pégala abajo para guardarla en el llavero.", "Скопіюйте ключ постачальника та вставте його нижче, щоб зберегти у В’язці."]),
+    ("Copy a key from your provider, then paste it below to save it in a private file on this device.", ["Skopiuj klucz od dostawcy i wklej go poniżej, aby zapisać go w prywatnym pliku na tym urządzeniu.", "从提供商处复制密钥，粘贴到下方即可存入本机的私有文件。", "プロバイダのキーをコピーし、下に貼り付けてこの端末の非公開ファイルに保存します。", "Kopiere den Schlüssel deines Anbieters und füge ihn unten ein, um ihn in einer privaten Datei auf diesem Gerät zu speichern.", "Copia una clave de tu proveedor y pégala abajo para guardarla en un archivo privado en este dispositivo.", "Скопіюйте ключ постачальника та вставте його нижче, щоб зберегти у приватному файлі на цьому пристрої."]),
+    ("Saving a key doesn’t test it or change cloud access.", ["Zapisanie klucza nie sprawdza go ani nie zmienia dostępu do chmury.", "保存时不会测试密钥，也不会更改云端访问权限。", "保存時にキーのテストやクラウドアクセスの変更は行いません。", "Beim Speichern wird der Schlüssel weder getestet noch der Cloud-Zugriff geändert.", "Guardar la clave no la verifica ni cambia el acceso a la nube.", "Збереження не перевіряє ключ і не змінює доступ до хмари."]),
     ("Prompts and reasoning", ["Instrukcje i rozumowanie", "提示词和推理", "プロンプトと思考レベル", "Prompts und Denkaufwand", "Instrucciones y razonamiento", "Промпти й міркування"]),
     ("Prompt", ["Instrukcja", "提示词", "プロンプト", "Prompt", "Instrucciones", "Промпт"]),
     ("Reasoning", ["Rozumowanie", "推理强度", "思考レベル", "Denkaufwand", "Razonamiento", "Рівень міркування"]),
@@ -90,6 +103,19 @@ pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
 
 #[rustfmt::skip]
 pub(super) const FRENCH: &[(&str, &str)] = &[
+    ("API keys", "Clés API"),
+    ("Key found", "Clé trouvée"),
+    ("No key found", "Aucune clé trouvée"),
+    ("Set by {}", "Définie par {}"),
+    ("Key spending limit reached", "Plafond de dépenses de la clé atteint"),
+    ("Copy a {} API key and try again.", "Copiez une clé API de {} et réessayez."),
+    ("Couldn’t save the key. Try again.", "Impossible d’enregistrer la clé. Réessayez."),
+    ("Paste and replace", "Coller et remplacer"),
+    ("Paste and save", "Coller et enregistrer"),
+    ("{} keys", "Clés {}"),
+    ("Copy a key from your provider, then paste it below to save it in Keychain.", "Copiez la clé de votre fournisseur et collez-la ci-dessous pour l’enregistrer dans le trousseau."),
+    ("Copy a key from your provider, then paste it below to save it in a private file on this device.", "Copiez la clé de votre fournisseur et collez-la ci-dessous pour l’enregistrer dans un fichier privé sur cet appareil."),
+    ("Saving a key doesn’t test it or change cloud access.", "L’enregistrement ne vérifie pas la clé et ne modifie pas l’accès au cloud."),
     ("Prompts and reasoning", "Instructions et raisonnement"),
     ("Prompt", "Instruction"),
     ("Reasoning", "Raisonnement"),
@@ -178,6 +204,19 @@ pub(super) const FRENCH: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const PORTUGUESE: &[(&str, &str)] = &[
+    ("API keys", "Chaves de API"),
+    ("Key found", "Chave encontrada"),
+    ("No key found", "Nenhuma chave encontrada"),
+    ("Set by {}", "Definida por {}"),
+    ("Key spending limit reached", "Limite de gastos da chave atingido"),
+    ("Copy a {} API key and try again.", "Copie uma chave de API de {} e tente novamente."),
+    ("Couldn’t save the key. Try again.", "Não foi possível salvar a chave. Tente novamente."),
+    ("Paste and replace", "Colar e substituir"),
+    ("Paste and save", "Colar e salvar"),
+    ("{} keys", "Chaves de {}"),
+    ("Copy a key from your provider, then paste it below to save it in Keychain.", "Copie a chave do provedor e cole abaixo para salvá-la nas Chaves."),
+    ("Copy a key from your provider, then paste it below to save it in a private file on this device.", "Copie a chave do provedor e cole abaixo para salvá-la em um arquivo privado neste dispositivo."),
+    ("Saving a key doesn’t test it or change cloud access.", "Salvar a chave não a testa nem altera o acesso à nuvem."),
     ("Prompts and reasoning", "Instruções e raciocínio"),
     ("Prompt", "Instrução"),
     ("Reasoning", "Raciocínio"),
@@ -266,6 +305,19 @@ pub(super) const PORTUGUESE: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const RUSSIAN: &[(&str, &str)] = &[
+    ("API keys", "Ключи API"),
+    ("Key found", "Ключ найден"),
+    ("No key found", "Ключ не найден"),
+    ("Set by {}", "Задан через {}"),
+    ("Key spending limit reached", "Достигнут лимит расходов по ключу"),
+    ("Copy a {} API key and try again.", "Скопируйте ключ API {} и повторите попытку."),
+    ("Couldn’t save the key. Try again.", "Не удалось сохранить ключ. Повторите попытку."),
+    ("Paste and replace", "Вставить и заменить"),
+    ("Paste and save", "Вставить и сохранить"),
+    ("{} keys", "Ключи {}"),
+    ("Copy a key from your provider, then paste it below to save it in Keychain.", "Скопируйте ключ провайдера и вставьте его ниже, чтобы сохранить в Связке ключей."),
+    ("Copy a key from your provider, then paste it below to save it in a private file on this device.", "Скопируйте ключ провайдера и вставьте его ниже, чтобы сохранить в личном файле на этом устройстве."),
+    ("Saving a key doesn’t test it or change cloud access.", "Сохранение не проверяет ключ и не меняет доступ к облаку."),
     ("Prompts and reasoning", "Промпты и рассуждения"),
     ("Prompt", "Промпт"),
     ("Reasoning", "Уровень рассуждения"),
@@ -354,6 +406,19 @@ pub(super) const RUSSIAN: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const HUNGARIAN: &[(&str, &str)] = &[
+    ("API keys", "API-kulcsok"),
+    ("Key found", "Kulcs megtalálva"),
+    ("No key found", "Nincs kulcs"),
+    ("Set by {}", "Beállítva ezzel: {}"),
+    ("Key spending limit reached", "A kulcs elérte a költési keretét"),
+    ("Copy a {} API key and try again.", "Másold ki a(z) {} API-kulcsát, majd próbáld újra."),
+    ("Couldn’t save the key. Try again.", "Nem sikerült menteni a kulcsot. Próbáld újra."),
+    ("Paste and replace", "Beillesztés és csere"),
+    ("Paste and save", "Beillesztés és mentés"),
+    ("{} keys", "{}-kulcsok"),
+    ("Copy a key from your provider, then paste it below to save it in Keychain.", "Másold ki a szolgáltató kulcsát, majd illeszd be alább a Kulcskarikára mentéshez."),
+    ("Copy a key from your provider, then paste it below to save it in a private file on this device.", "Másold ki a szolgáltató kulcsát, majd illeszd be alább, hogy az eszközön egy privát fájlba mentsd."),
+    ("Saving a key doesn’t test it or change cloud access.", "A mentés nem teszteli a kulcsot, és nem módosítja a felhőelérést."),
     ("Prompts and reasoning", "Utasítások és következtetés"),
     ("Prompt", "Utasítás"),
     ("Reasoning", "Következtetés"),
@@ -442,6 +507,19 @@ pub(super) const HUNGARIAN: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const TURKISH: &[(&str, &str)] = &[
+    ("API keys", "API anahtarları"),
+    ("Key found", "Anahtar bulundu"),
+    ("No key found", "Anahtar bulunamadı"),
+    ("Set by {}", "{} ile ayarlandı"),
+    ("Key spending limit reached", "Anahtarın harcama sınırına ulaşıldı"),
+    ("Copy a {} API key and try again.", "{} API anahtarını kopyalayıp tekrar deneyin."),
+    ("Couldn’t save the key. Try again.", "Anahtar kaydedilemedi. Tekrar deneyin."),
+    ("Paste and replace", "Yapıştır ve değiştir"),
+    ("Paste and save", "Yapıştır ve kaydet"),
+    ("{} keys", "{} anahtarları"),
+    ("Copy a key from your provider, then paste it below to save it in Keychain.", "Sağlayıcınızdan bir anahtar kopyalayın ve Anahtar Zinciri’ne kaydetmek için aşağıya yapıştırın."),
+    ("Copy a key from your provider, then paste it below to save it in a private file on this device.", "Sağlayıcınızdan bir anahtar kopyalayın ve bu cihazda özel bir dosyaya kaydetmek için aşağıya yapıştırın."),
+    ("Saving a key doesn’t test it or change cloud access.", "Kaydetme işlemi anahtarı sınamaz ve bulut erişimini değiştirmez."),
     ("Prompts and reasoning", "İstemler ve akıl yürütme"),
     ("Prompt", "İstem"),
     ("Reasoning", "Akıl yürütme"),

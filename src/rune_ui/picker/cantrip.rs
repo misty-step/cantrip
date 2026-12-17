@@ -269,6 +269,13 @@ fn results(p: Paint, state: &State) -> El {
                 .mt(24.)
                 .self_center(),
         );
+        if needs_key && !loading {
+            body = body.child(
+                crate::rune_ui::api_keys::entry(p, "picker-api-keys")
+                    .self_center()
+                    .mt(8.),
+            );
+        }
     } else if matches.len() > state.limit {
         body = body.child(
             row_button(

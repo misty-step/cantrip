@@ -17,7 +17,7 @@ fn apple_ready() -> bool {
 fn apple(prompt: &str, input: &str, time: Duration) -> Option<String> {
     #[cfg(target_os = "macos")]
     if apple_ready() {
-        return crate::apple_intelligence::generate_text(prompt, input, 0.1, time).ok();
+        return crate::apple_intelligence::generate_text(prompt, input, 0.0, time).ok();
     }
     let _ = (prompt, input, time);
     None
@@ -62,12 +62,11 @@ impl Session {
         // Local decoding can be much slower than a hosted model. Allocate
         // a fresh allowance per section, including cold runtime startup.
         let timeout = Duration::from_millis(60_000 + input.len() as u64 * 80);
-        let annotated = hints.map(|s| super::user_content(input, Some(s)));
-        let evidence = annotated.as_deref().unwrap_or(input);
+        let evidence = super::user_content(input, hints);
         if accept(
             result,
             "Apple Intelligence",
-            apple(prompt, evidence, timeout),
+            apple(prompt, &evidence, timeout),
         ) {
             return;
         }
@@ -89,7 +88,7 @@ impl Session {
             && accept(
                 result,
                 &format!("Ollama · {}", server.model),
-                server.generate(prompt, evidence, timeout),
+                server.generate(prompt, &evidence, timeout),
             )
         {
             return;

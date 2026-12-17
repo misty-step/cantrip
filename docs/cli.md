@@ -27,6 +27,27 @@ and `cantrip mcp` commands read files directly. See the [transcript CLI](transcr
 `hex meetings tags add|remove` (Labs › Meeting tags) also work on the files
 directly, without the running Hex.
 
+## Cloud costs
+
+Run `cantrip cloud costs` to see the charges providers reported for cloud speech and editing on this device. It reads the local ledger without starting Cantrip or contacting a provider. The summary includes totals by source, provider, requested model, processing stage and edit mode, plus the last 30 active UTC days and five recent takes.
+
+Each network attempt counts once, including retries and failed responses. A rejected or incomplete result can still cost money. **Unpriced** means the provider supplied no charge. A missing price, common for direct Gemini calls, stays unknown. A reported zero counts as priced. Local inference, cached results, older calls made before tracking and scripts that contact providers directly are outside this report. Use the provider's billing records for account totals.
+
+```sh
+cantrip cloud costs
+cantrip cloud costs --json
+(umask 077 && cantrip cloud costs --html > cantrip-costs.html)
+cantrip cloud costs --json | jq '.usage.by_take | map_values(.by_stage)'
+```
+
+Open the HTML file locally. The report embeds its fonts and graphics and needs no network access. It shows spend per priced call, a coverage count, daily totals and up to ten recent takes. Keep this export private. It includes timestamps and model names.
+
+The version 1 JSON response includes `usage.total`, `by_day_utc`, `by_source`, `by_provider`, `by_model`, `by_module`, `by_mode` and `by_take`. Each group shows `attempts`, `failed`, `unpriced`, `reported_usd` and input, output, reasoning and total tokens where reported. A null sum means no attempt supplied that metric. Use the provider's total token count to avoid double-counting reasoning tokens. `skipped_lines` counts unreadable receipts.
+
+Cloud CLI calls share a generated take ID across the speech and edit stages of a single command. Resuming an archived recording keeps its ID. Set `CANTRIP_USAGE_SOURCE=eval` when launching the Cantrip CLI from a benchmark to separate those calls from ordinary `cli` and `desktop` traffic.
+
+The owner-only `archive/cloud-usage.jsonl` file in Cantrip’s application data folder stores timestamps and request metadata. It excludes audio, text, credentials, remote IDs and error messages. Disabling archive retention stops new receipts. Previous receipts stay on disk.
+
 ## Commands
 
 ```ts

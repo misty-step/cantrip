@@ -77,14 +77,18 @@ Click the shortcut to change it. Choose **Raw** for the transcript, **Clean** fo
 
 **Cantrip prepares local backups automatically.** Gemini can try OpenRouter Audio before local recognition. If the cloud editors fail, Cantrip tries an on-device editor. First setup can download large models. Before going offline, look for **Offline backup ready** in General. See [offline setup and limitations](docs/cantrip-desktop.md#offline-backup).
 
-Keep keys out of Git and `config.toml`. On macOS, use a generic Keychain password with the service name below. A desktop app opened from Finder may have a different environment from your terminal.
+**Add or replace an API key** in **General → Cloud access → API keys**. Open [Google AI Studio](https://aistudio.google.com/apikey) or [OpenRouter](https://openrouter.ai/settings/keys), copy a personal API key, then choose **Paste and save** or **Paste and replace** for that provider. Saving keeps your cloud switches unchanged. See [where keys are stored and what the statuses mean](docs/cantrip-desktop.md#api-keys).
+
+For manual configuration, keep keys out of Git and `config.toml`. A desktop app opened from Finder may have a different environment from your terminal.
 
 | Provider | Environment variable | Keychain service | Optional private key file |
 | --- | --- | --- | --- |
 | Gemini | `GEMINI_API_KEY` | `cantrip-gemini-api-key` | `~/.config/cantrip/gemini-key` |
 | OpenRouter | `OPENROUTER_API_KEY` | `cantrip-openrouter-api-key` | `~/.config/cantrip/openrouter-key` |
 
-Requests prefer the environment, then the cached credential. On a cache miss Cantrip checks Keychain on macOS, optional credential helpers, then private files. Older installations may have additional names in the [lookup order](src/cantrip/secrets.rs). Keep any key file readable only by its owner.
+Requests prefer the environment, then the cached credential. On a cache miss Cantrip checks keys saved in Settings before the manual Keychain services above, optional credential helpers and private files. Older installations may have additional names in the [lookup order](src/cantrip/secrets.rs). Cantrip checks its own OpenRouter file before shared helpers and credentials. Keep any key file readable only by its owner.
+
+To see what editing costs, run `cantrip cloud costs` or [save an offline report](docs/cli.md#cloud-costs). The report groups new cloud requests by mode, provider, model and take. A missing price means the provider did not report one.
 
 General checks for a key without contacting the provider. In **More settings**, opening **Speech model** or **Cleanup model** then requests compatible models from Google and OpenRouter using the configured keys. Search stays on your device. Discovery sends no audio or transcript and makes no generation requests. A listed model can still fail at recording time because of access, billing or provider privacy restrictions. Keys supplied only by a helper such as 1Password may initially appear missing. A rejected key clears the matching cached value so the next attempt can read a correction. For an environment variable change, restart Cantrip with the new environment.
 
@@ -127,7 +131,7 @@ The speech picker saves Google's model in `transcription.model` and the OpenRout
 
 Desktop capture auto-finishes at two hours. Audio requests use quiet cuts up to four minutes apart. The editor splits long text into ordered sections of up to 4 KiB. Up to three independent requests run in a batch. Both cloud editing attempts get a length-based deadline and output budget. Older six-second settings are treated as a lower bound with a minimum base of twelve seconds plus generation time. Each failed section gets a separate local attempt. If every editor fails, Cantrip keeps basic cleanup for that section.
 
-**Review important edits.** Cantrip uses the first complete, nonempty edit. A model can change a number, name or decision. In History, choose **Retry cleanup** to send the saved text alone, compare the result and explicitly replace it. Use **Transcribe again** for a recognition error.
+**Review important edits.** Clean and Elevate ask the model to leave your requests as requests. The desktop app keeps your words if the result looks unrelated. A model can change a number, name or decision. In History, choose **Retry cleanup** to send the saved text alone, compare the result and explicitly replace it. Use **Transcribe again** for a recognition error.
 
 **The local archive keeps new intentional recordings indefinitely by default.** On macOS it lives in `~/Library/Application Support/cantrip/archive/`. On other systems use the archive folder inside Cantrip's application data directory. General offers a shortcut. Allow about 115 MB per recorded hour plus text and checkpoints. Back up this folder to protect against device failure. The app cannot recover audio that never reached storage.
 

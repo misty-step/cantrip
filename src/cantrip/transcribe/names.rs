@@ -245,7 +245,17 @@ mod tests {
             &crate::cantrip::config::Config::default(),
         );
         let input = request["messages"][1]["content"].as_str().unwrap();
-        assert!(input.contains("PostHog") && input.ends_with(CLOUD));
+        let quoted: serde_json::Value = serde_json::from_str(
+            input
+                .lines()
+                .next()
+                .unwrap()
+                .strip_prefix("Input: ")
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(quoted["transcript"], CLOUD);
+        assert_eq!(quoted["context"], hint);
         assert!(!input.contains("post hoc"));
         assert!(
             !request["messages"][0]["content"]
