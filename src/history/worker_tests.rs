@@ -106,6 +106,9 @@ fn stalled_persist_does_not_block_records_or_reads_and_flushes_newer_revision() 
 
 #[test]
 fn queued_audio_is_written_owner_only_and_json_is_durable_on_flush() {
+    // Startup applies settings before the listener can submit audio. Keep
+    // the first managed-preferences lookup out of the 50 ms enqueue budget.
+    crate::labs::ensure_loaded();
     let mut store = store("queued-audio");
     let path = store.path.clone();
     let (pause, hook) = Pause::new();
