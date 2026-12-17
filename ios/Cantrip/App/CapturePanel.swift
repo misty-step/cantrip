@@ -7,6 +7,7 @@ struct CapturePanel: View {
     let noSound: Bool
     let asking: Bool
     let message: String?
+    var linked = false
     var press: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduce
@@ -26,7 +27,7 @@ struct CapturePanel: View {
                     .font(.custom(Manaburn.display, size: 56, relativeTo: .largeTitle))
                     .tracking(-0.8)
             }
-            Currents(level: seconds == nil ? 1 : noSound ? 0 : level, time: seconds ?? 0)
+            ParticleSignal(time: seconds, level: level, silent: noSound)
                 .frame(height: 112)
                 .accessibilityHidden(true)
             if seconds != nil {
@@ -38,7 +39,8 @@ struct CapturePanel: View {
                         .font(.detail).foregroundStyle(Color.muted)
                 }
             } else {
-                Text("Notes stay on this iPhone. Share a copy to keep a backup.")
+                Text(linked ? "Completed notes also copy to Files."
+                            : "Notes stay on this iPhone. Share a copy to keep a backup.")
                     .font(.detail).foregroundStyle(Color.muted)
                     .frame(maxWidth: 268)
             }
@@ -63,74 +65,46 @@ struct CapturePanel: View {
     }
 }
 
-/// Reuse the recorder’s meter ticks. The idle print costs no animation loop.
-/// Silence is a single broken rule. Reduced Motion holds the active print still.
-private struct Currents: View {
+/// Meter updates drive the live frame. The cover and quiet state have no clock.
+private struct ParticleSignal: View {
+    let time: Double?
     let level: Double
-    let time: Double
+    let silent: Bool
     @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.colorScheme) private var appearance
 
     var body: some View {
-        let t = reduce ? 0 : time * 0.48
-        let gain = reduce && level > 0 ? 0.72 : level
+        let energy = time == nil ? 1.0 : min(1, max(0, level))
+        let voice = reduce && time != nil ? 0.7 : sqrt(energy)
+        let clock = 1.15 + (reduce ? 0 : (time ?? 0) * 0.72)
+        let inks = appearance == .dark ? Stipple.slate : Stipple.paper
         Canvas { context, size in
-            let step = 1.25
-            let width = max(1, Int(size.width / step))
-            let height = max(1, Int(size.height / step))
-            var paths = [Path(), Path()]
-            for column in 0..<width {
-                let u = Double(column) / Double(width)
-                let fade = min(1, 8 * min(u, 1 - u))
-                let x = Double(column) * step
-                guard gain > 0 else {
-                    if Self.threshold(column, height / 2) < fade * 0.78 {
-                        paths[1].addRect(CGRect(x: x, y: size.height / 2, width: 1, height: step))
-                    }
-                    continue
+            let sx = size.width / 288
+            let sy = size.height / 46
+            if silent && time != nil {
+                var rule = Path()
+                for i in -30...30 {
+                    let r = 1.4 - 0.03 * Double(abs(i))
+                    rule.addEllipse(in: CGRect(x: size.width / 2 + Double(i) * 4 * sx - r,
+                                               y: size.height / 2 - r, width: 2*r, height: 2*r))
                 }
-                // The desktop’s two-ink print, scaled to the input.
-                let phase = 11.3 * u + 0.65 * sin(4.8 * u - t)
-                let low = 0.053 * sin(phase - 0.85)
-                let swell = 0.31 * sin(phase + 0.38) * (0.89 + 0.11 * cos(2.9 * phase))
-                let undertow = -0.24 * cos(phase * 0.79 + 1.65 + 0.4 * sin(t))
-                let high = 0.16 * sin(phase * 1.65 - 0.25)
-                let curves = [
-                    (high + low, undertow, 1, 0.64),
-                    (undertow, swell, 0, 0.98),
-                    (swell, high - low, 1, 1.15),
-                ]
-                for (a, b, ink, strength) in curves {
-                    let pressure = 0.67 + 0.33 * sin(phase * 1.8 + 2.7 * Double(ink))
-                    for stroke in 0..<10 {
-                        let f = Double(stroke) / 10
-                        let curl = a + (b - a) * 0.86 * f + f * 0.055 * sin(phase * 1.7 + 5 * f)
-                        let y = Double(height) * (0.5 + gain * curl)
-                        let breadth = stroke == 0 ? 1.1 + 1.7 * pressure : 0.76 + 0.28 * cos(phase + Double(stroke))
-                        let power = stroke == 0 ? 1.28 : (1 - f) * (0.74 + 0.22 * cos(Double(stroke) * 1.4))
-                        let start = max(0, Int(y - 4 * breadth))
-                        let end = min(height, Int(y + 4 * breadth))
-                        for row in start..<end {
-                            let d = abs(Double(row) - y) / breadth
-                            let tone = strength * fade * power * (exp(-d) + 0.24 * exp(-5 * d))
-                            guard tone > Self.threshold(column, row) else { continue }
-                            let side = tone > 0.37 ? step : 0.75
-                            paths[ink].addRect(CGRect(x: x, y: Double(row) * step, width: side, height: side))
-                        }
-                    }
-                }
+                context.fill(rule, with: .color(.muted))
+                return
             }
-            context.fill(paths[0], with: .color(.ink))
-            context.fill(paths[1], with: .color(Color(uiColor: Manaburn.accent)))
+            var paths = [Path(), Path(), Path()]
+            let scale = sqrt(sx * sy)
+            for i in 0..<Stipple.count {
+                guard let (x, y, radius) = Stipple.point(i, t: clock, voice: voice) else { continue }
+                let r = radius * scale
+                paths[i % 3].addEllipse(in: CGRect(x: (144 + x) * sx - r, y: (23 + y) * sy - r,
+                                                   width: r * 2, height: r * 2))
+            }
+            context.opacity = reduce ? 0.56 + sqrt(energy) * 0.44 : 1
+            for (path, hex) in zip(paths, inks) {
+                let color = Color(red: Double(hex >> 16) / 255, green: Double(hex >> 8 & 255) / 255,
+                                  blue: Double(hex & 255) / 255)
+                context.fill(path, with: .color(color))
+            }
         }
-    }
-
-    /// Manaburn’s 8×8 Bayer screen in device-independent cells.
-    private static func threshold(_ column: Int, _ row: Int) -> Double {
-        let y = row & 7
-        let x = (column & 7) ^ y
-        let high = ((x & 1) << 5) | ((y & 1) << 4)
-        let middle = ((x & 2) << 2) | ((y & 2) << 1)
-        let low = ((x & 4) >> 1) | ((y & 4) >> 2)
-        return (Double(high | middle | low) + 0.5) / 64
     }
 }

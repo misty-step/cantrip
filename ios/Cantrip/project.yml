@@ -5,11 +5,14 @@ options:
 settings:
   base:
     SWIFT_VERSION: 6.0
-    TARGETED_DEVICE_FAMILY: "1"
+    CANTRIP_BUNDLE_ID: io.mistystep.cantrip.mobile
     CURRENT_PROJECT_VERSION: 1
     MARKETING_VERSION: 0.1.0
 targetTemplates:
   Manaburn:
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1"
     sources:
       - Brand
       - ../../assets/icons/cantrip-currents.png
@@ -23,13 +26,17 @@ targets:
     platform: iOS
     sources:
       - App
+      - Live
       - ../../assets/fonts/ibm-plex-mono-latin-400-normal.ttf
       - ../../assets/fonts/instrument-serif-latin-400-normal.ttf
       - ../../assets/fonts/instrument-serif-latin-400-italic.ttf
       - ../../site/cantrip/manaburn/fonts/OFL-InstrumentSerif.txt
+    dependencies:
+      - target: CantripWidgets
+        embed: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.mistystep.cantrip.mobile
+        PRODUCT_BUNDLE_IDENTIFIER: $(CANTRIP_BUNDLE_ID)
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: build/Cantrip-Info.plist
@@ -39,6 +46,50 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSMicrophoneUsageDescription: Record voice notes and keep the audio on this iPhone.
         NSSpeechRecognitionUsageDescription: Transcribe your saved recordings on this iPhone.
+        NSSupportsLiveActivities: true
         UIBackgroundModes: [audio]
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         UILaunchScreen: {}
-    scheme: {}
+    scheme:
+      testTargets: [CantripUITests]
+  CantripUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests/UI]
+    dependencies:
+      - target: Cantrip
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: $(CANTRIP_BUNDLE_ID).uitests
+        TARGETED_DEVICE_FAMILY: "1"
+        TEST_TARGET_NAME: Cantrip
+  CantripWidgets:
+    templates: [Manaburn]
+    type: app-extension
+    platform: iOS
+    sources:
+      - Live
+      - Widgets
+      - ../../assets/fonts/ibm-plex-mono-latin-400-normal.ttf
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(CANTRIP_BUNDLE_ID).widgets
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) CANTRIP_WIDGET
+        SKIP_INSTALL: YES
+    info:
+      path: build/CantripWidgets-Info.plist
+      properties:
+        CFBundleDisplayName: Cantrip
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIAppFonts:
+          - ibm-plex-sans-latin-400-normal.ttf
+          - ibm-plex-sans-latin-600-normal.ttf
+          - ibm-plex-mono-latin-400-normal.ttf
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension

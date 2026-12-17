@@ -19,9 +19,48 @@ import UIKit
                     .environment(\.colorScheme, state == 1 ? .dark : .light)
             }
         }
-        let renderer = ImageRenderer(content: preview)
+        try write(preview, path: CommandLine.arguments[1])
+        if CommandLine.arguments.count > 2 {
+            try write(library, path: CommandLine.arguments[2])
+        }
+    }
+
+    @MainActor static func write(_ view: some View, path: String) throws {
+        let renderer = ImageRenderer(content: view)
         renderer.scale = 1.5
         guard let data = renderer.uiImage?.pngData() else { throw CocoaError(.fileWriteUnknown) }
-        try data.write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
+        try data.write(to: URL(fileURLWithPath: path))
+    }
+
+    // The list host is replaced for offscreen rendering. The rows and
+    // capture controls are the production components with synthetic data.
+    @MainActor static var library: some View {
+        let date = Date(timeIntervalSince1970: 1_704_110_400)
+        return HStack(spacing: 0) {
+            ForEach(0..<2) { index in
+                VStack(alignment: .leading, spacing: 0) {
+                    CapturePanel(seconds: nil, level: 0, source: "", noSound: false, asking: false, message: nil) {}
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Voice notes").font(.heading).foregroundStyle(Color.ink)
+                        Spacer()
+                        Text("54.6 MB").font(.metadata).foregroundStyle(Color.muted)
+                    }.padding(.bottom, 8)
+                    VStack(alignment: .leading, spacing: 0) {
+                        NoteRow(title: "Weekend walk", date: date, length: "03:57",
+                                interrupted: false, status: nil, busy: false)
+                        Divider()
+                        NoteRow(title: "Designing a pocket recorder", date: date.addingTimeInterval(-4522),
+                                length: "21:00", interrupted: true, status: nil, busy: false)
+                        Divider()
+                        NoteRow(title: "Where to plant the basil", date: date.addingTimeInterval(-7322),
+                                length: "03:36", interrupted: false,
+                                status: "No speech detected. Your audio is still available.", busy: false)
+                    }
+                    .padding(.horizontal, 14).background(Color.surface, in: RoundedRectangle(cornerRadius: 22))
+                }
+                .padding(.horizontal, 20).padding(.bottom, 24).frame(width: 390).background(Color.canvas)
+                .environment(\.colorScheme, index == 0 ? .light : .dark)
+            }
+        }
     }
 }

@@ -86,6 +86,7 @@ mod rune_ui;
 mod screenshots;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod shortcut_pause;
+mod stipple;
 #[cfg(target_os = "macos")]
 mod suppression;
 mod transcription;

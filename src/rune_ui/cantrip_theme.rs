@@ -213,34 +213,18 @@ fn render_stipple_banner(dark: bool, width: u32, height: u32) -> [Pixels; 2] {
         vec![0u8; (width * height * 4) as usize],
     ];
     let inks = if dark {
-        [[246, 102, 66], [139, 170, 255], [255, 188, 98]]
+        crate::stipple::SLATE
     } else {
-        [[210, 63, 30], [64, 92, 159], [172, 87, 28]]
+        crate::stipple::PAPER
     };
     let sx = f64::from(width) / 288.;
     let sy = f64::from(height) / 46.;
-    let t = 1.15;
-    for i in 0..2110 {
-        let strand = i % 3;
-        let hash = |seed: f64| ((i as f64 * 57.1 + seed).sin() * 43758.5453).rem_euclid(1.);
-        let u = 2. * (hash(1.) + (0.068 + hash(2.) * 0.067) * t).fract() - 1.;
-        let a = 1. - u * u;
-        let lift = (hash(4.) + hash(5.) + hash(6.) - 1.5) * 10.;
-        let wake = (6. * u - 1.45 * t + strand as f64).sin() * a;
-        let trace = match strand {
-            0 => (8.4 * u - 1.8 * t + 0.45 * (t + 7. * u).sin()).sin(),
-            1 => 0.85 * (6.2 * u + 1.4 * t).cos(),
-            _ => 0.57 * (1.4 * t + u * 7. + 4.2).sin(),
-        };
-        let x = (144. + u * 137. + wake * (13. + lift)) * sx;
-        let y = a * (0.72 * 17. * trace + wake * 4.2 + lift * (0.34 + 0.65 * wake.abs()));
-        let radius = (0.28 + hash(3.).powi(3) * 0.82)
-            * (a * 2.2).min(1.)
-            * (0.95 + 0.39 * (u * 11. - t * 3.2).cos())
-            * ((23. - y.abs()) * 0.33).clamp(0., 1.);
-        if radius < 0.16 {
+    for i in 0..crate::stipple::COUNT {
+        let strand = (i % 3) as usize;
+        let Some((x, y, radius)) = crate::stipple::point(i, 1.15, 1.0) else {
             continue;
-        }
+        };
+        let x = (144. + x) * sx;
         let y = (23. + y) * sy;
         let r = radius * (sx * sy).sqrt();
         let plate = &mut plates[usize::from(strand != 1)];
