@@ -765,6 +765,7 @@ mod tests {
         };
         let mut config = Config::default();
         config.transcription.fallback_local = false;
+        config.transcription.fallback_openrouter = true;
         let mut requests = vec![];
         let attempt = route_window(&config, Gemini, Some(checkpoint()), |provider| {
             requests.push(provider);
@@ -789,6 +790,7 @@ mod tests {
     fn requested_cloud_alternate_precedes_local_and_disabled_alternate_is_never_contacted() {
         use TranscriptionProvider::{Gemini, Openrouter};
         let mut config = Config::default();
+        config.transcription.fallback_openrouter = true;
         let recovered = route_window(&config, Gemini, None, |provider| {
             if provider == Gemini {
                 bail!("timeout")

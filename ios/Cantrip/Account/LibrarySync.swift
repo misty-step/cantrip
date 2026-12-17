@@ -1,6 +1,6 @@
 import Foundation
 
-struct SharedNote: Codable, Identifiable, Sendable {
+struct SharedNote: Codable, Identifiable, Sendable, Equatable {
     let id: String
     let date: Date
     let audio: [String]
@@ -8,17 +8,40 @@ struct SharedNote: Codable, Identifiable, Sendable {
     let texts: [String: String]
 
     var versions: [String] {
-        texts.keys.filter { !$0.hasPrefix("subject-") && $0 != "title.txt" }.sorted(by: >)
+        let names = texts.keys.sorted(by: >)
+        let mac = ["final.txt", "processed.txt", "raw.txt"].filter { texts[$0] != nil }
+        let phone = names.filter { $0.hasPrefix("raw-") }.flatMap { source in
+            let number = source.dropFirst(4).prefix(8)
+            return [source] + ["clean", "elevate"].flatMap { mode in
+                names.filter { $0.hasPrefix("\(mode)-\(number)-") }
+            }
+        }
+        return mac + phone
     }
+
     var title: String {
-        let subject = texts.keys.filter { $0.hasPrefix("subject-") }.max()
-        let text = texts["title.txt"] ?? texts[subject ?? ""] ?? texts["final.txt"] ?? texts[versions.first ?? ""]
-        let words = text?.split(whereSeparator: \.isWhitespace).prefix(10).joined(separator: " ") ?? ""
+        let first = versions.first ?? ""
+        let text = texts["title.txt"] ?? texts["subject-" + first] ?? texts[first]
+        let words = text?.prefix(180).split(whereSeparator: \.isWhitespace).prefix(10).joined(separator: " ") ?? ""
         return words.isEmpty ? "Voice note" : String(words.prefix(90))
     }
-    static func label(_ name: String) -> String {
-        name.replacingOccurrences(of: ".txt", with: "").replacingOccurrences(of: "-", with: " ").capitalized
+
+    func matches(_ query: String) -> Bool {
+        query.isEmpty || title.localizedCaseInsensitiveContains(query)
+            || texts.values.contains { $0.localizedCaseInsensitiveContains(query) }
     }
+
+    func label(_ name: String) -> String {
+        if name == "processed.txt" { return "Edited" }
+        if name == "final.txt" { return "Final" }
+        let mode = name.split(separator: ".").first?.split(separator: "-").first.map(String.init) ?? "Text"
+        let same = versions.filter { $0.hasPrefix(mode + "-") }
+        if same.count > 1, let i = same.firstIndex(of: name) {
+            return "\(mode.capitalized) · \(same.count - i)"
+        }
+        return mode.capitalized
+    }
+
 }
 
 struct LibrarySync: Sendable {
@@ -207,7 +230,8 @@ struct LibrarySync: Sendable {
                     try data.write(to: file, options: .atomic)
                 }
                 let note = try JSONDecoder().decode(SharedNote.self, from: bytes)
-                guard note.id == entry.name, note.size > 44, note.size < 1_000_000_000,
+                guard note.id == entry.name, note.date >= Date(timeIntervalSince1970: 0), note.date < .distantFuture,
+                    note.size > 44, note.size < 1_000_000_000,
                     note.audio.count == (note.size + block - 1) / block,
                     note.audio.allSatisfy(Seal.valid)
                 else { throw LinkFailure.corrupt }

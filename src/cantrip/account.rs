@@ -3,11 +3,14 @@
 use std::ffi::{CStr, c_char};
 use std::time::Duration;
 
+pub(crate) mod phone;
+type Inbox = unsafe extern "C" fn(*const u8, usize);
+
 const ENDPOINT: &str = "https://cantrip-sync.mistystep.io/v1";
 type Post = unsafe extern "C" fn(*const c_char, *const u8, usize, *mut u8, usize) -> isize;
 type SavedKey = unsafe extern "C" fn(i32, *mut u8, usize) -> usize;
 unsafe extern "C" {
-    fn cantrip_account(base: *const c_char, show: bool, post: Post, saved: SavedKey);
+    fn cantrip_account(base: *const c_char, show: bool, post: Post, saved: SavedKey, inbox: Inbox);
 }
 
 pub(crate) fn start(show: bool) {
@@ -15,7 +18,15 @@ pub(crate) fn start(show: bool) {
         && let Ok(path) = std::ffi::CString::new(base.as_os_str().as_encoded_bytes())
     {
         // Swift copies the string synchronously before scheduling the UI.
-        unsafe { cantrip_account(path.as_ptr(), show, cantrip_vault_post, cantrip_vault_key) };
+        unsafe {
+            cantrip_account(
+                path.as_ptr(),
+                show,
+                cantrip_vault_post,
+                cantrip_vault_key,
+                phone::replace,
+            )
+        };
     }
 }
 
@@ -86,4 +97,13 @@ unsafe extern "C" fn cantrip_vault_key(provider: i32, output: *mut u8, capacity:
     }
     unsafe { std::ptr::copy_nonoverlapping(key.as_ptr(), output, key.len()) };
     key.len()
+}
+
+pub(crate) fn open_note(id: &str) {
+    unsafe extern "C" {
+        fn cantrip_open_note(id: *const c_char);
+    }
+    if let Ok(value) = std::ffi::CString::new(id) {
+        unsafe { cantrip_open_note(value.as_ptr()) }
+    }
 }

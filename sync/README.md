@@ -11,7 +11,7 @@ Generate 32 random bytes per invitation on the owner's trusted machine. Store th
 For a live check use a fresh disposable invitation that is never used by a real client. The test creates and deletes its own account. It cannot attach to an existing owner. Remove its allowlist entry after the run and verify the change once it propagates.
 
 ```sh
-xcrun swiftc -swift-version 6 -D ACCOUNT_TEST ios/Cantrip/Account/{Vault,LibrarySync}.swift \
+xcrun swiftc -swift-version 6 -D ACCOUNT_TEST ios/Cantrip/Account/{Vault,LibrarySync,Account}.swift \
   ios/Cantrip/Tests/AccountTests.swift -o "$scratch/AccountTests"
 "$scratch/AccountTests" "$scratch/disposable-invite"
 ```

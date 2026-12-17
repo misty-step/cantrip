@@ -9,11 +9,21 @@ struct CapturePanel: View {
     let asking: Bool
     let message: String?
     var linked = false
+    var syncing = false
+    var paired = false
     var meter: InputMeter? = nil
     var saving = false
     var press: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduce
+
+    private var storageHint: String {
+        if syncing {
+            return linked ? "New notes sync to your Mac and copy to Files." : "New notes sync to your Mac."
+        }
+        if linked { return "Completed notes also copy to Files." }
+        return paired ? "New notes stay on this iPhone." : "Notes stay on this iPhone. Share a copy to keep a backup."
+    }
 
     var body: some View {
         VStack(spacing: 20) {
@@ -51,8 +61,7 @@ struct CapturePanel: View {
                         .font(.detail).foregroundStyle(Color.muted)
                 }
             } else {
-                Text(linked ? "Completed notes also copy to Files."
-                            : "Notes stay on this iPhone. Share a copy to keep a backup.")
+                Text(storageHint)
                     .font(.detail).foregroundStyle(Color.muted)
                     .frame(maxWidth: 268)
             }

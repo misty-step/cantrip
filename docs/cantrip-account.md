@@ -29,14 +29,20 @@ Sharing a key lets this phone spend against the same provider balance. It does n
 
 Choose **Send new notes only** on either device to send completed recordings made there from now on. To send older ones too, choose **Include existing notes** and confirm. Repeat on the other device if you want both directions. Leave both off for keys alone.
 
-- Open **Account → From Mac** or **From iPhone** to read shared text. Open a note to select text, share a version or download the original WAV. This read-only list is separate from your local library. It won’t re-upload received notes.
-- Cantrip checks for changes while running, roughly every 90 seconds. Keep the phone app open during a transfer. Check **Sync now** after recording, changing a key or reconnecting. A large recording may take several minutes.
+- On Mac, open **History** and search for a phone note. Copy the version you want. **Recording** opens the shared note with its WAV download. Hold **Paste Last** to select a phone transcript directly. Tapping still uses your last local result.
+- On iPhone, open the notes list. Mac dictations appear by date with a **Mac** label. Search a title or any text version, then choose **Copy**, **Share** or **Download WAV**. The original stays with the device that recorded it. Shared entries are read-only.
+- While paired, Cantrip checks about every 15 seconds when idle and active. Keep the phone app open. A large recording may take several minutes to upload before it appears. **Sync now** checks immediately. If an upload is running when an edit finishes, Cantrip checks again afterward.
 - Cantrip sends the original WAV and named text versions, including available phone titles. Mac dictations need the local archive enabled. Meetings, unfinished recordings, prompts, app context, receipts, logs, shortcuts and settings stay out. **Copies in Files** remains a separate, readable export.
 - The beta limits the account to 1 GB of encrypted note storage including per-object overhead. Text and the list of audio chunks must fit a 610 KB manifest per note. A full account or connection failure leaves local originals intact. Completed chunks count toward the limit and can be reused on retry. Keep a separate backup.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../tests/golden/rune-cantrip-history-phone-dark.png">
+  <img src="../tests/golden/rune-cantrip-history-phone-light.png" alt="Mac History showing the raw and cleaned versions of an iPhone voice note" width="760">
+</picture>
+
 ## Disconnect or delete
 
-**Stop sending notes** stops uploads from that device. Local deletion leaves shared copies in place. **Disconnect iPhone** revokes access and removes the shared credentials. **Forget on this phone** removes local account access only. If the phone is lost, disconnect it on the Mac and rotate provider keys.
+**Stop sending notes** stops uploads from that device. Local deletion leaves shared copies in place. **Disconnect iPhone** revokes access and removes the shared credentials. It hides shared notes on the Mac. Account copies remain available for the next approved phone. **Forget on this phone** removes local account access only. If the phone is lost, disconnect it on the Mac and rotate provider keys.
 
 **Delete account** on the Mac removes active service data for both devices. Local originals and copies already downloaded or exported remain. The hosting provider may retain recovery snapshots for [up to 30 days](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#point-in-time-recovery).
 

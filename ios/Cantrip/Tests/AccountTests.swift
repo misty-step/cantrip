@@ -14,6 +14,16 @@ import Foundation
         precondition((try? a.decrypt(Data(box.dropLast()), "key/Gemini")) == nil)
         precondition((try? Scan(code: "https://example.invalid")) == nil)
         print("PASS authenticated encryption, account and provider binding, damaged ciphertext, invalid scan")
+        let sample = SharedNote(id: id, date: Date(), audio: [], size: 45, texts: [
+            "raw-00000002.txt": "New source", "subject-raw-00000002.txt": "New note",
+            "raw-00000001.txt": "First source", "elevate-00000001-00000001.txt": "Old edit",
+            "clean-00000002-00000001.txt": "Clean", "clean-00000002-00000002.txt": "New edit",
+        ])
+        precondition(sample.title == "New note" && sample.matches("first SOURCE") && !sample.matches("absent"))
+        precondition(sample.versions == ["raw-00000002.txt", "clean-00000002-00000002.txt",
+                                       "clean-00000002-00000001.txt", "raw-00000001.txt", "elevate-00000001-00000001.txt"])
+        precondition(sample.label(sample.versions[1]) == "Clean · 2")
+        print("PASS latest raw transcript, revision order, title and earlier edit search")
         guard CommandLine.arguments.count == 2 else { return }
         let fixture = URL(fileURLWithPath: CommandLine.arguments[1])
         let invite = try String(contentsOf: fixture, encoding: .utf8)
@@ -113,11 +123,33 @@ import Foundation
                 "PASS completed-only, opt-in date, retry, transcript update and byte-identical WAV",
                 login.owner ? "Mac to phone" : "phone to Mac")
         }
-        _ = try await owner.send("unlink")
+        #if ACCOUNT_TEST
+            try await checkUnlink(owner, base)
+        #else
+            _ = try await owner.send("unlink")
+        #endif
         do {
             _ = try await phone.send("state")
             fatalError()
         } catch LinkFailure.denied {}
         print("PASS unlinked device denied")
     }
+
+    #if ACCOUNT_TEST
+        @MainActor static func checkUnlink(_ owner: Login, _ base: URL) async throws {
+            let mac = Account(base: base)
+            let secondView = Account(base: base)
+            try await mac.loadFixture(owner)
+            try await secondView.loadFixture(owner)
+            precondition(mac.paired && !mac.notes.isEmpty && !secondView.notes.isEmpty)
+            mac.disconnect(.removePhone)
+            await mac.waitForWork()
+            precondition(!mac.paired && mac.notes.isEmpty && mac.problem == nil)
+            try await secondView.loadFixture(owner)
+            precondition(!secondView.paired && secondView.notes.isEmpty)
+            try await mac.loadFixture(owner)
+            precondition(mac.notes.isEmpty && mac.keys.isEmpty && mac.downloads.isEmpty)
+            print("PASS unlink clears both active views and the next refresh keeps them empty")
+        }
+    #endif
 }

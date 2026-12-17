@@ -85,3 +85,7 @@ Pair the playable synthetic voice and its waveform with the paste result. Make t
 Reserve the separate progress strip and segmented meter for Classic and Liquid Glass. Keep notices in the same typography. Give a failure a vermilion warning symbol and neutral, readable text.
 
 Offer Account beside API keys on Mac and first in Connections on iPhone. Lead with one action appropriate to the current device. Pair with a temporary QR and a matching fingerprint. Separate provider access, note sharing and the other device’s library. Show pending, retry, storage and disconnect consequences in place.
+
+## Apple continuity
+
+Interleave paired-device notes with local notes by recording date in History and the iPhone library. Use the existing row, timestamp and search controls. Identify the source as iPhone or Mac. Show readable version names, text and a nearby Copy action. Leave transfer bookkeeping out of the recording signal. On Mac, an explicit picker selection can paste a phone transcript. Keep quick paste local. Use a quiet on-demand audio action in shared note detail. A device with no shared notes should look unchanged.

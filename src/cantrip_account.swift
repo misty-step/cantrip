@@ -7,9 +7,30 @@ public typealias VaultPost = @convention(c) @Sendable (
 ) -> Int
 public typealias VaultKey = @convention(c) @Sendable (Int32, UnsafeMutableRawPointer, Int) -> Int
 
+public typealias Inbox = @convention(c) @Sendable (UnsafeRawPointer?, Int) -> Void
+
 struct MacHooks: Sendable {
     let post: VaultPost
     let saved: VaultKey
+    let inbox: Inbox
+
+    static func publish(_ notes: [SharedNote]) {
+        guard let receive = current.withLock({ $0?.inbox }) else { return }
+        guard !notes.isEmpty else { receive(nil, 0); return }
+        struct Version: Encodable { let label, text: String }
+        struct Note: Encodable {
+            let id, title: String
+            let timestamp: UInt64
+            let versions: [Version]
+        }
+        let snapshot = notes.map { note in
+            Note(id: note.id, title: note.title, timestamp: UInt64(max(0, note.date.timeIntervalSince1970 * 1000)),
+                 versions: note.versions.map { Version(label: note.label($0), text: note.texts[$0] ?? "") })
+        }
+        guard let data = try? JSONEncoder().encode(snapshot) else { receive(nil, 0); return }
+        data.withUnsafeBytes { receive($0.baseAddress, $0.count) }
+    }
+
     static let current = OSAllocatedUnfairLock<MacHooks?>(initialState: nil)
 }
 
@@ -52,8 +73,18 @@ struct MacHooks: Sendable {
 }
 
 @_cdecl("cantrip_account")
-public func cantripAccount(_ path: UnsafePointer<CChar>, _ show: Bool, _ post: @escaping VaultPost, _ saved: @escaping VaultKey) {
-    MacHooks.current.withLock { $0 = MacHooks(post: post, saved: saved) }
+public func cantripAccount(_ path: UnsafePointer<CChar>, _ show: Bool, _ post: @escaping VaultPost, _ saved: @escaping VaultKey, _ inbox: @escaping Inbox) {
+    MacHooks.current.withLock { $0 = MacHooks(post: post, saved: saved, inbox: inbox) }
     let url = URL(fileURLWithPath: String(cString: path), isDirectory: true)
     DispatchQueue.main.async { AccountWindow.start(url, show: show) }
+}
+
+@_cdecl("cantrip_open_note")
+public func openNote(_ identifier: UnsafePointer<CChar>) {
+    let id = String(cString: identifier)
+    DispatchQueue.main.async {
+        guard let account = AccountWindow.model, account.notes.contains(where: { $0.id == id }) else { return }
+        AccountWindow.start(account.base, show: true)
+        account.requestedNote = id
+    }
 }

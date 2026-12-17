@@ -99,10 +99,12 @@ impl State {
     fn current(&self, epoch: u64) -> bool {
         self.armed && self.view.epoch == epoch && self.outcome.is_none()
     }
-    fn show(&mut self, epoch: u64, rows: Vec<Entry>) {
+    fn show(&mut self, epoch: u64, mut rows: Vec<Entry>) {
         if !self.current(epoch) {
             return;
         }
+        // A background read can finish after a device was disconnected.
+        rows.retain(current_entry);
         if self.due {
             self.open(rows);
         } else {
@@ -167,13 +169,14 @@ impl State {
     /// The deep list, read after the first rows: it replaces them, and the
     /// selection stays on the item it was on (or, with nothing selected yet,
     /// moves to what a tap would paste).
-    fn extend(&mut self, epoch: u64, rows: Vec<Entry>) {
+    fn extend(&mut self, epoch: u64, mut rows: Vec<Entry>) {
         if !self.current(epoch) {
             return;
         }
         if !self.view.open {
             return self.show(epoch, rows);
         }
+        rows.retain(current_entry);
         let selected = self
             .view
             .rows
@@ -297,7 +300,13 @@ impl State {
 /// cursor past the end).
 fn initial(rows: &[Entry]) -> usize {
     rows.iter()
-        .position(|r| !r.row.cancelled)
+        .position(|r| {
+            !r.row.cancelled
+                && !matches!(
+                    r.row.id,
+                    Id::Dictation(crate::history::paste_source::Id::Phone(_))
+                )
+        })
         .unwrap_or(rows.len())
 }
 
@@ -327,6 +336,31 @@ fn update<R>(f: impl FnOnce(&mut State) -> R) -> R {
 pub(crate) fn begin() -> u64 {
     update(State::begin)
 }
+fn current_entry(entry: &Entry) -> bool {
+    match entry.row.id {
+        Id::Dictation(crate::history::paste_source::Id::Phone(key)) => {
+            crate::cantrip::account::phone::snapshot()
+                .iter()
+                .any(|n| n.key == key)
+        }
+        _ => true,
+    }
+}
+
+/// A highlighted row must never silently turn into a different paste target.
+pub(crate) fn phone_changed() {
+    if active() {
+        update(|s| {
+            if let Some(rows) = &mut s.staged {
+                rows.retain(current_entry);
+            }
+            if s.view.open && !s.all.iter().all(current_entry) {
+                s.finish(Choice::Cancel);
+            }
+        });
+    }
+}
+
 pub(crate) fn available() -> bool {
     WATCH.get().is_some()
 }

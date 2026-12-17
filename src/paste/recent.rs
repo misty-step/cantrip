@@ -1,10 +1,11 @@
 //! One selection rule for an immediate paste and the open picker. Only the
 //! stable ID crosses the selection boundary, never a payload or a row index.
 
+use crate::cantrip::account::phone;
 #[cfg(test)]
 use crate::capture_host::paste_source as captures;
 use crate::capture_host::paste_source::Scope;
-use crate::history::History;
+use crate::history::{History, paste_source};
 use scrawl_capture::model::ScrawlBundle;
 use std::path::PathBuf;
 
@@ -94,6 +95,7 @@ pub(crate) fn resolve(
     now: u64,
 ) -> Option<Output> {
     match id {
+        Id::Dictation(paste_source::Id::Phone(key)) => phone::resolve(*key, 0).map(Output::Text),
         Id::Dictation(id) => match version {
             Version::Cleaned => history.resolve_paste(*id, now),
             Version::Raw => history.resolve_raw_paste(*id, now),
@@ -156,7 +158,48 @@ pub(crate) fn current_rows(history: &History, limit: usize) -> Vec<Entry> {
     let scope = roots
         .as_deref()
         .map(|r| Scope::in_roots(r, settings.bundle_days));
-    rows(history, scope.as_ref(), limit, crate::history::now_ms())
+    let local = rows(history, scope.as_ref(), limit, crate::history::now_ms());
+    with_phone(local, limit)
+}
+
+// A quick tap still calls latest() on local output only. Holding the shortcut
+// opens a picker where the user can explicitly choose a paired phone note.
+fn with_phone(mut local: Vec<Entry>, limit: usize) -> Vec<Entry> {
+    let notes = phone::snapshot();
+    if notes.is_empty() {
+        return local;
+    }
+    let quick = local
+        .iter()
+        .find(|e| !e.row.cancelled)
+        .map(|e| e.row.id.clone());
+    for note in notes.iter().filter(|n| n.raw().is_some()).take(limit) {
+        let Some(text) = note.raw() else { continue };
+        local.push(Entry {
+            row: Row {
+                id: Id::Dictation(paste_source::Id::Phone(note.key)),
+                ready_at: note.timestamp,
+                cancelled: false,
+                preview: note.title.clone(),
+            },
+            detail: Detail {
+                text: text.to_string(),
+                raw: true,
+                application: Some("iPhone".into()),
+                ..Detail::default()
+            },
+        });
+    }
+    local.sort_by(|a, b| a.row.order(&b.row));
+    if let Some(id) = quick
+        && limit > 0
+        && let Some(index) = local.iter().position(|e| e.row.id == id)
+        && index >= limit
+    {
+        local.swap(index, limit - 1);
+    }
+    local.truncate(limit);
+    local
 }
 
 fn rows(history: &History, scope: Option<&Scope<'_>>, limit: usize, now: u64) -> Vec<Entry> {
@@ -235,6 +278,64 @@ mod tests {
     use super::*;
     use crate::history::{HistoryDraft, HistoryKind, HistoryRetention, HistoryStore};
     use std::fs;
+
+    #[test]
+    fn phone_handoff_rechecks_every_selection_and_never_changes_quick_paste() {
+        let root = std::env::temp_dir().join(format!("cantrip-picker-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let history = History::new(HistoryStore::open(
+            root.join("history.json"),
+            HistoryRetention::Day,
+            10,
+        ));
+        let mut note = serde_json::to_value(&*phone::demo()).unwrap();
+        let publish = |value: &serde_json::Value| {
+            let data = serde_json::to_vec(value).unwrap();
+            unsafe { phone::replace(data.as_ptr(), data.len()) };
+        };
+        publish(&note);
+        let picker = with_phone(vec![], 10);
+        assert_eq!(picker.len(), 1);
+        let local = Row {
+            id: Id::Dictation(paste_source::Id::Retained(1)),
+            ready_at: 1,
+            preview: "Local".into(),
+            cancelled: false,
+        };
+        assert_eq!(
+            with_phone(vec![Entry::from(local.clone())], 1)[0].row.id,
+            local.id
+        );
+        assert_eq!(picker[0].detail.application.as_deref(), Some("iPhone"));
+        use crate::paste::browse;
+        let epoch = browse::begin();
+        browse::show(epoch, picker.clone());
+        browse::reveal(epoch);
+        assert!(browse::open());
+        let selection = &picker[0].row.id;
+        let selected_text = || resolve(&history, None, selection, Version::Raw, 15);
+        assert!(matches!(selected_text(), Some(Output::Text(t)) if t == picker[0].detail.text));
+        assert!(latest(&history, None, u64::MAX).is_none());
+        assert!(history.search_at("").1.is_empty());
+        note[0]["versions"][0]["text"] = "Different revision".into();
+        publish(&note);
+        assert!(selected_text().is_none());
+        assert!(!browse::open());
+        assert!(matches!(browse::take(epoch), Some(browse::Choice::Cancel)));
+        let newer = with_phone(vec![], 10);
+        assert_eq!(newer[0].detail.text, "Different revision");
+        let epoch = browse::begin();
+        browse::show(epoch, newer.clone());
+        browse::reveal(epoch);
+        assert!(browse::open());
+        publish(&serde_json::json!([]));
+        assert!(!browse::open());
+        assert!(matches!(browse::take(epoch), Some(browse::Choice::Cancel)));
+        assert!(resolve(&history, None, &newer[0].row.id, Version::Cleaned, 16).is_none());
+        assert!(with_phone(vec![], 10).is_empty());
+        drop(history);
+        let _ = fs::remove_dir_all(root);
+    }
 
     #[test]
     fn mixed_tap_and_picker_revalidate_the_same_ready_item_without_promoting_it() {

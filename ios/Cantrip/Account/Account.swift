@@ -18,9 +18,11 @@ private struct Permission: Codable {
     private var pendingCreation: URL { local.folder.appending(path: "creating") }
     private var work: Task<Void, Never>?
     private var poll: Task<Void, Never>?
+    private var refreshPending = false
     private var claim: Login?
     private var expiry = Date.distantPast
     private var login: Login?
+    @Published var requestedNote: String?
     @Published private(set) var linked = false
     @Published private(set) var paired = false
     @Published private(set) var enrolled = false
@@ -30,7 +32,13 @@ private struct Permission: Codable {
     @Published private(set) var waiting: String?
     @Published private(set) var keys = Set<String>()
     @Published private(set) var used = 0
-    @Published private(set) var notes: [SharedNote] = []
+    @Published private(set) var notes: [SharedNote] = [] {
+        didSet {
+            #if os(macOS) && !ACCOUNT_TEST
+                MacHooks.publish(notes)
+            #endif
+        }
+    }
     @Published private(set) var downloads = [String: URL]()
     @Published private(set) var busy: String?
     @Published private(set) var problem: String?
@@ -39,14 +47,34 @@ private struct Permission: Codable {
     init(base: URL) {
         self.base = base
         enrolled = local.enrolled
+        #if DEBUG && targetEnvironment(simulator)
+            if CommandLine.arguments.contains("--sample-pair") {
+                notes = [SharedNote(id: String(repeating: "a", count: 64), date: Date().addingTimeInterval(-900),
+                    audio: [], size: 64044,
+                    texts: ["final.txt": "Order the proofs on Thursday.",
+                            "raw.txt": "Um, order the proofs on Thursday at the letterpress shop."])]
+            }
+        #endif
     }
 
+    #if ACCOUNT_TEST
+        // Exercise the actual client state machine without touching Keychain.
+        func loadFixture(_ fixture: Login) async throws {
+            login = fixture
+            try await sync()
+        }
+
+        func waitForWork() async { await work?.value }
+    #endif
+
     func start() {
-        guard enrolled || claim != nil, work == nil else { return }
+        guard enrolled || claim != nil else { return }
+        guard work == nil else { refreshPending = true; return }
         refresh()
     }
 
     func suspend() {
+        refreshPending = false
         poll?.cancel()
         #if os(iOS)
             Provider.replaceShared([:])
@@ -56,7 +84,7 @@ private struct Permission: Codable {
     private func schedule() {
         poll?.cancel()
         guard enrolled || scan != nil else { return }
-        let seconds = scan == nil ? 90 : 2
+        let seconds = scan != nil ? 2 : (paired ? 15 : 90)
         poll = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
             guard let self else { return }
@@ -80,20 +108,36 @@ private struct Permission: Codable {
             defer {
                 busy = nil
                 work = nil
-                schedule()
+                if refreshPending && problem == nil {
+                    refreshPending = false
+                    start()
+                } else {
+                    refreshPending = false
+                    schedule()
+                }
             }
             do { try await task() } catch is CancellationError { return } catch {
                 if case LinkFailure.denied = error {
-                    keys = []
-                    paired = false
-                    peer = nil
-                    #if os(iOS)
-                        Provider.replaceShared([:])
-                    #endif
+                    clearPeer()
+                    linked = false
                 }
                 problem = (error as? LinkFailure ?? .unavailable).errorDescription
             }
         }
+    }
+
+    private func clearPeer() {
+        paired = false
+        peer = nil
+        since = nil
+        keys = []
+        requestedNote = nil
+        notes = []
+        downloads = [:]
+        lastSync = nil
+        #if os(iOS)
+            Provider.replaceShared([:])
+        #endif
     }
 
     func pause() {
@@ -157,6 +201,10 @@ private struct Permission: Codable {
         peer = state.peer
         used = state.used ?? 0
         if state.pending != true { resetScan() }
+        guard paired else {
+            clearPeer()
+            return
+        }
         let credentials = state.credentials ?? [:]
         #if os(iOS)
             var available = [String: String]()
@@ -176,7 +224,8 @@ private struct Permission: Codable {
         }
         guard scan == nil else { return }
         let library = LibrarySync(login: login, base: base)
-        notes = try await library.inbox()
+        let incoming = try await library.inbox()
+        if notes != incoming { notes = incoming }
         if let since, paired, let peer {
             busy = "Sending notes…"
             try await library.publish(since: since, peer: peer)
@@ -226,7 +275,7 @@ private struct Permission: Codable {
     }
 
     func share(_ name: String, enabled: Bool) {
-        #if os(macOS)
+        #if os(macOS) && !ACCOUNT_TEST
             run(enabled ? "Sharing key…" : "Removing key…") { [self] in
                 guard let login, login.owner, paired, let peer, ["Gemini", "OpenRouter"].contains(name) else {
                     throw LinkFailure.unpaired
@@ -266,7 +315,7 @@ private struct Permission: Codable {
 
     func download(_ note: SharedNote) {
         run("Downloading WAV…") { [self] in
-            guard let login else { throw LinkFailure.denied }
+            guard let login, paired, notes.contains(note) else { throw LinkFailure.denied }
             downloads[note.id] = try await LibrarySync(login: login, base: base).download(note)
         }
     }
@@ -278,26 +327,17 @@ private struct Permission: Codable {
                 guard let login else { throw LinkFailure.denied }
                 _ = try await login.send(action == .destroy ? "destroy" : "unlink")
             }
+            resetScan()
+            clearPeer()
             if FileManager.default.fileExists(atPath: permission.path) {
                 try FileManager.default.removeItem(at: permission)
             }
-            resetScan()
-            paired = false
-            keys = []
-            since = nil
-            peer = nil
-            #if os(iOS)
-                Provider.replaceShared([:])
-            #endif
             if action == .removePhone, login?.owner == true { return }
             try local.forget()
             enrolled = false
             linked = false
             login = nil
-            notes = []
-            downloads = [:]
             used = 0
-            lastSync = nil
         }
     }
 }

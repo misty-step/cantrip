@@ -255,3 +255,42 @@ fn walkthrough(recover: bool) {
     drop(h);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn phone_history_goldens() {
+    let gpu = rune::render::Gpu::try_new(rune::render::Gpu::instance(), None);
+    if std::env::var_os("HEX_REQUIRE_GPU").is_some() {
+        assert!(gpu.is_ok(), "History goldens require a GPU");
+    }
+    for system_dark in [true, false] {
+        let mut ui = window::scenes::mac_fixture();
+        let (_, apply) = window::SCENES
+            .iter()
+            .find(|(s, _)| *s == "cantrip-history-phone")
+            .unwrap();
+        apply(&mut ui);
+        let fonts = window::manaburn_fonts::fixture(&ui);
+        let env = Env {
+            scale: 2.,
+            system_dark,
+        };
+        let mut rt = offscreen::runtime(ui, window::view, (980., 760.), env, fonts);
+        rt.poll = Some(window::poll);
+        settle(&mut rt);
+        assert!(rt.find("phone-copy-0").is_some());
+        assert!(rt.find("phone-copy-1").is_some());
+        assert!(rt.find("phone-recording").is_some());
+        if let Ok(gpu) = &gpu {
+            let pixels = offscreen::draw(gpu, &mut rt, 1960, 1520);
+            let theme = if system_dark { "dark" } else { "light" };
+            let name = format!("cantrip-history-phone-{theme}");
+            let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join(format!("tests/golden/rune-{name}.png"));
+            offscreen::compare_golden(&name, &path, 1960, 1520, &pixels).unwrap();
+        }
+        press(&mut rt, "history-entry2");
+        assert!(rt.find("phone-copy-0").is_none());
+        press(&mut rt, "history-iphone-0");
+        assert!(rt.find("phone-copy-0").is_some());
+    }
+}

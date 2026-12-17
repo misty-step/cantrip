@@ -75,7 +75,7 @@ Under **General → Cloud access**, turn on **Transcription** to let a cloud pro
 
 Click the shortcut to change it. Choose **Raw** for the transcript, **Clean** for a light edit or **Elevate** for a rewrite. Open **More settings** to choose models, change microphones or copy a setup prompt for an agent. See [agent configuration](docs/cantrip-agents.md) and [meeting recording](docs/cantrip-meetings.md).
 
-**Cantrip prepares local backups automatically.** Gemini can try OpenRouter Audio before local recognition. If the cloud editors fail, Cantrip tries an on-device editor. First setup can download large models. Before going offline, look for **Offline backup ready** in General. See [offline setup and limitations](docs/cantrip-desktop.md#offline-backup).
+**Cantrip prepares local backups automatically.** In current source builds, Gemini Transcribe 1 falls back directly to local speech by default. An explicit OpenRouter Audio backup remains available on desktop. If the cloud editors fail, Cantrip tries an on-device editor. First setup can download large models. Before going offline, look for **Offline backup ready** in General. See [offline setup and limitations](docs/cantrip-desktop.md#offline-backup).
 
 **Add or replace an API key** in **General → Cloud access → API keys**. Open [Google AI Studio](https://aistudio.google.com/apikey) or [OpenRouter](https://openrouter.ai/settings/keys), copy a personal API key, then choose **Paste and save** or **Paste and replace** for that provider. Saving keeps your cloud switches unchanged. See [where keys are stored and what the statuses mean](docs/cantrip-desktop.md#api-keys).
 
@@ -106,6 +106,12 @@ During a hands-free take, tap both keys together to cycle or hover the waves and
 | Elevate | A rewrite for clarity. |
 
 Use Audio file in a composer that accepts pasted files. Check the attachment before sending. For a previous take, select **History → Copy audio**. [File handling and clipboard behavior](docs/cantrip-desktop.md#recording-shortcuts)
+
+## From iPhone to Mac
+
+In the [private pairing beta](docs/cantrip-account.md), record on your phone and find the transcript in Mac History. Hold Paste Last to choose a phone recording. On iPhone, search and copy Mac dictations from the notes list. Keep either device local or choose which completed notes to share. Sharing a provider key is a separate choice.
+
+The public Mac download predates pairing. See the [iPhone source preview](docs/cantrip-ios-plan.md) and [internal distribution guide](docs/cantrip-testflight.md).
 
 ## Cloud setup and commands
 

@@ -153,6 +153,7 @@ fn capture_rows_cached(
     (result, receipts)
 }
 
+mod phone;
 #[cfg(test)]
 mod proof;
 
@@ -160,6 +161,7 @@ mod proof;
 pub(in crate::rune_ui) struct Pane {
     pub(in crate::rune_ui) enabled: bool,
     filter: Filter,
+    phone: phone::Library,
     /// The capture or annotation row whose detail shows (`Listed::key`).
     /// Choosing a dictation clears it; it is never a file to paste.
     pub(in crate::rune_ui) picked: Option<PathBuf>,
@@ -175,6 +177,17 @@ impl Pane {
     #[cfg_attr(not(test), allow(dead_code))]
     pub(in crate::rune_ui) fn set_filter(&mut self, value: Filter) {
         self.filter = value;
+    }
+
+    pub(super) fn clear_pick(&mut self) {
+        self.picked = None;
+        self.phone.picked = None;
+    }
+
+    pub(in crate::rune_ui) fn phone_fixture(&mut self) {
+        self.enabled = true;
+        self.phone.notes = crate::cantrip::account::phone::demo();
+        self.phone.picked = Some(self.phone.notes[0].key);
     }
 
     pub(super) fn live() -> Self {
@@ -202,7 +215,7 @@ pub(in crate::rune_ui) fn poll(ui: &mut Ui) -> bool {
         days: settings.bundle_days,
     };
     let state = &mut ui.history.unified;
-    let mut changed = false;
+    let mut changed = state.phone.poll();
     if state.source.as_ref() != Some(&sources) {
         state.reader = None;
         state.last_read = None;
@@ -254,7 +267,7 @@ fn filter(ui: &mut Ui, value: Filter) {
     ui.captures.confirm_trash = None;
     ui.open = None;
     ui.history.unified.filter = value;
-    ui.history.unified.picked = None;
+    ui.history.unified.clear_pick();
     ui.history.selected = None;
     ui.history.selection.clear();
     ui.history.delete_armed = None;
@@ -317,11 +330,12 @@ fn types(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
 enum Entry<'a> {
     Words(&'a HistoryEntry),
     File(&'a Listed),
+    Phone(&'a crate::cantrip::account::phone::Note),
 }
 impl Entry<'_> {
     fn kind(self) -> Filter {
         match self {
-            Self::Words(_) => Filter::Dictations,
+            Self::Words(_) | Self::Phone(_) => Filter::Dictations,
             Self::File(Listed::Annotated(_)) => Filter::Annotations,
             Self::File(Listed::Saved(e)) => match e.kind {
                 saved::CaptureKind::Shot => Filter::Screenshots,
@@ -331,6 +345,12 @@ impl Entry<'_> {
     }
     fn projected(self, ui: &Ui) -> Row<Owner> {
         match self {
+            Self::Phone(n) => Row {
+                id: Owner::Phone(n.key),
+                ready_at: n.timestamp,
+                cancelled: false,
+                preview: String::new(),
+            },
             Self::Words(e) => Row::words(
                 e,
                 !ui.settings.history_retention.is_off()
@@ -351,6 +371,7 @@ impl Entry<'_> {
     fn matches(self, terms: &[String]) -> bool {
         match self {
             Self::Words(_) => true,
+            Self::Phone(n) => n.matches(terms),
             Self::File(e) => {
                 let fields = match e {
                     Listed::Saved(e) => format!("{} {} {}", e.words, e.name(), e.kind.label()),
@@ -383,6 +404,7 @@ fn pick(ui: &mut Ui, key: PathBuf) {
     ui.history.selected = None;
     ui.history.selection.clear();
     ui.history.delete_armed = None;
+    ui.history.unified.phone.picked = None;
     ui.history.unified.picked = Some(key);
 }
 
@@ -432,6 +454,7 @@ fn rows<'a>(ui: &'a Ui) -> Vec<Entry<'a>> {
         .iter()
         .map(Entry::Words)
         .chain(ui.captures.entries.iter().map(Entry::File))
+        .chain(ui.history.unified.phone.notes.iter().map(Entry::Phone))
         .filter(|r| ui.history.unified.filter.accepts(r.kind()) && r.matches(&query))
         .collect::<Vec<_>>();
     rows.sort_by_cached_key(|e| {
@@ -589,6 +612,7 @@ pub(super) fn view(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> (Vec<El>, El) {
         // application (or length, or size), the age on the right, and Copy
         // where the age was while the pointer is over it.
         let el = match r {
+            Entry::Phone(n) => phone::item(ui, p, i, n),
             Entry::File(e) => {
                 let key = std::rc::Rc::new(listed_key(e));
                 let picked = ui.history.unified.picked.as_ref() == Some(&*key);
@@ -649,11 +673,16 @@ pub(super) fn view(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> (Vec<El>, El) {
             .iter()
             .any(|row| matches!(row, Entry::Words(e) if e.id == id))
     });
-    let detail = match picked {
-        Some(entry) => file_detail(ui, p, entry),
-        None if chosen => detail(ui, p, layer),
+    let shared = all_rows.iter().find_map(|entry| match entry {
+        Entry::Phone(n) if Some(n.key) == ui.history.unified.phone.picked => Some(*n),
+        _ => None,
+    });
+    let detail = match (picked, shared) {
+        (Some(entry), _) => file_detail(ui, p, entry),
+        (None, _) if chosen => detail(ui, p, layer),
+        (None, Some(note)) => phone::detail(ui, p, note),
         // Nothing matches: said once, where a meeting search says it.
-        None if n == 0 => ld::empty_state(
+        _ if n == 0 => ld::empty_state(
             p,
             "history-empty",
             ld::SEARCH_ICON,
@@ -665,7 +694,7 @@ pub(super) fn view(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> (Vec<El>, El) {
                 tr("Try another type")
             }),
         ),
-        None => ld::empty_state(
+        _ => ld::empty_state(
             p,
             "history-detail",
             ld::HISTORY_ICON,

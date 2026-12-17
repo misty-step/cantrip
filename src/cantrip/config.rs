@@ -75,15 +75,10 @@ pub struct TranscriptionConfig {
     pub language: String,
     /// Base allowance per attempt. The runtime adds a length-dependent budget.
     pub timeout_ms: u64,
-    #[serde(default = "default_true")]
     pub fallback_openrouter: bool,
     /// Legacy value retained solely for v1 speech checkpoint hashes. Local
     /// recovery is unconditional, even for older files containing false.
     pub fallback_local: bool,
-}
-
-fn default_true() -> bool {
-    true
 }
 
 fn default_clean_fallback_model() -> String {
@@ -167,7 +162,7 @@ impl Default for TranscriptionConfig {
             openrouter_model: "google/gemini-3.8-flash".to_owned(),
             language: "en-US".to_owned(),
             timeout_ms: 12_000,
-            fallback_openrouter: true,
+            fallback_openrouter: false,
             fallback_local: true,
         }
     }
@@ -602,7 +597,12 @@ mod tests {
         assert_eq!(parsed, cfg);
         assert_eq!(parsed.transcription.provider, TranscriptionProvider::Gemini);
         assert_eq!(parsed.transcription.model, "gemini-transcribe-1");
-        assert!(parsed.transcription.fallback_openrouter);
+        assert!(!parsed.transcription.fallback_openrouter);
+        let legacy: Config = toml::from_str("[transcription]").unwrap();
+        assert!(!legacy.transcription.fallback_openrouter);
+        let opted_in: Config =
+            toml::from_str("[transcription]\nfallback_openrouter = true").unwrap();
+        assert!(opted_in.transcription.fallback_openrouter);
         assert!(parsed.transcription.fallback_local);
         assert!(!toml_text.contains("fallback_local"));
         assert_eq!(parsed.post_processing.model, "openai/gpt-6.1-terra");

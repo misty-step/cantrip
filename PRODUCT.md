@@ -1,12 +1,14 @@
 # Cantrip
 
-Cantrip is a desktop dictation instrument for people who think out loud. Its most important user is an engineer who speaks an entire brief in one sitting, often for 5, 10, 15, 30 or 45 minutes, sometimes much longer. They need to trust Cantrip before speaking the first word. They should be able to leave it alone until the last.
+Cantrip is a voice recorder and dictation instrument for Mac and iPhone for people who think out loud. Its most important user is an engineer who speaks an entire brief in one sitting, often for 5, 10, 15, 30 or 45 minutes, sometimes much longer. They need to trust Cantrip before speaking the first word. They should be able to leave it alone until the last.
 
 The first promise is custody. The original sound, the words as recognized, and every subsequent accepted rewrite belong to the speaker. Keep them locally and indefinitely by default. Every external service can fail. A service failure must never be a reason to lose the take or repeat it.
 
 The second promise is choice. Use excellent cloud recognition and editing with very little setup. Let people choose local processing, control which data goes where, and change models later without recreating a recording. The third is recoverability. Trust the model to edit. Keep the original so the speaker can review, reuse or edit it again.
 
 Prepare an on-device backup for speech and for each active editing mode in the background. Recover failed sections automatically without changing the speaker's preferences. Show when preparation is incomplete and which model actually did the work. A first download needs connectivity and disk space. Local inference needs compatible hardware, models and, for some edits, an installed runtime. When those are unavailable, preserve the take for retry and deliver the safest complete text available. Never present a partial transcript as complete.
+
+Record on one device and use the words on another. Keep local capture available without an account. Pairing, sending completed notes and sharing each provider key are independent choices.
 
 ## Rebuild contract
 

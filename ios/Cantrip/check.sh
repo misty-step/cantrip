@@ -17,5 +17,8 @@ xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macosx26.0" \
     App/Archive.swift App/Library.swift App/Edits.swift App/Provider.swift App/FolderArchive.swift \
     Tests/ConnectionTests.swift -o "$scratch/ConnectionTests"
 "$scratch/ConnectionTests"
-xcrun swiftc -swift-version 6 -D ACCOUNT_TEST Account/{Vault,LibrarySync}.swift Tests/AccountTests.swift -o "$scratch/AccountTests"
+xcrun swiftc -swift-version 6 -D ACCOUNT_TEST Account/{Vault,LibrarySync,Account}.swift Tests/AccountTests.swift -o "$scratch/AccountTests"
 "$scratch/AccountTests"
+if [[ -f ../../sync/check-apple.mjs ]] && command -v node >/dev/null && node -e 'require("node:sqlite")' 2>/dev/null; then
+    node ../../sync/check-apple.mjs "$scratch/AccountTests"
+fi

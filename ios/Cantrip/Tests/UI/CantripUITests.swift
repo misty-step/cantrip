@@ -17,7 +17,7 @@ final class CantripUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["Done"].firstMatch.tap()
         app.terminate()
-        app.launchArguments.append("--sample-notes")
+        app.launchArguments += ["--sample-notes", "--sample-pair"]
         app.launch()
         let search = app.buttons["Search notes"].firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 15))
@@ -27,6 +27,20 @@ final class CantripUITests: XCTestCase {
         search.tap()
         let field = app.textFields["note-search"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("letterpress")
+        let shared = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Order the proofs")).firstMatch
+        XCTAssertTrue(shared.waitForExistence(timeout: 8))
+        XCTAssertTrue(note.waitForNonExistence(timeout: 5))
+        shared.tap()
+        let incoming = app.staticTexts["shared-transcript"]
+        XCTAssertTrue(incoming.waitForExistence(timeout: 5))
+        XCTAssertEqual(incoming.label, "Order the proofs on Thursday.")
+        app.buttons["copy-shared"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Copied"].firstMatch.waitForExistence(timeout: 5))
+        capture("From Mac")
+        app.buttons["Done"].firstMatch.tap()
+        app.buttons["Clear"].firstMatch.tap()
         field.tap()
         field.typeText("lighthouse")
         XCTAssertTrue(note.waitForExistence(timeout: 10))

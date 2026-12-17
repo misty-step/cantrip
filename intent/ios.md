@@ -33,3 +33,7 @@ Drive the Stipple field with fresh microphone levels. Speech should visibly move
 ## Evidence
 
 Record synthetic speech, silence and a long note. Interrupt capture and processing independently. Reopen, verify the last confirmed playable samples and compare every completed transcript with its previous version. Retry a failed stage, copy the result and export the original. Test keyboard refusal, screen lock, call interruption, device changes and denied permissions on physical iPhones. Distinguish implementation experiments from a signed, supported release.
+
+## Apple release
+
+For the private Apple beta, use Gemini Transcribe 1 for explicit cloud recognition and OpenRouter for explicit text edits with the desktop Clean and Elevate defaults. Never offer a credential for an unsupported operation. Keep the local Apple fallback. Pairing grants neither operation. Allow a paired Mac's completed dictations in the library and in search with explicit version copy and audio retrieval. Keep shipping builds traceable by version, build number and revision. TestFlight must contain only the standalone iPhone app and its controls.

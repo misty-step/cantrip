@@ -7,3 +7,9 @@ An account starts empty. Offer each existing provider key independently. A share
 Each device chooses whether to share completed dictations and voice notes. Show the scope, space used, and progress or the next recovery action. Open the other device’s text and retrieve audio on demand. Never ingest shared notes as new local recordings. Deletion stays local. Network failure, insufficient space or loss of account access must leave the recording and local app usable.
 
 Encrypt content, titles and provider credentials on the devices. Keep long-lived secrets in Keychain. The service can learn account and device identifiers, object sizes, timing and access patterns. It must reject uninvited accounts, reused or expired codes, mismatched approvals, unauthorized changes and writes beyond 1 GB. Never collect keyboard, meeting, configuration, diagnostic or window data. Test with disposable fixtures, including revocation and corrupt ciphertext.
+
+## One library on Apple devices
+
+A completed take from a paired device belongs in the normal chronological library. Search both origins together, mark the source device, and keep each version independently copyable. An incoming note is a read-only projection of its owner. Never add it to the local archive, local retention, automatic processing queue, meeting context, or the next upload. Download audio only on request. A sync failure must leave the original usable.
+
+On Mac, holding Paste Last offers the phone's text in the existing picker. A tap still pastes the last local result. The selected version is bound to its exact contents. Reject a selection if the snapshot changes under it or authorization is lost. On denial or disconnect, drop shared text and credentials from the active client. An in-flight note remains unpublished until the complete authenticated manifest is visible. A newly finished take during a transfer must trigger another pass after it finishes.

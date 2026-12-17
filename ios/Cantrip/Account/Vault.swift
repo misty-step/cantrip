@@ -162,8 +162,15 @@ enum Wire {
                 }
             }
         #else
+            var endpoint = URL(string: "https://cantrip-sync.mistystep.io/v1")!
+            #if ACCOUNT_TEST
+                if let port = ProcessInfo.processInfo.environment["CANTRIP_TEST_PORT"] {
+                    guard let number = UInt16(port), number > 0 else { throw LinkFailure.unavailable }
+                    endpoint = URL(string: "http://127.0.0.1:\(number)/v1")!
+                }
+            #endif
             var urlRequest = URLRequest(
-                url: URL(string: "https://cantrip-sync.mistystep.io/v1")!,
+                url: endpoint,
                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 45)
             urlRequest.httpMethod = "POST"
             urlRequest.httpBody = bytes

@@ -29,7 +29,7 @@ Open the note and tap **Copy**, then paste into the destination. Only an explici
 
 Open Cantrip on your iPhone, return to the notes list and finish recording or searching. Tap the **person icon at the top left** to open **Connections**. **Cantrip account** is the first row. You can still use Apple Speech and Apple Intelligence without pairing.
 
-If you see sliders or a list starting with Apple Speech, check which project Xcode ran. Older kits used the same app name, bundle identifier and version as the first account preview. This kit uses **0.2.0 (2)**. Close the older Cantrip project, open the project inside the newly extracted kit and run the Cantrip scheme on your phone. Keep the same signing team and bundle identifier. You do not need to delete the app or its notes.
+If you see sliders or a list starting with Apple Speech, check which project Xcode ran. Older kits used the same app name, bundle identifier and version as the first account preview. The continuity kit is **0.3.0 (3)**. Look for the build at the bottom of Connections. Close the older Cantrip project, open the project inside the newly extracted kit and run the Cantrip scheme on your phone. Keep the same signing team and bundle identifier. You do not need to delete the app or its notes.
 
 <p align="center">
   <img src="images/iphone-record.png" width="260" alt="Cantrip on first launch with the Stipple print and a single Record button">
@@ -40,13 +40,18 @@ If you see sliders or a list starting with Apple Speech, check which project Xco
 
 Save a personal Gemini or OpenRouter API key in **Connections**. The key stays in this phone’s Keychain and is available only while unlocked. Saving it makes no network request. Requests use your provider account and may cost money. Remove a saved key from the same screen.
 
-- For a new transcript, open **Note options**, choose the provider and confirm **Send audio**. Cantrip splits a long WAV into parts of up to three minutes. Gemini uses Gemini Transcribe 1. OpenRouter routes to Gemini 3.8 Flash with data collection set to deny.
-- For an edit, select the desired raw revision and choose **Clean** or **Elevate**. **Send transcript** sends that revision and the edit instructions to Gemini 3.8 Flash through the named provider. Audio stays out of this request.
+- For a new transcript, open **Note options → Transcribe with Gemini** and confirm **Send audio**. Cantrip sends up to three minutes per request to Gemini Transcribe 1. OpenRouter never receives a recording from this app.
+- For an edit, select the desired raw version and choose **Clean** or **Elevate**. **Send transcript to OpenRouter** sends only the selected text and the editing instructions. Clean uses GPT-6.1 Terra. Elevate uses Inkling 2 Small. Requests ask OpenRouter to deny data collection.
 - If the request fails, Cantrip tries the entire input locally. An unsuccessful edit leaves the original and all prior versions available. Cancellation or relaunch never replays an upload. Note titles are generated locally.
 
 ### Pair with a Mac
 
-The [private account beta](cantrip-account.md) lets you scan a Mac code from **Connections → Cantrip account**. Compare the codes before approving. Share either provider key on the Mac, or turn on completed note uploads separately on each device. Both are off initially.
+The [private account beta](cantrip-account.md) lets you scan a Mac code from **Connections → Cantrip account**. Compare the codes before approving. Share either provider key on the Mac, or turn on completed note uploads separately on each device. Both are off initially. Mac dictations appear in the main notes list with a **Mac** label. Find a note by its title or any transcript, choose a version and tap **Copy**. Audio downloads only when you request it.
+
+<p align="center">
+  <img src="images/iphone-library.png" width="260" alt="The iPhone notes list includes a dictation from a paired Mac">
+  <img src="images/iphone-shared-note.png" width="260" alt="Copying a Mac dictation without downloading the recording">
+</p>
 
 ### Keep copies in your own storage account
 
@@ -99,7 +104,7 @@ xcodebuild -project Cantrip.xcodeproj -scheme Cantrip -destination 'generic/plat
 | Cantrip | `io.mistystep.cantrip.mobile` |
 | Lock Screen and Control Center | `io.mistystep.cantrip.mobile.widgets` |
 
-For an internal TestFlight build, use the standalone scheme, set a new build number for both products in [project.yml](../ios/Cantrip/project.yml), regenerate, and archive for a generic iOS device. Validate the signed archive and privacy declarations in Organizer. Use a Cantrip App Store Connect record for the app identifier above. Distribute the validated build to internal testers. The inherited Hex project, signing team, App Group and release tags belong to Hex.
+Use the [internal TestFlight procedure](cantrip-testflight.md) for distribution signing, archive checks and the device release gate.
 
 ### Optional keyboard experiment
 

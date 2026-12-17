@@ -73,7 +73,17 @@ struct AccountView: View {
                 }
             }
         #endif
-        .sheet(item: $selected) { note in SharedNoteView(account: account, note: note) }
+        .onChange(of: account.requestedNote, initial: true) { _, identifier in
+            guard let identifier else { return }
+            selected = account.notes.first { $0.id == identifier }
+            account.requestedNote = nil
+        }
+        .sheet(item: $selected) { selection in
+            if let note = account.notes.first(where: { $0.id == selection.id }) {
+                SharedNoteView(account: account, note: note)
+            }
+        }
+        .onChange(of: account.notes.isEmpty) { _, empty in if empty { selected = nil } }
         .confirmationDialog(
             "Share your \(sharing ?? "") key?",
             isPresented: Binding(
@@ -305,44 +315,96 @@ struct AccountView: View {
     }
 }
 
-private struct SharedNoteView: View {
+struct SharedNoteView: View {
     @ObservedObject var account: Account
     let note: SharedNote
     @Environment(\.dismiss) private var dismiss
+    @State private var selected: String?
+    @State private var copied = false
+
+    private var versions: [String] {
+        var seen = Set<String>()
+        return note.versions.filter { name in
+            guard let words = note.texts[name], !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+            return seen.insert(words).inserted
+        }
+    }
+
     var body: some View {
+        let names = versions
+        let choice = selected.flatMap { names.contains($0) ? $0 : nil } ?? names.first
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text(note.date.formatted()).foregroundStyle(.secondary)
                 Spacer()
                 Button("Done") { dismiss() }
             }
-            Text(note.title).font(.system(.title2, design: .serif)).lineLimit(3)
-            if let url = account.downloads[note.id] {
-                ShareLink(item: url) { Label("Share WAV", systemImage: "square.and.arrow.up") }
-            } else {
-                Button("Download WAV · \(note.size.formatted(.byteCount(style:.decimal)))") {
-                    account.download(note)
-                }
-                .disabled(account.busy != nil)
-            }
-            if let status = account.busy, !status.isEmpty { ProgressView(status) }
-            if let issue = account.problem { Text(issue).foregroundStyle(.orange) }
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    ForEach(note.versions, id: \.self) { name in
-                        let text = note.texts[name] ?? ""
-                        HStack {
-                            Text(SharedNote.label(name)).font(.headline)
-                            Spacer()
-                            ShareLink(item: text) { Label("Share", systemImage: "square.and.arrow.up") }
-                        }
-                        Text(text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 18) {
+                    Text(note.title)
+                        #if os(iOS)
+                        .font(.heading)
+                        #else
+                        .font(.system(.title2, design: .serif))
+                        #endif
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let url = account.downloads[note.id] {
+                        ShareLink(item: url) { Label("Share WAV", systemImage: "square.and.arrow.up") }
+                    } else {
+                        Button("Download WAV · \(note.size.formatted(.byteCount(style: .decimal)))") {
+                            account.download(note)
+                        }.disabled(account.busy != nil)
                     }
-                }
+                    if let status = account.busy, !status.isEmpty { ProgressView(status) }
+                    if let issue = account.problem { Text(issue).foregroundStyle(.orange) }
+                    if let choice, let words = note.texts[choice] {
+                        Divider()
+                        if names.count > 1 {
+                            Picker("Version", selection: Binding(get: { choice }, set: { selected = $0; copied = false })) {
+                                ForEach(names, id: \.self) { name in Text(note.label(name)).tag(name) }
+                            }
+                            .pickerStyle(.menu)
+                        } else { Text(note.label(choice)).font(.headline) }
+                        ViewThatFits(in: .horizontal) {
+                            HStack { actions(words) }
+                            VStack(alignment: .leading) { actions(words) }
+                        }
+                        Text(words).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("shared-transcript")
+                    } else {
+                        Text("Audio only").foregroundStyle(.secondary)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }
         }.padding(24)
+            .onChange(of: note) { _, _ in copied = false }
             #if os(macOS)
                 .frame(width: 500, height: 540)
+            #else
+                .font(.copy).foregroundStyle(Color.ink).background(Color.canvas)
+            #endif
+    }
+
+    @ViewBuilder private func actions(_ words: String) -> some View {
+        Button {
+            #if os(iOS)
+                UIPasteboard.general.setItems([["public.utf8-plain-text": words]], options: [.localOnly: true])
+                copied = true
+                AccessibilityNotification.Announcement("Copied").post()
+            #else
+                NSPasteboard.general.clearContents()
+                copied = NSPasteboard.general.setString(words, forType: .string)
+            #endif
+        } label: {
+            Label(copied ? "Copied" : "Copy", systemImage: "doc.on.doc")
+        }
+        .accessibilityIdentifier("copy-shared")
+        #if os(iOS)
+        .buttonStyle(CantripButton(primary: true))
+        #endif
+        ShareLink(item: words) { Label("Share", systemImage: "square.and.arrow.up") }
+            #if os(iOS)
+            .buttonStyle(CantripButton())
             #endif
     }
 }
