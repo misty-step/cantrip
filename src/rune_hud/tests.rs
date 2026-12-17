@@ -135,7 +135,14 @@ fn schedule(model: &mut IndicatorModel, start: Instant, reduce: bool) -> Vec<Dot
             ),
         ] {
             let now = start + Duration::from_secs(seconds);
-            model.handle(event, now, reduce);
+            // Change mode just before the sampled second. Repeating a
+            // frozen timestamp would leave the previous mode's ink visible.
+            let event_at = if matches!(event, HudEvent::ListeningOutput(_)) {
+                now - Duration::from_millis(300)
+            } else {
+                now
+            };
+            model.handle(event, event_at, reduce);
             // Each jump samples an active mic. Otherwise the missing
             // callbacks trigger “No audio” and hide the selected mode.
             if model.recording() {
@@ -155,6 +162,14 @@ fn schedule(model: &mut IndicatorModel, start: Instant, reduce: bool) -> Vec<Dot
                 };
             }
             frames.push(frame);
+        }
+        // Matched pairs for verifying caption-independent geometry. The
+        // particles in 19 and 20 must match 6 and 13 respectively.
+        for i in [6, 13] {
+            let mut bare = frames[i].clone();
+            bare.caption_alpha = 0.;
+            bare.parts = [0.; 4];
+            frames.push(bare);
         }
         return frames;
     }
@@ -390,7 +405,7 @@ fn cantrip_indicator_tracks_work_during_overlapping_jobs_and_ignores_late_events
 }
 
 #[test]
-fn the_check_mark_appears_only_on_success_and_immediately_with_reduced_motion() {
+fn delivery_light_advances_only_on_success_and_settles_immediately_with_reduced_motion() {
     for reduce in [false, true] {
         let mut now = Instant::now();
         let mut model = IndicatorModel::new(Tuning::default(), now);
@@ -576,10 +591,7 @@ fn rune_hud_frames() {
         if stills && !streams::still(n) {
             continue;
         }
-        let mut uniforms = DotUniforms::new(frame, layout, target);
-        if study.is_some() {
-            uniforms.base = streams::mode(n, reduce);
-        }
+        let uniforms = DotUniforms::new(frame, layout, target);
         dump.extend(bytes(&uniforms));
         let mut packed = packed_dots(frame);
         packed.resize(DOT_BYTES as usize, 0);

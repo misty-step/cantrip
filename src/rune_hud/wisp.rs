@@ -7,11 +7,11 @@ pub(super) const HEIGHT: f32 = 62.0;
 
 /// Wisp and Glass are mutually exclusive. Reuse Glass's material slots.
 pub(super) fn motion(frame: &DotFrame) -> [f32; 4] {
-    // Gather during the existing fade. The stage clock stays at zero
-    // with Reduce Motion, so show the check mark on the first frame.
-    let gather = match frame.readout {
+    // The glint travels during the existing fade. Use stationary gold
+    // when Reduce Motion holds the stage clock at zero.
+    let delivery = match frame.readout {
         Readout::Done if frame.flow_seconds < 0. => 1.,
-        Readout::Done => (frame.pose.clock / 0.19).clamp(0., 1.),
+        Readout::Done => (frame.pose.clock / 0.245).clamp(0., 1.),
         _ => 0.,
     };
     [
@@ -25,7 +25,7 @@ pub(super) fn motion(frame: &DotFrame) -> [f32; 4] {
             frame.caption_alpha
         },
         frame.work_mix,
-        gather,
+        delivery,
         // Negative marks an actionable mode. Positive still selects WAV delivery.
         if cfg!(target_os = "macos")
             && !frame.no_audio

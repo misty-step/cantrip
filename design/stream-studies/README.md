@@ -1,10 +1,10 @@
 # Cantrip stream studies
 
-Which movement feels right while you speak? Which one makes it clear that Cantrip is editing?
+**A is the selected desktop treatment**, especially for editing. B and C remain available for comparison.
 
 ![The same moment of editing in A, B and C](preview.png)
 
-All three studies use the Mac indicator renderer, the same repeating microphone level fixture and the same clock. There is no recording or network request. Every active stage carries particles from the left tip to the right. A change of mode eases the stream inward to make room for the name and clock. The timer has space to appear during editing without a second jump.
+All three studies use the Mac indicator renderer, the same repeating microphone level fixture and the same clock. There is no recording or network request. Every active stage carries particles from the left tip to the right. The name and clock appear below the tips, leaving the particles at full width. Delivery sends a warm glint through the stream and lets the particles disperse.
 
 | Study | Listening | Transcribing | Editing |
 | --- | --- | --- | --- |
@@ -23,7 +23,7 @@ The first take switches between Audio (amber and red), Raw (loose blue and red),
 
 ## Implementation
 
-The ignored `rune_hud_frames` fixture inserts [the study shader](current.wgsl) into the desktop particle renderer at test time. The [timeline](../../src/rune_hud/tests/streams.rs) supplies output weights, a synthetic meter and normal stage events. Only the fixture uses the variants. No preference or listener changes are required.
+The ignored `rune_hud_frames` fixture renders A with [the production shader](../../src/rune_hud/wisp.wgsl). It substitutes [the comparison paths](current.wgsl) for B and C at test time. The [timeline](../../src/rune_hud/tests/streams.rs) supplies a synthetic meter and normal mode and stage events. No preference or listener changes are required.
 
 To inspect a single study, run the following from the repository root. Use `--ignored` in place of `--run-ignored only` if cargo-nextest is absent.
 

@@ -1,5 +1,6 @@
 //! Shortcut and control transitions for dictation. Capture boundaries belong to the audio owner.
 use super::*;
+use crate::dictation::indicator::ListeningOutput;
 
 pub(super) enum Trigger {
     Key(crate::suppression::InputEvent),
@@ -120,9 +121,13 @@ pub(super) fn keyboard_event(
 /// depends on that. A start the microphone refuses takes them back down.
 fn start_with_hud(
     indicator: DictationSink<'_>,
+    output: Option<ListeningOutput>,
     start: impl FnOnce() -> Result<bool>,
 ) -> Result<bool> {
     indicator.send(DictationIndicatorEvent::Started);
+    if let Some(mode) = output {
+        indicator.send(DictationIndicatorEvent::InitialOutput(mode));
+    }
     let accepted = start()?;
     if !accepted {
         indicator.send(DictationIndicatorEvent::Discarded);
@@ -152,7 +157,8 @@ pub(super) fn handle_hotkey_action(
             let flavour = shortcut.map(Shortcut::flavour).unwrap_or_default();
             let switchable_to_audio = take.is_some_and(|take| take.allow_audio);
             let audio = flavour == crate::dictation::DictationFlavour::Audio;
-            if !start_with_hud(indicator, || {
+            let output = ListeningOutput::explicit(flavour).or(raw.then_some(ListeningOutput::Raw));
+            if !start_with_hud(indicator, output, || {
                 // Never stream a switchable take or expose pre-press audio.
                 // The final snapshot chooses the recipient and output once.
                 if audio || switchable_to_audio {
@@ -622,11 +628,17 @@ mod tests {
             hud: Some(&hud),
             caps_lock: &caps_lock,
         };
-        let accepted = start_with_hud(indicator, || {
+        let accepted = start_with_hud(indicator, Some(ListeningOutput::Clean), || {
             assert!(
                 matches!(events.try_recv(), Ok(DictationIndicatorEvent::Started)),
                 "the HUD already heard the press"
             );
+            assert!(matches!(
+                events.try_recv(),
+                Ok(DictationIndicatorEvent::InitialOutput(
+                    ListeningOutput::Clean
+                ))
+            ));
             Ok(true)
         })
         .unwrap();
@@ -646,7 +658,7 @@ mod tests {
             hud: Some(&hud),
             caps_lock: &caps_lock,
         };
-        assert!(!start_with_hud(indicator, || Ok(false)).unwrap());
+        assert!(!start_with_hud(indicator, None, || Ok(false)).unwrap());
         assert!(matches!(
             events.try_recv(),
             Ok(DictationIndicatorEvent::Started)

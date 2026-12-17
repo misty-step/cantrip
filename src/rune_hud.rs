@@ -1005,12 +1005,31 @@ impl DotUniforms {
         Self::new_with_hud(frame, layout, target, false, 0.0)
     }
 
-    pub(super) fn new_with_hud(
+    #[cfg(test)]
+    fn new_with_hud(
         frame: &DotFrame,
         layout: Layout,
         target: Target,
         glass_hud: bool,
         right_ext: f32,
+    ) -> Self {
+        Self::new_for_surface(
+            frame,
+            layout,
+            target,
+            glass_hud,
+            right_ext,
+            painter::Surface::Hud,
+        )
+    }
+
+    fn new_for_surface(
+        frame: &DotFrame,
+        layout: Layout,
+        target: Target,
+        glass_hud: bool,
+        right_ext: f32,
+        surface: painter::Surface,
     ) -> Self {
         let pose = &frame.pose;
         let tuning = &frame.tuning;
@@ -1059,7 +1078,15 @@ impl DotUniforms {
             live: pose.live,
             cool: pose.cool,
             dark: 1.0,
-            base: rgba(colors.base),
+            // Only the freeform dictation overlay can reuse its plate ink.
+            base: if surface == painter::Surface::Hud
+                && !glass_hud
+                && !layout.island.is_some_and(|island| island.ears)
+            {
+                frame.output_mix
+            } else {
+                rgba(colors.base)
+            },
             core: rgba(colors.core),
             plate: colors.plate,
             rim: colors.rim,
@@ -1111,6 +1138,38 @@ impl DotUniforms {
             },
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn only_the_freeform_overlay_reuses_plate_ink_for_the_output_mix() {
+    use painter::Surface;
+    let now = Instant::now();
+    let mut model = IndicatorModel::new(Default::default(), now);
+    model.handle(HudEvent::Started, now, true);
+    model.handle(
+        HudEvent::ListeningOutput(crate::dictation::DictationFlavour::Audio),
+        now,
+        true,
+    );
+    let frame = model.step(now, 0.016, true);
+    let target = Target::whole((640, 256), 2.);
+    let base = |surface, glass| {
+        DotUniforms::new_for_surface(&frame, Layout::default(), target, glass, 0., surface).base
+    };
+    assert_eq!(base(Surface::Hud, false), [1., 0., 0., 0.]);
+    let plate = base(Surface::Hud, true);
+    assert_ne!(plate, frame.output_mix);
+    assert_eq!(base(Surface::Meeting, false), plate);
+    assert_eq!(base(Surface::Dots, false), plate);
+    let ears = Layout {
+        island: Some(Island {
+            ears: true,
+            ..Island::default()
+        }),
+        ..Layout::default()
+    };
+    assert_eq!(DotUniforms::new(&frame, ears, target).base, plate);
 }
 
 /// The island for this pose: the notch itself while hidden, grown to hold

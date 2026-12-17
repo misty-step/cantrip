@@ -5,26 +5,17 @@ use crate::dictation::DictationFlavour::{Audio, Clean, Elevate, Raw};
 
 pub(super) fn shader(variant: &str) -> String {
     let index = match variant {
-        "a" => 0,
+        "a" => return Painter::SHADER.to_owned(),
         "b" => 1,
         "c" => 2,
         _ => panic!("Choose CANTRIP_STREAM_STUDY=a, b or c"),
     };
     let patch = std::fs::read_to_string("design/stream-studies/current.wgsl").unwrap();
-    // Reserve the timer's space as work starts so showing it at five
-    // seconds won't suddenly change the length of a moving stream.
-    let source = Painter::SHADER.replace(
-        "let clock = recording || (working && u.field.w >= 5.0);",
-        "let clock = recording || working;",
-    );
-    let begin = source.find("    // Blend two flows").unwrap();
-    let end = source.find("    // Reflow the composition").unwrap();
-    format!(
-        "const STUDY: u32 = {index}u;\n{}{}\n{}",
-        &source[..begin],
-        patch,
-        &source[end..]
-    )
+    let (before, tail) = Painter::SHADER
+        .split_once("// Begin stream treatment")
+        .unwrap();
+    let (_, after) = tail.split_once("// End stream treatment").unwrap();
+    format!("const STUDY: u32 = {index}u;\n{before}\n{patch}{after}")
 }
 
 const MODES: [usize; 5] = [0, 180, 360, 540, 1260];
@@ -36,21 +27,6 @@ pub(super) fn still(n: usize) -> bool {
             .into_iter()
             .chain(ENDS)
             .any(|at| matches!(n.checked_sub(at), Some(0 | 1 | 8 | 17)))
-}
-
-/// The existing Wisp shader doesn't use the plate's base color. Reserve
-/// its four components for the mix of Audio, Raw, Clean and Elevate.
-pub(super) fn mode(n: usize, reduce: bool) -> [f32; 4] {
-    let i = MODES.partition_point(|&at| at <= n) - 1;
-    let mut weights = [0.; 4];
-    if reduce || i == 0 || i == 4 {
-        weights[i % 4] = 1.;
-    } else {
-        let t = ((n - MODES[i]) as f32 / 17.).min(1.);
-        weights[i] = t * t * (3. - 2. * t);
-        weights[i - 1] = 1. - weights[i];
-    }
-    weights
 }
 
 pub(super) fn timeline(model: &mut IndicatorModel, start: Instant, reduce: bool) -> Vec<DotFrame> {
@@ -89,24 +65,9 @@ pub(super) fn timeline(model: &mut IndicatorModel, start: Instant, reduce: bool)
                     reduce,
                 );
             }
-            let mut frame = model.step(now, 1. / 60., reduce);
-            // Ease both ends inward as a changed mode's caption appears.
-            if !reduce && (MODES[1]..ENDS[0]).contains(&n) {
-                let changed = MODES[MODES.partition_point(|&at| at <= n) - 1];
-                frame.caption_alpha *= ((n - changed) as f32 / 13.).min(1.);
-            }
-            frame
+            model.step(now, 1. / 60., reduce)
         })
         .collect()
-}
-
-#[test]
-fn study_weights_survive_submit_and_reset_on_new_take() {
-    assert_eq!(mode(0, false), [1., 0., 0., 0.]);
-    assert_eq!(mode(180, true), [0., 1., 0., 0.]);
-    assert!(mode(188, false)[1] > 0. && mode(188, false)[0] > 0.);
-    assert_eq!(mode(960, false), [0., 0., 0., 1.]);
-    assert_eq!(mode(1260, false), [1., 0., 0., 0.]);
 }
 
 #[test]

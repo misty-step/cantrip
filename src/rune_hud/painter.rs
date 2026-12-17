@@ -9,7 +9,7 @@ use super::{
 };
 
 #[derive(Clone, Copy, PartialEq)]
-enum Surface {
+pub(super) enum Surface {
     Hud,
     Meeting,
     #[cfg(test)]
@@ -251,7 +251,8 @@ impl Painter {
         right_ext: f32,
         write: impl FnMut(&wgpu::Buffer, &[u8]),
     ) -> DotUniforms {
-        let uniforms = DotUniforms::new_with_hud(frame, layout, target, glass_hud, right_ext);
+        let uniforms =
+            DotUniforms::new_for_surface(frame, layout, target, glass_hud, right_ext, self.surface);
         self.upload(frame, &uniforms, write);
         uniforms
     }
@@ -323,13 +324,13 @@ impl Painter {
             return;
         }
         // Match the Wisp selector in dot_scope_fragment. Silent input has
-        // only a stationary sign, so skip both flows of 2,110 grains.
+        // only a stationary sign, so skip the particle pass.
         if uniforms.field[1] < -0.5
             && uniforms.field[1] != -10.0
             && let Some(stipple) = &self.stipple_pipeline
         {
             pass.set_pipeline(stipple);
-            pass.draw(0..3, 0..2 * crate::stipple::COUNT);
+            pass.draw(0..3, 0..crate::stipple::COUNT);
             pass.set_pipeline(&self.pipeline);
         }
         pass.draw(0..3, 0..1);

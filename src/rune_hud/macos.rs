@@ -446,6 +446,11 @@ fn wisp_transform(placed: hud_placement::Placed, pose_scale: f32) -> Option<(f32
     ))
 }
 
+// The caption and chevron share the lower 20 pt under the left tip.
+// Match the caption at (-112, 21) in wisp.wgsl, before applying the pose.
+const MODE_WIDTH: f32 = 64.0;
+const MODE_HEIGHT: f32 = 20.0;
+
 fn wisp_contains(placed: hud_placement::Placed, pose_scale: f32, pointer: (f64, f64)) -> bool {
     let Some((cx, cy, scale)) = wisp_transform(placed, pose_scale) else {
         return false;
@@ -453,7 +458,15 @@ fn wisp_contains(placed: hud_placement::Placed, pose_scale: f32, pointer: (f64, 
     let (wx, wy) = super::hover_lock::screen_to_window(placed.top_left, pointer);
     let x = (wx - cx) / scale;
     let y = (wy - cy) / scale;
-    x.abs() <= super::wisp::WIDTH / 2.0 && y.abs() <= if x.abs() <= 80.0 { 26.0 } else { 16.0 }
+    // Keep the passive sensor continuous from the wave down to either
+    // caption. Only the mode button below becomes a Rune hit region.
+    let half = super::wisp::WIDTH * 0.5;
+    let top = if x.abs() <= half - MODE_WIDTH {
+        -26.0
+    } else {
+        -16.0
+    };
+    x.abs() <= half && (top..=super::wisp::HEIGHT * 0.5).contains(&y)
 }
 
 impl Hud {
@@ -485,10 +498,10 @@ impl Hud {
         }
         let (cx, cy, scale) = wisp_transform(self.placed()?, frame.pose.scale)?;
         Some([
-            cx - 144.0 * scale,
-            cy - 16.0 * scale,
-            64.0 * scale,
-            32.0 * scale,
+            cx - super::wisp::WIDTH * 0.5 * scale,
+            cy + (super::wisp::HEIGHT * 0.5 - MODE_HEIGHT) * scale,
+            MODE_WIDTH * scale,
+            MODE_HEIGHT * scale,
         ])
     }
 

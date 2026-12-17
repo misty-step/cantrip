@@ -105,13 +105,17 @@ The selector uses [OpenRouter reasoning levels](https://openrouter.ai/docs/guide
 
 ## Follow a dictation
 
-While the microphone is open, [three waves of light](../design/cantrip-gallery/cantrip-hud.mp4) follow the input level. In the current source build, each wave is made of small dots. The trails swell as you speak and settle during pauses. On Mac, the mode and timer appear for about a second and a half when you start hands-free from the keyboard or change output. Hover over the waves to see them again. For a held shortcut, hovering shows just the time. On a hands-free take, click the mode to choose a different output. The rest of the indicator lets clicks through. Typing stays with your app when the menu is closed. On a Mac with the notch indicator enabled, look just below the camera.
+While you record, [three trails of light](../design/cantrip-gallery/cantrip-hud.mp4) rise with your voice and settle during pauses. In the current source build, Audio glows amber and red. Raw scatters red dots through blue. Clean draws fine white and blue threads. Elevate combines red, gold and blue.
+
+On Mac, the mode and timer appear below the ends of the stream for about a second and a half when you start hands-free from the keyboard or change output. Hover over the stream to see them again. For a held shortcut, hovering shows just the time. On a hands-free take, click the mode to choose a different output. The rest of the indicator lets clicks through. Typing stays with your app when the menu is closed. On a Mac with the notch indicator enabled, look just below the camera.
 
 A crossed-out microphone and **No audio** appear after two seconds without an initial signal or if audio callbacks stop. After sound has been detected, a quiet pause gets six seconds. Recording continues. Check your mute switch, microphone choice and input level. The warning clears as soon as the signal returns. Background noise can count as sound.
 
-When you stop recording, fine trails flow inward during transcription and curl around each other during cleanup. An amber ripple means Cantrip is saving a WAV. A check mark between two amber trails confirms delivery in the source build. In v3.8.2 a spark marks success. A red cross means something went wrong.
+When you stop recording, the dots keep flowing from left to right. The stream turns blue while Cantrip transcribes. Warm highlights weave through it during editing. An amber wave means Cantrip is saving a WAV. A final glint of gold confirms delivery. In v3.8.2 a spark marks success. A red cross means something went wrong.
 
-After two seconds, **Transcribing**, **Editing** or **Saving** identifies the current step. In the source build, a long take shows the stage at left and the part count at right as soon as a batch starts. **4–6/8** means Cantrip is working on parts four through six of eight. After five seconds, a clock shows how long you’ve been waiting. With Reduce Motion on, each shape holds still. Brightness follows your voice, and each step and the final confirmation appear immediately.
+After two seconds, **Transcribing**, **Editing** or **Saving** appears below the left tip. When Cantrip processes a take in batches, the stage and part count appear immediately. **4–6/8** means Cantrip is working on parts four through six of eight. The count stays above the right tip. After five seconds a clock below it shows how long you’ve been waiting.
+
+With Reduce Motion on, the dots stay in place and their brightness follows your voice. Each stage label appears immediately. A still gold stream confirms delivery.
 
 ## Offline backup
 
