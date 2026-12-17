@@ -6,7 +6,7 @@ out="$PWD/dist/iphone"
 mkdir -p "$out"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-git archive --format=tar --prefix=Cantrip/ HEAD LICENSE docs/cantrip-ios-plan.md intent/ios.md \
+git archive --format=tar --prefix=Cantrip/ HEAD LICENSE docs/cantrip-ios-plan.md docs/cantrip-account.md intent/ios.md intent/account.md \
     docs/images/iphone-{record,connections}.png scripts/{test-,}cantrip-files.py scripts/iphone-kit.sh \
     ios/Cantrip scripts/install-iphone.sh assets/icons/cantrip-currents.png \
     assets/fonts/ibm-plex-sans-latin-{400,600}-normal.ttf \

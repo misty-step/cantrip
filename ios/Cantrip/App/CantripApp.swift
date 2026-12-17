@@ -88,7 +88,7 @@ private struct NotesView: View {
             .toolbar {
                 if !recorder.recording && !showSearch {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("Connections", systemImage: "slider.horizontal.3") { showConnections = true }
+                        Button("Connections", systemImage: "person.crop.circle") { showConnections = true }
                     }
                 }
                 ToolbarItem(placement: .principal) {
@@ -121,10 +121,11 @@ private struct NotesView: View {
         .sheet(isPresented: $showConnections) { Connections(folder: folder) }
         .onChange(of: phase, initial: true) { _, phase in
             if phase == .active {
+                if !recorder.recording { Account.shared.start() }
                 recorder.reload()
                 queue.resume(recorder.notes)
                 folder.revision += 1
-            }
+            } else if phase == .background { Account.shared.suspend() }
         }
         .onChange(of: recorder.recording) { _, active in
             if active { closeSearch(); showConnections = false }
@@ -137,6 +138,7 @@ private struct NotesView: View {
             let before = book.titleRevision
             await book.refresh(key.takes)
             if !Task.isCancelled && book.titleRevision != before { folder.update(key.takes) }
+            if !Task.isCancelled && !recorder.recording && phase == .active { Account.shared.start() }
         }
         .task(id: SearchKey(query: term, notes: recorder.notes, titles: book.entries.mapValues(\.title),
                             changes: book.revision, transcripts: queue.revision)) {

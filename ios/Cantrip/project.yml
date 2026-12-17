@@ -26,6 +26,7 @@ targets:
     platform: iOS
     sources:
       - App
+      - Account
       - Live
       - ../../assets/fonts/ibm-plex-mono-latin-400-normal.ttf
       - ../../assets/fonts/instrument-serif-latin-400-normal.ttf
@@ -44,6 +45,7 @@ targets:
         CFBundleDisplayName: Cantrip
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSCameraUsageDescription: Scan a pairing code from Cantrip on your Mac.
         NSMicrophoneUsageDescription: Record voice notes and keep the audio on this iPhone.
         NSSpeechRecognitionUsageDescription: Transcribe your saved recordings on this iPhone.
         NSSupportsLiveActivities: true

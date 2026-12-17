@@ -360,3 +360,14 @@ fn api_keys_stay_visible_in_general_and_do_not_change_permissions() {
         assert_eq!(rt.state.cantrip_config().cloud_access, before);
     }
 }
+
+#[test]
+fn mac_account_and_api_keys_are_distinct_targets() {
+    for size in [SIZE, (860., 560.)] {
+        let rt = at_size("cantrip-settings", size);
+        assert_eq!(name(&node(&rt, "account-sync")), "Account");
+        let [x, _, width, _] = element(&rt, "account-sync").rect;
+        let [keys, _, _, _] = element(&rt, "api-keys").rect;
+        assert!(x + width <= keys);
+    }
+}

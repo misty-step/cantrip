@@ -8,7 +8,8 @@ struct Connections: View {
     @State private var picking = false
     @State private var confirm = false
     @State private var selection: URL?
-    @State private var connected = Provider.connected
+    @State private var connected = Provider.local
+    @ObservedObject private var account = Account.shared
     @State private var editing: Provider?
     @State private var key = ""
     @State private var error: String?
@@ -16,6 +17,15 @@ struct Connections: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    NavigationLink { AccountView(account: account) } label: {
+                        Label("Cantrip account", systemImage: "person.crop.circle")
+                            .accessibilityIdentifier("account-link")
+                    }.accessibilityIdentifier("account-link")
+                } footer: {
+                    Text(account.paired ? "Mac paired · Manage encrypted notes and shared keys." :
+                        "Pair with your Mac to share notes and API keys. Optional and end-to-end encrypted.")
+                }.listRowBackground(Color.surface)
                 Section {
                     Label("Apple Speech", systemImage: "waveform")
                     Label("Apple Intelligence", systemImage: "text.badge.star")
@@ -37,7 +47,8 @@ struct Connections: View {
                             HStack {
                                 Text(provider.rawValue).foregroundStyle(Color.ink)
                                 Spacer()
-                                Text(connected.contains(provider) ? "Key saved" : "Add key")
+                                Text(connected.contains(provider) ? "On iPhone" :
+                                     account.keys.contains(provider.rawValue) ? "From Mac" : "Add key")
                                     .foregroundStyle(Color.cantrip)
                                 Image(systemName: "chevron.right").font(.caption)
                             }
@@ -46,7 +57,7 @@ struct Connections: View {
                 } header: {
                     Text("Cloud models").font(.heading)
                 } footer: {
-                    Text("Use your own key. Send one recording for transcription or just the words for editing. Choose each time in a note. Provider fees may apply.")
+                    Text("Choose a cloud model in a note to send audio or text. Provider fees may apply.")
                 }.listRowBackground(Color.surface)
                 Section {
                     if folder.enabled {
@@ -106,7 +117,7 @@ struct Connections: View {
                     }
                     if let error { Text(error).font(.detail).foregroundStyle(Color.cantrip) }
                 } footer: {
-                    Text("Keys stay in this iPhone’s Keychain. Saving a key sends nothing. Cantrip tries the on-device model if a request fails.")
+                    Text("A key saved in iPhone Keychain takes priority. If you remove it, Cantrip uses the shared key when available.")
                 }.listRowBackground(Color.surface)
             }
             .font(.copy).scrollContentBackground(.hidden).background(Color.canvas)
@@ -118,7 +129,7 @@ struct Connections: View {
     private func save(_ provider: Provider, value: String?) {
         do {
             try provider.updateKey(value)
-            connected = Provider.connected
+            connected = Provider.local
             editing = nil
         } catch {
             self.error = "Couldn’t update Keychain. Check the key and try again."

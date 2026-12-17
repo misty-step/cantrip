@@ -42,13 +42,17 @@ Save a personal Gemini or OpenRouter API key in **Connections**. The key stays i
 - For an edit, select the desired raw revision and choose **Clean** or **Elevate**. **Send transcript** sends that revision and the edit instructions to Gemini 3.8 Flash through the named provider. Audio stays out of this request.
 - If the request fails, Cantrip tries the entire input locally. An unsuccessful edit leaves the original and all prior versions available. Cancellation or relaunch never replays an upload. Note titles are generated locally.
 
+### Pair with a Mac
+
+The [private account beta](cantrip-account.md) lets you scan a Mac code from **Connections → Cantrip account**. Compare the codes before approving. Share either provider key on the Mac, or turn on completed note uploads separately on each device. Both are off initially.
+
 ### Keep copies in your own storage account
 
 Choose **Connections → Choose a folder** and select a private folder in iCloud Drive or a compatible provider in [Files](https://developer.apple.com/documentation/uikit/providing-access-to-directories). Confirm before any copy. Anyone who can read that folder can play the recordings and read the text. Cantrip adds no encryption to those files. Use only a location you trust.
 
 While open, Cantrip copies existing and new completed notes into a `Cantrip` subfolder. Each note has a WAV, a recording manifest with its checksum, and individual text versions. Open those files on another device through the same storage provider. **Copy now** retries a transfer. Check the provider for upload status. **Restore missing notes** imports complete folders after checking their audio. It skips notes already on the phone. **Disconnect folder** stops future copies and leaves both sets of files in place.
 
-This preview uses your storage account. It has no Cantrip login, shared provider billing or automatic two-way merge with desktop History. Local deletion leaves copies in Files. Interrupted recordings need manual export.
+This Files export uses your storage account. It is separate from Cantrip account sync and does not merge into desktop History. Local deletion leaves copies in Files. Interrupted recordings need manual export.
 
 ### Bring desktop takes to iPhone
 

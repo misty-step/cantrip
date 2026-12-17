@@ -27,3 +27,5 @@ The scope covers the desktop product, its public interfaces and a separate iPhon
 ## Evidence and authority
 
 For each intent, exercise its verification section on the packaged product. Report the platform, build, inputs, observations and any skipped conditions. An independent reviewer must be able to repeat the exercise without real dictations or production secrets. A missing result remains unverified. The maintainer decides whether to accept a change and separately authorizes distribution. Passing an exercise confers no permission to publish.
+
+An optional [Cantrip account](intent/account.md) pairs a Mac and iPhone for end-to-end encrypted access to completed notes and selected provider keys. The invitation-only beta keeps sharing off until explicitly chosen.

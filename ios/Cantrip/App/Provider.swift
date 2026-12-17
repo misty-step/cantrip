@@ -1,6 +1,7 @@
 import AVFAudio
 import Foundation
 import Security
+import os
 
 /// A credential makes a destination available. Only a per-note gesture selects it.
 enum Provider: String, CaseIterable, Sendable, Identifiable {
@@ -39,17 +40,31 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
         guard status == errSecSuccess else { throw Failure.keychain }
     }
 
-    private func key() throws -> String {
+    // No synced API keys on disk. A locked or unreadable Keychain must never
+    // silently switch billing to a shared credential.
+    private static let shared = OSAllocatedUnfairLock(initialState: [String:String]())
+
+    static func replaceShared(_ values: [String:String]) {
+        shared.withLock { $0 = values }
+    }
+
+    private func key(localOnly: Bool = false) throws -> String {
         var query = query
         query[kSecReturnData as String] = true
         var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound, !localOnly, let value = Self.shared.withLock({ $0[rawValue] }) {
+            try check(value)
+            return value
+        }
+        guard status == errSecSuccess,
               let bytes = result as? Data, let value = String(data: bytes, encoding: .utf8), !value.isEmpty
         else { throw Failure.keychain }
         try check(value)
         return value
     }
 
+    static var local: [Provider] { allCases.filter { (try? $0.key(localOnly: true)) != nil } }
     static var connected: [Provider] { allCases.filter { (try? $0.key()) != nil } }
 
     enum Failure: Error {

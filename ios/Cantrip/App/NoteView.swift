@@ -7,6 +7,7 @@ struct NoteView: View {
     @ObservedObject var book: Notebook
     @ObservedObject private var recorder = Recorder.shared
     @ObservedObject private var queue = TranscriptionQueue.shared
+    @ObservedObject private var account = Account.shared
     @State private var providers = Provider.connected
     @State private var upload: Provider?
     @State private var source: URL?
@@ -49,6 +50,7 @@ struct NoteView: View {
             .padding(20)
         }
         .background(Color.canvas)
+        .onChange(of: account.keys) { _, _ in providers = Provider.connected }
         .navigationTitle("Voice note").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { actions } }
         .alert("Rename note", isPresented: $renaming) {

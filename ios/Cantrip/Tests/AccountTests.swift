@@ -1,0 +1,123 @@
+import AVFAudio
+import Foundation
+
+@main enum AccountTests {
+    static func main() async throws {
+        let seed = Seal.random()
+        let id = Seal.random().hexString
+        let a = Seal(id: id, secret: seed)
+        let box = try a.encrypt(seed, "key/Gemini")
+        let plain = try a.decrypt(box, "key/Gemini")
+        precondition(plain == seed)
+        precondition((try? a.decrypt(box, "key/OpenRouter")) == nil)
+        precondition((try? Seal(id: Seal.random().hexString, secret: seed).decrypt(box, "key/Gemini")) == nil)
+        precondition((try? a.decrypt(Data(box.dropLast()), "key/Gemini")) == nil)
+        precondition((try? Scan(code: "https://example.invalid")) == nil)
+        print("PASS authenticated encryption, account and provider binding, damaged ciphertext, invalid scan")
+        guard CommandLine.arguments.count == 2 else { return }
+        let fixture = URL(fileURLWithPath: CommandLine.arguments[1])
+        let invite = try String(contentsOf: fixture, encoding: .utf8)
+        let owner = Login(id: Seal.digest(invite))
+        _ = try await Wire.call(Request(id: owner.id, op: "create", tokenHash: owner.device), token: invite)
+        do {
+            try await exercise(owner, fixture.deletingLastPathComponent())
+            _ = try await owner.send("destroy")
+        } catch {
+            _ = try? await owner.send("destroy")
+            throw error
+        }
+        do {
+            _ = try await owner.send("state")
+            fatalError()
+        } catch LinkFailure.denied {}
+        print("PASS deleted synthetic account, existing device denied")
+    }
+
+    static func exercise(_ owner: Login, _ scratch: URL) async throws {
+        let qr = Scan(id: owner.id)
+        let scan = try Scan(code: qr.code)
+        let phone = Login(id: scan.id, owner: false)
+        _ = try await owner.send("pair", hash: Seal.digest(qr.challenge))
+        let claim = Request(id: phone.id, op: "join", tokenHash: phone.device)
+        _ = try await Wire.call(claim, token: scan.challenge)
+        do {
+            _ = try await Wire.call(claim, token: scan.challenge)
+            fatalError()
+        } catch LinkFailure.denied {}
+        do {
+            _ = try await phone.send("state")
+            fatalError()
+        } catch LinkFailure.denied {}
+        let status = try await owner.send("state")
+        guard let waiting = status.waiting else { throw LinkFailure.denied }
+        precondition(scan.fingerprint(phone.device) == qr.fingerprint(waiting))
+        _ = try await owner.send("approve", hash: waiting, value: qr.seal.encrypt(owner.root, "join/" + waiting))
+        let state = try await phone.send("state")
+        let root = try scan.seal.decrypt(state.envelope, "join/" + phone.device)
+        precondition(state.credentials?.isEmpty == true && state.peer == phone.device)
+        let other = Login(id: phone.id, token: phone.token, root: root, owner: false)
+        print("PASS approval, QR reuse denied, identical comparison codes, initial sharing off")
+        for name in ["OpenRouter", "Gemini"] {
+            let fake = Seal.random()
+            _ = try await owner.send(
+                "share", hash: phone.device, name: name, value: owner.seal.encrypt(fake, "key/" + name))
+            let cloud = try await other.send("state")
+            let bytes = try other.seal.decrypt(cloud.credentials?[name], "key/" + name)
+            precondition(bytes == fake)
+            _ = try await owner.send("share", hash: phone.device, name: name)
+        }
+        print("PASS encrypted synthetic key retrieval and removal for both providers")
+        let base = scratch.appending(path: UUID().uuidString)
+        let fm = FileManager.default
+        try fm.createDirectory(at: base, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: base) }
+        for login in [owner, other] {
+            let dir = base.appending(path: login.owner ? "archive/1797445513059-1-0" : "Takes/" + UUID().uuidString)
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            let audio = dir.appending(path: "audio.wav")
+            let format = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!
+            let samples = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 160000)!
+            samples.frameLength = samples.frameCapacity
+            samples.floatChannelData![0].initialize(repeating: 0, count: Int(samples.frameLength))
+            let file = try AVAudioFile(forWriting: audio, settings: format.settings)
+            try file.write(from: samples)
+            file.close()
+            let text = dir.appending(path: login.owner ? "raw.txt" : "raw-00000001.txt")
+            try Data("Example text".utf8).write(to: text)
+            try Data("Excluded".utf8).write(to: dir.appending(path: "processing.json"))
+            let source = LibrarySync(login: login, base: base)
+            let sink = LibrarySync(login: login.owner ? other : owner, base: base)
+            try await source.publish(since: .distantPast, peer: phone.device)
+            let incomplete = try await sink.inbox()
+            precondition(incomplete.isEmpty)
+            try Data().write(to: dir.appending(path: "captured"))
+            try await source.publish(since: .distantFuture, peer: phone.device)
+            let excluded = try await sink.inbox()
+            precondition(excluded.isEmpty)
+            try await source.publish(since: .distantPast, peer: phone.device)
+            let before = try await login.send("state")
+            try await source.publish(since: .distantPast, peer: phone.device)
+            let after = try await login.send("state")
+            precondition(after.used == before.used)
+            let notes = try await sink.inbox()
+            precondition(notes.count == 1 && notes[0].title == "Example text" && notes[0].texts.count == 1)
+            let downloaded = try await sink.download(notes[0])
+            let a = try Data(contentsOf: downloaded)
+            let b = try Data(contentsOf: audio)
+            precondition(a == b && notes[0].audio.count > 1)
+            try Data("Updated".utf8).write(to: text)
+            try await source.publish(since: .distantPast, peer: phone.device)
+            let updated = try await sink.inbox()
+            precondition(updated.count == 1 && updated.first?.title == "Updated")
+            print(
+                "PASS completed-only, opt-in date, retry, transcript update and byte-identical WAV",
+                login.owner ? "Mac to phone" : "phone to Mac")
+        }
+        _ = try await owner.send("unlink")
+        do {
+            _ = try await phone.send("state")
+            fatalError()
+        } catch LinkFailure.denied {}
+        print("PASS unlinked device denied")
+    }
+}
