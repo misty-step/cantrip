@@ -58,39 +58,31 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
 
     enum Input: Sendable {
         case audio(Data)
-        case transcript(String, instructions: String)
+        case transcript(String, mode: EditMode)
     }
 
     func request(for input: Input, key: String) throws -> URLRequest {
-        let prompt: String
-        let wav: String?
-        let transcript: String?
-        switch input {
-        case .audio(let bytes):
-            prompt = "Transcribe this recording verbatim in its original language. Return only the transcript."
-            wav = bytes.base64EncodedString()
-            transcript = nil
-        case .transcript(let words, let instructions):
-            prompt = instructions
-            wav = nil
-            transcript = words
-        }
         var request: URLRequest
         let body: [String: Any]
         switch self {
         case .gemini:
-            let model = wav == nil ? "gemini-3.8-flash" : "gemini-transcribe-1"
+            let model = switch input {
+            case .audio: "gemini-transcribe-1"
+            case .transcript: "gemini-3.8-flash"
+            }
             let endpoint = "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent"
             guard let url = URL(string: endpoint) else { throw Failure.connection }
             request = URLRequest(url: url)
             request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
-            if let wav {
-                // Transcribe accepts audio alone. General Flash accepts a text instruction.
-                let audio = ["inline_data": ["mime_type": "audio/wav", "data": wav]]
+            switch input {
+            case .audio(let bytes):
+                let audio = ["inline_data": ["mime_type": "audio/wav", "data": bytes.base64EncodedString()]]
                 body = ["contents": [["parts": [audio]]],
                         "generationConfig": ["audioTranscriptionConfig": [String: String]()]]
-            } else {
-                body = ["contents": [["role": "user", "parts": [["text": prompt], ["text": transcript ?? ""]]]]]
+            case .transcript(let text, let mode):
+                body = ["systemInstruction": ["parts": [["text": mode.instructions]]],
+                        "contents": [["role": "user", "parts": [["text": try EditMode.source(text)]]]],
+                        "generationConfig": ["temperature": 0]]
             }
         case .router:
             guard let url = URL(string: "https://openrouter.ai/api/v1/chat/completions") else {
@@ -98,11 +90,20 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
             }
             request = URLRequest(url: url)
             request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-            var content: [[String: Any]] = [["type": "text", "text": prompt]]
-            if let wav { content.append(["type": "input_audio", "input_audio": ["format": "wav", "data": wav]]) }
-            if let transcript { content.append(["type": "text", "text": transcript]) }
-            body = ["model": "google/gemini-3.8-flash", "provider": ["data_collection": "deny"],
-                    "messages": [["role": "user", "content": content]]]
+            var payload: [String: Any] = ["model": "google/gemini-3.8-flash", "provider": ["data_collection": "deny"]]
+            switch input {
+            case .audio(let bytes):
+                let prompt = "Transcribe this recording verbatim in its original language. Return only the transcript."
+                let audio = ["format": "wav", "data": bytes.base64EncodedString()]
+                let content: [[String: Any]] = [["type": "text", "text": prompt],
+                                                ["type": "input_audio", "input_audio": audio]]
+                payload["messages"] = [["role": "user", "content": content]]
+            case .transcript(let text, let mode):
+                payload["messages"] = [["role": "system", "content": mode.instructions],
+                                       ["role": "user", "content": try EditMode.source(text)]]
+                payload["temperature"] = 0
+            }
+            body = payload
         }
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

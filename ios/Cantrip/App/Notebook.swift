@@ -89,7 +89,7 @@ import Foundation
             do {
                 let raw = try String(contentsOf: source, encoding: .utf8)
                 let result = try await Processed.run(provider: provider) { destination in
-                    try await destination.send(.transcript(raw, instructions: mode.instructions))
+                    try await destination.send(.transcript(raw, mode: mode))
                 } local: {
                     try await LocalEdits.make(mode, text: raw)
                 }
