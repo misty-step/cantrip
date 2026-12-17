@@ -1300,7 +1300,14 @@ pub(super) fn export_markdown(
 ) -> Result<PathBuf> {
     fs::create_dir_all(folder)
         .wrap_err_with(|| format!("could not create {}", folder.display()))?;
-    let stem = super::export_name::file_stem(manifest, &super::display_title(manifest));
+    // Keep transcript excerpts out of filenames unless descriptive names
+    // were requested. The document heading always uses the visible title.
+    let title = if crate::app_settings::meeting_descriptive_filenames() {
+        super::display_title(manifest)
+    } else {
+        manifest.title.clone()
+    };
+    let stem = super::export_name::file_stem(manifest, &title);
     let path = super::notes_file::export_path(folder, &stem, separate_notes)?;
     let name = path
         .file_name()

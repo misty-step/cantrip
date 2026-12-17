@@ -4589,6 +4589,7 @@ fn goldens() {
             "cantrip-setup-required",
             "cantrip-cloud-picker",
             "cantrip-cleanup-picker",
+            "cantrip-api-keys",
             "cantrip-prompts",
             "cantrip-meetings",
             "cantrip-history-fallback",

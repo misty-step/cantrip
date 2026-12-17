@@ -11,6 +11,7 @@
 
 mod activity;
 mod agent_card;
+mod api_keys;
 mod calls;
 mod cantrip_theme;
 #[cfg(hex_capture)]
@@ -510,6 +511,7 @@ pub(crate) struct Ui {
     cantrip_preview: scenes::CantripPreview,
     preview_access: Option<crate::cantrip::config::CloudAccess>,
     preview_style: crate::cantrip::config::PostProcMode,
+    api_keys: api_keys::State,
     editor: Option<Box<editor::Editor>>,
     preview_editors: [crate::cantrip::config::EditorSettings; 2],
     settings: AppSettings,
@@ -704,6 +706,7 @@ impl Ui {
             cantrip_preview: Default::default(),
             preview_access: None,
             preview_style: Default::default(),
+            api_keys: Default::default(),
             editor: None,
             preview_editors: Default::default(),
             service,
@@ -1177,7 +1180,7 @@ impl Ui {
                 self.editor = None;
                 self.open = None;
             }
-            Modal::HistoryStats | Modal::AgentSetup => {}
+            Modal::HistoryStats | Modal::AgentSetup | Modal::ApiKeys => {}
             #[cfg(hex_capture)]
             Modal::RoutingRules => scrawl::routing_rules::on_close(self),
         }
@@ -1374,6 +1377,7 @@ fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     }
     let now = Instant::now();
     let mut changed = ui.save_drafts(now);
+    changed |= api_keys::poll(ui, tx);
     changed |= paste_access::poll(ui);
     // The OpenCode catalog is read only while a pane that uses it shows:
     // Modes, or Meetings › Settings while OpenCode writes the summaries.
@@ -1592,6 +1596,7 @@ fn view(ui: &Ui, cx: &mut Cx<Ui>) -> El {
         Some(Modal::SoundSets) => layer.extend(sound_sets::modal(ui, p)),
         Some(Modal::Vocabulary) => layer.extend(vocabulary::modal(ui, p)),
         Some(Modal::Calls) => layer.extend(calls::modal(ui, p)),
+        Some(Modal::ApiKeys) => layer.extend(api_keys::modal(ui, p)),
         Some(Modal::Editor) => layer.extend(editor::modal(ui, p)),
         Some(Modal::HistoryStats) => {
             layer.extend(history::stats_modal(ui, p, cx).into_iter().flatten());

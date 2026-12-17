@@ -1,0 +1,74 @@
+name: Cantrip iPhone
+on:
+  pull_request:
+    paths:
+      - "ios/Cantrip/**"
+      - "scripts/stipple.py"
+      - "design/current-studio/motion.js"
+      - "src/stipple.rs"
+      - "src/rune_hud/wisp.wgsl"
+      - "site/cantrip/strands.mjs"
+      - "assets/fonts/**"
+      - "assets/icons/cantrip-currents.png"
+      - "site/cantrip/manaburn/fonts/**"
+      - ".github/workflows/cantrip-iphone.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  iphone:
+    name: Device build and archive checks
+    runs-on: macos-26
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ios/Cantrip
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Select iOS toolchain
+        run: |
+          xcodebuild -version
+          command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          xcodegen version
+      - name: Verify shared desktop, site and phone signal
+        run: python3 ../../scripts/stipple.py --check
+      - name: Check local data and recovery
+        run: ./check.sh
+      - name: Build the standalone app and keyboard variant
+        run: Tests/build-ios.sh
+  simulator:
+    name: iPhone simulator
+    # The 26.5 simulator can stall booting in the hosted location migrator.
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    defaults:
+      run:
+        working-directory: ios/Cantrip
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Select simulator toolchain
+        run: |
+          xcodebuild -version
+          command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          xcodegen version
+      - name: Launch Cantrip and review a saved note
+        run: Tests/verify-ios.sh "$RUNNER_TEMP/proof"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: cantrip-iphone-simulator
+          path: ${{ runner.temp }}/proof/
+          if-no-files-found: warn
+          retention-days: 7

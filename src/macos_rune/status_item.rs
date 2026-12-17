@@ -21,6 +21,12 @@ use crate::transcription::preparation::PreparationStatus;
 
 mod cantrip;
 mod dictate;
+mod key_equivalent;
+#[cfg(test)]
+use key_equivalent::menu_key;
+use key_equivalent::paste_last_key;
+mod output;
+pub(crate) use output::show_output_menu;
 mod vocabulary_menu;
 
 use vocabulary_menu::refresh_vocabulary;
@@ -82,6 +88,7 @@ pub enum StatusItemAction {
 
 #[derive(Debug)]
 struct StatusItemTargetIvars {
+    offered: Cell<Option<crate::recognition::output_menu::Menu>>,
     actions: SyncSender<StatusItemAction>,
 }
 
@@ -186,6 +193,7 @@ objc2::define_class!(
             refresh_annotate();
             refresh_postproc();
             dictate::refresh();
+            output::refresh();
         }
 
         #[unsafe(method(menuWillOpen:))]
@@ -262,6 +270,11 @@ objc2::define_class!(
             }
         }
 
+        #[unsafe(method(chooseOutput:))]
+        fn choose_output(&self, sender: &NSMenuItem) {
+            output::choose(self, sender.tag());
+        }
+
         #[unsafe(method(toggleDictation:))]
         fn toggle_dictation(&self, _sender: &AnyObject) {
             let _ = self.ivars().actions.try_send(StatusItemAction::ToggleDictation);
@@ -336,7 +349,10 @@ objc2::define_class!(
 
 impl StatusItemTarget {
     fn new(actions: SyncSender<StatusItemAction>, mtm: MainThreadMarker) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(StatusItemTargetIvars { actions });
+        let this = Self::alloc(mtm).set_ivars(StatusItemTargetIvars {
+            actions,
+            offered: Cell::new(None),
+        });
         unsafe { msg_send![super(this), init] }
     }
 }
@@ -548,46 +564,6 @@ struct KeyEquivalent {
     modifiers: NSEventModifierFlags,
 }
 
-/// What Paste Last Dictation shows for the saved binding: nothing when it is
-/// unbound, modifier-only, or a key a menu can't name (a mouse button).
-fn paste_last_key(binding: Option<&HotkeyBinding>) -> Option<KeyEquivalent> {
-    let binding = binding?;
-    let key = menu_key(&binding.key.as_ref()?.label)?;
-    let shortcut = binding.modifiers;
-    let mut modifiers = NSEventModifierFlags::empty();
-    for (held, flag) in [
-        (shortcut.control.is_some(), NSEventModifierFlags::Control),
-        (shortcut.option.is_some(), NSEventModifierFlags::Option),
-        (shortcut.shift.is_some(), NSEventModifierFlags::Shift),
-        (shortcut.command.is_some(), NSEventModifierFlags::Command),
-        (shortcut.function, NSEventModifierFlags::Function),
-    ] {
-        if held {
-            modifiers |= flag;
-        }
-    }
-    Some(KeyEquivalent { key, modifiers })
-}
-
-/// The key equivalent string for a keycap label: one character in lowercase
-/// (the modifier mask carries Shift), Space, or F1 to F20.
-fn menu_key(label: &str) -> Option<String> {
-    let mut characters = label.chars();
-    if let (Some(character), None) = (characters.next(), characters.next()) {
-        return Some(character.to_lowercase().collect());
-    }
-    if label == "Space" {
-        return Some(" ".into());
-    }
-    let number = label.strip_prefix('F')?.parse::<u32>().ok()?;
-    // NSF1FunctionKey and on.
-    (1..=20)
-        .contains(&number)
-        .then(|| char::from_u32(0xF704 + number - 1))
-        .flatten()
-        .map(String::from)
-}
-
 /// The Speech Model submenu's fixed items, with their titles.
 fn no_models() -> String {
     tr("No downloaded models").into()
@@ -628,6 +604,7 @@ struct StatusItemController {
     meeting_button: RefCell<(String, bool)>,
     last_meeting_menu: RefCell<Option<(bool, MeetingMenu)>>,
     /// Labs › Dictate from menu bar's row and the title on it now.
+    output: Retained<NSMenuItem>,
     dictate: Retained<NSMenuItem>,
     dictate_title: RefCell<String>,
     annotate: Retained<NSMenuItem>,
@@ -746,7 +723,12 @@ pub fn install() -> Result<Receiver<StatusItemAction>> {
     let update_managed = crate::updater::managed_by_policy();
     let mut rows = Vec::with_capacity(ROWS.len());
     let mut upcoming_slots = Vec::with_capacity(UPCOMING_ROWS);
+    let output = plain_item(tr("Dictation"), mtm);
+    output.setHidden(true);
     for row in ROWS {
+        if row == Row::Dictate {
+            menu.addItem(&output);
+        }
         let item = match (row, row.title()) {
             (_, None) => NSMenuItem::separatorItem(mtm),
             // An item without an action is shown disabled.
@@ -847,6 +829,7 @@ pub fn install() -> Result<Receiver<StatusItemAction>> {
             meeting_separator: row(Row::MeetingSeparator),
             meeting_button: RefCell::new((String::new(), false)),
             last_meeting_menu: RefCell::new(None),
+            output,
             dictate: row(Row::Dictate),
             dictate_title: RefCell::new(dictate::title(false)),
             annotate: row(Row::Annotate),

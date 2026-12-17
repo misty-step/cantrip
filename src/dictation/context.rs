@@ -33,6 +33,7 @@ pub struct ContextSnapshot {
     #[cfg(target_os = "macos")]
     pub audio_target: Option<crate::paste::AudioTarget>,
     pub stt_fallback: Option<String>,
+    pub(crate) names: crate::cantrip::transcribe::Names,
     /// The model that actually transcribed this clip; never read from mutable settings.
     pub transcription_model: Option<crate::transcription::models::TranscriptionModelId>,
     pub application: Option<String>,
@@ -320,6 +321,7 @@ impl ContextMonitor {
 
 fn snapshot_of(front: &Frontmost, page: Option<Url>) -> ContextSnapshot {
     ContextSnapshot {
+        names: Default::default(),
         stt_fallback: None,
         transcription_model: None,
         application: front.application.clone(),
@@ -371,6 +373,24 @@ impl Drop for ContextMonitor {
 }
 
 impl ContextSnapshot {
+    /// System focus snapshots may be shared with other recordings. Only
+    /// this job's recognition and editing workers may share name evidence.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn for_recognition(
+        mut self,
+        processes: bool,
+    ) -> (
+        Self,
+        Option<(
+            crate::dictation::DictationFlavour,
+            crate::cantrip::transcribe::Names,
+        )>,
+    ) {
+        self.names = Default::default();
+        let check = processes.then(|| (self.flavour, self.names.clone()));
+        (self, check)
+    }
+
     #[cfg(target_os = "macos")]
     pub fn capture_for_meeting(canonical_bundle_id: &str) -> Result<Self> {
         if let Some(browser) = ScriptableBrowser::from_bundle_id(canonical_bundle_id) {
@@ -395,6 +415,7 @@ impl ContextSnapshot {
                 let (browser_url, window_title) =
                     crate::meeting::detection::front_tab_or_call_page(front, pages);
                 return Ok(Self {
+                    names: Default::default(),
                     stt_fallback: None,
                     transcription_model: None,
                     application: Some(browser.name.into()),
@@ -425,6 +446,7 @@ impl ContextSnapshot {
                 // rule is shared with Windows (`detection::call_page`).
                 let (url, title) = crate::meeting::detection::call_page(&pages);
                 return Ok(Self {
+                    names: Default::default(),
                     stt_fallback: None,
                     transcription_model: None,
                     application: Some(browser.name.into()),

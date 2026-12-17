@@ -353,23 +353,23 @@ fn setup_notice(ui: &Ui, p: Paint, problems: &SetupProblems) -> Option<El> {
         if problems.router {
             missing.push(tr_fill("Missing {} key", "OpenRouter"));
         }
-        notice = notice
-            .child(
-                text(missing.join("  ·  "))
-                    .key("setup-title")
-                    .role("status")
-                    .font(p.k.ty.body_medium)
-                    .color(p.warning())
-                    .wrap(),
-            )
-            .child(
-                text(tr("Add the key or change the model below"))
-                    .key("setup-detail")
-                    .font(p.row_title())
-                    .color(p.muted())
-                    .wrap()
-                    .mb(8.),
-            );
+        notice = notice.child(
+            row()
+                .key("missing-keys")
+                .gap(8.)
+                .center_y()
+                .mb(8.)
+                .child(
+                    text(missing.join("  ·  "))
+                        .key("setup-title")
+                        .role("status")
+                        .font(p.k.ty.body_medium)
+                        .color(p.warning())
+                        .grow(1.)
+                        .wrap(),
+                )
+                .child(crate::rune_ui::api_keys::entry(p, "setup-api-keys")),
+        );
     }
     if problems.shortcut && ui.records_shortcuts() {
         notice = notice.children(controls::stack(p, shortcut_rows(ui, p)));
@@ -535,6 +535,10 @@ fn failure_or_fallback_banner(ui: &Ui, p: Paint) -> Option<El> {
                                 .wrap(),
                         ),
                 )
+                .children(
+                    (ui.live() && health::openrouter_limit_reached())
+                        .then(|| crate::rune_ui::api_keys::entry(p, "fallback-api-keys")),
+                )
                 .child(row_button(
                     p,
                     "fallback-history",
@@ -608,7 +612,7 @@ fn output_section(ui: &Ui, p: Paint) -> El {
     {
         hint.push(' ');
         hint.push_str(tr(
-            "Tap both Option keys together to cycle through assigned outputs.",
+            "Tap both Option keys together to choose a mode. While recording, tap both to cycle or click the mode.",
         ));
     }
     group.child(

@@ -476,6 +476,7 @@ fn swap(
     keep_previous(directory, &TranscriptState::of(manifest))?;
     let previous_title = display_title(manifest);
     incoming.apply(manifest);
+    super::title::at_publication(manifest, entries);
     // As a line deletion does: the cleared manifest goes down first, so a
     // crash never leaves notes that describe lines no longer shown.
     write_manifest(directory, manifest)?;
@@ -531,6 +532,7 @@ fn recover_to(
     entries: &[TranscriptEntry],
     finished: impl FnOnce(&str),
 ) -> Result<()> {
+    super::title::at_publication(manifest, entries);
     super::publish_transcript_files(directory, manifest, entries)?;
     super::export_final_markdown_to(folder, manifest, entries);
     manifest.status = MeetingStatus::Complete;

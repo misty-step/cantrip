@@ -87,6 +87,65 @@ import Foundation
         let result = try AVAudioFile(forReading: source)
         precondition(result.length == 10 * 16_000)
 
+        // Same file, two timing sources. Import requires exact frames.
+        // A confirmed writer can account for up to ONE actual session buffer.
+        func example() throws -> Take {
+            let take = try Take.start(in: root)
+            let wav = try AVAudioFile(forWriting: take.audio, settings: [
+                AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000,
+                AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
+            ])
+            let audio = AVAudioPCMBuffer(pcmFormat: wav.processingFormat, frameCapacity: 16_000)!
+            audio.frameLength = 16_000
+            for _ in 0..<33 { try wav.write(from: audio) }
+            wav.close()
+            return take
+        }
+        for events in [[RecordingStop.confirmed, .storageFailed], [.storageFailed, .confirmed],
+                       [.unconfirmed, .storageFailed], [.interrupted, .storageFailed, .confirmed]] {
+            var end = RecordingEnd()
+            for event in events { end.receive(event) }
+            precondition(end.result == .storageFailed)
+        }
+        var failed = RecordingEnd()
+        failed.receive(.encoderFailed)
+        failed.receive(.confirmed)
+        precondition(failed.result == .encoderFailed)
+        var stopped = RecordingEnd()
+        stopped.receive(.confirmed)
+        stopped.receive(.interrupted)
+        precondition(stopped.result == .confirmed)
+        let clock = try example()
+        do {
+            try clock.finish(recorded: 33.005)
+            fatalError("An import accepted a short file")
+        } catch NoteError.incomplete {}
+        precondition(clock.finalize(.confirmed, recorded: 33.005, buffer: 0.01) == nil && clock.complete)
+        for (stop, expected) in [(RecordingStop.interrupted, RecordingIssue.interrupted),
+                                 (.unconfirmed, .unconfirmed), (.encoderFailed, .encoder), (.storageFailed, .storage)] {
+            let note = try example()
+            precondition(note.finalize(stop, recorded: 33, buffer: 0.01) == expected)
+            precondition(!note.complete && note.warning == expected.message)
+        }
+        for (time, buffer) in [(33.03, 0.01), (33.1, 1), (34, 0.01)] {
+            let clipped = try example()
+            precondition(clipped.finalize(.confirmed, recorded: time, buffer: buffer) == .short)
+            precondition(!clipped.complete)
+        }
+        let empty = try Take.start(in: root)
+        precondition(empty.finalize(.confirmed, recorded: 33, buffer: 0.01) == .verification && !empty.complete)
+        let blocked = try example()
+        try FileManager.default.createDirectory(at: blocked.folder.appending(path: "captured"), withIntermediateDirectories: false)
+        precondition(blocked.finalize(.confirmed, recorded: 33, buffer: 0.01) == .verification)
+        precondition(!blocked.complete)
+        let quiet = InputWatch.level(average: -56, peak: -44)
+        let soft = InputWatch.level(average: -39, peak: -28)
+        let loud = InputWatch.level(average: -15, peak: -7)
+        precondition(quiet < 0.1 && soft > quiet && loud > soft && loud <= 1)
+        precondition(InputWatch.level(average: .nan, peak: -10) == 0)
+        precondition(InputWatch.level(average: -65, peak: -63) == 0)
+        print("PASS 33 s writer confirmation, strict import, interruption, clock limits, marker failure, speech levels")
+
         var watch = InputWatch()
         precondition(!watch.observe(elapsed: 0.5, recorded: 0.5, peakDB: -100))
         precondition(watch.observe(elapsed: 2, recorded: 2, peakDB: -100))

@@ -113,7 +113,19 @@ impl CloudTranscriber {
     }
 
     pub(crate) fn transcribe_in(&self, samples: &[f32], language: &str) -> Result<String> {
-        use crate::cantrip::config::{Config, TranscriptionProvider};
+        self.recognize(samples, language, None)
+    }
+
+    fn recognize(
+        &self,
+        samples: &[f32],
+        language: &str,
+        take: Option<(
+            crate::dictation::DictationFlavour,
+            &crate::cantrip::transcribe::Names,
+        )>,
+    ) -> Result<String> {
+        use crate::cantrip::config::{Config, PostProcMode, TranscriptionProvider};
         let (cfg, provider, unreadable) = match Config::load() {
             Ok(cfg) => (
                 cfg,
@@ -132,6 +144,17 @@ impl CloudTranscriber {
             &cfg,
             Some(provider),
             &mut self.local.borrow_mut(),
+            take.and_then(|(flavour, names)| {
+                let elevate = match flavour.edit() {
+                    Some(mode) => mode == PostProcMode::Elevate,
+                    None => {
+                        !flavour.raw()
+                            && cfg.post_processing.enabled
+                            && cfg.post_processing.mode == PostProcMode::Elevate
+                    }
+                };
+                elevate.then_some(names)
+            }),
         )?;
         if unreadable {
             outcome.fallback_reason =
@@ -205,6 +228,24 @@ impl Transcriber {
         match self {
             Self::Gguf(model) => model.prewarm(),
             Self::AppleSpeech(_) | Self::Cloud(_) => Ok(()),
+        }
+    }
+
+    pub(crate) fn dictate(
+        &mut self,
+        samples: Vec<f32>,
+        check: Option<&(
+            crate::dictation::DictationFlavour,
+            crate::cantrip::transcribe::Names,
+        )>,
+    ) -> Result<String> {
+        match self {
+            Self::Cloud(model) => model.recognize(
+                &samples,
+                &model.selection.language,
+                check.map(|(f, n)| (*f, n)),
+            ),
+            _ => self.transcribe(samples),
         }
     }
 

@@ -143,24 +143,32 @@ pub(super) fn channels(
                         .a11y_hidden(),
                 )
         }));
-    section(p, "cantrip-dictation", tr("Dictation"), compact)
+    section(p, "cantrip-dictation", tr("Dictation"), compact, None)
         .child(row().key("channels").items_start().child(left).child(right))
 }
 
-fn section(p: Paint, key: &str, label: &str, compact: bool) -> El {
+fn section(p: Paint, key: &str, label: &str, compact: bool, action: Option<El>) -> El {
     let (top, bottom, gap) = if compact {
         (8., 8., 4.)
     } else {
         (20., 16., 8.)
     };
     col().key(key).pt(top).pb(bottom).gap(gap).child(
-        text(label)
-            .key("heading")
-            .font(theme::CHANNEL)
-            .color(p.text())
-            .role("heading")
-            .level(2)
-            .wrap(),
+        row()
+            .key("header")
+            .center_y()
+            .gap(8.)
+            .child(
+                text(label)
+                    .key("heading")
+                    .font(theme::CHANNEL)
+                    .color(p.text())
+                    .role("heading")
+                    .level(2)
+                    .grow(1.)
+                    .wrap(),
+            )
+            .children(action),
     )
 }
 
@@ -203,7 +211,15 @@ pub(super) fn choices(ui: &Ui, p: Paint, compact: bool) -> El {
         permission.text(),
         |ui| flip(ui, false),
     );
-    section(p, "cloud-permissions", tr("Cloud access"), compact).child(
+    let keys = crate::rune_ui::api_keys::entry(p, "api-keys");
+    section(
+        p,
+        "cloud-permissions",
+        tr("Cloud access"),
+        compact,
+        Some(keys),
+    )
+    .child(
         row()
             .key("access")
             .child(

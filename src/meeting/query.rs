@@ -367,7 +367,7 @@ impl Library {
     }
 
     pub fn transcript(&self, query: &TranscriptQuery, now_ms: u64) -> Result<String> {
-        let meeting = self.meeting(&query.meeting_id)?;
+        let meeting = self.transcript_subject(query)?;
         let range = OffsetRange::parse(query.start.as_deref(), query.end.as_deref())?;
         range.check(&meeting, now_ms)?;
         let speaker = query.speaker.as_deref().map(parse_speaker).transpose()?;

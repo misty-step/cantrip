@@ -109,7 +109,30 @@ pub(crate) struct LocalBackup {
     active: Option<(Selection, Box<HeldModel>)>,
 }
 
+/// Only an already prepared fast recognizer is eligible. A slow fallback,
+/// a different warm model or a pending download must not hold up a check.
+pub(super) fn can_check_names(tag: &str, backup: &LocalBackup) -> bool {
+    let language = language(tag);
+    let model = models::definition(Id::ParakeetV3);
+    model.available()
+        && model.supports_language(language)
+        && backup
+            .active
+            .as_ref()
+            .is_none_or(|(s, _)| s.model == model.id && s.language == language)
+        && models::is_ready(&model, language)
+}
+
 impl LocalBackup {
+    pub(super) fn check_names(&mut self, tag: &str, audio: &[f32]) -> Result<(String, String)> {
+        let selection = Selection {
+            model: Id::ParakeetV3,
+            language: language(tag).to_owned(),
+        };
+        self.decode(&selection, audio)
+            .map(|text| (text, String::new()))
+    }
+
     /// Keep a single warm model beside the lightweight cloud selection.
     /// Drop the old weights before switching to a different model.
     fn decode(&mut self, selection: &Selection, samples: &[f32]) -> Result<String> {

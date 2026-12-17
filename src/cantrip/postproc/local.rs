@@ -17,7 +17,7 @@ fn apple_ready() -> bool {
 fn apple(prompt: &str, input: &str, time: Duration) -> Option<String> {
     #[cfg(target_os = "macos")]
     if apple_ready() {
-        return crate::apple_intelligence::generate_text(prompt, input, 0.1, time).ok();
+        return crate::apple_intelligence::generate_text(prompt, input, 0.0, time).ok();
     }
     let _ = (prompt, input, time);
     None
@@ -57,11 +57,17 @@ impl Session {
         input: &str,
         prompt: &str,
         language: &str,
+        hints: Option<&str>,
     ) {
         // Local decoding can be much slower than a hosted model. Allocate
         // a fresh allowance per section, including cold runtime startup.
         let timeout = Duration::from_millis(60_000 + input.len() as u64 * 80);
-        if accept(result, "Apple Intelligence", apple(prompt, input, timeout)) {
+        let evidence = super::user_content(input, hints);
+        if accept(
+            result,
+            "Apple Intelligence",
+            apple(prompt, &evidence, timeout),
+        ) {
             return;
         }
         let provision = crate::cantrip::offline::prepare_inline();
@@ -82,7 +88,7 @@ impl Session {
             && accept(
                 result,
                 &format!("Ollama · {}", server.model),
-                server.generate(prompt, input, timeout),
+                server.generate(prompt, &evidence, timeout),
             )
         {
             return;
@@ -140,7 +146,7 @@ mod tests {
         let original = "um keep the 12 copies and do not delete the original";
         let mut outcome = PostProcOutcome::basic(original, "OpenRouter HTTP 503");
         stand_in_v2(Some(Ok(&["um"])));
-        Session::default().recover(&mut outcome, original, "", "en-US");
+        Session::default().recover(&mut outcome, original, "", "en-US", None);
         stand_in_v2(None);
         assert!(outcome.used_model);
         assert_eq!(outcome.basic_windows, 0);
@@ -156,7 +162,7 @@ mod tests {
         let input = "keep all 12 copies";
         for language in ["auto", "en", "de"] {
             let mut outcome = PostProcOutcome::basic(input, "offline");
-            Session::default().recover(&mut outcome, input, "", language);
+            Session::default().recover(&mut outcome, input, "", language, None);
             assert!(!outcome.used_model);
             assert_eq!(outcome.text, input);
             assert_eq!(outcome.basic_windows, 1);

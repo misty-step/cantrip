@@ -36,6 +36,9 @@ pub enum DictationIndicatorEvent {
     /// Whether the active dictation is currently held (finger down in Hold
     /// mode) rather than hands-free locked/toggle.
     Holding(bool),
+    /// A known output at capture start colors the signal even on a held key.
+    /// Only ListeningOutput below reveals a hands-free caption and menu.
+    InitialOutput(ListeningOutput),
     /// The selected output of a hands-free keyboard take. Starts and switches
     /// arrive on the same channel as the clock and the end of that take.
     ListeningOutput(super::DictationFlavour),
@@ -237,18 +240,32 @@ pub enum ListeningOutput {
 }
 
 impl ListeningOutput {
-    fn resolve(flavour: super::DictationFlavour) -> Self {
+    /// This path also runs on shortcut presses. Never consult settings there.
+    pub(crate) fn explicit(flavour: super::DictationFlavour) -> Option<Self> {
         use super::DictationFlavour;
-        match flavour {
+        Some(match flavour {
             DictationFlavour::Audio => Self::Audio,
             DictationFlavour::Raw => Self::Raw,
             DictationFlavour::Clean => Self::Clean,
             DictationFlavour::Elevate => Self::Elevate,
-            // Snapshot the normal choice once in the UI, never on the audio
-            // or keyboard thread and never once per frame.
-            _ => Self::configured(
-                &crate::cantrip::config::Config::load_cached_for_ui().post_processing,
-            ),
+            _ => return None,
+        })
+    }
+
+    pub(crate) fn resolve(flavour: super::DictationFlavour) -> Self {
+        // Snapshot the normal choice once in the UI, never on the audio
+        // or keyboard thread and never once per frame.
+        Self::explicit(flavour).unwrap_or_else(|| {
+            Self::configured(&crate::cantrip::config::Config::load_cached_for_ui().post_processing)
+        })
+    }
+
+    fn weights(self) -> [f32; 4] {
+        match self {
+            Self::Audio => [1., 0., 0., 0.],
+            Self::Raw => [0., 1., 0., 0.],
+            Self::Clean => [0., 0., 1., 0.],
+            Self::Elevate => SIGNATURE,
         }
     }
 
@@ -263,6 +280,15 @@ impl ListeningOutput {
             PostProcMode::Raw => Self::Raw,
         }
     }
+}
+
+/// The unlabelled signal and Elevate share Cantrip's three signature inks.
+const SIGNATURE: [f32; 4] = [0., 0., 0., 1.];
+
+struct OutputTransition {
+    started: Instant,
+    from: [f32; 4],
+    to: [f32; 4],
 }
 
 /// Use elapsed time, including on a sleeping display or under Reduce Motion.
@@ -296,6 +322,8 @@ pub struct DotFrame {
     pub no_audio: bool,
     pub work_seconds: u64,
     pub(crate) parts: [f32; 4],
+    /// Listening weights in Audio, Raw, Clean, Elevate order.
+    pub(crate) output_mix: [f32; 4],
     pub caption_alpha: f32,
     /// How far the listening strands have changed into the working texture.
     pub work_mix: f32,
@@ -303,7 +331,7 @@ pub struct DotFrame {
     /// Time from the start of this take, continuous across stage changes.
     /// A negative time requests a stationary composition.
     pub flow_seconds: f32,
-    /// How far the transcription trails have curled into the editing pose.
+    /// How far the transcription trails have blended into the editing stream.
     pub edit_mix: f32,
     pub pose: Pose,
     pub tuning: Tuning,
@@ -356,6 +384,8 @@ pub struct IndicatorModel {
     last_signal: Option<Instant>,
     no_audio: bool,
     started: Instant,
+    output_mix: [f32; 4],
+    output_transition: Option<OutputTransition>,
     caption_alpha: f32,
     hover_alpha: f32,
     work_mix: f32,
@@ -388,6 +418,8 @@ impl IndicatorModel {
             last_signal: None,
             no_audio: false,
             started: now,
+            output_mix: SIGNATURE,
+            output_transition: None,
             caption_alpha: 0.,
             hover_alpha: 0.,
             work_mix: 0.,
@@ -490,6 +522,7 @@ impl IndicatorModel {
             no_audio: self.no_audio && matches!(self.state, HudState::Recording { .. }),
             work_seconds: self.work_seconds,
             parts: [0.; 4],
+            output_mix: self.output_mix,
             caption_alpha: self.caption_alpha,
             work_mix: self.work_mix,
             saving: self.saving,
@@ -537,6 +570,11 @@ impl IndicatorModel {
         self.active = true;
         match event {
             DictationIndicatorEvent::Holding(_) => unreachable!(),
+            DictationIndicatorEvent::InitialOutput(mode) => {
+                if matches!(self.state, HudState::Recording { output: None, .. }) {
+                    self.output_mix = mode.weights();
+                }
+            }
             DictationIndicatorEvent::ListeningOutput(flavour) => {
                 if let HudState::Recording {
                     output,
@@ -545,8 +583,20 @@ impl IndicatorModel {
                 } = &mut self.state
                 {
                     let next = ListeningOutput::resolve(flavour);
-                    if output.replace(next) != Some(next) {
+                    let previous = output.replace(next);
+                    if previous != Some(next) {
                         *revealed_at = Some(now);
+                        if previous.is_none() || reduce {
+                            self.output_mix = next.weights();
+                            self.output_transition = None;
+                        } else {
+                            // Rapid switches begin from the last displayed mixture.
+                            self.output_transition = Some(OutputTransition {
+                                started: now,
+                                from: self.output_mix,
+                                to: next.weights(),
+                            });
+                        }
                     }
                 }
             }
@@ -574,6 +624,8 @@ impl IndicatorModel {
                     hovered: false,
                 };
                 self.started = now;
+                self.output_mix = SIGNATURE;
+                self.output_transition = None;
                 self.last_chunk = now;
                 self.last_signal = None;
                 self.no_audio = false;
@@ -712,8 +764,14 @@ impl IndicatorModel {
                     return;
                 };
                 self.stage = Stage::Processing;
-                self.caption_alpha = 0.;
                 let age = now.saturating_duration_since(job.submitted);
+                // Fade in the stage label over the last quarter
+                // second. Brief jobs complete without a flash of text.
+                self.caption_alpha = if reduce {
+                    1.
+                } else {
+                    ((age.as_secs_f32() - 1.75) / 0.25).clamp(0., 1.)
+                };
                 self.work_seconds = age.as_secs();
                 self.work_mix = if reduce {
                     1.
@@ -784,8 +842,20 @@ impl IndicatorModel {
         }
         let visible = !matches!(self.state, HudState::Hidden);
         self.advance_readout(now, dt, reduce);
+        // Keep the blend running across release, independent of frame rate.
+        if let Some(change) = &self.output_transition {
+            let t = now.saturating_duration_since(change.started).as_secs_f32() / (17. / 60.);
+            if reduce || t >= 1. {
+                self.output_mix = change.to;
+                self.output_transition = None;
+            } else {
+                let ease = t * t * (3. - 2. * t);
+                self.output_mix =
+                    std::array::from_fn(|i| change.from[i] * (1. - ease) + change.to[i] * ease);
+            }
+        }
         // The monotonic clock in the readout continues under Reduce Motion.
-        // Only the streams and spark are held still.
+        // Only the streams are held still.
         self.flow_seconds = if reduce {
             -1.
         } else {
@@ -815,6 +885,51 @@ impl IndicatorModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn held_output_colors_the_stream_without_making_it_hands_free() {
+        use DictationIndicatorEvent as E;
+        let now = Instant::now();
+        let mut m = IndicatorModel::new(Tuning::default(), now);
+        m.handle(E::Started, now, false);
+        m.handle(E::Holding(true), now, false);
+        m.handle(E::InitialOutput(ListeningOutput::Clean), now, false);
+        let held = m.step(now, 0.016, false);
+        assert_eq!(held.output_mix, [0., 0., 1., 0.]);
+        assert_eq!(held.readout, Readout::Recording(0));
+        assert_eq!(held.caption_alpha, 0.);
+        assert!(!m.is_hands_free());
+    }
+
+    #[test]
+    fn output_changes_blend_from_the_visible_colors_through_submission() {
+        use super::super::DictationFlavour::{Audio, Clean, Raw};
+        use DictationIndicatorEvent as E;
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut m = IndicatorModel::new(Tuning::default(), start);
+        m.handle(E::Started, start, false);
+        m.handle(E::ListeningOutput(Audio), start, false);
+        assert_eq!(m.step(start, 0.016, false).output_mix, [1., 0., 0., 0.]);
+        m.handle(E::ListeningOutput(Raw), at(100), false);
+        let middle = m.step(at(242), 0.016, false).output_mix;
+        assert!((middle[0] - 0.5).abs() < 0.01 && (middle[1] - 0.5).abs() < 0.01);
+        m.handle(E::ListeningOutput(Clean), at(242), false);
+        assert_eq!(m.step(at(242), 0.016, false).output_mix, middle);
+        m.handle(E::Submitted { job_id: 1 }, at(243), false);
+        let mix = m.step(at(360), 0.016, false).output_mix;
+        assert!(mix[0] > 0. && mix[1] > 0. && mix[2] > 0.);
+        assert!((mix.iter().sum::<f32>() - 1.).abs() < 0.001);
+        m.handle(E::Processing { job_id: 1 }, at(600), false);
+        assert_eq!(m.step(at(650), 0.016, false).output_mix, [0., 0., 1., 0.]);
+        m.handle(E::JobCompleted { job_id: 1 }, at(700), false);
+        assert_eq!(m.step(at(750), 0.016, false).output_mix, [0., 0., 1., 0.]);
+        m.handle(E::Started, at(760), false);
+        assert_eq!(m.step(at(765), 0.016, false).output_mix, SIGNATURE);
+        m.handle(E::ListeningOutput(Audio), at(770), true);
+        m.handle(E::ListeningOutput(Raw), at(780), true);
+        assert_eq!(m.step(at(780), 0.016, true).output_mix, [0., 1., 0., 0.]);
+    }
 
     #[test]
     fn silence_warning_tracks_input_without_ending_or_restarting_the_take() {

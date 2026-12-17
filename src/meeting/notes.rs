@@ -61,10 +61,11 @@ pub(super) const NOTES_END: &str = "<!-- /hex:notes -->";
 
 const NOTES_INSTRUCTIONS: &str = "You title and summarize meeting transcripts. Each line starts \
 with a timestamp and a speaker label: You is the person who recorded the meeting, and Them is \
-one or more other participants. A long meeting is excerpted, and […] marks skipped parts. Write \
-one short, specific title for the whole meeting and a summary of at most two short sentences \
-on the main topics and outcomes. Use only what the transcript says; never invent names, dates, \
-or numbers. Write the title and summary in the same language as the transcript.";
+one or more other participants. In long meetings […] marks skipped parts. Write a natural \
+headline of at most eight words naming the main topic. For an agreed action lead with a verb. \
+Skip greetings, dates and generic labels like 'team meeting'. Summarize the main topics and \
+outcomes in at most two short sentences. Use only what the transcript says. \
+Write the title and summary in the same language as the transcript.";
 
 const TITLE_INSTRUCTIONS: &str = "You name meetings from the first part of their transcript. \
 Each line starts with a timestamp and a speaker label: You is the person who recorded the \
@@ -437,13 +438,27 @@ impl MeetingNotes {
 
 /// The title shown for a meeting. A meeting with a default app-and-time
 /// title shows its generated title, else its provisional title; a named or
-/// renamed meeting keeps its name. Chapters extend any title but one the
-/// user typed.
+/// renamed meeting keeps its name. Chapters can add context until there's a
+/// final topic for the whole conversation.
 pub fn display_title(manifest: &MeetingManifest) -> String {
-    let base = base_title(manifest);
-    if manifest.chapters.is_empty() || manifest.title_source() == super::TitleSource::User {
-        return base;
-    }
+    use super::TitleSource;
+    let base = match manifest.title_source() {
+        TitleSource::User => return manifest.title.clone(),
+        TitleSource::Call | TitleSource::Calendar => manifest.title.as_str(),
+        TitleSource::Default => {
+            if let Some(notes) = &manifest.notes
+                && !notes.title.trim().is_empty()
+            {
+                return notes.title.trim().to_owned();
+            }
+            manifest
+                .provisional_title
+                .as_deref()
+                .map(str::trim)
+                .filter(|title| !title.is_empty())
+                .unwrap_or(&manifest.title)
+        }
+    };
     // While recording, the last chapter runs until now.
     let end_ms = manifest.duration_ms.or_else(|| {
         manifest
@@ -451,26 +466,7 @@ pub fn display_title(manifest: &MeetingManifest) -> String {
             .is_active()
             .then(|| now_ms().saturating_sub(manifest.created_at_ms))
     });
-    super::chapters::titled(&base, &manifest.chapters, end_ms)
-}
-
-fn base_title(manifest: &MeetingManifest) -> String {
-    if manifest.title_source() != super::TitleSource::Default {
-        return manifest.title.clone();
-    }
-    manifest
-        .notes
-        .as_ref()
-        .map(|notes| notes.title.trim())
-        .filter(|title| !title.is_empty())
-        .or_else(|| {
-            manifest
-                .provisional_title
-                .as_deref()
-                .map(str::trim)
-                .filter(|title| !title.is_empty())
-        })
-        .map_or_else(|| manifest.title.clone(), str::to_owned)
+    super::chapters::titled(base, &manifest.chapters, end_ms)
 }
 
 pub(super) fn render_notes_block(notes: &MeetingNotes) -> String {

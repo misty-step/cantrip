@@ -428,24 +428,45 @@ impl DictationIndicatorUi {
     }
 }
 
-/// Invert the Wisp transform from `DotUniforms` and `dot_scope_fragment`.
-/// Keep the target steady as the voice moves the strands, and continuous
-/// from the spark down to the narrower caption, even while it fades in.
-fn wisp_contains(placed: hud_placement::Placed, pose_scale: f32, pointer: (f64, f64)) -> bool {
+/// Share the shader's placement and scale between hover and click targets.
+fn wisp_transform(placed: hud_placement::Placed, pose_scale: f32) -> Option<(f32, f32, f32)> {
     let layout = placed.layout;
     if layout.island.is_some_and(|island| island.ears) {
-        return false;
+        return None;
     }
-    let (wx, wy) = super::hover_lock::screen_to_window(placed.top_left, pointer);
     let mut center = layout.center;
     if layout.anchor_left {
         center[0] += super::wisp::WIDTH * layout.fit / 2.0;
     }
     let scale = pose_scale.max(0.001) * layout.fit.max(0.01);
-    let x = (wx - WINDOW.0 / 2.0 - center[0]) / scale;
-    let y = (wy - WINDOW.1 / 2.0 - center[1]) / scale;
-    (x.abs() <= 124.0 && (-26.0..=16.0).contains(&y))
-        || (x.abs() <= 84.0 && (16.0..=super::wisp::HEIGHT / 2.0).contains(&y))
+    Some((
+        WINDOW.0 / 2.0 + center[0],
+        WINDOW.1 / 2.0 + center[1],
+        scale,
+    ))
+}
+
+// The caption and chevron share the lower 20 pt under the left tip.
+// Match the caption at (-112, 21) in wisp.wgsl, before applying the pose.
+const MODE_WIDTH: f32 = 64.0;
+const MODE_HEIGHT: f32 = 20.0;
+
+fn wisp_contains(placed: hud_placement::Placed, pose_scale: f32, pointer: (f64, f64)) -> bool {
+    let Some((cx, cy, scale)) = wisp_transform(placed, pose_scale) else {
+        return false;
+    };
+    let (wx, wy) = super::hover_lock::screen_to_window(placed.top_left, pointer);
+    let x = (wx - cx) / scale;
+    let y = (wy - cy) / scale;
+    // Keep the passive sensor continuous from the wave down to either
+    // caption. Only the mode button below becomes a Rune hit region.
+    let half = super::wisp::WIDTH * 0.5;
+    let top = if x.abs() <= half - MODE_WIDTH {
+        -26.0
+    } else {
+        -16.0
+    };
+    x.abs() <= half && (top..=super::wisp::HEIGHT * 0.5).contains(&y)
 }
 
 impl Hud {
@@ -462,8 +483,28 @@ impl Hud {
         }
     }
 
-    /// The Wisp reveals its readout without taking input. Only the Liquid
-    /// Glass lab's Lock / Submit button can arm `OverlayInput::Regions`.
+    /// Only the visible mode at the left of a hands-free field takes clicks.
+    /// Silence replaces that mode with a warning. The wave and timer stay transparent.
+    pub(super) fn mode_button(&self) -> Option<[f32; 4]> {
+        use crate::dictation::indicator::Readout;
+        let frame = self.drawn.as_ref()?;
+        if !self.model.is_hands_free()
+            || self.model.is_demo()
+            || frame.no_audio
+            || frame.caption_alpha < 0.5
+            || !matches!(frame.readout, Readout::HandsFree(..))
+        {
+            return None;
+        }
+        let (cx, cy, scale) = wisp_transform(self.placed()?, frame.pose.scale)?;
+        Some([
+            cx - super::wisp::WIDTH * 0.5 * scale,
+            cy + (super::wisp::HEIGHT * 0.5 - MODE_HEIGHT) * scale,
+            MODE_WIDTH * scale,
+            MODE_HEIGHT * scale,
+        ])
+    }
+
     pub(super) fn sync_pointer_hover(&mut self, pointer: Option<(f64, f64)>) -> bool {
         let over_wisp = !crate::labs::liquid_glass_hud()
             && !crate::labs::classic_indicator()
@@ -475,10 +516,16 @@ impl Hud {
             });
         let readout_changed = self.model.set_readout_hovered(over_wisp);
         let Some(pointer) = pointer.filter(|_| self.can_hover_lock()) else {
-            let changed = readout_changed
-                || self.hover.hovered
-                || self.hover.input_mode != rune::OverlayInput::None;
-            self.hover.disarm(self.this.as_ref());
+            let on_mode = over_wisp && self.mode_button().is_some();
+            let want_input = if on_mode {
+                rune::OverlayInput::Regions
+            } else {
+                rune::OverlayInput::None
+            };
+            let input_changed = self.hover.set_input(want_input, self.this.as_ref());
+            let changed = readout_changed || self.hover.hovered || input_changed;
+            self.hover.hovered = false;
+            super::hover_lock::set_pointer_over_hud(false);
             if changed {
                 self.animating.store(true, Ordering::Release);
             }

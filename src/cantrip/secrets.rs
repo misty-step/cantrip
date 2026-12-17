@@ -1,6 +1,10 @@
 //! Secret lookup for cloud transcription and post-processing.
 //!
-//! Values are never written to disk, logged, or included in error messages.
+//! Only explicit saves persist credentials. Never log a key or include one in an error.
+
+pub(crate) mod setup;
+
+use super::catalog::Provider;
 
 use std::fs;
 use std::path::PathBuf;
@@ -45,18 +49,43 @@ fn rejection_only_evicts_the_attempted_credential() {
     assert!(cache.lock().unwrap().is_none());
 }
 
-/// Resolves the Google Gemini API key without logging or persisting its value.
-pub fn gemini_api_key() -> Result<Zeroizing<String>> {
-    if let Some(val) = non_empty_env("GEMINI_API_KEY") {
+fn cache(provider: Provider) -> &'static Mutex<Option<Zeroizing<String>>> {
+    match provider {
+        Provider::Gemini => &GEMINI_KEY_CACHE,
+        Provider::OpenRouter => &OPENROUTER_KEY_CACHE,
+    }
+    .get_or_init(|| Mutex::new(None))
+}
+
+fn resolve(provider: Provider) -> Result<Zeroizing<String>> {
+    if let Some(val) = non_empty_env(setup::env_name(provider)) {
         return Ok(val);
     }
-    let cache = GEMINI_KEY_CACHE.get_or_init(|| Mutex::new(None));
+    let cache = cache(provider);
     if let Some(cached) = cache.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         return Ok(cached.clone());
     }
-    let resolved = resolve_gemini_non_env()?;
-    *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some(resolved.clone());
-    Ok(resolved)
+    let resolved = match setup::stored(provider)? {
+        Some(key) => key,
+        None => match provider {
+            Provider::Gemini => resolve_gemini_non_env()?,
+            Provider::OpenRouter => resolve_openrouter_non_env()?,
+        },
+    };
+    // A slow helper may have finished after the user replaced the key.
+    Ok(cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert(resolved)
+        .clone())
+}
+
+pub fn gemini_api_key() -> Result<Zeroizing<String>> {
+    resolve(Provider::Gemini)
+}
+
+pub fn openrouter_api_key() -> Result<Zeroizing<String>> {
+    resolve(Provider::OpenRouter)
 }
 
 fn resolve_gemini_non_env() -> Result<Zeroizing<String>> {
@@ -92,79 +121,64 @@ fn resolve_gemini_non_env() -> Result<Zeroizing<String>> {
     ))
 }
 
-/// Resolves the OpenRouter API key without logging or persisting its value.
-pub fn openrouter_api_key() -> Result<Zeroizing<String>> {
-    if let Some(val) = non_empty_env("OPENROUTER_API_KEY") {
-        return Ok(val);
+/// Presence only. Keep interactive third-party helpers out of the UI.
+fn present(provider: Provider, files: &[&str], _services: &[&str]) -> bool {
+    if setup::from_environment(provider) {
+        return true;
     }
-    let cache = OPENROUTER_KEY_CACHE.get_or_init(|| Mutex::new(None));
-    if let Some(cached) = cache.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-        return Ok(cached.clone());
+    let cache = cache(provider);
+    if cache.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+        return true;
     }
-    let resolved = resolve_openrouter_non_env()?;
-    *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some(resolved.clone());
-    Ok(resolved)
+    let remember = |key| {
+        cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert(key);
+        true
+    };
+    match setup::stored(provider) {
+        Ok(Some(key)) => return remember(key),
+        Ok(None) => {}
+        Err(_) => return false,
+    }
+    if let Some(home) = crate::app_paths::home_dir()
+        && files
+            .iter()
+            .any(|path| read_trimmed_file(home.join(path)).is_some())
+    {
+        return true;
+    }
+    #[cfg(target_os = "macos")]
+    for service in _services {
+        if let Some(key) = keychain_secret(service) {
+            return remember(key);
+        }
+    }
+    false
 }
 
-/// Fast UI-safe readiness check for the Google Gemini key.
-/// Never invokes `op read`; checks env, in-memory cache, config files, and (once) macOS Keychain.
 pub fn has_gemini_key_fast() -> bool {
-    if non_empty_env("GEMINI_API_KEY").is_some() {
-        return true;
-    }
-    let cache = GEMINI_KEY_CACHE.get_or_init(|| Mutex::new(None));
-    if cache.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
-        return true;
-    }
-    if let Some(home) = crate::app_paths::home_dir() {
-        for rel in [".config/cantrip/gemini-key", ".config/gemini/api-key"] {
-            if read_trimmed_file(home.join(rel)).is_some() {
-                return true;
-            }
-        }
-    }
-    #[cfg(target_os = "macos")]
-    for service in [
-        "cantrip-gemini-api-key",
-        "gemini-api-key",
-        "google-ai-api-key",
-    ] {
-        if let Some(val) = keychain_secret(service) {
-            *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some(val);
-            return true;
-        }
-    }
-    false
+    present(
+        Provider::Gemini,
+        &[".config/cantrip/gemini-key", ".config/gemini/api-key"],
+        &[
+            "cantrip-gemini-api-key",
+            "gemini-api-key",
+            "google-ai-api-key",
+        ],
+    )
 }
 
-/// Fast UI-safe readiness check for the OpenRouter key.
-/// Never invokes `op read`; checks env, in-memory cache, config files, and (once) macOS Keychain.
 pub fn has_openrouter_key_fast() -> bool {
-    if non_empty_env("OPENROUTER_API_KEY").is_some() {
-        return true;
-    }
-    let cache = OPENROUTER_KEY_CACHE.get_or_init(|| Mutex::new(None));
-    if cache.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
-        return true;
-    }
-    if let Some(home) = crate::app_paths::home_dir() {
-        for rel in [
-            ".config/openrouter-lane/key-mistystep",
+    present(
+        Provider::OpenRouter,
+        &[
             ".config/cantrip/openrouter-key",
-        ] {
-            if read_trimmed_file(home.join(rel)).is_some() {
-                return true;
-            }
-        }
-    }
-    #[cfg(target_os = "macos")]
-    for service in ["cantrip-openrouter-api-key", "hex-openrouter-api-key"] {
-        if let Some(val) = keychain_secret(service) {
-            *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some(val);
-            return true;
-        }
-    }
-    false
+            ".config/openrouter-lane/key-mistystep",
+        ],
+        &["cantrip-openrouter-api-key", "hex-openrouter-api-key"],
+    )
 }
 
 fn resolve_openrouter_non_env() -> Result<Zeroizing<String>> {
@@ -174,18 +188,18 @@ fn resolve_openrouter_non_env() -> Result<Zeroizing<String>> {
             return Ok(val);
         }
     }
-    if let Some(val) = secret_get("openrouter-mistystep") {
-        return Ok(val);
+    // A Cantrip-specific credential takes priority over shared accounts.
+    if let Some(key) = crate::app_paths::home_dir()
+        .and_then(|dir| read_trimmed_file(dir.join(".config/cantrip/openrouter-key")))
+    {
+        return Ok(key);
     }
-    if let Some(home) = crate::app_paths::home_dir() {
-        for rel in [
-            ".config/openrouter-lane/key-mistystep",
-            ".config/cantrip/openrouter-key",
-        ] {
-            if let Some(val) = read_trimmed_file(home.join(rel)) {
-                return Ok(val);
-            }
-        }
+    if let Some(key) = secret_get("openrouter-mistystep").or_else(|| {
+        read_trimmed_file(
+            crate::app_paths::home_dir()?.join(".config/openrouter-lane/key-mistystep"),
+        )
+    }) {
+        return Ok(key);
     }
     Err(eyre!(
         "OpenRouter API key not configured. Set OPENROUTER_API_KEY or configure \

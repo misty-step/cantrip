@@ -1,4 +1,5 @@
 import AVFAudio
+import Darwin
 import Foundation
 
 /// The directory is the identity. No separate index can orphan an interrupted note.
@@ -8,7 +9,11 @@ struct Take: Identifiable, Hashable, Sendable {
 
     var id: URL { folder }
     var audio: URL { folder.appending(path: "audio.wav") }
-    var complete: Bool { FileManager.default.fileExists(atPath: marker.path) }
+    var hasAudio: Bool { FileManager.default.fileExists(atPath: audio.path) }
+    var complete: Bool {
+        let values = try? marker.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        return values?.isRegularFile == true && values?.isSymbolicLink == false
+    }
     private var marker: URL { folder.appending(path: "captured") }
 
     static func start(in root: URL) throws -> Take {
@@ -19,16 +24,20 @@ struct Take: Identifiable, Hashable, Sendable {
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
                                               ofItemAtPath: directory.path)
         #endif
-        return Take(folder: directory, created: Date())
+        return Take(folder: directory.resolvingSymlinksInPath(), created: Date())
     }
 
     static func list(in root: URL) throws -> [Take] {
         try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.creationDateKey])
             .compactMap { folder in
-                guard UUID(uuidString: folder.lastPathComponent) != nil else { return nil }
+                guard UUID(uuidString: folder.lastPathComponent) != nil,
+                      try folder.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true
+                else { return nil }
                 let created = try folder.resourceValues(forKeys: [.creationDateKey]).creationDate ?? .distantPast
-                let take = Take(folder: folder, created: created)
-                return FileManager.default.fileExists(atPath: take.audio.path) ? take : nil
+                let take = Take(folder: folder.resolvingSymlinksInPath(), created: created)
+                if take.hasAudio { return take }
+                // A missing WAV must never hide surviving text.
+                return (try? take.versions().isEmpty) == false ? take : nil
             }
             .sorted { $0.created > $1.created }
     }
@@ -41,13 +50,15 @@ struct Take: Identifiable, Hashable, Sendable {
         try handle.synchronize()
     }
 
-    func finish(recorded: TimeInterval) throws {
+    // File imports have exact frame counts. For a live recording only,
+    // the recorder's pre-stop clock can lead the file by an I/O buffer.
+    func finish(recorded: TimeInterval, confirmedBuffer: TimeInterval = 0) throws {
         try checkpoint()
         let file = try AVAudioFile(forReading: audio)
         let rate = file.processingFormat.sampleRate
-        // A readable header or a nonempty prefix is not proof that the tail
-        // reached disk. Allow one frame for the clock's rounding.
-        guard file.length > 0, Double(file.length) + 1 >= recorded * rate,
+        let allowance = confirmedBuffer.isFinite ? min(max(confirmedBuffer, 0), 0.050, recorded * 0.01) : 0
+        guard recorded.isFinite, recorded > 0, rate.isFinite, rate > 0, file.length > 0,
+              Double(file.length) + 1 >= (recorded - allowance) * rate,
               let tail = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 1)
         else { throw NoteError.incomplete }
         file.framePosition = file.length - 1
@@ -56,9 +67,45 @@ struct Take: Identifiable, Hashable, Sendable {
         try Data().write(to: marker, options: .atomic)
     }
 
+    private var report: URL { folder.appending(path: "recording-check.json") }
+
+    var warning: String {
+        let result = (try? Data(contentsOf: report)).flatMap { try? JSONDecoder().decode(RecordingCheck.self, from: $0) }
+        return result?.issue.message ?? "Can’t verify how this recording ended. Check the audio."
+    }
+
+    /// A clean Stop needs independent confirmation from the audio writer
+    /// and a readable file through the expected end. Only that path marks
+    /// the recording complete. Keep diagnostics free of speech and paths.
+    func finalize(_ stop: RecordingStop, recorded: Double, buffer: Double) -> RecordingIssue? {
+        let issue: RecordingIssue
+        switch stop {
+        case .confirmed:
+            do {
+                try finish(recorded: recorded, confirmedBuffer: buffer)
+                return nil
+            } catch NoteError.incomplete {
+                issue = .short
+            } catch {
+                issue = .verification
+            }
+        case .interrupted: issue = .interrupted
+        case .encoderFailed: issue = .encoder
+        case .unconfirmed: issue = .unconfirmed
+        case .storageFailed: issue = .storage
+        }
+        try? checkpoint()
+        let file = try? AVAudioFile(forReading: audio)
+        let check = RecordingCheck(issue: issue, clock: recorded, buffer: buffer,
+                                   frames: file?.length, rate: file?.processingFormat.sampleRate)
+        try? JSONEncoder().encode(check).write(to: report, options: .atomic)
+        return issue
+    }
+
     /// Recover only the recorder's mono PCM format. A crash can leave a valid
     /// RIFF file with a stale size. Repair a separate copy, never the source.
     func playable() throws -> URL {
+        guard hasAudio else { throw NoteError.empty }
         guard !complete else { return audio }
         let handle = try FileHandle(forReadingFrom: audio)
         defer { try? handle.close() }
@@ -116,18 +163,31 @@ struct Take: Identifiable, Hashable, Sendable {
         guard !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw NoteError.noWords
         }
-        let first = try versions().first?.deletingPathExtension().lastPathComponent.dropFirst(4)
-        let sequence = (first.flatMap { Int($0) } ?? 0) + 1
-        let file = folder.appending(path: String(format: "raw-%08d.txt", sequence))
+        _ = try publish(transcript, prefix: "raw-", latest: versions().first)
+    }
+
+    /// A concurrent writer may see the same sequence. The kernel must claim
+    /// the destination and publish the bytes in one operation. A preflight
+    /// existence check followed by a regular rename can lose an acknowledged save.
+    func publish(_ text: String, prefix: String, latest: URL?) throws -> URL {
+        let digits = latest?.deletingPathExtension().lastPathComponent.dropFirst(prefix.count)
+        var sequence = digits.flatMap { Int($0) } ?? 0
         let pending = folder.appending(path: ".transcript-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: pending) }
-        try Data(transcript.utf8).write(to: pending, options: .withoutOverwriting)
+        try Data(text.utf8).write(to: pending, options: .withoutOverwriting)
         let handle = try FileHandle(forWritingTo: pending)
         defer { try? handle.close() }
         try handle.synchronize()
-        // Publishing by move rejects a collision instead of replacing an
-        // earlier revision if two transcription requests finish together.
-        try FileManager.default.moveItem(at: pending, to: file)
+        while sequence < 99_999_999 {
+            sequence += 1
+            let file = folder.appending(path: prefix + String(format: "%08d.txt", sequence))
+            if renamex_np(pending.path, file.path, UInt32(RENAME_EXCL)) == 0 {
+                return file.resolvingSymlinksInPath()
+            }
+            let code = errno
+            guard code == EEXIST else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
+        }
+        throw CocoaError(.fileWriteOutOfSpace)
     }
 }
 
@@ -143,7 +203,55 @@ enum NoteError: LocalizedError {
     }
 }
 
+enum RecordingStop: Sendable {
+    case confirmed, interrupted, encoderFailed, unconfirmed, storageFailed
+}
+
+/// The writer and the last disk checkpoint can finish in either order.
+/// Success cannot erase a failure. A later interruption after Stop has
+/// already been confirmed belongs to the next session.
+struct RecordingEnd {
+    private(set) var result: RecordingStop?
+
+    mutating func receive(_ event: RecordingStop) {
+        if result == nil || event == .storageFailed || (event == .encoderFailed && result == .confirmed) {
+            result = event
+        }
+    }
+}
+
+enum RecordingIssue: String, Codable, Sendable {
+    case interrupted, encoder, short, verification, unconfirmed, storage
+
+    var message: String {
+        switch self {
+        case .interrupted: "Recording interrupted. Check where the audio ends."
+        case .encoder: "The recorder reported a write error. Check the saved audio."
+        case .short: "The audio may end early. Check the last few seconds."
+        case .verification: "Can’t verify the saved file. Check the audio and available storage."
+        case .unconfirmed: "The recorder didn’t confirm the stop. Check the saved audio."
+        case .storage: "Recording stopped. Check storage and review the saved audio."
+        }
+    }
+}
+
+private struct RecordingCheck: Codable {
+    let issue: RecordingIssue
+    let clock: Double
+    let buffer: Double
+    let frames: Int64?
+    let rate: Double?
+}
+
 struct InputWatch {
+    /// Weight sustained voice more than isolated clicks. Clip only at
+    /// the top of the useful speech range, leaving room for syllables.
+    static func level(average: Float, peak: Float) -> Double {
+        guard average.isFinite, peak.isFinite, peak > -62 else { return 0 }
+        let db = 0.75 * Double(average) + 0.25 * Double(peak)
+        return min(1, max(0, (db + 55) / 43))
+    }
+
     private var lastSignal = 0.0
     private var lastFrame = 0.0
     private var audioTime = 0.0

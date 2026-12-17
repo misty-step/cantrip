@@ -25,7 +25,7 @@ Upgrading from v3.8.1 keeps your settings and archive. **Upgrading from v0.1.x?*
 | --- | --- |
 | [macOS 15+ on Apple silicon](docs/cantrip-desktop.md#mac) | Unzip the signed, notarized app and move it to Applications. Allow Microphone to record and Accessibility to paste. |
 | [Linux x86-64 preview](docs/cantrip-desktop.md#linux) | Extract the archive and run `./cantrip`. Requires AVX2, a Vulkan driver and Ubuntu 24.04 or compatible. Tested on virtual X11 and Wayland desktops. |
-| [iPhone](docs/cantrip-ios-plan.md) | iOS 26+ source preview. Device testing is pending. |
+| [iPhone](docs/cantrip-ios-plan.md) | iOS 26+ source preview with voice notes, Shortcuts, optional cloud models and Files copies. Device testing is pending. |
 | Windows | No verified installer yet. |
 
 ## Inside the app
@@ -37,7 +37,7 @@ These screenshots show the source build. The Stipple indicator and [prompt and r
   <img src="tests/golden/rune-cantrip-settings-light.png" alt="General settings for dictation, cloud access and offline backup">
 </picture>
 
-The dots rise with your voice. On longer takes, the [indicator](docs/cantrip-desktop.md#follow-a-dictation) shows which parts are in progress. A check mark confirms delivery.
+The dots rise with your voice. On longer takes, the [indicator](docs/cantrip-desktop.md#follow-a-dictation) shows which parts are in progress. A final glint of gold confirms delivery.
 
 <p align="center">
   <img src="tests/golden/rune-cantrip-recording-dark.png" width="48%" alt="Three waves of dots responding to speech">
@@ -77,22 +77,28 @@ Click the shortcut to change it. Choose **Raw** for the transcript, **Clean** fo
 
 **Cantrip prepares local backups automatically.** Gemini can try OpenRouter Audio before local recognition. If the cloud editors fail, Cantrip tries an on-device editor. First setup can download large models. Before going offline, look for **Offline backup ready** in General. See [offline setup and limitations](docs/cantrip-desktop.md#offline-backup).
 
-Keep keys out of Git and `config.toml`. On macOS, use a generic Keychain password with the service name below. A desktop app opened from Finder may have a different environment from your terminal.
+**Add or replace an API key** in **General → Cloud access → API keys**. Open [Google AI Studio](https://aistudio.google.com/apikey) or [OpenRouter](https://openrouter.ai/settings/keys), copy a personal API key, then choose **Paste and save** or **Paste and replace** for that provider. Saving keeps your cloud switches unchanged. See [where keys are stored and what the statuses mean](docs/cantrip-desktop.md#api-keys).
+
+For manual configuration, keep keys out of Git and `config.toml`. A desktop app opened from Finder may have a different environment from your terminal.
 
 | Provider | Environment variable | Keychain service | Optional private key file |
 | --- | --- | --- | --- |
 | Gemini | `GEMINI_API_KEY` | `cantrip-gemini-api-key` | `~/.config/cantrip/gemini-key` |
 | OpenRouter | `OPENROUTER_API_KEY` | `cantrip-openrouter-api-key` | `~/.config/cantrip/openrouter-key` |
 
-Requests prefer the environment, then the cached credential. On a cache miss Cantrip checks Keychain on macOS, optional credential helpers, then private files. Older installations may have additional names in the [lookup order](src/cantrip/secrets.rs). Keep any key file readable only by its owner.
+Requests prefer the environment, then the cached credential. On a cache miss Cantrip checks keys saved in Settings before the manual Keychain services above, optional credential helpers and private files. Older installations may have additional names in the [lookup order](src/cantrip/secrets.rs). Cantrip checks its own OpenRouter file before shared helpers and credentials. Keep any key file readable only by its owner.
+
+To see what editing costs, run `cantrip cloud costs` or [save an offline report](docs/cli.md#cloud-costs). The report groups new cloud requests by mode, provider, model and take. A missing price means the provider did not report one.
 
 General checks for a key without contacting the provider. In **More settings**, opening **Speech model** or **Cleanup model** then requests compatible models from Google and OpenRouter using the configured keys. Search stays on your device. Discovery sends no audio or transcript and makes no generation requests. A listed model can still fail at recording time because of access, billing or provider privacy restrictions. Keys supplied only by a helper such as 1Password may initially appear missing. A rejected key clears the matching cached value so the next attempt can read a correction. For an environment variable change, restart Cantrip with the new environment.
 
 ## Paste audio or text
 
-In **General → More settings → Recording shortcuts**, assign only the outputs you use. On Mac, tap a key combination once to record hands-free and again to finish. During a take, choose another shortcut to switch the output for the whole recording. With the standard Option shortcut, double-tap either Option to start, tap both together to cycle through assigned outputs, then tap one to finish. Your default mode stays the same. The current output and timer appear briefly. Hover over the waves to see them again.
+On Mac, double-tap Option to record in your usual mode. For a different output, tap **both Option keys together** and choose Audio, Raw, Clean or Elevate. You can also start from **Dictation** in the menu bar.
 
-| Shortcut | What lands in the focused app |
+During a hands-free take, tap both keys together to cycle or hover the waves and click the mode. The choice applies to the whole take. Tap Option once to finish. Your default stays the same. Dedicated shortcuts in **General → More settings → Recording shortcuts** are optional.
+
+| Output | What lands in the focused app |
 | --- | --- |
 | Audio file | A WAV attachment with the pauses and laughter intact. Cantrip skips recognition and editing. |
 | Raw transcript | The words returned by the speech model, before cleanup. |
@@ -125,7 +131,7 @@ The speech picker saves Google's model in `transcription.model` and the OpenRout
 
 Desktop capture auto-finishes at two hours. Audio requests use quiet cuts up to four minutes apart. The editor splits long text into ordered sections of up to 4 KiB. Up to three independent requests run in a batch. Both cloud editing attempts get a length-based deadline and output budget. Older six-second settings are treated as a lower bound with a minimum base of twelve seconds plus generation time. Each failed section gets a separate local attempt. If every editor fails, Cantrip keeps basic cleanup for that section.
 
-**Review important edits.** Cantrip uses the first complete, nonempty edit. A model can change a number, name or decision. In History, choose **Retry cleanup** to send the saved text alone, compare the result and explicitly replace it. Use **Transcribe again** for a recognition error.
+**Review important edits.** Clean and Elevate ask the model to leave your requests as requests. The desktop app keeps your words if the result looks unrelated. A model can change a number, name or decision. In History, choose **Retry cleanup** to send the saved text alone, compare the result and explicitly replace it. Use **Transcribe again** for a recognition error.
 
 **The local archive keeps new intentional recordings indefinitely by default.** On macOS it lives in `~/Library/Application Support/cantrip/archive/`. On other systems use the archive folder inside Cantrip's application data directory. General offers a shortcut. Allow about 115 MB per recorded hour plus text and checkpoints. Back up this folder to protect against device failure. The app cannot recover audio that never reached storage.
 
@@ -140,6 +146,8 @@ Resume can send uncached sections to the configured cloud services. It writes a 
 History remains a bounded recent index. Its retention setting in `settings.json` controls the index. The old TOML `history_retention` field has no effect. Clearing History, removing an entry or reaching its size limits leaves the independent archive intact. To remove all copies, delete the History entry and its archive folder and any retries. To disable new archives, set `keep_audio = false` in the TOML `[recording]` section. Disable the separate Keep recordings lab as well to prevent History-only WAVs. Set History retention to Off to stop recording History text.
 
 ## Verification
+
+[Voice-to-code benchmark](eval/voice-to-code/README.md) · One take, four isolated coding agents. Compare Audio, Raw, Clean and Elevate by reviewing the work each agent produces.
 
 [Product and intents](PRODUCT.md) · [Visual design](DESIGN.md) · [Developer guide](AGENTS.md) · [Verification report](docs/cantrip-verification.md) · [Preview the website](site/README.md)
 

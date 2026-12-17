@@ -10,6 +10,13 @@ enum Manaburn {
     static let display = "InstrumentSerif-Regular"
     static let italic = "InstrumentSerif-Italic"
 
+    // This PNG is a shared bundle resource, outside the asset catalog.
+    static let mark: UIImage = {
+        if let path = Bundle.main.path(forResource: "cantrip-currents", ofType: "png"),
+           let image = UIImage(contentsOfFile: path) { return image }
+        return UIImage(systemName: "waveform") ?? UIImage()
+    }()
+
     // Register in this process only. Catalyst previews supply the same files.
     static func register(
         _ faces: [URL] = Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: nil) ?? []

@@ -22,10 +22,31 @@ On Windows a terminal runs `hex` as `hex.com`, a console program that runs
 the app's `hex.exe` and waits for it, so commands print, return their exit
 code, and can be captured like any other (`docs/windows.md`).
 
-The read-only `hex history` and `hex meetings list|show|chapters|search` commands, and
-`hex mcp`, read files rather than the running Hex; see `docs/transcript-cli.md`.
+The read-only `cantrip history`, `cantrip meetings list|live|show|chapters|search`
+and `cantrip mcp` commands read files directly. See the [transcript CLI](transcript-cli.md).
 `hex meetings tags add|remove` (Labs › Meeting tags) also work on the files
 directly, without the running Hex.
+
+## Cloud costs
+
+Run `cantrip cloud costs` to see the charges providers reported for cloud speech and editing on this device. It reads the local ledger without starting Cantrip or contacting a provider. The summary includes totals by source, provider, requested model, processing stage and edit mode, plus the last 30 active UTC days and five recent takes.
+
+Each network attempt counts once, including retries and failed responses. A rejected or incomplete result can still cost money. **Unpriced** means the provider supplied no charge. A missing price, common for direct Gemini calls, stays unknown. A reported zero counts as priced. Local inference, cached results, older calls made before tracking and scripts that contact providers directly are outside this report. Use the provider's billing records for account totals.
+
+```sh
+cantrip cloud costs
+cantrip cloud costs --json
+(umask 077 && cantrip cloud costs --html > cantrip-costs.html)
+cantrip cloud costs --json | jq '.usage.by_take | map_values(.by_stage)'
+```
+
+Open the HTML file locally. The report embeds its fonts and graphics and needs no network access. It shows spend per priced call, a coverage count, daily totals and up to ten recent takes. Keep this export private. It includes timestamps and model names.
+
+The version 1 JSON response includes `usage.total`, `by_day_utc`, `by_source`, `by_provider`, `by_model`, `by_module`, `by_mode` and `by_take`. Each group shows `attempts`, `failed`, `unpriced`, `reported_usd` and input, output, reasoning and total tokens where reported. A null sum means no attempt supplied that metric. Use the provider's total token count to avoid double-counting reasoning tokens. `skipped_lines` counts unreadable receipts.
+
+Cloud CLI calls share a generated take ID across the speech and edit stages of a single command. Resuming an archived recording keeps its ID. Set `CANTRIP_USAGE_SOURCE=eval` when launching the Cantrip CLI from a benchmark to separate those calls from ordinary `cli` and `desktop` traffic.
+
+The owner-only `archive/cloud-usage.jsonl` file in Cantrip’s application data folder stores timestamps and request metadata. It excludes audio, text, credentials, remote IDs and error messages. Disabling archive retention stops new receipts. Previous receipts stay on disk.
 
 ## Commands
 
@@ -44,6 +65,7 @@ hex
 ├── typed-text                     Labs › Transform typed text (Linux): replace the focused field's text
 ├── transcribe <file> [--model <id>] [--language L]  print an audio or video file's transcript
 ├── meetings
+│   ├── live [--json|--follow|--path]   read the current recording or follow changes
 │   ├── record [--title T]         as the menu bar's Record Meeting; needs meetings.enabled
 │   │                              (busy while the last meeting stops or transcribes)
 │   ├── stop                       Stop & Transcribe; unchanged once it is stopping

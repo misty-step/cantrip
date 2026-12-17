@@ -9,7 +9,7 @@ use super::{
 };
 
 #[derive(Clone, Copy, PartialEq)]
-enum Surface {
+pub(super) enum Surface {
     Hud,
     Meeting,
     #[cfg(test)]
@@ -58,20 +58,40 @@ impl Painter {
         Self::pipeline(device, format, format.is_srgb(), Surface::Dots)
     }
 
+    #[cfg(test)]
+    pub(super) fn study(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        source: &str,
+    ) -> Painter {
+        Self::from_source(device, format, format.is_srgb(), Surface::Hud, source)
+    }
+
+    pub(super) const SHADER: &str = concat!(
+        include_str!("../rune_hud.wgsl"),
+        "\n",
+        include_str!("wisp.wgsl")
+    );
+
     fn pipeline(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         linear: bool,
         surface: Surface,
     ) -> Painter {
+        Self::from_source(device, format, linear, surface, Self::SHADER)
+    }
+
+    fn from_source(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        linear: bool,
+        surface: Surface,
+        source: &str,
+    ) -> Painter {
         let dots_only = surface != Surface::Hud;
         let immediates = device.features().contains(wgpu::Features::IMMEDIATES)
             && device.limits().max_immediate_size >= DOT_UNIFORM_BYTES;
-        let source = concat!(
-            include_str!("../rune_hud.wgsl"),
-            "\n",
-            include_str!("wisp.wgsl")
-        );
         assert!(source.contains(DOT_UNIFORM_BINDING));
         let source = if immediates {
             source.replace(DOT_UNIFORM_BINDING, "var<immediate> u: DotUniforms;")
@@ -229,16 +249,26 @@ impl Painter {
         target: Target,
         glass_hud: bool,
         right_ext: f32,
-        mut write: impl FnMut(&wgpu::Buffer, &[u8]),
+        write: impl FnMut(&wgpu::Buffer, &[u8]),
     ) -> DotUniforms {
-        let uniforms = DotUniforms::new_with_hud(frame, layout, target, glass_hud, right_ext);
+        let uniforms =
+            DotUniforms::new_for_surface(frame, layout, target, glass_hud, right_ext, self.surface);
+        self.upload(frame, &uniforms, write);
+        uniforms
+    }
+
+    pub(super) fn upload(
+        &self,
+        frame: &DotFrame,
+        uniforms: &DotUniforms,
+        mut write: impl FnMut(&wgpu::Buffer, &[u8]),
+    ) {
         if let Some(buffer) = &self.dot_uniforms {
-            write(buffer, bytes(&uniforms));
+            write(buffer, bytes(uniforms));
         }
         if self.surface != Surface::Meeting {
             write(&self.dots, &packed_dots(frame));
         }
-        uniforms
     }
 
     /// Writes `frame`'s classic uniforms through `write` and returns them.
@@ -290,17 +320,17 @@ impl Painter {
             pass.set_immediates(0, bytes(uniforms));
         }
         if self.surface == Surface::Meeting {
-            pass.draw(0..3, 0..2110);
+            pass.draw(0..3, 0..crate::stipple::COUNT);
             return;
         }
         // Match the Wisp selector in dot_scope_fragment. Silent input has
-        // only a stationary sign, so skip both flows of 2,110 grains.
+        // only a stationary sign, so skip the particle pass.
         if uniforms.field[1] < -0.5
             && uniforms.field[1] != -10.0
             && let Some(stipple) = &self.stipple_pipeline
         {
             pass.set_pipeline(stipple);
-            pass.draw(0..3, 0..2 * 2110);
+            pass.draw(0..3, 0..crate::stipple::COUNT);
             pass.set_pipeline(&self.pipeline);
         }
         pass.draw(0..3, 0..1);

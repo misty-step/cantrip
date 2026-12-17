@@ -329,3 +329,34 @@ fn download_disclosure_follows_the_viewport() {
         assert!(y > top + height);
     }
 }
+
+#[test]
+fn api_keys_stay_visible_in_general_and_do_not_change_permissions() {
+    for (scene, entry, action) in [
+        ("cantrip-local", "api-keys", "Paste and replace"),
+        ("cantrip-settings", "api-keys", "Paste and replace"),
+        ("cantrip-setup-required", "setup-api-keys", "Paste and save"),
+    ] {
+        let mut rt = at_size(scene, (860., 560.));
+        let before = rt.state.cantrip_config().cloud_access;
+        assert_eq!(name(&node(&rt, entry)), "API keys");
+        let [_, y, _, h] = element(&rt, entry).rect;
+        assert!(y >= 0. && y + h <= 560., "{scene}: entry at {y} + {h}");
+        press_editor(&mut rt, entry);
+        assert!(rt.state.is_modal(Modal::ApiKeys));
+        assert_eq!(name(&node(&rt, "api-keys-sheet")), "API keys");
+        assert_eq!(name(&node(&rt, "gemini-get")), "Google AI Studio keys");
+        assert_eq!(name(&node(&rt, "openrouter-get")), "OpenRouter keys");
+        for (key, name_text) in [("gemini-save", "Gemini"), ("openrouter-save", "OpenRouter")] {
+            assert_eq!(name(&node(&rt, key)), format!("{name_text} · {action}"));
+            // Fixture clicks must never touch a real clipboard or provider.
+            press_editor(&mut rt, key);
+        }
+        let copy = texts(&rt).join(" ");
+        assert!(copy.contains("Saving a key doesn’t test it or change cloud access."));
+        assert!(!copy.contains("Copy a Gemini API key") && !copy.contains("Saved"));
+        press_editor(&mut rt, "api-keys-done");
+        assert!(rt.state.modal.is_none());
+        assert_eq!(rt.state.cantrip_config().cloud_access, before);
+    }
+}

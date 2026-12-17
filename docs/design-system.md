@@ -36,9 +36,15 @@ copy; the look comes from the kit.
 
 The [dictation HUD](../src/rune_hud.rs) uses the Rune compositor on every desktop.
 The [shared shader](../src/rune_hud.wgsl) and [Cantrip indicator](../src/rune_hud/wisp.wgsl)
-compile together. Leave transparent space inside the curls and between strands.
-Use Stipple at full signal with an italic serif caption and tabular figures. Reserve the check mark for successful delivery. Check voice, pause, transcription and cleanup in
-motion, with reduced motion and below the Mac camera cutout.
+compile together. Use the three open filaments from [study A](../design/stream-studies/README.md).
+Run the grains left to right at full signal and leave the space between strands transparent.
+Center the italic serif label and tabular clock 21 points below the stream’s centerline,
+under the left and right tips respectively. Keep any part count above the right tip,
+even before the timer appears. Keep the stream’s width and position fixed throughout.
+
+A final gold glint travels along the strands and the grains disperse. Leave delivery
+free of symbols. With Reduce Motion, show a still gold stream. Keep the cross and
+broken red trails for failures. Check all stages below the Mac camera cutout.
 
 ## Rules
 
@@ -250,10 +256,10 @@ cargo run -- app -- --snap /tmp/hex-modes-light.png --scene modes --theme light
 cargo run -- app -- --snap /tmp/hex-mac-settings.png --scene mac-settings
 # Ready animation, with fixture data and no microphone or native window:
 cargo run --locked --bin cantrip -- app -- --video /tmp/cantrip-ready.mp4 --scene cantrip-settings-motion --duration 6 --fps 30
-# Native indicator, including the transition into cleanup and the delivery check mark:
+# Native indicator, including editing and the final glint below the camera
 frames=$(mktemp -d)
-HEX_HUD_FRAMES="$frames" scripts/check --run-ignored only rune_hud_frames
-# Without nextest, use HEX_HUD_FRAMES="$frames" scripts/check rune_hud_frames --ignored
+HEX_HUD_EARS=1 HEX_HUD_FRAMES="$frames" scripts/check --run-ignored only rune_hud_frames
+# Without nextest, replace --run-ignored only with --ignored.
 ffmpeg -framerate 60 -i "$frames/%04d.png" -c:v libx264 -crf 14 -preset slow -pix_fmt yuv420p -movflags +faststart /tmp/cantrip-hud.mp4
 # Both themes of several scenes into one folder:
 OUT=/tmp/hex-snaps scripts/snap-set.sh modes mac-settings
@@ -264,8 +270,9 @@ HEX_UPDATE_GOLDENS=1 cargo test --locked --bin hex rune_ui
 ```
 
 See [Floating indicator](cantrip-verification.md#floating-indicator) for the
-frames to review and copy into the HUD goldens. Refresh the [site poster](../site/README.md)
-when replacing the gallery clip.
+frames to review and copy into the HUD goldens. Replace the
+[gallery clip](../design/cantrip-gallery/cantrip-hud.mp4) after review. The
+[site build](../site/README.md) copies the clip and uses the recording golden as its poster.
 
 On a machine without a GPU, render on lavapipe with
 `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json`. Goldens live in

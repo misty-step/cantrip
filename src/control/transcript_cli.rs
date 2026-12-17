@@ -18,6 +18,7 @@ use crate::meeting::query::{
     TimeRange, TranscriptSource, search_texts,
 };
 
+mod live;
 mod subtitles;
 use subtitles::{SubtitleFormat, render_subtitles};
 mod tags;
@@ -112,6 +113,8 @@ impl Default for MeetingListArgs {
 pub enum MeetingsCommand {
     /// List recorded meetings, newest first, including recordings in progress.
     List(MeetingListArgs),
+    /// Read the current recording's provisional transcript. Never selects a past meeting.
+    Live(live::LiveArgs),
     /// Read a full transcript and stored notes, by id, unique prefix, or latest.
     Show {
         id: String,
@@ -761,6 +764,7 @@ fn meetings_to(
 ) -> Result<()> {
     let library = Library::new(root.join("meetings"));
     match command {
+        MeetingsCommand::Live(args) => live::run(&library, args, tags, out),
         MeetingsCommand::List(args) => {
             if args.tag.is_some() {
                 require_tags(tags)?;

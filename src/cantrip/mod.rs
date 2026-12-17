@@ -14,6 +14,7 @@ pub mod postproc;
 pub mod secrets;
 pub mod stage1;
 pub mod transcribe;
+pub(crate) mod usage;
 mod vocabulary;
 
 use std::path::PathBuf;
@@ -54,6 +55,15 @@ pub enum CantripCli {
         #[arg(long)]
         json: bool,
     },
+    /// Summarize local cloud usage receipts and provider-reported costs.
+    Costs {
+        /// Include all days and individual take totals as versioned JSON.
+        #[arg(long)]
+        json: bool,
+        /// Write a standalone offline report to stdout.
+        #[arg(long, conflicts_with = "json")]
+        html: bool,
+    },
     /// Count compatible models using configured credentials (metadata only).
     Catalog,
     /// Prepare local speech and editing without changing the selected providers.
@@ -92,10 +102,19 @@ pub enum CantripCli {
         /// Override mode (`clean`, `elevate`, `raw`).
         #[arg(long)]
         mode: Option<String>,
+        /// Include a versioned delivery receipt with the edited text.
+        #[arg(long)]
+        json: bool,
     },
 }
 
 pub fn run_cli(command: CantripCli) -> Result<()> {
+    if matches!(
+        &command,
+        CantripCli::Transcribe { .. } | CantripCli::Postproc { .. }
+    ) {
+        usage::start_cli();
+    }
     let failure = match &command {
         CantripCli::Access { json: true, .. } => Some((
             "cloud_access",
@@ -109,6 +128,13 @@ pub fn run_cli(command: CantripCli) -> Result<()> {
             "cloud_vocabulary",
             "Check the configuration and desktop settings.",
         )),
+        CantripCli::Costs { json: true, .. } => Some((
+            "cloud_costs",
+            "Could not read local usage receipts. Check archive permissions.",
+        )),
+        CantripCli::Postproc { json: true, .. } => {
+            Some(("cloud_postproc", "Check the input and editor settings."))
+        }
         _ => None,
     };
     let result = execute(command);
@@ -139,6 +165,7 @@ fn execute(command: CantripCli) -> Result<()> {
             json,
         } => config::model_command(slot, id.as_deref(), dry_run, json),
         CantripCli::Vocabulary { json } => vocabulary::command(json),
+        CantripCli::Costs { json, html } => usage::command(json, html),
         CantripCli::Catalog => {
             catalog::summary();
             Ok(())
@@ -214,7 +241,7 @@ fn execute(command: CantripCli) -> Result<()> {
             println!("{final_text}");
             Ok(())
         }
-        CantripCli::Postproc { text, mode } => {
+        CantripCli::Postproc { text, mode, json } => {
             let mut cfg = config::Config::load()?;
             if let Some(m) = mode.as_deref() {
                 cfg.post_processing.mode = match m {
@@ -234,6 +261,30 @@ fn execute(command: CantripCli) -> Result<()> {
                 }
             };
             let outcome = postproc::process(&input, None, &cfg);
+            if json {
+                // Do not include upstream diagnostics or echo the original request.
+                let fallback = outcome
+                    .fallback_reason
+                    .as_deref()
+                    .map(|reason| health::cleanup_message(reason, outcome.basic_windows).0);
+                let denied = outcome
+                    .fallback_reason
+                    .as_deref()
+                    .is_some_and(|reason| reason.contains("HTTP 403"));
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "version": 1,
+                        "text": outcome.text,
+                        "access_denied": denied,
+                        "used_model": outcome.used_model,
+                        "basic_windows": outcome.basic_windows,
+                        "fallback": fallback,
+                        "latency_ms": outcome.latency_ms,
+                    })
+                );
+                return Ok(());
+            }
             if let Some(reason) = &outcome.fallback_reason {
                 eprintln!(
                     "{} — {reason}",

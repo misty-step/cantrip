@@ -99,7 +99,7 @@
         </label>
         <input id="meetings" type="radio" name="view">
         <label for="meetings"><!-- icon:calendar --> Meetings
-          <span>On Mac, turn on call detection and choose when to record. Keep the audio even if transcription fails.</span>
+          <span>On Mac, choose when to record a call. Follow the transcript as you talk, or let a local agent read along.</span>
         </label>
         <figure>
           <a class="general" href="local.png"><img width="1960" height="1520" loading="lazy" src="local.png" alt="Enlarge General with cloud transcription and editing turned off"></a>
@@ -116,8 +116,8 @@
   <section class="wrap indicator" id="indicator" aria-labelledby="signal-title">
     <div>
       <h2 class="mb-display" id="signal-title">See what the mic <em>hears.</em></h2>
-      <p>Hold your shortcut to talk or double-tap to go hands-free. On Mac, hover over the wave to see the timer. Hands-free, you’ll also see the selected output.</p>
-      <p>Switch from audio to text mid-take with an assigned shortcut. When you stop, watch the same dots draw together to transcribe and fold back to edit.</p>
+      <p>Hold Option to talk on Mac. Double-tap for hands-free dictation, or tap both Option keys together to pick a mode.</p>
+      <p>Hover to see the timer. Click the mode to change it mid-take. The stream turns blue during transcription and warm red during editing. A flash of gold means it’s delivered.</p>
     </div>
     <fieldset class="monitor">
       <legend class="mb-sr">Preview the Mac recording indicator</legend>
@@ -175,6 +175,13 @@
         <summary>iPhone <small>Source preview</small></summary>
         <p>Record a voice note, transcribe it on device and share the audio or text. The iOS 26 preview needs device testing. There’s no app download yet.</p>
         <a href="https://github.com/misty-step/cantrip/blob/master/docs/cantrip-ios-plan.md">Explore the iPhone preview</a>
+      </details>
+      <details id="api-keys">
+        <summary>Gemini and OpenRouter API keys</summary>
+        <p>In General, choose <strong>API keys</strong> beside Cloud access. Follow the link for your provider, copy your personal key, then choose <strong>Paste and save</strong> or <strong>Paste and replace</strong>.</p>
+        <a class="preview" href="api-keys.png"><img width="1960" height="1520" loading="lazy" src="api-keys.png" alt="Enlarge the API keys panel with links to Google AI Studio and OpenRouter"></a>
+        <p>Saving a key leaves cloud access unchanged. Turn on transcription or editing separately, then try a short dictation.</p>
+        <a href="https://github.com/misty-step/cantrip/blob/master/docs/cantrip-desktop.md#api-keys">Key storage and troubleshooting</a>
       </details>
       <details>
         <summary>Recording shortcuts</summary>

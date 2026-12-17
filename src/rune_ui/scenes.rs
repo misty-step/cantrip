@@ -492,6 +492,10 @@ pub(super) const SCENES: &[Scene] = &[
         cantrip_fixture(ui);
         picker::open(ui);
     }),
+    ("cantrip-api-keys", |ui| {
+        cantrip_fixture(ui);
+        super::api_keys::open(ui);
+    }),
     ("cantrip-prompts", super::editor::fixture),
     ("cantrip-cleanup-picker", |ui| {
         cantrip_fixture(ui);
