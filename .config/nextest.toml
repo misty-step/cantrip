@@ -28,6 +28,12 @@ filter = "test(rune_ui::tests::every_scene_stops_asking_for_frames)"
 test-group = "gpu"
 slow-timeout = { period = "150s", terminate-after = 2 }
 
+# The opt-in HUD movie fixture renders and reads back up to 1,620 frames.
+[[profile.default.overrides]]
+filter = "test(rune_hud::tests::rune_hud_frames)"
+test-group = "gpu"
+slow-timeout = { period = "150s", terminate-after = 2 }
+
 # Rune scenes render on the GPU; the driver test compiles the C plug-in.
 [[profile.default.overrides]]
 filter = "test(/scene|golden|rune_ui::/) | test(driver_plugin_loopback)"

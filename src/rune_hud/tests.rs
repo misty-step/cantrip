@@ -1,3 +1,5 @@
+mod streams;
+
 use std::time::{Duration, Instant};
 
 use super::watch::{FIRST_FRAME, FIRST_SURFACE, FirstFrame, HUD_BACKOFF, HUD_BACKOFF_MAX};
@@ -459,6 +461,8 @@ fn backdrop(
 /// `CANTRIP_HUD_CLOCKS=1` samples output changes and
 /// multi-hour durations. `HEX_HUD_DUMP=<file>` also writes
 /// every frame's shader inputs, for rendering the same frames elsewhere.
+/// `CANTRIP_STREAM_STUDY=a|b|c` uses the design study's shader and 27 s
+/// schedule. Add `CANTRIP_STREAM_STILLS=1` to sample it at original frame IDs.
 #[test]
 #[ignore = "writes frames for a review clip"]
 fn rune_hud_frames() {
@@ -480,12 +484,28 @@ fn rune_hud_frames() {
         macbook()
     };
     let placed = place_on(&screen, tuning);
-    let layout = placed.layout;
-    let backdrop = backdrop(&screen, &placed);
+    let study = std::env::var("CANTRIP_STREAM_STUDY").ok();
+    let stills = study.is_some() && std::env::var("CANTRIP_STREAM_STILLS").as_deref() == Ok("1");
+    let (layout, backdrop) = if study.is_some() {
+        (
+            Layout::default(),
+            Backdrop {
+                drop: 0.,
+                bar: 0.,
+                notch: None,
+            },
+        )
+    } else {
+        (placed.layout, backdrop(&screen, &placed))
+    };
     let mut model = IndicatorModel::new(tuning, start);
     model.set_island(layout.island);
     let reduce = std::env::var("HEX_HUD_REDUCE_MOTION").as_deref() == Ok("1");
-    let frames = schedule(&mut model, start, reduce);
+    let frames = if study.is_some() {
+        streams::timeline(&mut model, start, reduce)
+    } else {
+        schedule(&mut model, start, reduce)
+    };
 
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
@@ -511,7 +531,10 @@ fn rune_hud_frames() {
     }))
     .unwrap();
     let format = wgpu::TextureFormat::Rgba8Unorm;
-    let gpu = Painter::new(&device, format);
+    let gpu = match &study {
+        Some(variant) => Painter::study(&device, format, &streams::shader(variant)),
+        None => Painter::new(&device, format),
+    };
     let scale = if std::env::var("CANTRIP_HUD_SCALE").as_deref() == Ok("1") {
         1.0
     } else {
@@ -550,12 +573,19 @@ fn rune_hud_frames() {
     dump.extend(size.0.to_le_bytes());
     dump.extend(size.1.to_le_bytes());
     for (n, frame) in frames.iter().enumerate() {
-        dump.extend(bytes(&DotUniforms::new(frame, layout, target)));
+        if stills && !streams::still(n) {
+            continue;
+        }
+        let mut uniforms = DotUniforms::new(frame, layout, target);
+        if study.is_some() {
+            uniforms.base = streams::mode(n, reduce);
+        }
+        dump.extend(bytes(&uniforms));
         let mut packed = packed_dots(frame);
         packed.resize(DOT_BYTES as usize, 0);
         dump.extend(packed);
         let mut encoder = device.create_command_encoder(&Default::default());
-        let uniforms = gpu.write(frame, layout, target, |buffer, data| {
+        gpu.upload(frame, &uniforms, |buffer, data| {
             queue.write_buffer(buffer, 0, data)
         });
         gpu.draw(&mut encoder, &view, &uniforms);
@@ -583,7 +613,13 @@ fn rune_hud_frames() {
         }
         drop(mapped);
         readback.unmap();
-        write_over_desktop(&out.join(format!("{n:04}.png")), size, &rgba, &background);
+        write_over_desktop(
+            &out.join(format!("{n:04}.png")),
+            size,
+            &rgba,
+            &background,
+            study.is_some(),
+        );
     }
     if let Ok(path) = std::env::var("HEX_HUD_DUMP") {
         std::fs::write(path, dump).unwrap();
@@ -688,6 +724,7 @@ fn write_over_desktop(
     size: (u32, u32),
     rgba: &[u8],
     background: &[[f32; 3]],
+    quick: bool,
 ) {
     let rgb: Vec<u8> = rgba
         .chunks(4)
@@ -702,6 +739,9 @@ fn write_over_desktop(
         .collect();
     let file = std::fs::File::create(path).unwrap();
     let mut encoder = png::Encoder::new(file, size.0, size.1);
+    if quick {
+        encoder.set_compression(png::Compression::Fastest);
+    }
     encoder.set_color(png::ColorType::Rgb);
     encoder.set_depth(png::BitDepth::Eight);
     encoder

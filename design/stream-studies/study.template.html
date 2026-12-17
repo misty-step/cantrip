@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en" data-mb-theme="dark">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stream studies · Cantrip</title>
+<link rel="icon" href="../../site/cantrip/mark.svg">
+<link rel="stylesheet" href="../../site/cantrip/manaburn/manaburn.css">
+<link rel="stylesheet" href="study.css">
+<main>
+  <header>
+    <h1><img alt="" width="34" height="34" src="../../site/cantrip/mark.svg">Cantrip <span>Stream studies</span></h1>
+    <nav aria-label="View">
+      <button data-view="all" aria-pressed="true">Compare</button>
+      <button data-view="a" aria-pressed="false">A</button>
+      <button data-view="b" aria-pressed="false">B</button>
+      <button data-view="c" aria-pressed="false">C</button>
+    </nav>
+  </header>
+  <section id="stage" aria-label="Three native particle treatments" data-view="all">
+    <div id="viewport">
+      <video id="movie" muted playsinline loop preload="auto" aria-label="Three synchronized Mac indicators for the same simulated voice" src="streams.mp4"></video>
+    </div>
+    <div id="bands">
+      <button data-row="a" aria-label="View A alone"><em>A</em></button>
+      <button data-row="b" aria-label="View B alone"><em>B</em></button>
+      <button data-row="c" aria-label="View C alone"><em>C</em></button>
+    </div>
+    <p id="status" role="status">Loading the three streams…</p>
+  </section>
+  <section class="transport" aria-label="Playback">
+    <div class="current">
+      <h2><span id="phase">Listening</span> <em id="mode">Audio</em></h2>
+      <div class="settings">
+        <button id="actual" aria-pressed="false" title="Show the indicator at Mac size">Actual size</button>
+        <button id="speed" aria-pressed="false" title="Half speed">½ speed</button>
+        <button id="repeat" aria-pressed="false" title="Repeat the current chapter">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 2 4 4-4 4M20 6H9a6 6 0 0 0-6 6m5 10-4-4 4-4m-4 4h11a6 6 0 0 0 6-6"/></svg>Repeat
+        </button>
+      </div>
+    </div>
+    <div class="controls">
+      <button id="play" aria-label="Play" title="Play or pause (space)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="start" d="M6 3 21 12 6 21Z"/><path class="pause" d="M5 4h5v16H5zm9 0h5v16h-5z"/></svg>
+      </button>
+      <input id="seek" type="range" min="0" max="26.9833" value="0" step="0.01666667" aria-label="Position in the take">
+      <time>00:00 / 00:27</time>
+    </div>
+    <div class="chapters" role="group" aria-label="Go to a chapter"></div>
+  </section>
+  <footer>
+    <span>Same simulated voice in every row. Select a row to watch it alone.</span>
+    <span class="keys"><kbd>Space</kbd> Play <kbd>←</kbd><kbd>→</kbd> Step <kbd>A</kbd><kbd>B</kbd><kbd>C</kbd> Solo <kbd>Esc</kbd> Compare</span>
+  </footer>
+</main>
+<script src="study.js"></script>
+</html>
