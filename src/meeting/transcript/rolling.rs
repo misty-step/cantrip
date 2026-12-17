@@ -1467,6 +1467,50 @@ mod tests {
     }
 
     #[test]
+    fn repeated_no_speech_settles_the_track_without_marking_it_for_replay() {
+        struct Quiet;
+        impl ChunkTranscriber for Quiet {
+            fn transcribe_chunk(&mut self, _: &Chunk) -> Result<Chunked> {
+                Ok(Chunked::Done(SpokenTranscript::default()))
+            }
+        }
+        let mut tracks = [None, Some(bare_rolling_track(MeetingSource::Microphone))];
+        let mut failed = false;
+        let count = MAX_CONSECUTIVE_CHUNK_FAILURES + 1;
+        let mut pending = (0..count)
+            .map(|i| {
+                (
+                    1,
+                    Chunk {
+                        start: i * RATE,
+                        overlap: 0,
+                        tail: 0,
+                        samples: vec![0.05; RATE],
+                    },
+                )
+            })
+            .collect::<VecDeque<_>>();
+        tracks[1].as_mut().unwrap().pending = count * RATE;
+        for _ in 0..count {
+            assert!(transcribe_pending(
+                Path::new("."),
+                &mut tracks,
+                &mut pending,
+                &mut Quiet,
+                &mut failed
+            ));
+        }
+        let mic = tracks[1].as_ref().unwrap();
+        assert!(!failed && !mic.failed && pending.is_empty());
+        assert_eq!(
+            (mic.skipped_chunks, mic.consecutive_failures, mic.pending),
+            (0, 0, 0)
+        );
+        assert_eq!(mic.transcript.settled_ms, count as u64 * 1000);
+        assert!(mic.transcript.entries.is_empty());
+    }
+
+    #[test]
     fn single_rolling_chunk_failure_skips_and_keeps_transcribing_subsequent_chunks() {
         use color_eyre::eyre::{WrapErr, eyre};
 

@@ -2,6 +2,8 @@
 
 pub(super) mod cloud;
 mod local;
+mod meeting;
+pub(crate) use meeting::transcribe_meeting_chunk;
 mod names;
 pub(crate) use names::Names;
 mod replay;
@@ -94,6 +96,8 @@ fn audio_timeout(wav: &[u8], config: &Config) -> Duration {
 /// checkpoint with the failed attempt lets local recovery use the exact
 /// same input fingerprint and preserves successful cloud windows.
 enum Attempt {
+    /// Completed Transcribe 1 meeting response with zero generated tokens.
+    NoSpeech,
     Complete(TranscribeOutcome),
     Local {
         checkpoint: Option<super::checkpoints::Window>,
@@ -108,6 +112,7 @@ impl Attempt {
     ) -> Result<TranscribeOutcome> {
         let (checkpoint, reason) = match self {
             Self::Complete(result) => return Ok(result),
+            Self::NoSpeech => bail!("No speech in dictation"),
             Self::Local { checkpoint, reason } => (checkpoint, reason),
         };
         let (text, model) = recognize().wrap_err_with(|| {
@@ -315,7 +320,7 @@ fn transcribe_window(
         return Ok(Attempt::Local { checkpoint, reason });
     }
     Ok(route_window(config, primary, checkpoint, |provider| {
-        transcribe_wav_for_provider(&wav, language, config, provider, Request::speech(dir))
+        transcribe_wav_for_provider(&wav, language, config, provider, Source::Take(dir))
     }))
 }
 
@@ -323,7 +328,7 @@ fn route_window(
     config: &Config,
     primary: TranscriptionProvider,
     checkpoint: Option<super::checkpoints::Window>,
-    mut request: impl FnMut(TranscriptionProvider) -> Result<String>,
+    mut request: impl FnMut(TranscriptionProvider) -> Result<Option<String>>,
 ) -> Attempt {
     let alternate = (primary == TranscriptionProvider::Gemini
         && config.transcription.fallback_openrouter)
@@ -333,7 +338,8 @@ fn route_window(
         // Log only safe, predefined categories. Transport errors may contain
         // request URLs and remote errors can quote audio or transcript data.
         let reason = match request(provider) {
-            Ok(text) if !text.trim().is_empty() => {
+            Ok(None) => return Attempt::NoSpeech,
+            Ok(Some(text)) if !text.trim().is_empty() => {
                 let result = TranscribeOutcome {
                     text,
                     provider,
@@ -368,24 +374,34 @@ fn model_name_for_provider(config: &Config, provider: TranscriptionProvider) -> 
     }
 }
 
+#[derive(Clone, Copy)]
+enum Source<'a> {
+    Take(Option<&'a Path>),
+    Meeting,
+}
+
 fn transcribe_wav_for_provider(
     wav: &[u8],
     language: Option<&str>,
     config: &Config,
     provider: TranscriptionProvider,
-    usage: Request,
-) -> Result<String> {
+    source: Source<'_>,
+) -> Result<Option<String>> {
+    let usage = Request::speech(match source {
+        Source::Take(dir) => dir,
+        Source::Meeting => None,
+    });
     if !Config::current_cloud_access().audio() {
         bail!("Cloud speech permission changed");
     }
     match provider {
         TranscriptionProvider::Gemini => {
             let api_key = secrets::gemini_api_key()?;
-            transcribe_gemini_wav(wav, language, config, api_key.as_str(), usage)
+            transcribe_gemini_wav(wav, language, config, api_key.as_str(), usage, source)
         }
         TranscriptionProvider::Openrouter => {
             let api_key = secrets::openrouter_api_key()?;
-            transcribe_openrouter_wav(wav, language, config, api_key.as_str(), usage)
+            transcribe_openrouter_wav(wav, language, config, api_key.as_str(), usage).map(Some)
         }
         TranscriptionProvider::Local => {
             bail!("local transcription provider requested on cloud transcription path")
@@ -496,21 +512,28 @@ fn transcribe_gemini_wav(
     config: &Config,
     api_key: &str,
     usage: Request,
-) -> Result<String> {
+    source: Source<'_>,
+) -> Result<Option<String>> {
     let model = config.transcription.model.trim();
     let timeout = audio_timeout(wav, config);
     let body = serde_json::to_vec(&build_gemini_inline_payload(wav, language, config))?;
-    gemini_generate(model, api_key, timeout, &body, usage, false)
+    gemini_generate(model, api_key, timeout, &body, usage, |body| {
+        if matches!(source, Source::Meeting) && model == "gemini-transcribe-1" {
+            meeting::decode(body)
+        } else {
+            parse_gemini_response(body).map(Some)
+        }
+    })
 }
 
-pub(super) fn gemini_generate(
+pub(super) fn gemini_generate<T>(
     model: &str,
     api_key: &str,
     timeout: Duration,
     body: &[u8],
     usage: Request,
-    require_stop: bool,
-) -> Result<String> {
+    decode: impl FnOnce(&str) -> Result<T>,
+) -> Result<T> {
     if !super::catalog::valid_id(super::catalog::Provider::Gemini, model) {
         bail!("Invalid Gemini model");
     }
@@ -535,12 +558,17 @@ pub(super) fn gemini_generate(
         usage.record(Provider::Gemini, model, status, "", false);
         eyre!("Could not read Gemini response")
     })?;
-    let result = decode_gemini(status, &body, api_key, require_stop);
+    let result = decode_gemini(status, &body, api_key, decode);
     usage.record(Provider::Gemini, model, status, &body, result.is_ok());
     result
 }
 
-fn decode_gemini(status: u16, body: &str, api_key: &str, require_stop: bool) -> Result<String> {
+fn decode_gemini<T>(
+    status: u16,
+    body: &str,
+    api_key: &str,
+    decode: impl FnOnce(&str) -> Result<T>,
+) -> Result<T> {
     if matches!(status, 401 | 403) || (status == 400 && body.contains("API_KEY_INVALID")) {
         secrets::forget_gemini(api_key);
         if status == 400 {
@@ -550,11 +578,7 @@ fn decode_gemini(status: u16, body: &str, api_key: &str, require_stop: bool) -> 
     if !(200..300).contains(&status) {
         bail!("Gemini HTTP {status}");
     }
-    if require_stop {
-        gemini_text(body, true)
-    } else {
-        parse_gemini_response(body)
-    }
+    decode(body)
 }
 
 pub fn parse_gemini_response(body: &str) -> Result<String> {
@@ -564,6 +588,10 @@ pub fn parse_gemini_response(body: &str) -> Result<String> {
 pub(super) fn gemini_text(body: &str, require_stop: bool) -> Result<String> {
     let val: serde_json::Value =
         serde_json::from_str(body).map_err(|_| eyre!("Invalid JSON from Gemini"))?;
+    candidate_text(&val, require_stop)
+}
+
+fn candidate_text(val: &serde_json::Value, require_stop: bool) -> Result<String> {
     if val.get("error").is_some_and(|error| !error.is_null()) {
         bail!("Gemini API error");
     }
@@ -739,7 +767,7 @@ mod tests {
         let attempt = route_window(&config, Gemini, Some(checkpoint()), |provider| {
             requests.push(provider);
             if provider == Gemini {
-                Ok("  ".into())
+                Ok(Some("  ".into()))
             } else {
                 bail!("HTTP 401 private sentinel")
             }
@@ -763,7 +791,7 @@ mod tests {
             if provider == Gemini {
                 bail!("timeout")
             }
-            Ok("alternate result".into())
+            Ok(Some("alternate result".into()))
         })
         .complete(|| unreachable!())
         .unwrap();

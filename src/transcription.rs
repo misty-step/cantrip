@@ -125,19 +125,8 @@ impl CloudTranscriber {
             &crate::cantrip::transcribe::Names,
         )>,
     ) -> Result<String> {
-        use crate::cantrip::config::{Config, PostProcMode, TranscriptionProvider};
-        let (cfg, provider, unreadable) = match Config::load() {
-            Ok(cfg) => (
-                cfg,
-                match self.kind {
-                    CloudRuntime::GeminiTranscribe1 => TranscriptionProvider::Gemini,
-                    CloudRuntime::OpenRouterAudio => TranscriptionProvider::Openrouter,
-                },
-                false,
-            ),
-            // Never send audio using guessed cloud settings on a parse error.
-            Err(_) => (Config::default(), TranscriptionProvider::Local, true),
-        };
+        use crate::cantrip::config::PostProcMode;
+        let (cfg, provider, unreadable) = self.settings();
         let mut outcome = crate::cantrip::transcribe::transcribe_samples_with_fallback(
             samples,
             Some(language),
@@ -173,6 +162,45 @@ impl CloudTranscriber {
             fallback_reason: outcome.fallback_reason,
         });
         Ok(outcome.text)
+    }
+
+    fn settings(
+        &self,
+    ) -> (
+        crate::cantrip::config::Config,
+        crate::cantrip::config::TranscriptionProvider,
+        bool,
+    ) {
+        use crate::cantrip::config::{Config, TranscriptionProvider};
+        match Config::load() {
+            Ok(cfg) => (
+                cfg,
+                match self.kind {
+                    CloudRuntime::GeminiTranscribe1 => TranscriptionProvider::Gemini,
+                    CloudRuntime::OpenRouterAudio => TranscriptionProvider::Openrouter,
+                },
+                false,
+            ),
+            // Never send audio using guessed cloud settings on a parse error.
+            Err(_) => (Config::default(), TranscriptionProvider::Local, true),
+        }
+    }
+
+    /// Meeting recovery belongs to the meeting transcript, even if dictation
+    /// is running on the same engine. Never publish a per-chunk HUD or STT run.
+    pub(crate) fn meeting(&self, samples: &[f32], language: Option<&str>) -> Result<Transcript> {
+        let (config, provider, _) = self.settings();
+        let text = crate::cantrip::transcribe::transcribe_meeting_chunk(
+            samples,
+            language.unwrap_or(&self.selection.language),
+            &config,
+            provider,
+            &mut self.local.borrow_mut(),
+        )?;
+        Ok(Transcript {
+            text,
+            ..Default::default()
+        })
     }
 
     pub(crate) fn transcribe(&self, samples: &[f32]) -> Result<Transcript> {
@@ -271,7 +299,7 @@ impl Transcriber {
                 model.transcribe_segments(&samples)
             }
             Self::AppleSpeech(model) => model.transcribe(&samples),
-            Self::Cloud(model) => model.transcribe(&samples),
+            Self::Cloud(model) => model.meeting(&samples, None),
         }
     }
 
@@ -288,10 +316,7 @@ impl Transcriber {
                 model.transcribe_segments_in(&samples, language)
             }
             Self::AppleSpeech(model) => model.transcribe(&samples),
-            Self::Cloud(model) => Ok(Transcript {
-                text: model.transcribe_in(&samples, language)?,
-                ..Default::default()
-            }),
+            Self::Cloud(model) => model.meeting(&samples, Some(language)),
         }
     }
 

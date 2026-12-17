@@ -830,7 +830,7 @@ impl LocalTranscriber {
         mut samples: Vec<f32>,
     ) -> Result<crate::transcription::transcript::Transcript> {
         if let Some(cloud) = self.cloud_backup() {
-            return cloud.transcribe(&samples);
+            return cloud.meeting(&samples, None);
         }
         crate::dictation::pad_for_parakeet(&mut samples);
         self.timed(&samples)
@@ -844,10 +844,7 @@ impl LocalTranscriber {
         language: &str,
     ) -> Result<crate::transcription::transcript::Transcript> {
         if let Some(cloud) = self.cloud_backup() {
-            return Ok(crate::transcription::transcript::Transcript {
-                text: cloud.transcribe_in(&samples, language)?,
-                ..Default::default()
-            });
+            return cloud.meeting(&samples, Some(language));
         }
         let hint = crate::transcription::models::language_hint(self.selection.model, language);
         let saved = std::mem::replace(&mut self.options.language, hint);

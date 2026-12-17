@@ -3812,6 +3812,8 @@ mod tests {
                 step += 1;
                 if step == 1 {
                     FinalChunk::Silent
+                } else if step == 2 {
+                    FinalChunk::Done(SpokenTranscript::default())
                 } else {
                     let err = Err::<(), _>(eyre!("backend crashed"))
                         .wrap_err("transcription failed")

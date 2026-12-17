@@ -277,7 +277,18 @@ fn transcribe_file_at(
         match transcribe(&chunk) {
             FinalChunk::Silent => transcript.accept(&chunk, Transcript::default()),
             FinalChunk::Done(result) => {
-                succeeded_speech += 1;
+                // A completed no-speech result settles the interval but cannot
+                // turn an otherwise wholly failed transcription into success.
+                let decoded = &result.transcript;
+                if !decoded.text.trim().is_empty()
+                    || decoded
+                        .words
+                        .iter()
+                        .chain(&decoded.segments)
+                        .any(|s| !s.text.trim().is_empty())
+                {
+                    succeeded_speech += 1;
+                }
                 transcript.accept_bounded(&chunk, result.transcript, result.speech_bounds);
             }
             FinalChunk::Failed(error) => {
