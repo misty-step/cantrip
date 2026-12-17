@@ -104,6 +104,12 @@ fn ensure(language: &'static str) -> Result<()> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum LocalTask {
+    RecoverWords,
+    ConfirmSilence,
+}
+
 #[derive(Default)]
 pub(crate) struct LocalBackup {
     active: Option<(Selection, Box<HeldModel>)>,
@@ -153,6 +159,10 @@ impl LocalBackup {
     }
 
     pub(super) fn recognize(&mut self, tag: &str, samples: &[f32]) -> Result<(String, String)> {
+        self.run(tag, samples, LocalTask::RecoverWords)
+    }
+
+    fn run(&mut self, tag: &str, samples: &[f32], task: LocalTask) -> Result<(String, String)> {
         let language = language(tag);
         ensure(language)?;
         for model in candidates(language).filter(|m| models::is_ready(m, language)) {
@@ -160,6 +170,13 @@ impl LocalBackup {
                 model: model.id,
                 language: language.to_owned(),
             };
+            // Only a successful inference can confirm silence. Keep that
+            // model warm even on an empty result, and propagate decode errors.
+            if task == LocalTask::ConfirmSilence {
+                return self
+                    .decode(&selection, samples)
+                    .map(|text| (text, model.name.to_string()));
+            }
             match self.decode(&selection, samples) {
                 Ok(text) if !text.trim().is_empty() => return Ok((text, model.name.to_string())),
                 _ => {
@@ -176,11 +193,35 @@ impl LocalBackup {
         )
     }
 
+    /// On Mac, meeting HTTP runs outside the dictation engine. Queue only
+    /// local inference there, sharing the same weights as History. Other
+    /// platforms already run this call on the engine and must never reenter.
+    pub(super) fn meeting(
+        &mut self,
+        tag: &str,
+        samples: &[f32],
+        task: LocalTask,
+    ) -> Result<(String, String)> {
+        #[cfg(target_os = "macos")]
+        return self.background(tag, samples, task);
+        #[cfg(not(target_os = "macos"))]
+        self.run(tag, samples, task)
+    }
+
     /// History can share the running app's local weights, including those
     /// behind a cloud selection. Standalone CLI calls own one file session.
     pub(super) fn replay(&mut self, tag: &str, samples: &[f32]) -> Result<(String, String)> {
+        self.background(tag, samples, LocalTask::RecoverWords)
+    }
+
+    fn background(
+        &mut self,
+        tag: &str,
+        samples: &[f32],
+        task: LocalTask,
+    ) -> Result<(String, String)> {
         let Some(shared) = TranscriptionEngine::shared() else {
-            return self.recognize(tag, samples);
+            return self.run(tag, samples, task);
         };
         // The app may have started sharing an engine between file sections.
         // Once shared, only its owner may load or run a model.
@@ -239,7 +280,7 @@ impl LocalBackup {
                     #[cfg(not(target_os = "macos"))]
                     let cloud = model.cloud_backup();
                     let cloud = cloud.ok_or_else(|| eyre!("Speech model unavailable. Choose a compatible speech model and retry."))?;
-                    cloud.local.borrow_mut().recognize(language, &clip)
+                    cloud.local.borrow_mut().run(language, &clip, task)
                 })?;
                 // Bound a stalled command too. Once a job started it might
                 // still own the model, so never resubmit after a timeout.
@@ -252,10 +293,11 @@ impl LocalBackup {
                 }
             };
             let (text, model) = result?;
-            if text.trim().is_empty() {
+            if !text.trim().is_empty() {
+                parts.push(text);
+            } else if task == LocalTask::RecoverWords {
                 bail!("A local speech section returned no words. Retry transcription.");
             }
-            parts.push(text);
             if !models.contains(&model) {
                 models.push(model);
             }

@@ -6,6 +6,10 @@ Offer to record a detected call by default after opt-in. Let the user decline ju
 
 Use the selected speech model and the same audio permission as dictation. Disclose when cloud speech providers can receive microphone and call audio before the user enables Meetings and while they review or configure recordings. A local-only or text-only choice must keep meeting audio on the device.
 
+Treat a completed recognition with no words as a normal part of a call when there is no evidence of lost speech. Avoid sending background noise to speech providers. Check ambiguous results locally, preserve quiet voices and keep real recognition errors eligible for recovery. A quiet interval must not cause an entire track to be transcribed again. Keep recoverable gaps visible in Meetings. Automatic meeting recovery must never display personal dictation notices or replace its last result.
+
+Keep both speakers when their words overlap. A loud local reply and a quiet remote voice can have the same rhythm. Without independent evidence of echo, similar timing alone must not erase the reply.
+
 During a recording, let a local agent read the same provisional transcript as Meetings via the CLI or MCP. Allow the CLI to follow changes through final transcription. Use the one private file in the recording folder, subject to meeting retention. No extra export, server, inference or account is needed. Attach only to an actual recording. Never silently substitute a past call, an import or the next call. Distinguish waiting for speech, interrupted transcription and a published transcript. Corrections replace earlier words and speaker labels.
 
 An empty transcript never authorizes deletion. Keep the recording and its export under the chosen retention settings, even when a final pass finds no speech during import or recovery. Report the empty transcript in Meetings, offer direct access to any saved audio and omit generated notes. Reserve discard events for an explicit discard.

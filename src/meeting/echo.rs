@@ -294,7 +294,9 @@ impl EchoEnvelope {
             .collect::<Vec<_>>();
         // Without remote audio nearby, or when the microphone does not hear
         // it, nothing can explain the sound.
-        let Some((_, lag)) = best.filter(|(correlation, _)| *correlation >= MIN_CORRELATION) else {
+        let Some((correlation, lag)) =
+            best.filter(|(correlation, _)| *correlation >= MIN_CORRELATION)
+        else {
             return (active.len() >= MIN_ACTIVE_FRAMES).then_some(Locality {
                 share: 1.0,
                 burst: active.len().min(BURST_WINDOW_FRAMES),
@@ -335,7 +337,16 @@ impl EchoEnvelope {
         .into_iter()
         .flatten()
         .reduce(f32::min)
-        .or_else(|| span_gain(context, 1))?;
+        .or_else(|| {
+            // Without an independent reference we risk fitting the user's
+            // own reply as echo. Only trust an attenuated copy when the
+            // remote envelope explains at least half the level variance.
+            // Otherwise let the transcript compare the actual words.
+            if correlation * correlation < 0.5 {
+                return None;
+            }
+            span_gain(context, MIN_GAIN_FRAMES).filter(|gain| *gain <= 0.0)
+        })?;
 
         let local = active
             .iter()
@@ -488,6 +499,23 @@ pub(super) mod tests {
             }
         }
         envelope
+    }
+
+    #[test]
+    fn a_louder_simultaneous_voice_cannot_prove_its_own_echo_gain() {
+        // Distinct carriers with the same syllable rhythm. This is the
+        // first turn, so there is no independent speaker level to compare.
+        let system = speech(2.0, 11)
+            .into_iter()
+            .map(|s| s * 0.05)
+            .collect::<Vec<_>>();
+        let microphone = speech(2.0, 95);
+        assert_eq!(envelope(&system, &microphone).assess(0, 2_000), None);
+        let actual_echo = bleed(&microphone, 60, 0.08);
+        assert_eq!(
+            envelope(&microphone, &actual_echo).assess(0, 2_000),
+            Some(Signal::Bleed)
+        );
     }
 
     #[test]

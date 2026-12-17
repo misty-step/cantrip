@@ -54,6 +54,8 @@ Keep a continuous stippled stream through listening, transcription, editing and 
 
 ## Meetings
 
+Keep the in-call indicator steady through silence and automatic model changes. Reserve dictation notices for personal takes. Report actual transcript gaps in Meetings.
+
 Use the same Stipple and Manaburn typography from the first recording offer through review. Keep the source and consent choices obvious. During a call, keep the compact recording state recognizable even at a glance, with a steady clock and distinct controls for stopping and discarding. Use the system template mark and tabular digits in the Mac menu bar. A recording warning should stay legible over a busy shared screen. Reserve motion for real input or a change of state. After the call, let the title and transcript lead. Keep speaker names distinct and timestamps easy to scan. Never lay artwork behind the words.
 
 ## Output shortcuts
