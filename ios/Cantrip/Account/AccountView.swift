@@ -1,9 +1,5 @@
 import SwiftUI
 
-#if os(macOS)
-    import CoreImage.CIFilterBuiltins
-#endif
-
 struct AccountView: View {
     @ObservedObject var account: Account
     @State private var sharing: String?
@@ -131,7 +127,11 @@ struct AccountView: View {
     private var pairingSignal: some View {
         HStack(spacing: 8) {
             Image(systemName: "laptopcomputer").font(.title)
-            ParticleSignal(time: nil, level: 0, silent: false).frame(height: 60)
+            #if os(iOS)
+                AmbientSignal().frame(height: 60)
+            #else
+                ParticleSignal(time: nil, level: 0, silent: false).frame(height: 60)
+            #endif
             Image(systemName: "iphone").font(.title)
         }.accessibilityHidden(true)
     }
@@ -188,7 +188,7 @@ struct AccountView: View {
                 #if os(macOS)
                     Text("Open Connections on iPhone").font(.headline)
                     Text("Choose Cantrip account, then Scan Mac code. This code expires in five minutes.")
-                    if let image = qr(scan.code) {
+                    if let image = scan.qrImage() {
                         Image(decorative: image, scale: 1).interpolation(.none).resizable().scaledToFit()
                             .frame(width: 224, height: 224).padding(12).background(.white)
                             .frame(maxWidth: .infinity).privacySensitive()
@@ -199,15 +199,6 @@ struct AccountView: View {
         }.padding(.vertical, 8)
     }
 
-    #if os(macOS)
-        private func qr(_ text: String) -> CGImage? {
-            let filter = CIFilter.qrCodeGenerator()
-            filter.message = Data(text.utf8)
-            filter.correctionLevel = "M"
-            guard let image = filter.outputImage else { return nil }
-            return CIContext().createCGImage(image, from: image.extent)
-        }
-    #endif
 
     @ViewBuilder private var status: some View {
         Label(account.paired ? "\(other) paired" : "Account ready", systemImage: "lock.shield").font(.headline)

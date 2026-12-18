@@ -7,11 +7,12 @@ import UIKit
     private typealias Session = Activity<RecordingSession>
     private var current: Session?
     private var required = false
+    private var pending: String?
     private var lastUpdate: Date = .distantPast
     private var started: Date?
     private var silent = false
 
-    var token: String? { current?.attributes.token }
+    var token: String? { current?.attributes.token ?? pending }
 
     init() {
         // Only end sessions observed at launch. A new recording may begin
@@ -19,17 +20,42 @@ import UIKit
         Self.dismiss(ids: Session.activities.map(\.id))
     }
 
-    func start(required: Bool) -> Bool {
-        self.required = required
+    func startShortcut() -> Bool {
+        required = true
         started = nil
         silent = false
         lastUpdate = Date()
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return !required }
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return false }
         current = try? Session.request(
             attributes: RecordingSession(token: UUID().uuidString),
             content: Self.content(started: nil, noSound: false, now: lastUpdate)
         )
-        return current != nil || !required
+        return current != nil
+    }
+
+    // Requesting a foreground activity may block. A late reply after Stop
+    // belongs to the old take, even if another recording has already started.
+    func startForeground() async {
+        let token = UUID().uuidString
+        pending = token
+        let result = await Self.request(token: token)
+        guard pending == token else {
+            if let result { Self.dismiss(ids: [result.id]) }
+            return
+        }
+        pending = nil
+        started = nil
+        silent = false
+        lastUpdate = Date()
+        current = result
+    }
+
+    @concurrent private static func request(token: String) async -> Session? {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return nil }
+        return try? Session.request(
+            attributes: RecordingSession(token: token),
+            content: content(started: nil, noSound: false, now: Date())
+        )
     }
 
     /// A background shortcut must retain its Live Activity while recording.
@@ -51,6 +77,8 @@ import UIKit
     }
 
     func end() {
+        required = false
+        pending = nil
         guard let current else { return }
         self.current = nil
         Self.dismiss(ids: [current.id])

@@ -14,7 +14,7 @@ import UIKit
             Group {
                 #if DEBUG && targetEnvironment(simulator)
                 if CommandLine.arguments.contains("--sample-meter") {
-                    SampleMeter()
+                    SampleMeter().preferredColorScheme(CommandLine.arguments.contains("--preview-dark") ? .dark : nil)
                 } else {
                     NotesView().preferredColorScheme(CommandLine.arguments.contains("--preview-dark") ? .dark : nil)
                 }
@@ -55,39 +55,42 @@ private struct NotesView: View {
     var body: some View {
         let key = IndexKey(takes: recorder.notes, transcripts: queue.revision, changes: book.revision, link: folder.revision)
         NavigationStack {
-            List {
-                if !showSearch || recorder.recording {
-                    CapturePanel(
-                        seconds: recorder.recording ? recorder.seconds : nil,
-                        level: 0, source: recorder.recording ? recorder.source : "",
-                        noSound: recorder.noSound, asking: recorder.asking, message: recorder.message, linked: folder.enabled,
-                        syncing: account.paired && account.since != nil, paired: account.paired || !account.notes.isEmpty,
-                        meter: recorder.meter, saving: recorder.asking && recorder.activeID != nil
-                    ) {
-                        if recorder.recording { recorder.stop() }
-                        else { Task { await recorder.start() } }
-                    }
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                }
-                if showSearch && !recorder.recording {
-                    HStack {
-                        Image(systemName: "magnifyingglass").foregroundStyle(Color.muted)
-                        TextField("Search titles and transcripts", text: $query)
-                            .focused($focused).submitLabel(.search)
-                            .autocorrectionDisabled()
-                            .accessibilityIdentifier("note-search")
-                        if !query.isEmpty {
-                            Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
-                                .labelStyle(.iconOnly).buttonStyle(.borderless)
+            Group {
+                if recorder.recording {
+                    GeometryReader { bounds in
+                        ScrollView {
+                            capture.padding(.horizontal, 20)
+                                .frame(minHeight: bounds.size.height)
                         }
+                        .scrollBounceBehavior(.basedOnSize)
                     }
-                    .listRowBackground(Color.surface)
+                } else {
+                    List {
+                        if !showSearch {
+                            capture
+                                .listRowBackground(Color.clear)
+                                .listRowInsets(EdgeInsets())
+                        }
+                        if showSearch {
+                            HStack {
+                                Image(systemName: "magnifyingglass").foregroundStyle(Color.muted)
+                                TextField("Search titles and transcripts", text: $query)
+                                    .focused($focused).submitLabel(.search)
+                                    .autocorrectionDisabled()
+                                    .accessibilityIdentifier("note-search")
+                                if !query.isEmpty {
+                                    Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
+                                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                                }
+                            }
+                            .listRowBackground(Color.surface)
+                        }
+                        if hasNotes || showSearch { library }
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    .scrollContentBackground(.hidden)
                 }
-                if !recorder.recording && (hasNotes || showSearch) { library }
             }
-            .scrollDismissesKeyboard(.interactively)
-            .scrollContentBackground(.hidden)
             .background(Color.canvas)
             .navigationTitle("Cantrip").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -160,6 +163,20 @@ private struct NotesView: View {
             guard !Task.isCancelled else { return }
             results = matches
             searching = false
+        }
+    }
+
+    private var capture: some View {
+        CapturePanel(
+            seconds: recorder.recording ? recorder.seconds : nil,
+            level: 0, source: recorder.recording ? recorder.source : "",
+            noSound: recorder.noSound, asking: recorder.asking, message: recorder.message, linked: folder.enabled,
+            syncing: account.paired && account.since != nil, paired: account.paired || !account.notes.isEmpty,
+            meter: recorder.meter, saving: recorder.asking && recorder.activeID != nil,
+            resting: showConnections || recorder.open != nil || selectedShared != nil
+        ) {
+            if recorder.recording { recorder.stop() }
+            else { Task { await recorder.start() } }
         }
     }
 

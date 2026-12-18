@@ -27,7 +27,7 @@ struct ParticleSignal: View {
                                                y: size.height / 2 - r, width: 2*r, height: 2*r))
                 }
                 #if os(iOS)
-                context.fill(rule, with: .color(.muted))
+                context.fill(rule, with: .color(Color(uiColor: Manaburn.muted)))
                 #else
                 context.fill(rule, with: .color(.secondary))
                 #endif
@@ -37,7 +37,7 @@ struct ParticleSignal: View {
             // Sample evenly across all three colors in motion. The cover
             // uses the full print. Conserve ink area as the density changes.
             let step = live ? 2 : 1
-            let scale = sqrt(sx * sy * Double(step))
+            let scale = sqrt(sx * min(sy, 2.55) * Double(step))
             for i in stride(from: 0, to: Stipple.count, by: step) {
                 guard let (x, y, radius) = Stipple.point(i, t: clock, voice: voice) else { continue }
                 let r = radius * scale
@@ -53,3 +53,24 @@ struct ParticleSignal: View {
         }
     }
 }
+
+#if os(iOS) && !CANTRIP_WIDGET
+/// A slow current for the cover and the link between devices. Its clock
+/// lives in this view so no frame can invalidate a note or a navigation bar.
+struct AmbientSignal: View {
+    @Environment(\.scenePhase) private var scene
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var visible = false
+    @State private var origin = Date()
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduce || !visible || scene != .active)) { frame in
+            let time = max(0, frame.date.timeIntervalSince(origin))
+            ParticleSignal(time: time * 0.41, level: 0.72, silent: false, live: true)
+        }
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
+        .accessibilityHidden(true)
+    }
+}
+#endif

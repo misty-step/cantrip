@@ -14,6 +14,16 @@ final class CantripUITests: XCTestCase {
         app.buttons["account-link"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Scan Mac code"].firstMatch.waitForExistence(timeout: 8))
         capture("Account")
+        // The disposable simulator has no rear camera. A failed preview
+        // must leave both recovery and a way back to local use.
+        app.buttons["Scan Mac code"].firstMatch.tap()
+        let retry = app.buttons["Try again"].firstMatch
+        XCTAssertTrue(retry.waitForExistence(timeout: 10))
+        retry.tap()
+        XCTAssertTrue(retry.waitForExistence(timeout: 10))
+        capture("Camera recovery")
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Scan Mac code"].firstMatch.waitForExistence(timeout: 8))
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["Done"].firstMatch.tap()
         app.terminate()
@@ -69,6 +79,22 @@ final class CantripUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "plans")).firstMatch.waitForExistence(timeout: 15))
         capture("Library dark")
+    }
+
+    @MainActor func testSignal() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "--sample-meter", "--preview-dark"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Stop"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Recording"].firstMatch.waitForExistence(timeout: 12))
+        capture("Voice signal")
+        XCTAssertTrue(app.staticTexts["No sound detected"].firstMatch.waitForExistence(timeout: 14))
+        capture("Silence")
+        app.buttons["Stop"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Record"].firstMatch.waitForExistence(timeout: 5))
+        capture("Resting signal")
+        app.terminate()
     }
 
     @MainActor private func capture(_ name: String) {

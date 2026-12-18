@@ -13,9 +13,11 @@ struct CapturePanel: View {
     var paired = false
     var meter: InputMeter? = nil
     var saving = false
+    var resting = false
     var press: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.verticalSizeClass) private var vertical
 
     private var storageHint: String {
         if syncing {
@@ -26,50 +28,22 @@ struct CapturePanel: View {
     }
 
     var body: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: seconds == nil ? 20 : 28) {
             if let seconds {
-                let clock: Duration.TimeFormatStyle.Pattern = seconds >= 3600 ? .hourMinuteSecond : .minuteSecond
-                Text(Duration.seconds(seconds).formatted(.time(pattern: clock)))
-                    .font(.custom(Manaburn.mono, size: 44, relativeTo: .largeTitle))
-                    .contentTransition(reduce ? .identity : .numericText())
-                    .lineLimit(1).minimumScaleFactor(0.6)
+                recording(seconds)
             } else {
-                let once = Text("once.").font(.custom(Manaburn.italic, size: 56, relativeTo: .largeTitle))
-                    .foregroundStyle(Color.cantrip)
-                Text("Say it \(once)")
-                    .font(.custom(Manaburn.display, size: 56, relativeTo: .largeTitle))
-                    .tracking(-0.8)
-            }
-            Group {
-                if let meter, seconds != nil {
-                    LiveSignal(meter: meter, silent: noSound)
-                } else {
-                    // The cover and snapshot fixtures have no display loop.
-                    ParticleSignal(time: seconds, level: level, silent: noSound)
-                }
-            }
-            .frame(height: 112)
-            .accessibilityHidden(true)
-            if saving {
-                Text("Saving recording…").font(.control)
-            } else if seconds != nil {
-                VStack(spacing: 4) {
-                    Label(noSound ? "No sound detected" : "Recording", systemImage: noSound ? "mic.slash" : "mic")
-                        .font(.control)
-                        .foregroundStyle(noSound ? Color.cantrip : .ink)
-                    Text(noSound ? "Check your microphone. Recording continues." : source)
-                        .font(.detail).foregroundStyle(Color.muted)
-                }
-            } else {
-                Text(storageHint)
-                    .font(.detail).foregroundStyle(Color.muted)
-                    .frame(maxWidth: 268)
+                cover
             }
             Button(action: press) {
                 if asking {
                     ProgressView().accessibilityLabel(saving ? "Saving recording" : "Preparing microphone")
+                } else if seconds == nil {
+                    Label("Record", systemImage: "mic.fill")
                 } else {
-                    Label(seconds == nil ? "Record" : "Stop", systemImage: seconds == nil ? "mic.fill" : "stop.fill")
+                    HStack(spacing: 10) {
+                        RoundedRectangle(cornerRadius: 3).fill(Color(uiColor: Manaburn.accent)).frame(width: 15, height: 15)
+                        Text("Stop")
+                    }
                 }
             }
             .buttonStyle(CantripButton(primary: true))
@@ -82,7 +56,57 @@ struct CapturePanel: View {
         .frame(maxWidth: .infinity)
         .multilineTextAlignment(.center)
         .padding(.vertical, 24)
-        .animation(reduce ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.22), value: seconds == nil)
+        .animation(reduce ? nil : .easeOut(duration: 0.22), value: asking)
+    }
+
+    @ViewBuilder private var cover: some View {
+        let once = Text("once.").font(.custom(Manaburn.italic, size: 56, relativeTo: .largeTitle))
+            .foregroundStyle(Color.cantrip)
+        Text("Say it \(once)")
+            .font(.custom(Manaburn.display, size: 56, relativeTo: .largeTitle))
+            .tracking(-0.8)
+        Group {
+            if asking {
+                ParticleSignal(time: 0, level: 0, silent: true)
+            } else if meter != nil && !resting {
+                AmbientSignal()
+            } else {
+                ParticleSignal(time: 0, level: 0.72, silent: false, live: true)
+            }
+        }
+        .frame(height: 124).accessibilityHidden(true)
+        Text(asking ? (saving ? "Saving recording…" : "Preparing microphone…") : storageHint)
+            .font(.detail).foregroundStyle(Color.muted)
+            .frame(maxWidth: 268, minHeight: 40)
+    }
+
+    @ViewBuilder private func recording(_ seconds: Double) -> some View {
+        let clock: Duration.TimeFormatStyle.Pattern = seconds >= 3600 ? .hourMinuteSecond : .minuteSecond
+        VStack(spacing: 10) {
+            Text(noSound ? "No sound detected" : "Recording")
+                .font(.custom(Manaburn.italic, size: 38, relativeTo: .largeTitle))
+                .foregroundStyle(Color.cantrip)
+                .contentTransition(.opacity)
+            Text(Duration.seconds(seconds).formatted(.time(pattern: clock)))
+                .font(.custom(Manaburn.mono, size: 52, relativeTo: .largeTitle))
+                .tracking(-2)
+                .contentTransition(reduce ? .identity : .numericText(countsDown: false))
+                .animation(reduce ? nil : .easeOut(duration: 0.20), value: seconds)
+                .lineLimit(1).minimumScaleFactor(0.5)
+        }
+        Group {
+            if let meter {
+                LiveSignal(meter: meter, silent: noSound)
+            } else {
+                ParticleSignal(time: seconds, level: level, silent: noSound, live: true)
+            }
+        }
+        .frame(height: vertical == .compact ? 88 : 196)
+        .accessibilityHidden(true)
+        Label(noSound ? "Check your microphone. Recording continues." : source,
+              systemImage: noSound ? "mic.slash" : "mic")
+            .font(.detail).foregroundStyle(Color.muted)
+            .frame(minHeight: 40)
     }
 }
 

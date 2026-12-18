@@ -7,7 +7,16 @@ proof="${1:?Supply an absolute output directory}"
 mkdir -p "$proof"
 work=$(mktemp -d)
 phone=""
+video=""
+finish_video() {
+    if [[ -n "$video" ]]; then
+        kill -INT "$video" 2>/dev/null || true
+        wait "$video" || true
+        video=""
+    fi
+}
 cleanup() {
+    finish_video
     if [[ -n "$phone" ]]; then
         xcrun simctl shutdown "$phone" || true
         xcrun simctl delete "$phone" || true
@@ -30,9 +39,13 @@ python3 -c 'import subprocess, sys; subprocess.run(["xcrun", "simctl", "bootstat
 xcrun simctl install "$phone" "$sim"
 # Let XCTest wait for the Record control before taking the first screenshot.
 xcrun simctl ui "$phone" appearance light
+# Only the newly created, synthetic simulator can enter this recording.
+xcrun simctl io "$phone" recordVideo --codec=h264 "$proof/walkthrough.mp4" &
+video=$!
 xcodebuild -quiet test -scheme Cantrip -project Cantrip.xcodeproj -configuration Debug \
     -destination "platform=iOS Simulator,id=$phone" -derivedDataPath "$work/phone" \
     -parallel-testing-enabled NO -resultBundlePath "$work/Review.xcresult" || failed=1
+finish_video
 if [[ -d "$work/Review.xcresult" ]]; then
     xcrun xcresulttool export attachments --path "$work/Review.xcresult" --output-path "$proof/walkthrough"
 fi

@@ -28,7 +28,9 @@ A desktop user may explicitly publish completed dictation takes into the same fo
 
 Keep audio-session operations and file finalization off the UI thread. After Stop, wait for recording to finish and check the file against the duration before confirming success. Distinguish an interruption, a damaged or short recording, a failed save and a pending check. A warning should identify what failed and keep the playable original. An earlier callback cannot finalize a later take. Expose only non-content diagnostics.
 
-Drive the Stipple field with fresh microphone levels. Speech should visibly move the particles and quiet should let them settle. Keep the controls responsive. Honor Reduce Motion and avoid invalidating the whole notebook on every sample. Use a concise plain-text title in the transcript’s language. When a generated title cannot be trusted, use words from the transcript.
+Give immediate feedback on Record. With consent, prepare the protected destination alongside audio activation. Foreground capture must not wait for optional lock screen presentation. A shortcut still needs a visible Live Activity before capture. Distinguish preparation, the first advancing audio clock, silence and saving. Measure tap to first audio without recording any personal information.
+
+Animate the idle cover while visible. Keep that motion distinct from live input. Drive the Stipple field with fresh microphone levels. Speech should visibly move the particles and quiet should let them settle. Keep the controls responsive. Honor Reduce Motion and avoid invalidating the whole notebook on every sample. Use a concise plain-text title in the transcript’s language. When a generated title cannot be trusted, use words from the transcript.
 
 ## Evidence
 

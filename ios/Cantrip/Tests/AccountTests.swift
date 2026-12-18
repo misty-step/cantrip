@@ -1,10 +1,38 @@
 import AVFAudio
 import Foundation
+import Vision
 
 @main enum AccountTests {
+    // Round-trip the Mac's real symbol through an optical decoder. Use a
+    // white margin like the account view. Never print an invitation.
+    static func checkQR(_ id: String) throws {
+        let original = Scan(id: id)
+        guard let qr = original.qrImage(),
+              let screen = CGContext(data: nil, width: 496, height: 496, bitsPerComponent: 8, bytesPerRow: 0,
+                                     space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        else { fatalError("Could not render QR") }
+        screen.setFillColor(gray: 1, alpha: 1)
+        screen.fill(CGRect(x: 0, y: 0, width: 496, height: 496))
+        screen.interpolationQuality = .none
+        screen.draw(qr, in: CGRect(x: 24, y: 24, width: 448, height: 448))
+        guard let image = screen.makeImage() else { fatalError("Missing QR") }
+        let reader = VNDetectBarcodesRequest()
+        reader.symbologies = [.qr]
+        try VNImageRequestHandler(cgImage: image).perform([reader])
+        let unrelated = ["https://example.invalid", String(original.code.dropLast()), ""]
+        precondition(Scan.candidate(in: unrelated) == nil)
+        let values = reader.results?.compactMap(\.payloadStringValue) ?? []
+        guard let code = Scan.candidate(in: unrelated + values) else { fatalError("QR unreadable") }
+        let decoded = try Scan(code: code)
+        precondition(decoded.code == original.code && decoded.challenge == original.challenge)
+        precondition(decoded.fingerprint(id) == original.fingerprint(id))
+        print("PASS Mac QR image decoded, unrelated codes ignored, claim and fingerprint match")
+    }
+
     static func main() async throws {
         let seed = Seal.random()
         let id = Seal.random().hexString
+        try checkQR(id)
         let a = Seal(id: id, secret: seed)
         let box = try a.encrypt(seed, "key/Gemini")
         let plain = try a.decrypt(box, "key/Gemini")

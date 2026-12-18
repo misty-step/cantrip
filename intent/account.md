@@ -2,6 +2,8 @@
 
 Create an account on the Mac. Scan a five-minute code from Connections on the phone and compare the same short fingerprint on both screens before approving. No password, email, second provider subscription or Apple cloud entitlement. In the private beta one Mac owns the account and one iPhone can join it. Local users need none of this.
 
+On iPhone, show the rear camera while scanning. Make permission refusal, unavailable preview and unrelated codes actionable. Release the camera when leaving the scanner. Accept one valid Cantrip code per attempt and never store frames or copy the secret to the clipboard.
+
 An account starts empty. Offer each existing provider key independently. A shared key becomes usable for an explicit phone request without copying it by hand. A local phone key wins. Turning sharing off stops future retrieval. Explain how to rotate a copied key at the provider. Pairing never authorizes inference.
 
 Each device chooses whether to share completed dictations and voice notes. Show the scope, space used, and progress or the next recovery action. Open the other device’s text and retrieve audio on demand. Never ingest shared notes as new local recordings. Deletion stays local. Network failure, insufficient space or loss of account access must leave the recording and local app usable.

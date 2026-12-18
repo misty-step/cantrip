@@ -1,6 +1,9 @@
 import CryptoKit
 import Foundation
 import Security
+#if os(macOS)
+    import CoreImage.CIFilterBuiltins
+#endif
 
 enum LinkFailure: LocalizedError {
     case unavailable, denied, full, corrupt, keychain, invite, key, unpaired, large, pairing
@@ -66,6 +69,20 @@ struct Scan: Sendable {
         self.id = id
         seed = Seal.random()
     }
+    #if os(macOS)
+        func qrImage() -> CGImage? {
+            let filter = CIFilter.qrCodeGenerator()
+            filter.message = Data(code.utf8)
+            filter.correctionLevel = "M"
+            guard let image = filter.outputImage else { return nil }
+            return CIContext().createCGImage(image, from: image.extent)
+        }
+    #endif
+
+    static func candidate(in values: [String]) -> String? {
+        values.first { (try? Scan(code: $0)) != nil }
+    }
+
     init(code: String) throws {
         let parts = code.components(separatedBy: ".")
         guard parts.count == 3, parts[0] == "CANTRIP1", Seal.valid(parts[1]),

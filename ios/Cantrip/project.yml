@@ -7,8 +7,8 @@ settings:
     SWIFT_VERSION: 6.0
     CANTRIP_BUNDLE_ID: io.mistystep.cantrip.mobile
     CANTRIP_REVISION: development
-    CURRENT_PROJECT_VERSION: 3
-    MARKETING_VERSION: 0.3.0
+    CURRENT_PROJECT_VERSION: 4
+    MARKETING_VERSION: 0.4.0
 targetTemplates:
   Manaburn:
     settings:
@@ -78,6 +78,10 @@ targets:
     sources:
       - Live
       - Widgets
+      - App/Stipple.swift
+      - App/ParticleSignal.swift
+      - ../../assets/fonts/instrument-serif-latin-400-italic.ttf
+      - ../../site/cantrip/manaburn/fonts/OFL-InstrumentSerif.txt
       - ../../assets/fonts/ibm-plex-mono-latin-400-normal.ttf
     settings:
       base:
@@ -96,5 +100,6 @@ targets:
           - ibm-plex-sans-latin-400-normal.ttf
           - ibm-plex-sans-latin-600-normal.ttf
           - ibm-plex-mono-latin-400-normal.ttf
+          - instrument-serif-latin-400-italic.ttf
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
