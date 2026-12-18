@@ -12,6 +12,7 @@ pub(crate) enum PasteId {
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Owner {
+    Phone(crate::cantrip::account::phone::Key),
     File(PathBuf),
     Words(u64),
     Paste(PasteId),

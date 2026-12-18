@@ -39,8 +39,7 @@ The [shared shader](../src/rune_hud.wgsl) and [Cantrip indicator](../src/rune_hu
 compile together. Use the three open filaments from [study A](../design/stream-studies/README.md).
 Run the grains left to right at full signal and leave the space between strands transparent.
 Center the italic serif label and tabular clock 21 points below the stream’s centerline,
-under the left and right tips respectively. Keep any part count above the right tip,
-even before the timer appears. Keep the stream’s width and position fixed throughout.
+under the left and right tips respectively. Keep chunk counts out of the readout. Keep the stream’s width and position fixed throughout.
 
 A final gold glint travels along the strands and the grains disperse. Leave delivery
 free of symbols. With Reduce Motion, show a still gold stream. Keep the cross and

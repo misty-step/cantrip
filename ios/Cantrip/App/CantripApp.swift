@@ -14,7 +14,7 @@ import UIKit
             Group {
                 #if DEBUG && targetEnvironment(simulator)
                 if CommandLine.arguments.contains("--sample-meter") {
-                    SampleMeter()
+                    SampleMeter().preferredColorScheme(CommandLine.arguments.contains("--preview-dark") ? .dark : nil)
                 } else {
                     NotesView().preferredColorScheme(CommandLine.arguments.contains("--preview-dark") ? .dark : nil)
                 }
@@ -28,6 +28,8 @@ import UIKit
 
 private struct NotesView: View {
     @Environment(\.scenePhase) private var phase
+    @ObservedObject private var account = Account.shared
+    @State private var selectedShared: String?
     @ObservedObject private var recorder = Recorder.shared
     @ObservedObject private var queue = TranscriptionQueue.shared
     @StateObject private var book = Notebook()
@@ -48,47 +50,53 @@ private struct NotesView: View {
         var link: Int
     }
 
+    private var hasNotes: Bool { !recorder.notes.isEmpty || !account.notes.isEmpty }
+
     var body: some View {
         let key = IndexKey(takes: recorder.notes, transcripts: queue.revision, changes: book.revision, link: folder.revision)
         NavigationStack {
-            List {
-                if !showSearch || recorder.recording {
-                    CapturePanel(
-                        seconds: recorder.recording ? recorder.seconds : nil,
-                        level: 0, source: recorder.recording ? recorder.source : "",
-                        noSound: recorder.noSound, asking: recorder.asking, message: recorder.message, linked: folder.enabled,
-                        meter: recorder.meter, saving: recorder.asking && recorder.activeID != nil
-                    ) {
-                        if recorder.recording { recorder.stop() }
-                        else { Task { await recorder.start() } }
-                    }
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                }
-                if showSearch && !recorder.recording {
-                    HStack {
-                        Image(systemName: "magnifyingglass").foregroundStyle(Color.muted)
-                        TextField("Search titles and transcripts", text: $query)
-                            .focused($focused).submitLabel(.search)
-                            .autocorrectionDisabled()
-                            .accessibilityIdentifier("note-search")
-                        if !query.isEmpty {
-                            Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
-                                .labelStyle(.iconOnly).buttonStyle(.borderless)
+            Group {
+                if recorder.recording {
+                    GeometryReader { bounds in
+                        ScrollView {
+                            capture.padding(.horizontal, 20)
+                                .frame(minHeight: bounds.size.height)
                         }
+                        .scrollBounceBehavior(.basedOnSize)
                     }
-                    .listRowBackground(Color.surface)
+                } else {
+                    List {
+                        if !showSearch {
+                            capture
+                                .listRowBackground(Color.clear)
+                                .listRowInsets(EdgeInsets())
+                        }
+                        if showSearch {
+                            HStack {
+                                Image(systemName: "magnifyingglass").foregroundStyle(Color.muted)
+                                TextField("Search titles and transcripts", text: $query)
+                                    .focused($focused).submitLabel(.search)
+                                    .autocorrectionDisabled()
+                                    .accessibilityIdentifier("note-search")
+                                if !query.isEmpty {
+                                    Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
+                                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                                }
+                            }
+                            .listRowBackground(Color.surface)
+                        }
+                        if hasNotes || showSearch { library }
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    .scrollContentBackground(.hidden)
                 }
-                if !recorder.recording && !recorder.notes.isEmpty { library }
             }
-            .scrollDismissesKeyboard(.interactively)
-            .scrollContentBackground(.hidden)
             .background(Color.canvas)
             .navigationTitle("Cantrip").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if !recorder.recording && !showSearch {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("Connections", systemImage: "slider.horizontal.3") { showConnections = true }
+                        Button("Connections", systemImage: "person.crop.circle") { showConnections = true }
                     }
                 }
                 ToolbarItem(placement: .principal) {
@@ -101,7 +109,7 @@ private struct NotesView: View {
                             .dynamicTypeSize(...DynamicTypeSize.xLarge)
                     }.accessibilityAddTraits(.isHeader)
                 }
-                if !recorder.recording && (!recorder.notes.isEmpty || showSearch) {
+                if !recorder.recording && (hasNotes || showSearch) {
                     ToolbarItem(placement: .topBarTrailing) {
                         if showSearch {
                             Button("Done") { closeSearch() }
@@ -118,16 +126,23 @@ private struct NotesView: View {
                 NoteView(note: note, book: book)
             }
         }
+        .sheet(isPresented: Binding(get: { selectedShared != nil }, set: { if !$0 { selectedShared = nil } })) {
+            if let note = account.notes.first(where: { $0.id == selectedShared }) {
+                SharedNoteView(account: account, note: note)
+            }
+        }
+        .onChange(of: account.notes.isEmpty) { _, empty in if empty { selectedShared = nil } }
         .sheet(isPresented: $showConnections) { Connections(folder: folder) }
         .onChange(of: phase, initial: true) { _, phase in
             if phase == .active {
+                if !recorder.recording { Account.shared.start() }
                 recorder.reload()
                 queue.resume(recorder.notes)
                 folder.revision += 1
-            }
+            } else if phase == .background { Account.shared.suspend() }
         }
         .onChange(of: recorder.recording) { _, active in
-            if active { closeSearch(); showConnections = false }
+            if active { closeSearch(); showConnections = false; selectedShared = nil }
         }
         .onChange(of: recorder.noSound) { _, silent in
             if silent { AccessibilityNotification.Announcement("No sound detected. Check the microphone.").post() }
@@ -137,6 +152,7 @@ private struct NotesView: View {
             let before = book.titleRevision
             await book.refresh(key.takes)
             if !Task.isCancelled && book.titleRevision != before { folder.update(key.takes) }
+            if !Task.isCancelled && !recorder.recording && phase == .active { Account.shared.start() }
         }
         .task(id: SearchKey(query: term, notes: recorder.notes, titles: book.entries.mapValues(\.title),
                             changes: book.revision, transcripts: queue.revision)) {
@@ -147,6 +163,20 @@ private struct NotesView: View {
             guard !Task.isCancelled else { return }
             results = matches
             searching = false
+        }
+    }
+
+    private var capture: some View {
+        CapturePanel(
+            seconds: recorder.recording ? recorder.seconds : nil,
+            level: 0, source: recorder.recording ? recorder.source : "",
+            noSound: recorder.noSound, asking: recorder.asking, message: recorder.message, linked: folder.enabled,
+            syncing: account.paired && account.since != nil, paired: account.paired || !account.notes.isEmpty,
+            meter: recorder.meter, saving: recorder.asking && recorder.activeID != nil,
+            resting: showConnections || recorder.open != nil || selectedShared != nil
+        ) {
+            if recorder.recording { recorder.stop() }
+            else { Task { await recorder.start() } }
         }
     }
 
@@ -164,8 +194,20 @@ private struct NotesView: View {
         var transcripts: Int
     }
 
+    private enum Row: Identifiable {
+        case local(Take), shared(SharedNote)
+        var date: Date {
+            switch self { case .local(let note): note.created; case .shared(let note): note.date }
+        }
+        var id: String {
+            switch self { case .local(let note): note.id.lastPathComponent; case .shared(let note): note.id }
+        }
+    }
+
     private var library: some View {
-        let visible = recorder.notes.filter { term.isEmpty || results.contains($0.id) }
+        let local = recorder.notes.filter { term.isEmpty || results.contains($0.id) }.map(Row.local)
+        let shared = account.notes.filter { $0.matches(term) }.map(Row.shared)
+        let visible = (local + shared).sorted { $0.date > $1.date }
         let bytes = book.entries.values.reduce(Int64(0)) { $0 + $1.bytes }
         return Section {
             if !term.isEmpty && searching {
@@ -174,11 +216,22 @@ private struct NotesView: View {
                 Text("No notes match this search.").foregroundStyle(Color.muted)
                     .listRowBackground(Color.clear)
             } else {
-                ForEach(visible) { note in
-                    Button { recorder.open = note } label: {
-                        NoteRow(title: book.entries[note.id]?.title ?? "Voice note", date: note.created,
-                                length: book.entries[note.id]?.length, interrupted: !note.complete,
-                                status: status(note), busy: queue.isBusy(note) || book.edit[note.id]?.running == true)
+                ForEach(visible) { row in
+                    Button {
+                        switch row {
+                        case .local(let note): recorder.open = note
+                        case .shared(let note): selectedShared = note.id
+                        }
+                    } label: {
+                        switch row {
+                        case .local(let note):
+                            NoteRow(title: book.entries[note.id]?.title ?? "Voice note", date: note.created,
+                                    length: book.entries[note.id]?.length, interrupted: !note.complete,
+                                    status: status(note), busy: queue.isBusy(note) || book.edit[note.id]?.running == true)
+                        case .shared(let note):
+                            NoteRow(title: note.title, date: note.date, length: "Mac", interrupted: false,
+                                    status: nil, busy: false)
+                        }
                     }
                     .buttonStyle(.plain)
                     .listRowBackground(Color.surface)

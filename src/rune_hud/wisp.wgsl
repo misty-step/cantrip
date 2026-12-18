@@ -13,7 +13,6 @@ const CELL: u32 = 14u;
 const FIGURES: u32 = 1024u - 13u * CELL;
 
 fn wisp_length(value: i32) -> f32 {
-    if (value == -11) { return f32(CELL) * u.wing.w; }
     if (value < 0) {
         let i = u32(-1 - value);
         return f32((readout_word(i / 4u) >> ((i % 4u) * 8u)) & 255u);
@@ -26,12 +25,7 @@ fn wisp_length(value: i32) -> f32 {
 
 fn readout_texel(x: u32, y: u32, value: i32) -> f32 {
     var column = x;
-    if (value == -11) {
-        // Six atlas indices per word, prepared once per request batch.
-        let i = x / CELL;
-        let glyph = (u32(u.wing[i / 6u]) >> (4u * (i % 6u))) & 15u;
-        column = FIGURES + CELL * glyph + x % CELL;
-    } else if (value < 0) {
+    if (value < 0) {
         let slot = u32(-1 - value);
         column += (readout_word(4u + slot / 2u) >> ((slot % 2u) * 16u)) & 65535u;
     } else {
@@ -221,7 +215,7 @@ fn stream(i: u32, t: f32, voice: f32, still: bool) -> Grain {
         energy = sstep(37.0, 51.0, abs(pos.x));
     }
 
-    // Fixed clearance near the tips. Labels, hover and part counts never
+    // Fixed clearance near the tips. Labels and hover never
     // affect an individual particle's position, brightness or velocity.
     let edge = 23.0 - 10.0*sstep(35.0, 75.0, abs(pos.x));
     let fade = clamp((edge - abs(pos.y))*0.33, 0.0, 1.0);
@@ -322,10 +316,9 @@ fn wisp(point: vec2f, pixel: f32) -> vec4f {
         composite(&result, FIRE, coverage(cross, pixel));
     }
     let working = state == -1 || state == -2 || state == -9;
-    let parts = working && u.wing.w > 0.0;
     let clock = select(state, i32(u.field.w), working);
     let timer = state >= 0 || (working && clock >= 5);
-    let alpha = select(sstep(0.35, 1.0, u.glass.x), 1.0, parts);
+    let alpha = sstep(0.35, 1.0, u.glass.x);
     if (state == -4) {
         caption(&result, floor(p*2.0) + vec2f(16.0, 16.0), state, PEARL);
     } else if (alpha > 0.0 && (working || state >= 0)) {
@@ -346,11 +339,7 @@ fn wisp(point: vec2f, pixel: f32) -> vec4f {
                 composite(&result, GOLD, coverage(chevron, pixel));
             }
         }
-        let right = 288.0 - max(64.0, 8.0 + 7.0*u.wing.w);
-        if (parts) {
-            let count = pos - vec2f(right - floor(wisp_length(-11)*0.5), -4.0*baseline);
-            caption(&result, count, -11, select(SLATE_BLUE, GOLD, state == -2));
-        }
+        let right = 288.0 - 64.0;
         if (timer) {
             let time = pos - vec2f(right - floor(wisp_length(clock)*0.5), 0.0);
             caption(&result, time, clock, PEARL);

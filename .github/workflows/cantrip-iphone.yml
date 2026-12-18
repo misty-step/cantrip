@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - "ios/Cantrip/**"
+      - "sync/**"
+      - ".github/release/cantrip-iphone.sh"
+      - ".github/workflows/cantrip-testflight.yml"
       - "scripts/stipple.py"
       - "design/current-studio/motion.js"
       - "src/stipple.rs"
@@ -40,6 +43,8 @@ jobs:
           xcodegen version
       - name: Verify shared desktop, site and phone signal
         run: python3 ../../scripts/stipple.py --check
+      - name: Verify the encrypted account service
+        run: node --test ../../sync/api.test.mjs
       - name: Check local data and recovery
         run: ./check.sh
       - name: Build the standalone app and keyboard variant

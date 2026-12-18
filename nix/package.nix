@@ -121,6 +121,9 @@ rustPlatform.buildRustPackage (finalAttrs: {
       # The Annotate skill the CLI reads into its instructions.
       ../skills
       # The iOS cleaner's instructions and Core ML loader, compared by tests.
+      ../ios/Cantrip/Account
+      ../ios/Cantrip/App/Stipple.swift
+      ../ios/Cantrip/App/ParticleSignal.swift
       ../ios/HEXMobile/TranscriptCleanup.swift
       ../ios/HEXMobile/CleanupV3/CleanupV3Engine.swift
       # The Labs registry's published copy: a Rust test compares it to the registry.

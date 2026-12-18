@@ -117,6 +117,14 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>) {
                         .clear();
                 }
                 s.view = next;
+            } else if s.view.rows.iter().any(|entry| {
+                matches!(
+                    entry.row.id,
+                    Id::Dictation(crate::history::paste_source::Id::Phone(_))
+                )
+            }) {
+                // Never retain shared text in a closed or revoked preview.
+                s.view = next;
             } else {
                 // The fade out keeps the rows and selection it closed on.
                 s.view.revision = next.revision;
@@ -160,9 +168,13 @@ fn perform(s: &mut Panel, epoch: u64, act: Act, tx: &mut Tx) {
         Act::Select(id) => browse::select(epoch, id),
         Act::Paste(id) => browse::click(epoch, id),
         Act::Open(id) => browse::open_capture(epoch, id),
-        Act::Copy(at) => {
-            copy(&s.view, at, tx);
-            browse::dismiss(epoch);
+        Act::Copy(id) => {
+            if s.view.epoch == epoch
+                && browse::dismiss(epoch)
+                && let Some(at) = s.view.rows.iter().position(|entry| entry.row.id == id)
+            {
+                copy(&s.view, at, tx);
+            }
         }
         Act::Scope(scope) => browse::scope(epoch, scope),
         Act::Raw(on) => browse::raw(epoch, on),
@@ -184,6 +196,11 @@ fn copy(view: &View, at: usize, tx: &mut Tx) {
         return;
     };
     match &entry.row.id {
+        Id::Dictation(crate::history::paste_source::Id::Phone(key)) => {
+            if let Some(text) = crate::cantrip::account::phone::resolve(*key, 0) {
+                tx.copy(text);
+            }
+        }
         Id::Dictation(_) => tx.copy(shown_text(view, entry).to_owned()),
         Id::Capture(id) => copy_capture(id.bundle().to_owned()),
     }

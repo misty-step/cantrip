@@ -7,6 +7,7 @@ struct NoteView: View {
     @ObservedObject var book: Notebook
     @ObservedObject private var recorder = Recorder.shared
     @ObservedObject private var queue = TranscriptionQueue.shared
+    @ObservedObject private var account = Account.shared
     @State private var providers = Provider.connected
     @State private var upload: Provider?
     @State private var source: URL?
@@ -49,6 +50,7 @@ struct NoteView: View {
             .padding(20)
         }
         .background(Color.canvas)
+        .onChange(of: account.keys) { _, _ in providers = Provider.connected }
         .navigationTitle("Voice note").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { actions } }
         .alert("Rename note", isPresented: $renaming) {
@@ -175,12 +177,10 @@ struct NoteView: View {
                 Button("Transcribe again", systemImage: "waveform") { queue.enqueue(note) }
                     .disabled(busy)
             }
-            if source != nil {
-                ForEach(providers) { provider in
-                    Button("Transcribe with \(provider.rawValue)", systemImage: "cloud") {
-                        upload = provider
-                    }.disabled(busy)
-                }
+            if source != nil, providers.contains(.gemini) {
+                Button("Transcribe with Gemini", systemImage: "cloud") {
+                    upload = .gemini
+                }.disabled(busy)
             }
             if let summary {
                 Text(summary.bytes.formatted(.byteCount(style: .file)) + " on this iPhone")
@@ -228,7 +228,7 @@ struct NoteView: View {
                     Text(error).font(.detail).foregroundStyle(Color.cantrip)
                 }
                 if let reason = LocalEdits.unavailableReason {
-                    if files.isEmpty && providers.isEmpty { Text(reason).font(.detail).foregroundStyle(Color.muted) }
+                    if files.isEmpty && !providers.contains(.router) { Text(reason).font(.detail).foregroundStyle(Color.muted) }
                 } else {
                     if files.isEmpty {
                         Text(mode == .clean ? "Remove filler words and repetitions. Keep your phrasing."
@@ -243,7 +243,8 @@ struct NoteView: View {
                     .buttonStyle(CantripButton(primary: files.isEmpty))
                     .disabled(busy)
                 }
-                ForEach(providers) { provider in
+                if providers.contains(.router) {
+                    let provider = Provider.router
                     Button("Send transcript to \(provider.rawValue)", systemImage: "cloud") {
                         message = nil
                         book.generate(mode, note: note, source: raw, provider: provider)

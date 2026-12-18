@@ -69,16 +69,25 @@ import Foundation
                 _ = try provider.request(for: .audio(Data([0])), key: wrongKey)
                 fatalError("Routed a credential to a different provider")
             } catch Provider.Failure.rejected {}
-            for mode in EditMode.allCases { try checkEditRequest(provider, mode) }
-            let recording = try provider.request(for: .audio(Data([0, 1, 2])), key: "test-key")
-            let bytes = String(decoding: recording.httpBody!, as: UTF8.self)
-            precondition(bytes.contains("AAEC") && !bytes.contains("synthetic"))
+            let input = Provider.Input.audio(Data([0, 1, 2]))
             if provider == .gemini {
-                precondition(bytes.contains("audioTranscriptionConfig") && !bytes.contains("text"))
+                let recording = try provider.request(for: input, key: "test-key")
+                let bytes = String(decoding: recording.httpBody!, as: UTF8.self)
+                precondition(recording.url?.lastPathComponent == "gemini-transcribe-1:generateContent")
+                precondition(bytes.contains("AAEC") && bytes.contains("audioTranscriptionConfig") && !bytes.contains("text"))
                 precondition(recording.value(forHTTPHeaderField: "x-goog-api-key") == "test-key")
+                for mode in EditMode.allCases {
+                    do {
+                        _ = try provider.request(for: .transcript("Example", mode: mode), key: "test-key")
+                        fatalError("Sent text through speech credentials")
+                    } catch Provider.Failure.unsupported {}
+                }
             } else {
-                precondition(bytes.contains("deny") && bytes.contains("input_audio"))
-                precondition(recording.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
+                for mode in EditMode.allCases { try checkEditRequest(provider, mode) }
+                do {
+                    _ = try provider.request(for: input, key: "test-key")
+                    fatalError("Shared audio with the editing service")
+                } catch Provider.Failure.unsupported {}
             }
             let json = provider == .gemini
                 ? #"{"candidates":[{"finishReason":"STOP","content":{"parts":[{"thought":true,"text":"omit"},{"text":"ok"}]}}]}"#
@@ -104,18 +113,13 @@ import Foundation
 
         let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
         let source = try EditMode.source(words)
-        switch provider {
-        case .gemini:
-            let system = body["systemInstruction"] as! [String: [[String: String]]]
-            precondition(system["parts"] == [["text": mode.instructions]])
-            let contents = body["contents"] as! [[String: Any]]
-            precondition(contents.count == 1 && contents[0]["role"] as? String == "user")
-            precondition(contents[0]["parts"] as? [[String: String]] == [["text": source]])
-        case .router:
-            let messages = body["messages"] as! [[String: String]]
-            precondition(messages == [["role": "system", "content": mode.instructions],
-                                      ["role": "user", "content": source]])
-        }
+        let model = mode == .clean ? "openai/gpt-6.1-terra" : "thinkingmachines/inkling-2-small"
+        precondition(body["model"] as? String == model)
+        precondition((body["provider"] as? [String:String])?["data_collection"] == "deny")
+        precondition(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
+        let messages = body["messages"] as! [[String: String]]
+        precondition(messages == [["role": "system", "content": mode.instructions],
+                                  ["role": "user", "content": source]])
     }
 
     static func folders(_ take: Take, root: URL) throws {

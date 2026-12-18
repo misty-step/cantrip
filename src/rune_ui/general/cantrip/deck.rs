@@ -212,6 +212,23 @@ pub(super) fn choices(ui: &Ui, p: Paint, compact: bool) -> El {
         |ui| flip(ui, false),
     );
     let keys = crate::rune_ui::api_keys::entry(p, "api-keys");
+    let keys = if ui.platform.caps.account_sync {
+        let account = crate::rune_ui::lists::row_button(
+            p,
+            "account-sync",
+            tr("Account"),
+            controls::ButtonKind::Secondary,
+            |ui, _| {
+                if ui.live() {
+                    #[cfg(target_os = "macos")]
+                    crate::cantrip::account::start(true);
+                }
+            },
+        );
+        row().key("connections").gap(8.).child(account).child(keys)
+    } else {
+        keys
+    };
     section(
         p,
         "cloud-permissions",

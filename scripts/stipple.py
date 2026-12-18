@@ -37,6 +37,13 @@ def frame(lang):
     ]
     lines = []
     for name, value in bindings:
+        if lang == "swift" and name == "trace":
+            lines.append("    let trace: Double = switch strand {")
+            for index, curve in enumerate(TRACE):
+                case = f"case {index}" if index < 2 else "default"
+                lines.append(f"    {case}: {curve}")
+            lines.append("    }")
+            continue
         if lang == "rs":
             value = re.sub(r"\b(sin|cos|abs|floor)\(", r"f64::\1(", value)
             value = value.replace("min(", "f64::min(")
@@ -58,16 +65,19 @@ enum Stipple {{
     static let paper = [{inks(LIGHT)}]
     static let slate = [{inks(DARK)}]
 
-    static func point(_ i: Int, t: Double, voice: Double) -> (Double, Double, Double)? {{
+    private static let seeds = (0..<count).map {{ i in
         func hash(_ salt: UInt32) -> Double {{
             let state = (UInt32(i) &* 6 &+ salt) &* {MULT} &+ {ADD}
             let word = ((state >> ((state >> 28) + 4)) ^ state) &* {PERM}
             return Double((word >> 22) ^ word) / 4294967296.0
         }}
+        return (hash(1), hash(2), hash(3), hash(4), hash(5), hash(6))
+    }}
+
+    static func point(_ i: Int, t: Double, voice: Double) -> (Double, Double, Double)? {{
         let strand = i % 3
         let k = Double(strand)
-        let (start, rate, seed) = (hash(1), hash(2), hash(3))
-        let (l1, l2, l3) = (hash(4), hash(5), hash(6))
+        let (start, rate, seed, l1, l2, l3) = seeds[i]
 {indent(frame("swift"), 4)}
         return r >= {CUTOFF} ? (px, py, r) : nil
     }}

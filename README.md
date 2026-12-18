@@ -25,7 +25,7 @@ Upgrading from v3.8.1 keeps your settings and archive. **Upgrading from v0.1.x?*
 | --- | --- |
 | [macOS 15+ on Apple silicon](docs/cantrip-desktop.md#mac) | Unzip the signed, notarized app and move it to Applications. Allow Microphone to record and Accessibility to paste. |
 | [Linux x86-64 preview](docs/cantrip-desktop.md#linux) | Extract the archive and run `./cantrip`. Requires AVX2, a Vulkan driver and Ubuntu 24.04 or compatible. Tested on virtual X11 and Wayland desktops. |
-| [iPhone](docs/cantrip-ios-plan.md) | iOS 26+ source preview with voice notes, Shortcuts, optional cloud models and Files copies. Device testing is pending. |
+| [iPhone](docs/cantrip-ios-plan.md) | iOS 26+ source preview with voice notes, Shortcuts, optional cloud models and Files copies. [Encrypted Mac pairing](docs/cantrip-account.md) is in private beta. |
 | Windows | No verified installer yet. |
 
 ## Inside the app
@@ -37,11 +37,11 @@ These screenshots show the source build. The Stipple indicator and [prompt and r
   <img src="tests/golden/rune-cantrip-settings-light.png" alt="General settings for dictation, cloud access and offline backup">
 </picture>
 
-The dots rise with your voice. On longer takes, the [indicator](docs/cantrip-desktop.md#follow-a-dictation) shows which parts are in progress. A final glint of gold confirms delivery.
+The dots rise with your voice. On longer takes, the [indicator](docs/cantrip-desktop.md#follow-a-dictation) shows the current stage and elapsed time. A final glint of gold confirms delivery.
 
 <p align="center">
   <img src="tests/golden/rune-cantrip-recording-dark.png" width="48%" alt="Three waves of dots responding to speech">
-  <img src="tests/golden/rune-cantrip-parts-editing-dark.png" width="48%" alt="Editing the last of 13 parts after seven seconds">
+  <img src="tests/golden/rune-cantrip-parts-editing-dark.png" width="48%" alt="Editing after seven seconds">
 </p>
 
 <details>
@@ -75,7 +75,7 @@ Under **General → Cloud access**, turn on **Transcription** to let a cloud pro
 
 Click the shortcut to change it. Choose **Raw** for the transcript, **Clean** for a light edit or **Elevate** for a rewrite. Open **More settings** to choose models, change microphones or copy a setup prompt for an agent. See [agent configuration](docs/cantrip-agents.md) and [meeting recording](docs/cantrip-meetings.md).
 
-**Cantrip prepares local backups automatically.** Gemini can try OpenRouter Audio before local recognition. If the cloud editors fail, Cantrip tries an on-device editor. First setup can download large models. Before going offline, look for **Offline backup ready** in General. See [offline setup and limitations](docs/cantrip-desktop.md#offline-backup).
+**Cantrip prepares local backups automatically.** In current source builds, Gemini Transcribe 1 falls back directly to local speech by default. An explicit OpenRouter Audio backup remains available on desktop. If the cloud editors fail, Cantrip tries an on-device editor. First setup can download large models. Before going offline, look for **Offline backup ready** in General. See [offline setup and limitations](docs/cantrip-desktop.md#offline-backup).
 
 **Add or replace an API key** in **General → Cloud access → API keys**. Open [Google AI Studio](https://aistudio.google.com/apikey) or [OpenRouter](https://openrouter.ai/settings/keys), copy a personal API key, then choose **Paste and save** or **Paste and replace** for that provider. Saving keeps your cloud switches unchanged. See [where keys are stored and what the statuses mean](docs/cantrip-desktop.md#api-keys).
 
@@ -106,6 +106,12 @@ During a hands-free take, tap both keys together to cycle or hover the waves and
 | Elevate | A rewrite for clarity. |
 
 Use Audio file in a composer that accepts pasted files. Check the attachment before sending. For a previous take, select **History → Copy audio**. [File handling and clipboard behavior](docs/cantrip-desktop.md#recording-shortcuts)
+
+## From iPhone to Mac
+
+In the [private pairing beta](docs/cantrip-account.md), record on your phone and find the transcript in Mac History. Hold Paste Last to choose a phone recording. On iPhone, search and copy Mac dictations from the notes list. Keep either device local or choose which completed notes to share. Sharing a provider key is a separate choice.
+
+The public Mac download predates pairing. See the [iPhone source preview](docs/cantrip-ios-plan.md) and [internal distribution guide](docs/cantrip-testflight.md).
 
 ## Cloud setup and commands
 

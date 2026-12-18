@@ -124,7 +124,7 @@ A crossed-out microphone and **No audio** appear after two seconds without an in
 
 When you stop recording, the dots keep flowing from left to right. The stream turns blue while Cantrip transcribes. Warm highlights weave through it during editing. An amber wave means Cantrip is saving a WAV. A final glint of gold confirms delivery. In v3.8.2 a spark marks success. A red cross means something went wrong.
 
-After two seconds, **Transcribing**, **Editing** or **Saving** appears below the left tip. When Cantrip processes a take in batches, the stage and part count appear immediately. **4–6/8** means Cantrip is working on parts four through six of eight. The count stays above the right tip. After five seconds a clock below it shows how long you’ve been waiting.
+After two seconds, **Transcribing**, **Editing** or **Saving** appears below the left tip. After five seconds, the clock below the right tip shows how long you’ve been waiting.
 
 With Reduce Motion on, the dots stay in place and their brightness follows your voice. Each stage label appears immediately. A still gold stream confirms delivery.
 

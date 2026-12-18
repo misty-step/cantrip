@@ -6,8 +6,8 @@ out="$PWD/dist/iphone"
 mkdir -p "$out"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-git archive --format=tar --prefix=Cantrip/ HEAD LICENSE docs/cantrip-ios-plan.md intent/ios.md \
-    docs/images/iphone-{record,connections}.png scripts/{test-,}cantrip-files.py scripts/iphone-kit.sh \
+git archive --format=tar --prefix=Cantrip/ HEAD LICENSE docs/cantrip-ios-plan.md docs/cantrip-account.md docs/cantrip-testflight.md intent/ios.md intent/account.md \
+    docs/images/iphone-{record,connections,account,library,shared-note}.png docs/images/mac-account-{light,dark}.png tests/golden/rune-cantrip-history-phone-{light,dark}.png scripts/{test-,}cantrip-files.py scripts/iphone-kit.sh \
     ios/Cantrip scripts/install-iphone.sh assets/icons/cantrip-currents.png \
     assets/fonts/ibm-plex-sans-latin-{400,600}-normal.ttf \
     assets/fonts/ibm-plex-mono-latin-400-normal.ttf \
@@ -25,6 +25,10 @@ cd ../..
 cat > "Start Here.txt" <<'END'
 Cantrip for iPhone
 
+Updating an existing installation? Close any older Cantrip project in Xcode.
+Open the project inside this newly extracted folder. Keep the same team and
+bundle identifier and run it over your existing app. Keep your notes in place.
+
 Open ios/Cantrip/Cantrip.xcodeproj in Xcode 26 or later. Choose the Cantrip scheme.
 The project is ready to open. No package manager or generator is needed.
 
@@ -36,6 +40,10 @@ personal identifier. Keep using the same identifier for updates.
 Connect an unlocked iPhone running iOS 26 or later. Trust the Mac, choose the
 phone as the destination and enable Developer Mode when prompted. Press Run.
 For Simulator, choose an iPhone running iOS 26 or later.
+
+On the iPhone, open Cantrip and return to the notes list. Tap the person icon
+at the top left. Cantrip account is the first row in Connections. If the icon
+is a set of sliders, check that Xcode ran the project from this folder.
 
 Use test notes until device checks pass. Read docs/cantrip-ios-plan.md for the
 checklist, optional providers, copies in Files and recovery.

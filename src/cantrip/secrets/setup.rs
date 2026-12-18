@@ -74,7 +74,7 @@ fn persist(provider: Provider, key: &str) -> Result<(), ImportError> {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn stored(provider: Provider) -> Result<Option<Zeroizing<String>>> {
+pub(in crate::cantrip) fn stored(provider: Provider) -> Result<Option<Zeroizing<String>>> {
     match security_framework::passwords::get_generic_password(SERVICE, env_name(provider)) {
         Ok(bytes) => {
             let bytes = Zeroizing::new(bytes);

@@ -17,3 +17,5 @@ Opening or refreshing a model picker can contact each configured provider for me
 Inspect sanitized requests to synthetic endpoints for local-only, cloud speech, remote cleanup, backup and retry. Assert the only outbound data is authorized. Plant distinct secrets in a window title, clipboard and malformed provider response. Verify no unintended disclosures, check filesystem permissions and compare files before and after a declined permission.
 
 Set a remote `OLLAMA_HOST`, offer a cloud-backed model and run a separate local listener. Check that none receives speech, the existing listener survives shutdown and forced offline preparation requests no downloads.
+
+[Account sync](account.md) requires explicit opt-in independent of inference and Files. Encrypt each shared key and note before transport. Deny redirects. Forget phone access on disconnect and preserve the local archive.

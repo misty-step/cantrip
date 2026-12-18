@@ -2,6 +2,7 @@
 /// Polish, Simplified Chinese, Japanese, German, Spanish, Ukrainian.
 #[rustfmt::skip]
 pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
+    ("Account", ["Konto", "账户", "アカウント", "Konto", "Cuenta", "Обліковий запис"]),
     ("API keys", ["Klucze API", "API 密钥", "API キー", "API-Schlüssel", "Claves de API", "Ключі API"]),
     ("Key found", ["Znaleziono klucz", "已找到密钥", "キーあり", "Schlüssel gefunden", "Clave encontrada", "Ключ знайдено"]),
     ("No key found", ["Nie znaleziono klucza", "未找到密钥", "キーなし", "Kein Schlüssel gefunden", "Sin clave", "Ключ не знайдено"]),
@@ -103,6 +104,7 @@ pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
 
 #[rustfmt::skip]
 pub(super) const FRENCH: &[(&str, &str)] = &[
+    ("Account", "Compte"),
     ("API keys", "Clés API"),
     ("Key found", "Clé trouvée"),
     ("No key found", "Aucune clé trouvée"),
@@ -204,6 +206,7 @@ pub(super) const FRENCH: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const PORTUGUESE: &[(&str, &str)] = &[
+    ("Account", "Conta"),
     ("API keys", "Chaves de API"),
     ("Key found", "Chave encontrada"),
     ("No key found", "Nenhuma chave encontrada"),
@@ -305,6 +308,7 @@ pub(super) const PORTUGUESE: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const RUSSIAN: &[(&str, &str)] = &[
+    ("Account", "Аккаунт"),
     ("API keys", "Ключи API"),
     ("Key found", "Ключ найден"),
     ("No key found", "Ключ не найден"),
@@ -406,6 +410,7 @@ pub(super) const RUSSIAN: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const HUNGARIAN: &[(&str, &str)] = &[
+    ("Account", "Fiók"),
     ("API keys", "API-kulcsok"),
     ("Key found", "Kulcs megtalálva"),
     ("No key found", "Nincs kulcs"),
@@ -507,6 +512,7 @@ pub(super) const HUNGARIAN: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const TURKISH: &[(&str, &str)] = &[
+    ("Account", "Hesap"),
     ("API keys", "API anahtarları"),
     ("Key found", "Anahtar bulundu"),
     ("No key found", "Anahtar bulunamadı"),
