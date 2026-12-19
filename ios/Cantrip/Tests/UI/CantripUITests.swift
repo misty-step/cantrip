@@ -1,6 +1,51 @@
 import XCTest
 
 final class CantripUITests: XCTestCase {
+    @MainActor func testReviewPrivacyAndPermission() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "--sample-notes", "--sample-openrouter"]
+        app.launch()
+        let note = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Weekend walk")).firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 15))
+        app.buttons["Connections"].firstMatch.tap()
+        let link = app.buttons["privacy-link"].firstMatch
+        XCTAssertTrue(app.navigationBars["Connections"].waitForExistence(timeout: 8))
+        app.swipeUp()
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        link.tap()
+        XCTAssertTrue(app.staticTexts["Cantrip for iPhone"].firstMatch.waitForExistence(timeout: 5))
+        capture("Offline privacy")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Done"].firstMatch.tap()
+        note.tap()
+        let send = app.buttons["Send transcript to OpenRouter"].firstMatch
+        let approve = app.buttons["Send text once"].firstMatch
+        for (mode, model) in [("Clean", "openai/gpt-6.1-terra"), ("Elevate", "thinkingmachines/inkling-2-small")] {
+            let tab = app.buttons[mode].firstMatch
+            XCTAssertTrue(tab.waitForExistence(timeout: 5))
+            tab.tap()
+            XCTAssertTrue(send.waitForExistence(timeout: 5))
+            if !send.isHittable { app.swipeUp() }
+            send.tap()
+            let content = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", mode + " uses " + model)).firstMatch
+            XCTAssertTrue(content.waitForExistence(timeout: 5))
+            XCTAssertTrue(content.label.contains("raw transcript"))
+            XCTAssertTrue(content.label.contains("host it selects"))
+            capture(mode + " permission")
+            app.buttons["Cancel"].firstMatch.tap()
+            XCTAssertTrue(approve.waitForNonExistence(timeout: 5))
+            let simulated = app.staticTexts["Simulated approval for " + model].firstMatch
+            XCTAssertFalse(simulated.exists)
+            send.tap()
+            XCTAssertTrue(approve.waitForExistence(timeout: 5))
+            approve.tap()
+            XCTAssertTrue(simulated.waitForExistence(timeout: 5))
+        }
+        app.terminate()
+    }
+
     @MainActor func testReviewSavedTake() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

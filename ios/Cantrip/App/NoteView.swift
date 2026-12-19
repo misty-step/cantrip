@@ -10,6 +10,20 @@ struct NoteView: View {
     private let account = Account.shared
     @State private var providers = Provider.connected
     @State private var upload: Provider?
+    @State private var pendingEdit: EditRequest?
+
+    private struct EditRequest {
+        let noteID: URL
+        let source: URL
+        let mode: EditMode
+    }
+
+    private var canRequestEdit: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        if CommandLine.arguments.contains("--sample-openrouter") { return true }
+        #endif
+        return providers.contains(.router)
+    }
     @State private var source: URL?
     @State private var versions = [URL]()
     @State private var raw: URL?
@@ -243,12 +257,20 @@ struct NoteView: View {
                     .buttonStyle(CantripButton(primary: files.isEmpty))
                     .disabled(busy)
                 }
-                if providers.contains(.router) {
-                    let provider = Provider.router
-                    Button("Send transcript to \(provider.rawValue)", systemImage: "cloud") {
-                        message = nil
-                        book.generate(mode, note: note, source: raw, provider: provider)
-                    }.disabled(busy)
+                if canRequestEdit {
+                    Button("Send transcript to OpenRouter", systemImage: "cloud") {
+                        pendingEdit = EditRequest(noteID: note.id, source: raw, mode: mode)
+                    }
+                    .disabled(busy)
+                    .alert("Send this transcript to OpenRouter?",
+                        isPresented: Binding(get: { pendingEdit != nil }, set: { if !$0 { pendingEdit = nil } }),
+                        presenting: pendingEdit
+                    ) { request in
+                        Button("Send text once") { confirmEdit(request) }
+                        Button("Cancel", role: .cancel) { pendingEdit = nil }
+                    } message: { request in
+                        Text("\(request.mode.rawValue.capitalized) uses \(request.mode.cloudModel). OpenRouter and the host it selects receive the selected raw transcript and editing instructions. Audio stays out of this request. Fees and provider retention policies apply.")
+                    }
                 }
             }
         }
@@ -280,6 +302,23 @@ struct NoteView: View {
             } catch { message = "Can’t reach the keyboard. Copy the text instead." }
         }
         #endif
+    }
+
+    private func confirmEdit(_ request: EditRequest) {
+        pendingEdit = nil
+        guard !busy, request.noteID == note.id, request.source == raw, request.mode == mode,
+              canRequestEdit else {
+            message = "The selection or connection changed. Review the transcript and try again."
+            return
+        }
+        #if DEBUG && targetEnvironment(simulator)
+        if CommandLine.arguments.contains("--sample-openrouter") {
+            message = "Simulated approval for \(request.mode.cloudModel)"
+            return
+        }
+        #endif
+        message = nil
+        book.generate(request.mode, note: note, source: request.source, provider: .router)
     }
 
     private func deleteNote() {

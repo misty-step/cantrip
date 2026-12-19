@@ -85,6 +85,13 @@ struct Connections: View {
                 } footer: {
                     Text("Use a private folder in iCloud Drive or another account in Files. Cantrip copies completed recordings, titles and text versions while open. Restore adds missing notes. Deletions stay local.")
                 }.listRowBackground(Color.surface)
+                Section {
+                    NavigationLink {
+                        PhonePrivacy()
+                    } label: {
+                        Label("Privacy policy", systemImage: "hand.raised")
+                    }.accessibilityIdentifier("privacy-link")
+                }.listRowBackground(Color.surface)
                 if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
                    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
                     Text("Cantrip \(version) (\(build))").font(.metadata)

@@ -135,7 +135,11 @@ import Foundation
         let source = try EditMode.source(words)
         let model = mode == .clean ? "openai/gpt-6.1-terra" : "thinkingmachines/inkling-2-small"
         precondition(body["model"] as? String == model)
-        precondition((body["provider"] as? [String:String])?["data_collection"] == "deny")
+        precondition(request.url?.absoluteString == "https://openrouter.ai/api/v1/chat/completions")
+        precondition(body["provider"] as? [String:String] == ["data_collection": "deny"])
+        let reasoning = body["reasoning"] as! [String: Any]
+        precondition(reasoning["effort"] as? String == (mode == .clean ? "none" : "minimal"))
+        precondition(reasoning["exclude"] as? Bool == true)
         precondition(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
         let messages = body["messages"] as! [[String: String]]
         precondition(messages == [["role": "system", "content": mode.instructions],
