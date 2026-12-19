@@ -84,7 +84,7 @@ Keep notices in the same typography. Give a failure a vermilion warning symbol a
 
 Offer Account beside API keys on desktop and first in Connections on iPhone. Every device is equal: never rank one, or name a device as the account’s home. Lead with one action appropriate to the current device. Connect with a temporary QR and a matching fingerprint. Show how many words the account holds; vocabulary, provider choices and preferences sync without a switch. Separate provider access, note sharing and the other device’s library. Show pending, retry, storage and disconnect consequences in place.
 
-In iPhone Connections, give the privacy policy a direct link to a readable offline page. Keep the OpenRouter confirmation beside the edit action. Identify the model, text transfer and variable host before enabling a one-time send. Keep local editing independent.
+In iPhone Connections, give the privacy policy a direct link to a readable offline page. Keep the OpenRouter confirmation beside the edit action. Identify the model, text transfer and variable host before enabling a one-time send. Keep local editing independent. In Connections, group cloud editing choices by mode. Show the route and keep an on-device-only processing switch separate from sharing and Files.
 
 ## Apple continuity
 

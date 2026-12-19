@@ -29,7 +29,7 @@ Open the note and tap **Copy**, then paste into the destination. Only an explici
 
 Open Cantrip on your iPhone, return to the notes list and finish recording or searching. Tap the **person icon at the top left** to open **Connections**. **Cantrip account** is the first row. You can still use Apple Speech and Apple Intelligence without pairing.
 
-If you see sliders or a list starting with Apple Speech, check which project Xcode ran. Older kits used the same app name, bundle identifier and version as the first account preview. The camera and recording beta is **0.4.0 (4)**. Look for the build at the bottom of Connections. Close the older Cantrip project, open the project inside the newly extracted kit and run the Cantrip scheme on your phone. Keep the same signing team and bundle identifier. You do not need to delete the app or its notes.
+If you see sliders or a list starting with Apple Speech, check which project Xcode ran. Older kits used the same app name, bundle identifier and version as the first account preview. The current build is **0.5.0 (8)**. Look for the build at the bottom of Connections. Close the older Cantrip project, open the project inside the newly extracted kit and run the Cantrip scheme on your phone. Keep the same signing team and bundle identifier. You do not need to delete the app or its notes.
 
 <p align="center">
   <img src="images/iphone-record.png" width="260" alt="Cantrip on first launch with the Stipple print and a single Record button">
@@ -38,10 +38,10 @@ If you see sliders or a list starting with Apple Speech, check which project Xco
 
 ### Use a cloud model for one version
 
-Save a personal Gemini or OpenRouter API key in **Connections**. The key stays in this phone’s Keychain and is available only while unlocked. Saving it makes no network request. Requests use your provider account and may cost money. Remove a saved key from the same screen.
+In **Connections**, turn on **On-device processing only** to block new cloud inference, including with shared keys. This leaves Files exports and account sync independent. For optional cloud processing, leave that switch off and save a personal Gemini or OpenRouter API key in **Connections**. The key stays in this phone’s Keychain and is available only while unlocked. Saving it makes no network request. Requests use your provider account and may cost money. Remove a saved key from the same screen.
 
 - For a new transcript, open **Note options → Transcribe with Gemini** and confirm **Send audio**. Cantrip sends up to three minutes per request to Gemini Transcribe 1. OpenRouter never receives a recording from this app.
-- For an edit, select the desired raw version and choose **Clean** or **Elevate**. **Send transcript to OpenRouter** sends only the selected text and the editing instructions. Clean uses GPT-6.1 Terra. Elevate uses Inkling 2 Small. Requests ask OpenRouter to deny data collection.
+- For an edit, select the desired raw version and choose **Clean** or **Elevate**. Under **Connections → Cloud edits via OpenRouter**, Clean and Elevate start on **Automatic**, which uses the model from your other devices, or Gemini Helium. Choose Gemini Helium or GPT-6.1 Terra to set either one on this phone. Both use your OpenRouter key. On the note, **Send transcript to OpenRouter** shows the selected model. **Send text once** shares only the selected raw transcript and editing instructions. Requests ask OpenRouter to deny data collection.
 - If the request fails, Cantrip tries the entire input locally. An unsuccessful edit leaves the original and all prior versions available. Cancellation or relaunch never replays an upload. Note titles are generated locally.
 
 ### Connect your devices

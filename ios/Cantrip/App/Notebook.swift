@@ -81,15 +81,17 @@ import Foundation
 
     // Outlive navigation. Each try always reads the chosen raw revision, even
     // if an earlier edit is on screen or a new transcription finishes meanwhile.
-    func generate(_ mode: EditMode, note: Take, source: URL, provider: Provider? = nil) {
+    func generate(_ mode: EditMode, note: Take, source: URL, cloudModel: CloudEditModel? = nil) {
         guard !protected(note) else { return }
+        let provider: Provider? = cloudModel == nil ? nil : .router
         let job = Edit(source: source, mode: mode, provider: provider)
         edit[note.id] = job
         Task {
             do {
                 let raw = try String(contentsOf: source, encoding: .utf8)
                 let result = try await Processed.run(provider: provider) { destination in
-                    try await destination.send(.transcript(raw, mode: mode))
+                    guard let cloudModel else { throw Provider.Failure.unsupported }
+                    return try await destination.send(.transcript(raw, mode: mode, model: cloudModel))
                 } local: {
                     try await LocalEdits.make(mode, text: raw, spelling: Vocabulary.current.hint)
                 }

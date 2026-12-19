@@ -8,6 +8,7 @@ struct NoteView: View {
     @ObservedObject private var recorder = Recorder.shared
     @ObservedObject private var queue = TranscriptionQueue.shared
     private let account = Account.shared
+    private var inference = InferencePreferences()
     @State private var providers = Provider.connected
     @State private var upload: Provider?
     @State private var pendingEdit: EditRequest?
@@ -16,9 +17,11 @@ struct NoteView: View {
         let noteID: URL
         let source: URL
         let mode: EditMode
+        let model: CloudEditModel
     }
 
     private var canRequestEdit: Bool {
+        guard !inference.localOnly else { return false }
         #if DEBUG && targetEnvironment(simulator)
         if CommandLine.arguments.contains("--sample-openrouter") { return true }
         #endif
@@ -191,7 +194,7 @@ struct NoteView: View {
                 Button("Transcribe again", systemImage: "waveform") { queue.enqueue(note) }
                     .disabled(busy)
             }
-            if source != nil, providers.contains(.gemini) {
+            if !inference.localOnly, source != nil, providers.contains(.gemini) {
                 Button("Transcribe with Gemini", systemImage: "cloud") {
                     upload = .gemini
                 }.disabled(busy)
@@ -242,7 +245,7 @@ struct NoteView: View {
                     Text(error).font(.detail).foregroundStyle(Color.cantrip)
                 }
                 if let reason = LocalEdits.unavailableReason {
-                    if files.isEmpty && !providers.contains(.router) { Text(reason).font(.detail).foregroundStyle(Color.muted) }
+                    if files.isEmpty && !canRequestEdit { Text(reason).font(.detail).foregroundStyle(Color.muted) }
                 } else {
                     if files.isEmpty {
                         Text(mode == .clean ? "Remove filler words and repetitions. Keep your phrasing."
@@ -259,7 +262,8 @@ struct NoteView: View {
                 }
                 if canRequestEdit {
                     Button("Send transcript to OpenRouter", systemImage: "cloud") {
-                        pendingEdit = EditRequest(noteID: note.id, source: raw, mode: mode)
+                        pendingEdit = EditRequest(noteID: note.id, source: raw, mode: mode,
+                                                  model: inference.model(for: mode))
                     }
                     .disabled(busy)
                     .alert("Send this transcript to OpenRouter?",
@@ -269,7 +273,7 @@ struct NoteView: View {
                         Button("Send text once") { confirmEdit(request) }
                         Button("Cancel", role: .cancel) { pendingEdit = nil }
                     } message: { request in
-                        Text("\(request.mode.rawValue.capitalized) uses \(request.mode.cloudModel). OpenRouter and the host it selects receive the selected raw transcript and editing instructions. Audio stays out of this request. Fees and provider retention policies apply.")
+                        Text("\(request.mode.rawValue.capitalized) uses \(request.model.label). OpenRouter and the host it selects receive the selected raw transcript and editing instructions. Audio stays out of this request. Fees and provider retention policies apply.")
                     }
                 }
             }
@@ -307,18 +311,18 @@ struct NoteView: View {
     private func confirmEdit(_ request: EditRequest) {
         pendingEdit = nil
         guard !busy, request.noteID == note.id, request.source == raw, request.mode == mode,
-              canRequestEdit else {
+              canRequestEdit, request.model == inference.model(for: request.mode) else {
             message = "The selection or connection changed. Review the transcript and try again."
             return
         }
         #if DEBUG && targetEnvironment(simulator)
         if CommandLine.arguments.contains("--sample-openrouter") {
-            message = "Simulated approval for \(request.mode.cloudModel)"
+            message = "Simulated approval for \(request.model.rawValue)"
             return
         }
         #endif
         message = nil
-        book.generate(request.mode, note: note, source: request.source, provider: .router)
+        book.generate(request.mode, note: note, source: request.source, cloudModel: request.model)
     }
 
     private func deleteNote() {

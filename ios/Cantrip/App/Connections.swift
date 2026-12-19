@@ -1,7 +1,19 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+struct InferencePreferences: DynamicProperty {
+    @AppStorage(Provider.localOnlyKey) var localOnly = false
+    // Empty follows the model chosen on another device.
+    @AppStorage("inference.clean") var clean = ""
+    @AppStorage("inference.elevate") var elevate = ""
+
+    func model(for mode: EditMode) -> CloudEditModel {
+        .resolve(mode == .clean ? clean : elevate, for: mode)
+    }
+}
+
 struct Connections: View {
+    private var inference = InferencePreferences()
     @ObservedObject var folder: FolderLink
     @ObservedObject private var recorder = Recorder.shared
     @Environment(\.dismiss) private var dismiss
@@ -35,6 +47,8 @@ struct Connections: View {
                         "Names and terms Cantrip should spell your way.")
                 }.listRowBackground(Color.surface)
                 Section {
+                    Toggle("On-device processing only", isOn: inference.$localOnly)
+                        .accessibilityIdentifier("local-only")
                     Label("Apple Speech", systemImage: "waveform")
                     Label("Apple Intelligence", systemImage: "text.badge.star")
                     if let reason = LocalEdits.unavailableReason {
@@ -43,7 +57,9 @@ struct Connections: View {
                 } header: {
                     Text("On this iPhone").font(.heading)
                 } footer: {
-                    Text("New recordings transcribe here. Clean and Elevate use Apple Intelligence when available.")
+                    Text(inference.localOnly
+                         ? "New cloud requests are blocked, even with shared keys. Account sync and Files are separate."
+                         : "Recordings start with Apple Speech. Local edits use Apple Intelligence when available. Cloud actions ask every time.")
                 }.listRowBackground(Color.surface)
                 Section {
                     ForEach(Provider.allCases) { provider in
@@ -63,10 +79,18 @@ struct Connections: View {
                         }
                     }
                 } header: {
-                    Text("Cloud models").font(.heading)
+                    Text("API keys").font(.heading)
                 } footer: {
-                    Text("Gemini Transcribe 1 receives audio only when you ask. OpenRouter receives text for Clean or Elevate. Provider fees may apply.")
+                    Text("The Gemini key is for Gemini Transcribe 1 audio. Editing uses your OpenRouter key. Provider fees may apply.")
                 }.listRowBackground(Color.surface)
+                Section {
+                    modelPicker("Clean", selection: inference.$clean)
+                    modelPicker("Elevate", selection: inference.$elevate)
+                } header: {
+                    Text("Cloud edits via OpenRouter").font(.heading)
+                } footer: {
+                    Text("Automatic uses the model from your other devices, or Gemini Helium. Only the selected transcript and editing instructions are sent. Changing a model sends nothing.")
+                }.disabled(inference.localOnly).listRowBackground(Color.surface)
                 Section {
                     if folder.enabled {
                         if folder.working { ProgressView("Copying notes…") }
@@ -121,6 +145,17 @@ struct Connections: View {
                 Text("Anyone with access can read the text and play the recordings. Your storage provider may upload them. Disconnecting leaves existing copies in place.")
             }
         }
+    }
+
+    private func modelPicker(_ title: String, selection: Binding<String>) -> some View {
+        Picker(title, selection: selection) {
+            Text("Automatic").tag("")
+            ForEach(CloudEditModel.choices, id: \.self) { model in
+                Text(model.name ?? model.rawValue).tag(model.rawValue)
+            }
+        }
+        .pickerStyle(.menu)
+        .accessibilityIdentifier("model-" + title)
     }
 
     private func credentials(_ provider: Provider) -> some View {
