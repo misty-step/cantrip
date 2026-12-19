@@ -25,7 +25,10 @@ const kit = [
   ...[400,500,600].map(weight => `fonts/ibm-plex-sans-latin-${weight}-normal.woff2`),
   ...[400,500].map(weight => `fonts/ibm-plex-mono-latin-${weight}-normal.woff2`)]
 mkdirSync(new URL("manaburn/fonts/", out), { recursive: true })
-const assets = [...kit.map(file => "manaburn/" + file), "github.svg", "github-license.txt", "review.wav", "mark.svg", "currents.svg", "horizon.png", "paper.png", "page.mjs", "strands.mjs", "style.css", "_redirects", "_headers", "evals/latest.json"]
+const iphoneDirs = ["ios-privacy", "ios-support"]
+for (const dir of iphoneDirs) mkdirSync(new URL(dir + "/", out), { recursive: true })
+const iphoneAssets = ["ios-privacy/index.html", "ios-privacy/policy.css", "ios-support/index.html", "ios-support/support.css"]
+const assets = [...iphoneAssets, ...kit.map(file => "manaburn/" + file), "github.svg", "github-license.txt", "review.wav", "mark.svg", "currents.svg", "horizon.png", "paper.png", "page.mjs", "strands.mjs", "style.css", "_redirects", "_headers", "evals/latest.json"]
 for (const file of assets) {
   copyFileSync(new URL("site/cantrip/" + file, root), new URL(file, out))
 }
@@ -83,7 +86,7 @@ const previewFiles = previews.flatMap(scene => ["dark", "light"].map(theme => {
 }))
 
 // Refuse to publish leftover previews or unexpected files from earlier builds.
-const expected = [...assets, ...pages, "manaburn", "manaburn/fonts", "evals", "cantrip-hud.mp4", "listening.png", "health.json", ...previewFiles]
+const expected = [...iphoneDirs, ...assets, ...pages, "manaburn", "manaburn/fonts", "evals", "cantrip-hud.mp4", "listening.png", "health.json", ...previewFiles]
 assert.deepEqual(readdirSync(out, { recursive: true }).sort(), expected.sort())
 const read = file => readFileSync(new URL(file, out), "utf8")
 for (const file of [...pages, "style.css"]) {
