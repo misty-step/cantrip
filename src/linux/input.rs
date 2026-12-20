@@ -35,6 +35,7 @@ mod keys;
 pub(crate) mod route;
 #[path = "input/x11.rs"]
 mod x11;
+pub(crate) use compositor_hotkeys::validate_for_wayland;
 pub(crate) use keys::keysym;
 pub(crate) use x11::{Keymap, MouseCapture, connect_x11};
 

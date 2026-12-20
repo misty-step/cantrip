@@ -136,9 +136,9 @@ impl AppSettings {
     }
 
     /// Whether Labs › Double-tap Option, Command, or Globe is on: Double-tap
-    /// shortcut mode accepts a dictation shortcut without a key (macOS).
+    /// shortcut mode accepts a dictation shortcut without a key (macOS, Linux).
     pub fn double_tap_modifiers_allowed(&self) -> bool {
-        cfg!(target_os = "macos")
+        cfg!(any(target_os = "macos", target_os = "linux"))
             && self.labs.double_tap_modifiers
             && crate::labs::Feature::DoubleTapModifiers.shipped()
     }

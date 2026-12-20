@@ -297,6 +297,79 @@ fn a_refused_portal_shortcut_shows_the_compositor_reason() {
 }
 
 #[test]
+fn modifier_alone_records_with_compositor_hotkeys_and_hints_without() {
+    use crate::app_settings::HotkeyModifiers;
+
+    let tap_alt = |rt: &mut Runtime<Ui>| {
+        let mut tx = rune::Tx::default();
+        let press = rune::KeyEvent {
+            key: rune::Key::Modifier {
+                modifier: rune::Modifier::AltLeft,
+                pressed: true,
+            },
+            mods: rune::Mods {
+                alt: true,
+                ..rune::Mods::default()
+            },
+        };
+        let release = rune::KeyEvent {
+            key: rune::Key::Modifier {
+                modifier: rune::Modifier::AltLeft,
+                pressed: false,
+            },
+            mods: rune::Mods::default(),
+        };
+        assert!(settings::on_key(&mut rt.state, &press, &mut tx));
+        assert!(settings::on_key(&mut rt.state, &release, &mut tx));
+    };
+
+    let mut without = runtime("portal", true, GOLDEN_SIZE);
+    without.state.platform.compositor_hotkeys = false;
+    without.state.capture = Capture::Listening {
+        target: ShortcutTarget::Dictation,
+        message: None,
+        held: HotkeyModifiers::default(),
+    };
+    tap_alt(&mut without);
+    assert!(matches!(
+        without.state.capture,
+        Capture::Listening {
+            message: Some("Linux needs a key too. Hold these and press one, like Space"),
+            ..
+        }
+    ));
+
+    let mut with = runtime("portal", true, GOLDEN_SIZE);
+    with.state.platform.compositor_hotkeys = true;
+    with.state.capture = Capture::Listening {
+        target: ShortcutTarget::Dictation,
+        message: None,
+        held: HotkeyModifiers::default(),
+    };
+    tap_alt(&mut with);
+    let expected = HotkeyBinding {
+        modifiers: HotkeyModifiers::option(),
+        key: None,
+    };
+    let wayland_accepts = crate::linux::input::validate_for_wayland(
+        false,
+        &crate::linux::input::LinuxHotkey::from(&expected),
+    )
+    .is_ok();
+    if wayland_accepts {
+        assert_eq!(with.state.settings.dictation_hotkey, expected);
+    } else {
+        assert!(!matches!(
+            with.state.capture,
+            Capture::Listening {
+                message: Some("Linux needs a key too. Hold these and press one, like Space"),
+                ..
+            }
+        ));
+    }
+}
+
+#[test]
 fn cantrip_hero_shows_saved_or_granted_shortcut_and_surfaces_refusal_reason() {
     let mut rt = runtime("cantrip-settings", true, GOLDEN_SIZE);
     rt.state.settings.dictation_hotkey = HotkeyBinding::from(&crate::linux::input::LinuxHotkey {

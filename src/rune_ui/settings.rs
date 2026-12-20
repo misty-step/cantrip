@@ -172,7 +172,13 @@ pub(super) fn on_key(ui: &mut Ui, event: &KeyEvent, _: &mut Tx) -> bool {
 /// GlobalShortcuts portal and X11 grabs take a key plus modifiers, never a
 /// modifier alone or one side of it.
 fn modifier_alone(ui: &mut Ui, modifier: rune::Modifier, pressed: bool, mods: rune::Mods) {
-    let Capture::Listening { message, held, .. } = &mut ui.capture else {
+    let Capture::Listening {
+        target,
+        message,
+        held,
+        ..
+    } = &mut ui.capture
+    else {
         return;
     };
     if pressed {
@@ -202,8 +208,33 @@ fn modifier_alone(ui: &mut Ui, modifier: rune::Modifier, pressed: bool, mods: ru
         return;
     }
     let peak = std::mem::take(held);
+    let target = *target;
     if !peak.is_empty() {
-        *message = Some(modifier_only_hint(peak));
+        let slots = [peak.control, peak.option, peak.shift, peak.command];
+        let count = slots.into_iter().filter(Option::is_some).count();
+        let both = slots.contains(&Some(ModifierSide::Both));
+        if ui.platform.compositor_hotkeys && target != ShortcutTarget::Cancel && count == 1 && !both
+        {
+            let modifiers = HotkeyModifiers {
+                control: peak.control.map(|_| ModifierSide::Either),
+                option: peak.option.map(|_| ModifierSide::Either),
+                shift: peak.shift.map(|_| ModifierSide::Either),
+                command: peak.command.map(|_| ModifierSide::Either),
+                function: false,
+            };
+            record(
+                ui,
+                target,
+                Ok(HotkeyBinding {
+                    modifiers,
+                    key: None,
+                }),
+            );
+            return;
+        }
+        if let Capture::Listening { message, .. } = &mut ui.capture {
+            *message = Some(modifier_only_hint(peak));
+        }
     }
 }
 

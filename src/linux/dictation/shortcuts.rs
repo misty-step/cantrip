@@ -6,10 +6,11 @@ use super::*;
 pub(super) fn shortcuts(settings: &AppSettings) -> (LinuxHotkey, HotkeyOptions) {
     let options = HotkeyOptions {
         double_tap: settings.double_tap_lock,
-        // Double-tap-only needs the double-tap window and a non-modifier key.
+        // Double-tap-only needs the double-tap window and either a key or
+        // lone-modifier double-tap support.
         double_tap_only: settings.double_tap_lock
             && settings.double_tap_only
-            && settings.dictation_hotkey.key.is_some(),
+            && (settings.dictation_hotkey.key.is_some() || settings.double_tap_modifiers_allowed()),
         toggle: settings.shortcut_mode == crate::dictation::ShortcutMode::Toggle,
         // Labs › Cancel in any mode, off by default; it arms the cancel
         // shortcut outside Toggle.
