@@ -1,7 +1,6 @@
-//! Launch at login on Linux: the XDG autostart entry
-//! `~/.config/autostart/io.mistystep.cantrip.desktop`, named for Hex's app id, the
-//! same managed file the installer writes. Hex only replaces or removes an entry that carries its
-//! `X-Hex-Managed=true` mark; the file on disk is the only state.
+//! Launch at login: prefer the Background portal. Without it, use a
+//! graphical systemd user session or a managed XDG autostart entry.
+mod session;
 
 use std::fs;
 use std::io::{ErrorKind, Write};
@@ -11,18 +10,21 @@ use color_eyre::eyre::{Result, WrapErr, bail, eyre};
 
 const MANAGED_MARK: &str = "X-Cantrip-Managed=true";
 
+fn config_dir() -> Result<PathBuf> {
+    dirs::config_dir().ok_or_else(|| eyre!("the config directory is unavailable"))
+}
+
 fn autostart_dir() -> Result<PathBuf> {
-    let config = dirs::config_dir().ok_or_else(|| eyre!("the config directory is unavailable"))?;
-    Ok(config.join("autostart"))
+    Ok(config_dir()?.join("autostart"))
 }
 
 fn entry_path() -> Result<PathBuf> {
     Ok(autostart_dir()?.join(format!("{}.desktop", crate::linux::portal::APP_ID)))
 }
 
-/// Renames Hex's managed `cantrip.desktop` autostart entry, the name before
+/// Renames Cantrip's managed `cantrip.desktop` autostart entry, the name before
 /// #579, to the app id's, unless an entry already has the new name, then
-/// keeps Hex's managed entry current: its icon (#652), and its command when
+/// keeps Cantrip's managed entry current: its icon (#652), and its command when
 /// the program it starts is gone, as after a downloaded binary moved or a
 /// package replaced it (#736). A symlink is the user's, whatever it points to.
 pub fn tidy() -> Result<()> {
@@ -127,11 +129,11 @@ fn move_legacy_entry_in(directory: &Path) -> Result<()> {
     .wrap_err_with(|| format!("could not move {}", legacy.display()))
 }
 
-/// Whether the desktop starts Hex at login: its autostart entry, or a user
+/// Whether the desktop starts Cantrip at login: its autostart entry, or a user
 /// target that wants `cantrip.service`, as the Home Manager module's `autostart`
-/// or `systemctl --user enable hex.service` sets up (#1164).
+/// or `systemctl --user enable cantrip.service` sets up (#1164).
 pub fn is_enabled() -> Result<bool> {
-    if service_enabled() {
+    if service_enabled() || session::Session::new(&config_dir()?).enabled() {
         return Ok(true);
     }
     let path = entry_path()?;
@@ -142,16 +144,16 @@ pub fn is_enabled() -> Result<bool> {
     }
 }
 
-/// Writes or removes Hex's autostart entry: through the desktop's Background
-/// portal where it has one (#812), else Hex's own managed file.
+/// Writes or removes Cantrip's autostart entry: through the desktop's Background
+/// portal where it has one (#812), else Cantrip's own managed file.
 pub fn set_enabled(enabled: bool) -> Result<()> {
     let mut changed = CHANGES
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     *changed = true;
-    // systemd starts Hex at login; that unit is the user's (or Home
+    // systemd starts Cantrip at login; that unit is the user's (or Home
     // Manager's) to enable, and an autostart entry beside it would only
-    // start Hex twice.
+    // start Cantrip twice.
     if service_enabled() {
         if enabled {
             return Ok(());
@@ -172,27 +174,55 @@ pub fn set_enabled(enabled: bool) -> Result<()> {
             path.display()
         );
     }
-    let executable = launcher()?;
-    match crate::linux::background::request(enabled, &executable) {
-        Ok(Some(autostart)) if autostart == enabled => return Ok(()),
-        Ok(_) => {}
-        Err(error) => {
-            tracing::warn!(error = format!("{error:#}"), "the Background portal failed")
+    let session = session::Session::new(&config_dir()?);
+    if session.enabled() {
+        if enabled {
+            return Ok(());
+        }
+        session.disable()?;
+        if existing.is_none() {
+            return Ok(());
         }
     }
-    let existing = read(&path)?;
-    if enabled {
-        write_atomically(&path, &entry(&executable))
-    } else if existing.is_some() {
-        fs::remove_file(&path).wrap_err_with(|| format!("could not remove {}", path.display()))
-    } else {
-        Ok(())
+    let executable = launcher()?;
+    match crate::linux::background::request(enabled, &executable)? {
+        Some(actual) if actual == enabled => return Ok(()),
+        Some(_) => bail!(
+            "The desktop declined the change. Check Cantrip in the desktop's startup settings."
+        ),
+        None => {}
     }
+    fallback(&session, &path, &executable, enabled)
 }
 
-/// Tells the desktop's Background portal, once at startup, that Hex runs in
+fn fallback(
+    session: &session::Session,
+    path: &Path,
+    executable: &Path,
+    enabled: bool,
+) -> Result<()> {
+    let existing = read(path)?;
+    if existing.as_deref().is_some_and(|entry| !ours(entry)) {
+        bail!("The startup entry is not managed by Cantrip");
+    }
+    if enabled {
+        if existing.is_none() && session.enable(executable).is_ok() {
+            tracing::info!("Launch at login uses the systemd user session");
+            return Ok(());
+        }
+        write_atomically(path, &entry(executable))?;
+        tracing::info!(
+            "Launch at login uses XDG autostart; if unsupported, bind `cantrip start` in your session"
+        );
+    } else if existing.is_some() {
+        fs::remove_file(path).wrap_err("could not remove the Cantrip autostart entry")?;
+    }
+    Ok(())
+}
+
+/// Tells the desktop's Background portal, once at startup, that Cantrip runs in
 /// the background, keeping Launch at login as it is. Asked only while the
-/// autostart entry is absent or Hex's: any request rewrites or removes it.
+/// autostart entry is absent or Cantrip's: any request rewrites or removes it.
 pub fn announce_background() {
     let changed = CHANGES
         .lock()
@@ -202,6 +232,9 @@ pub fn announce_background() {
         return;
     }
     let ask = || -> Result<()> {
+        if service_enabled() || session::Session::new(&config_dir()?).enabled() {
+            return Ok(());
+        }
         let path = entry_path()?;
         let existing = read(&path)?;
         if existing.as_deref().is_some_and(|entry| !ours(entry)) {
@@ -241,7 +274,7 @@ fn service_enabled_in(units: &Path) -> bool {
 static CHANGES: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
 
 /// The autostart entry's contents; a symlink or anything but a regular file
-/// reads as empty, which is never Hex's, so Hex leaves it alone.
+/// reads as empty, which is never Cantrip's, so Cantrip leaves it alone.
 fn read(path: &Path) -> Result<Option<String>> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if !metadata.file_type().is_file() => return Ok(Some(String::new())),
@@ -258,15 +291,15 @@ fn read(path: &Path) -> Result<Option<String>> {
     }
 }
 
-/// Hex's own entry: its managed mark, or the Background portal's, which
-/// writes the entry under Hex's app id when Hex asks (#812).
+/// Cantrip's own entry: its managed mark, or the Background portal's, which
+/// writes the entry under Cantrip's app id when Cantrip asks (#812).
 fn ours(entry: &str) -> bool {
     entry.lines().map(str::trim).any(|line| {
         line == MANAGED_MARK || line == format!("X-XDP-Autostart={}", crate::linux::portal::APP_ID)
     })
 }
 
-/// The executable the entry starts: a managed install's `current/hex`,
+/// The executable the entry starts: a managed install's `current/cantrip`,
 /// which outlives the version directory this process runs from.
 pub(crate) fn launcher() -> Result<PathBuf> {
     let executable = std::env::current_exe().wrap_err("could not locate the Cantrip executable")?;
@@ -292,10 +325,10 @@ pub(crate) fn launcher() -> Result<PathBuf> {
     Ok(shim(&executable).unwrap_or(executable))
 }
 
-/// A version manager's shim for `executable` (mise, asdf: `<root>/shims/hex`
-/// beside `<root>/installs/…/hex`), which outlives the version it runs: only
+/// A version manager's shim for `executable` (mise, asdf: `<root>/shims/cantrip`
+/// beside `<root>/installs/…/cantrip`), which outlives the version it runs: only
 /// one inside the home directory, the user's own and writable by no one else,
-/// that runs Hex from the home directory (a shim whose tool has no version set
+/// that runs Cantrip from the home directory (a shim whose tool has no version set
 /// there fails).
 fn shim(executable: &Path) -> Option<PathBuf> {
     let home = dirs::home_dir()?;
@@ -312,7 +345,7 @@ fn shim(executable: &Path) -> Option<PathBuf> {
     {
         return runs.then_some(shim);
     }
-    let runs = trusted(&shim) && runs_hex(&shim, &home);
+    let runs = trusted(&shim) && runs_cantrip(&shim, &home);
     *checked = Some((shim.clone(), runs));
     runs.then_some(shim)
 }
@@ -349,11 +382,11 @@ fn trusted(shim: &Path) -> bool {
         })
 }
 
-/// Whether `shim --help`, run from `home`, says it's Hex (other tools are
-/// called `hex` too).
-fn runs_hex(shim: &Path, home: &Path) -> bool {
-    use std::process::{Command, Stdio};
-    let Ok(mut child) = Command::new(shim)
+/// Whether `shim --help`, run from `home`, says it's Cantrip (other tools are
+/// called `cantrip` too).
+fn runs_cantrip(shim: &Path, home: &Path) -> bool {
+    use std::process::Stdio;
+    let Ok(mut child) = crate::desktop::background_process::command(shim)
         .arg("--help")
         .current_dir(home)
         .stdin(Stdio::null())
@@ -363,10 +396,22 @@ fn runs_hex(shim: &Path, home: &Path) -> bool {
     else {
         return false;
     };
+    if !wait_success(&mut child) {
+        return false;
+    }
+    let mut output = String::new();
+    child
+        .stdout
+        .take()
+        .is_some_and(|mut stdout| std::io::Read::read_to_string(&mut stdout, &mut output).is_ok())
+        && output.contains("Cantrip voice dictation")
+}
+
+fn wait_success(child: &mut std::process::Child) -> bool {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
         match child.try_wait() {
-            Ok(Some(status)) if status.success() => break,
+            Ok(Some(status)) if status.success() => return true,
             Ok(Some(_)) | Err(_) => return false,
             Ok(None) if std::time::Instant::now() > deadline => {
                 let _ = child.kill();
@@ -376,12 +421,6 @@ fn runs_hex(shim: &Path, home: &Path) -> bool {
             Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
         }
     }
-    let mut output = String::new();
-    child
-        .stdout
-        .take()
-        .is_some_and(|mut stdout| std::io::Read::read_to_string(&mut stdout, &mut output).is_ok())
-        && output.contains("Cantrip voice dictation")
 }
 
 /// Whether an entry that starts `program` should start `launcher` instead:
@@ -418,19 +457,28 @@ fn entry(executable: &Path) -> String {
     )
 }
 
-/// `value` quoted as one Exec argument (Desktop Entry Specification).
+/// Stage a new regular file, never following an existing staging symlink.
 fn write_atomically(path: &Path, contents: &str) -> Result<()> {
     let directory = path
         .parent()
         .ok_or_else(|| eyre!("{} has no parent directory", path.display()))?;
     fs::create_dir_all(directory)
         .wrap_err_with(|| format!("could not create {}", directory.display()))?;
-    let staged = directory.join(format!(".{}.desktop.next", crate::linux::portal::APP_ID));
-    let mut file = fs::File::create(&staged)
+    let staged = directory.join(format!(
+        ".{}.{}.next",
+        crate::linux::portal::APP_ID,
+        std::process::id()
+    ));
+    let mut file = fs::File::create_new(&staged)
         .wrap_err_with(|| format!("could not write {}", staged.display()))?;
-    file.write_all(contents.as_bytes())?;
-    file.sync_all()?;
-    fs::rename(&staged, path).wrap_err_with(|| format!("could not write {}", path.display()))
+    let result = file
+        .write_all(contents.as_bytes())
+        .and_then(|_| file.sync_all())
+        .and_then(|_| fs::rename(&staged, path));
+    if result.is_err() {
+        let _ = fs::remove_file(&staged);
+    }
+    result.wrap_err_with(|| format!("could not write {}", path.display()))
 }
 
 #[cfg(test)]

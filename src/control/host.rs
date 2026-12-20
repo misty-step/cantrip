@@ -94,12 +94,12 @@ pub(crate) fn serve(
     host: std::sync::Arc<dyn Host + Send + Sync>,
 ) {
     let spawned = std::thread::Builder::new()
-        .name("hex-control".into())
+        .name("cantrip-control".into())
         .spawn(move || {
             for super::ControlCall { request, reply } in calls {
                 let host = host.clone();
                 let answered = std::thread::Builder::new()
-                    .name("hex-control-call".into())
+                    .name("cantrip-control-call".into())
                     .spawn(move || {
                         let _ = reply.send(answer(host.as_ref(), request));
                     });
@@ -109,7 +109,7 @@ pub(crate) fn serve(
             }
         });
     if let Err(error) = spawned {
-        tracing::warn!(%error, "`hex` control commands will not reach this Hex");
+        tracing::warn!(%error, "`cantrip` control commands will not reach this Cantrip");
     }
 }
 
@@ -132,7 +132,7 @@ fn switch_model(host: &dyn Host) -> Result<ControlReply, ControlError> {
     if capture.recording.is_some() || capture.pending_jobs > 0 {
         return Err(ControlError::new(
             "busy",
-            "Hex is dictating; try again once it finishes",
+            "Cantrip is dictating; try again once it finishes",
         ));
     }
     let plan = match other_model::planned(&state.settings).map_err(|error| match error {
@@ -154,7 +154,7 @@ fn switch_model(host: &dyn Host) -> Result<ControlReply, ControlError> {
     })?;
     host.model_switch()?;
     Ok(ControlReply::done(format!(
-        "Switching to {} · {}; Hex keeps the current model if it fails",
+        "Switching to {} · {}; Cantrip keeps the current model if it fails",
         crate::transcription::models::definition(plan.to.model).name,
         crate::transcription::models::language_name(&plan.to.language)
     )))
@@ -172,9 +172,9 @@ fn command(host: &dyn Host, command: ControlCommand) -> ControlReply {
                     .and_then(|()| host.quit(restart))
                     .map(|()| {
                         ControlReply::done(if restart {
-                            "Restarting Hex"
+                            "Restarting Cantrip"
                         } else {
-                            "Quitting Hex"
+                            "Quitting Cantrip"
                         })
                     }),
             )
@@ -185,13 +185,13 @@ fn command(host: &dyn Host, command: ControlCommand) -> ControlReply {
             ..
         } => ControlReply::error(
             "unsupported",
-            "`hex dictation start --print` is macOS only; `hex dictation stop --print` \
+            "`cantrip dictation start --print` is macOS only; `cantrip dictation stop --print` \
              still prints here",
         ),
         ControlCommand::Dictation { mic: Some(_), .. } => ControlReply::error(
             "unsupported",
-            "`hex dictation --mic` is macOS only so far; set the microphone with \
-             `hex settings set microphone <name>` instead",
+            "`cantrip dictation --mic` is macOS only so far; set the microphone with \
+             `cantrip settings set microphone <name>` instead",
         ),
         ControlCommand::Dictation {
             action,
@@ -283,8 +283,8 @@ fn command(host: &dyn Host, command: ControlCommand) -> ControlReply {
         }
         ControlCommand::OnboardingReset => host.onboarding_reset(),
         ControlCommand::HistoryClear => reply(clear_history(host)),
-        ControlCommand::CheckForUpdates => reply(host.state().and_then(|state| {
-            match state.update {
+        ControlCommand::CheckForUpdates => {
+            reply(host.state().and_then(|state| match state.update {
                 DesktopUpdateStatus::Managed => Err(ControlError::new(
                     "unsupported",
                     "updates are managed by your organization",
@@ -293,13 +293,13 @@ fn command(host: &dyn Host, command: ControlCommand) -> ControlReply {
                 | DesktopUpdateStatus::SourceBuild
                 | DesktopUpdateStatus::PackageManager => Err(ControlError::new(
                     "unavailable",
-                    "this Hex build doesn't update itself",
+                    "this Cantrip build doesn't update itself",
                 )),
-                _ => host
-                    .check_for_updates()
-                    .map(|()| ControlReply::done("Checking for updates; Hex shows what it finds")),
-            }
-        })),
+                _ => host.check_for_updates().map(|()| {
+                    ControlReply::done("Checking for updates; Cantrip shows what it finds")
+                }),
+            }))
+        }
         ControlCommand::LaunchAtLogin { enabled } => launch_at_login(host, enabled),
         ControlCommand::VocabularyList => reply(load().map(|settings| ControlReply::Vocabulary {
             entries: settings.vocabulary,
@@ -361,8 +361,9 @@ fn meeting(stop: bool, title: Option<String>, expected_id: Option<&str>) -> Cont
         std::thread::sleep(Duration::from_millis(100));
         match (crate::meeting::runtime::state(), stop) {
             (MeetingMenuState::Recording { id, title, .. }, false) => {
-                let message =
-                    format!("Recording “{title}”; `hex meetings stop` stops and transcribes it");
+                let message = format!(
+                    "Recording “{title}”; `cantrip meetings stop` stops and transcribes it"
+                );
                 return ControlReply::done_with_id(message, id);
             }
             (MeetingMenuState::Transcribing { .. } | MeetingMenuState::Idle, true) => {
@@ -372,9 +373,9 @@ fn meeting(stop: bool, title: Option<String>, expected_id: Option<&str>) -> Cont
         }
     }
     ControlReply::done(if stop {
-        "Asked the meeting to stop; `hex status` shows when it's transcribing"
+        "Asked the meeting to stop; `cantrip status` shows when it's transcribing"
     } else {
-        "Hex is starting the recording; `hex status` shows when it's recording"
+        "Cantrip is starting the recording; `cantrip status` shows when it's recording"
     })
 }
 
@@ -452,7 +453,7 @@ fn use_model(
         return Err(ControlError::new(
             "not-installed",
             format!(
-                "{} isn't installed; `hex model install {}` downloads it ({})",
+                "{} isn't installed; `cantrip model install {}` downloads it ({})",
                 definition.name,
                 selection.model.as_str(),
                 definition.size_label()
@@ -462,8 +463,8 @@ fn use_model(
     host.choose_model(selection.clone())?;
     if !status.installed {
         return Ok(ControlReply::done(format!(
-            "Downloading {} ({}); Hex switches to it once it's ready. \
-             `hex status` shows progress, `hex model cancel` stops it",
+            "Downloading {} ({}); Cantrip switches to it once it's ready. \
+             `cantrip status` shows progress, `cantrip model cancel` stops it",
             definition.name,
             definition.size_label()
         )));
@@ -523,7 +524,7 @@ fn wait_for_model(
         }
     }
     Ok(ControlReply::done(format!(
-        "Loading {name}; `hex status` shows when it's ready"
+        "Loading {name}; `cantrip status` shows when it's ready"
     )))
 }
 
@@ -779,8 +780,10 @@ mod tests {
 
     #[test]
     fn clearing_history_with_only_a_usage_rollup_still_deletes_it() {
-        let directory =
-            std::env::temp_dir().join(format!("hex-control-clear-usage-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!(
+            "cantrip-control-clear-usage-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).unwrap();
         let path = directory.join("history.json");

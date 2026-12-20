@@ -555,7 +555,7 @@ macro_rules! data_control {
             session.state.served = formats;
             session.queue.roundtrip(&mut session.state)?;
             thread::Builder::new()
-                .name("hex-clipboard-restore".into())
+                .name("cantrip-clipboard-restore".into())
                 .spawn(move || {
                     while !session.state.done {
                         if session.queue.blocking_dispatch(&mut session.state).is_err() {
@@ -1092,7 +1092,7 @@ mod x11 {
             return Err(eyre!("could not own the X11 clipboard"));
         }
         thread::Builder::new()
-            .name("hex-clipboard-restore".into())
+            .name("cantrip-clipboard-restore".into())
             .spawn(move || serve_until_cleared(&connection, &atoms, window, &formats))?;
         Ok(())
     }

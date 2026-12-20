@@ -158,7 +158,7 @@ fn with_the_lab_off_tags_are_refused_and_rows_have_no_tags_field() {
     let root = support();
     let error = run(&root, add("1790000000000-1001", "Acme"), false).unwrap_err();
     assert!(
-        error.to_string().contains("hex labs on meeting-tags"),
+        error.to_string().contains("cantrip labs on meeting-tags"),
         "{error}"
     );
     assert!(run(&root, search(Some("Acme")), false).is_err());

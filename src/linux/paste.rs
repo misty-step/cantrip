@@ -305,7 +305,7 @@ const WL_COPY_MISSING: &str =
 
 /// What a Wayland session warns with when only `wtype` could paste and it is
 /// missing: Hex copies each transcript and the person presses Ctrl+V.
-const WTYPE_MISSING: &str = "wtype is not installed, so Hex copies your words and you press Ctrl+V. Install the wtype package to paste automatically.";
+const WTYPE_MISSING: &str = "wtype is not installed, so Cantrip copies your words and you press Ctrl+V. Install the wtype package to paste automatically.";
 
 /// What Settings and `hex status` warn with while this Wayland session can't
 /// copy or paste at all, or can't paste on its own.
@@ -1004,7 +1004,7 @@ fn wait_for_modifiers(
         if began.elapsed() >= limit && !shortcut_held() {
             tracing::warn!(
                 waited_ms = began.elapsed().as_millis() as u64,
-                "modifiers still read as held with no Hex shortcut down; pasting anyway"
+                "modifiers still read as held with no Cantrip shortcut down; pasting anyway"
             );
             return Ok(());
         }

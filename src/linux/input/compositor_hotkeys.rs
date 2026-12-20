@@ -160,7 +160,7 @@ impl Backend {
                     tracing::warn!(
                         name = shortcut.portal_id().1,
                         error = format!("{error:#}"),
-                        "the compositor can't bind this Hex shortcut"
+                        "the compositor can't bind this Cantrip shortcut"
                     );
                     state.answers[shortcut.index()] = Some(Answer::Refused);
                 }
@@ -234,7 +234,7 @@ fn wait(
     state: &mut Hotkeys,
     timeout: Duration,
 ) -> Result<()> {
-    let lost = |error: WaylandError| eyre!("the compositor closed Hex's shortcuts: {error}");
+    let lost = |error: WaylandError| eyre!("the compositor closed Cantrip's shortcuts: {error}");
     queue
         .dispatch_pending(state)
         .map_err(|error| eyre!("{error}"))?;
@@ -320,12 +320,12 @@ impl Hotkeys {
                     name,
                     reason,
                     message,
-                    "the compositor refused a Hex shortcut"
+                    "the compositor refused a Cantrip shortcut"
                 );
                 self.answers[index] = Some(Answer::Refused);
             }
             xx_hotkey_v1::Event::Revoked { message } => {
-                tracing::warn!(name, message, "the compositor withdrew a Hex shortcut");
+                tracing::warn!(name, message, "the compositor withdrew a Cantrip shortcut");
                 self.answers[index] = Some(Answer::Refused);
                 self.release(shortcut);
             }

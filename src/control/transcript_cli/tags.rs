@@ -51,7 +51,7 @@ pub(super) fn require_tags(on: bool) -> Result<()> {
         Ok(())
     } else {
         Err(eyre!(
-            "Meeting tags are a Labs feature and are off. Turn them on with `hex labs on meeting-tags` or in Settings › Labs."
+            "Meeting tags are a Labs feature and are off. Turn them on with `cantrip labs on meeting-tags` or in Settings › Labs."
         ))
     }
 }

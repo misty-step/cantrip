@@ -176,7 +176,7 @@ fn watch() -> Result<Arc<Watch>, String> {
     });
     let mut watcher = Watcher(watch.clone());
     thread::Builder::new()
-        .name("hex-input-activity".to_owned())
+        .name("cantrip-input-activity".to_owned())
         .spawn(move || {
             // The queue reads from this connection for the thread's lifetime.
             let _connection = connection;
@@ -422,7 +422,11 @@ mod tests {
 
         sending(key);
         settle();
-        assert_eq!(revision(), Some(before), "Hex's own keys ended the join");
+        assert_eq!(
+            revision(),
+            Some(before),
+            "Cantrip's own keys ended the join"
+        );
 
         key();
         settle();

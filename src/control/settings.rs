@@ -125,7 +125,7 @@ fn recognition_hints(settings: &AppSettings) -> SettingValue {
         kind: Kind::Text.name().into(),
         choices: Vec::new(),
         writable: true,
-        about: "Deprecated: the vocabulary's terms; setting it adds names to the vocabulary                 (use `hex vocabulary`)"
+        about: "Deprecated: the vocabulary's terms; setting it adds names to the vocabulary                 (use `cantrip vocabulary`)"
             .into(),
         available: true,
     }
@@ -158,7 +158,7 @@ fn unknown(name: &str) -> ControlError {
     if name == "labs.settings_search" {
         return ControlError::new(
             "unknown-setting",
-            "Settings search no longer needs a lab. Use Cmd+K (Ctrl+K off macOS) in the Hex window.",
+            "Settings search no longer needs a lab. Use Cmd+K (Ctrl+K off macOS) in the Cantrip window.",
         );
     }
     if name == "labs.transcript_edits" {
@@ -206,7 +206,7 @@ fn unknown(name: &str) -> ControlError {
     if let Some((_, replacement)) = RETIRED.iter().find(|(retired, _)| *retired == name) {
         return ControlError::new(
             "unknown-setting",
-            format!("`{name}` was replaced: use `hex settings set {replacement}`"),
+            format!("`{name}` was replaced: use `cantrip settings set {replacement}`"),
         );
     }
     let near = keys()
@@ -220,7 +220,7 @@ fn unknown(name: &str) -> ControlError {
         .unwrap_or_default();
     ControlError::new(
         "unknown-setting",
-        format!("unknown setting `{name}`.{near} Run `hex settings list` for every key."),
+        format!("unknown setting `{name}`.{near} Run `cantrip settings list` for every key."),
     )
 }
 
@@ -281,7 +281,7 @@ pub fn apply(
             settings: candidate,
             effects: Vec::new(),
             message: "Added the names to the vocabulary (transcription.recognition_hints is \
-                      deprecated; use `hex vocabulary`)"
+                      deprecated; use `cantrip vocabulary`)"
                 .into(),
         });
     }
@@ -899,7 +899,7 @@ mod tests {
                 .any(|key| path == key || path.starts_with(&format!("{key}.")));
             assert!(
                 covered,
-                "settings.json has `{path}`, which `hex settings` can't name"
+                "settings.json has `{path}`, which `cantrip settings` can't name"
             );
         }
         for key in keys() {
@@ -924,7 +924,7 @@ mod tests {
             let name = feature.settings_key();
             let key = keys().find(|key| key.key == name).unwrap_or_else(|| {
                 panic!(
-                    "Labs feature `{}` names no `hex settings` key `{name}`",
+                    "Labs feature `{}` names no `cantrip settings` key `{name}`",
                     feature.name()
                 )
             });

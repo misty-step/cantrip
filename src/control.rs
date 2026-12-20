@@ -607,19 +607,19 @@ pub fn check_flags(
     if print && !matches!(action, CaptureAction::Start | CaptureAction::Stop) {
         return Err(ControlError::new(
             "invalid-value",
-            "--print works only with `hex dictation start` and `hex dictation stop`",
+            "--print works only with `cantrip dictation start` and `cantrip dictation stop`",
         ));
     }
     if raw && !matches!(action, CaptureAction::Start | CaptureAction::Toggle) {
         return Err(ControlError::new(
             "invalid-value",
-            "--raw works only with `hex dictation start` and `hex dictation toggle`",
+            "--raw works only with `cantrip dictation start` and `cantrip dictation toggle`",
         ));
     }
     if mic && !matches!(action, CaptureAction::Start | CaptureAction::Toggle) {
         return Err(ControlError::new(
             "invalid-value",
-            "--mic works only with `hex dictation start` and `hex dictation toggle`",
+            "--mic works only with `cantrip dictation start` and `cantrip dictation toggle`",
         ));
     }
     Ok(action)
@@ -690,8 +690,8 @@ pub fn version_mismatch(version: u64) -> ControlError {
     ControlError::new(
         "version-mismatch",
         format!(
-            "this hex speaks control version {version}, but the running Hex speaks \
-             {CONTROL_VERSION}; use the hex inside the running app or restart Hex"
+            "this cantrip speaks control version {version}, but the running Cantrip speaks \
+             {CONTROL_VERSION}; use the cantrip inside the running app or restart Cantrip"
         ),
     )
 }
@@ -985,7 +985,7 @@ pub fn model_infos(
             streams: false,
             vocabulary: readiness::vocabulary_use_label(vocabulary).into(),
             supports_recognition_hints: vocabulary == VocabularyUse::Prompt,
-            source: format!("found: {} (not tested by Hex)", model.source()),
+            source: format!("found: {} (not tested by Cantrip)", model.source()),
             supports_language_detection: None,
             accepts_language_hint: None,
             realtime: None,
@@ -1057,10 +1057,10 @@ pub fn model_selection_in(
 /// What an import with K-quant weights needs before it can be chosen.
 fn k_quant_requirement() -> &'static str {
     if cfg!(target_os = "macos") {
-        "its weights need Labs › Smaller model files: hex labs on k-quant-models"
+        "its weights need Labs › Smaller model files: cantrip labs on k-quant-models"
     } else {
         "its weights need Labs › Smaller model files and the speech engine on the CPU: \
-         hex labs on k-quant-models && hex settings set transcription_device cpu"
+         cantrip labs on k-quant-models && cantrip settings set transcription_device cpu"
     }
 }
 
@@ -1129,7 +1129,7 @@ fn model_selection_where(
         return Err(ControlError::new(
             "model-unavailable",
             format!(
-                "`{model}` can't be used: turn on Labs › Parakeet Ultra: hex labs on parakeet-ultra"
+                "`{model}` can't be used: turn on Labs › Parakeet Ultra: cantrip labs on parakeet-ultra"
             ),
         ));
     }
@@ -1152,7 +1152,7 @@ fn model_selection_where(
         .ok_or_else(|| {
             ControlError::new(
                 "unknown-model",
-                format!("unknown model `{model}`; run `hex model list` for the ids"),
+                format!("unknown model `{model}`; run `cantrip model list` for the ids"),
             )
         })?;
     // The model's own remembered language, as the menu bar picks it; only
@@ -1165,7 +1165,7 @@ fn model_selection_where(
     let ultra = labs.parakeet_ultra;
     crate::transcription::models::validate_where(&selection, k_quants, ultra).map_err(|error| {
         let supported = if definition.languages.contains(&"*") {
-            "any language code Hex knows (en, de, fr, ja, …)".to_owned()
+            "any language code Cantrip knows (en, de, fr, ja, …)".to_owned()
         } else {
             definition.languages.join(", ")
         };
@@ -1194,7 +1194,7 @@ pub fn check_quit(
         let advice = if matches!(meeting.state.as_str(), "stopping" | "transcribing") {
             "wait for it to finish, or pass --force"
         } else {
-            "stop it first (`hex meetings stop`) or pass --force"
+            "stop it first (`cantrip meetings stop`) or pass --force"
         };
         return Err(ControlError::new(
             "meeting-active",
@@ -1337,7 +1337,7 @@ mod tests {
         use crate::transcription::gguf_header::TensorTypes;
         use crate::transcription::gguf_header::tests::gguf;
         let models =
-            std::env::temp_dir().join(format!("hex-control-models-{}", std::process::id()));
+            std::env::temp_dir().join(format!("cantrip-control-models-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&models);
         std::fs::create_dir_all(&models).unwrap();
         crate::transcription::models::set_test_models_dir(Some(models.clone()));
@@ -1383,7 +1383,7 @@ mod tests {
             error.message
         );
         assert!(
-            error.message.contains("hex labs on k-quant-models"),
+            error.message.contains("cantrip labs on k-quant-models"),
             "{}",
             error.message
         );
@@ -1922,7 +1922,7 @@ mod tests {
                     id: "1.scrawl".into(),
                     sent_to: Some(ScrawlCaptureSession {
                         session: "ses_1".into(),
-                        title: "Hex".into(),
+                        title: "Cantrip".into(),
                     }),
                     ..ScrawlCaptureSummary::default()
                 }],
@@ -1943,7 +1943,7 @@ mod tests {
             ControlReply::Transcript {
                 text: "Ship it.".into(),
             },
-            ControlReply::error("busy", "Hex is busy"),
+            ControlReply::error("busy", "Cantrip is busy"),
         ] {
             let response = ControlResponse::from(reply);
             let json = serde_json::to_string(&response).unwrap();

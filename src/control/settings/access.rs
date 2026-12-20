@@ -77,7 +77,7 @@ fn unsupported(name: &str, env: &Environment<'_>) -> Option<ControlError> {
         "belongs to Labs › More dictation shortcuts, which only macOS has".to_owned()
     } else {
         let capability = needs(name).filter(|name| !(env.capability)(name))?;
-        format!("does nothing on this OS: it needs {capability}, which Hex has only elsewhere")
+        format!("does nothing on this OS: it needs {capability}, which Cantrip has only elsewhere")
     };
     Some(ControlError::new("unsupported", format!("`{name}` {why}")))
 }

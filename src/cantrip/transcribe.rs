@@ -810,6 +810,27 @@ mod tests {
     }
 
     #[test]
+    fn cloud_limits_explain_the_local_fallback_without_echoing_provider_data() {
+        let result = route_window(
+            &Config::default(),
+            TranscriptionProvider::Gemini,
+            None,
+            |provider| match provider {
+                TranscriptionProvider::Gemini => bail!("Gemini HTTP 429: private"),
+                TranscriptionProvider::Openrouter => bail!("OpenRouter HTTP 403: private"),
+                TranscriptionProvider::Local => unreachable!(),
+            },
+        )
+        .complete(|| Ok(("fixture".into(), "local".into())))
+        .unwrap();
+        assert_eq!(result.provider, TranscriptionProvider::Local);
+        let reason = result.fallback_reason.unwrap();
+        assert!(reason.contains("Gemini rate-limited (429)"));
+        assert!(reason.contains("OpenRouter denied access (403)"));
+        assert!(!reason.contains("private"));
+    }
+
+    #[test]
     fn a_batch_outage_yields_to_serial_local_inference_on_the_owner_thread() {
         let samples = (0..8).map(|i| vec![i as f32]).collect::<Vec<_>>();
         let windows = samples.iter().map(Vec::as_slice).collect::<Vec<_>>();

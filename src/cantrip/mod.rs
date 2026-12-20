@@ -232,8 +232,8 @@ fn execute(command: CantripCli) -> Result<()> {
                 let output = postproc::process(&transcript, None, &cfg);
                 if let Some(reason) = &output.fallback_reason {
                     eprintln!(
-                        "{} — {reason}",
-                        health::cleanup_message(reason, output.basic_windows).0
+                        "{}",
+                        health::cleanup_diagnostic(reason, output.basic_windows)
                     );
                 }
                 output.text
@@ -268,7 +268,7 @@ fn execute(command: CantripCli) -> Result<()> {
                 let fallback = outcome
                     .fallback_reason
                     .as_deref()
-                    .map(|reason| health::cleanup_message(reason, outcome.basic_windows).0);
+                    .map(|reason| health::cleanup_diagnostic(reason, outcome.basic_windows));
                 let denied = outcome
                     .fallback_reason
                     .as_deref()
@@ -289,8 +289,8 @@ fn execute(command: CantripCli) -> Result<()> {
             }
             if let Some(reason) = &outcome.fallback_reason {
                 eprintln!(
-                    "{} — {reason}",
-                    health::cleanup_message(reason, outcome.basic_windows).0
+                    "{}",
+                    health::cleanup_diagnostic(reason, outcome.basic_windows)
                 );
             }
             println!("{}", outcome.text);

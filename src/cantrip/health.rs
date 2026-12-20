@@ -162,7 +162,7 @@ pub fn cleanup_message(reason: &str, basic: usize) -> (&'static str, &'static st
             "OpenRouter key limit",
             "Check the spending limit on the OpenRouter key, then retry in History.",
         )
-    } else if reason.contains("openrouter http 402: concurrent request budget") {
+    } else if reason.contains("concurrent request budget") {
         (
             "OpenRouter is busy",
             "Wait for other requests to finish, then retry in History.",
@@ -188,11 +188,11 @@ pub fn cleanup_message(reason: &str, basic: usize) -> (&'static str, &'static st
     } else if reason.contains("http 429") {
         (
             if gemini {
-                "Gemini is busy"
+                "Gemini rate limit (429)"
             } else {
-                "OpenRouter is busy"
+                "OpenRouter rate limit (429)"
             },
-            "Your transcript is intact. Wait a moment and retry cleanup in History.",
+            "Your transcript is intact. Check your quota or retry later in History.",
         )
     } else if reason.contains("timeout") || reason.contains("timed out") {
         (
@@ -236,6 +236,37 @@ pub fn short_model_name(model: &str) -> &str {
         .unwrap_or(model.trim())
 }
 
+/// Keep the recovery outcome and explain why it was needed. Emit only
+/// recognized categories, never upstream messages, model IDs or request data.
+pub(super) fn cleanup_diagnostic(reason: &str, basic: usize) -> String {
+    let (summary, detail) = cleanup_message(reason, basic);
+    let mut causes = Vec::new();
+    for failure in reason.split(';') {
+        let Some((at, provider)) = ["Gemini HTTP ", "OpenRouter HTTP "]
+            .iter()
+            .find_map(|provider| failure.find(provider).map(|pos| (pos, provider)))
+        else {
+            continue;
+        };
+        let status = &failure[at + provider.len()..];
+        if (status.starts_with("403") || status.starts_with("429"))
+            && let Some(cause) = humanize_cloud_error(&failure[at..])
+            && !causes.contains(&cause)
+        {
+            causes.push(cause);
+        }
+    }
+    if causes.is_empty() {
+        return format!("{summary} — {detail}");
+    }
+    let outcome = if basic == 0 {
+        summary
+    } else {
+        "Used basic cleanup"
+    };
+    format!("{outcome} — {}", causes.join("; "))
+}
+
 /// Maps raw Gemini / OpenRouter / HTTP error strings into calm, actionable one-liners.
 pub fn humanize_cloud_error(raw: &str) -> Option<String> {
     let lower = raw.to_ascii_lowercase();
@@ -266,13 +297,22 @@ pub fn humanize_cloud_error(raw: &str) -> Option<String> {
             "Cloud API key missing — check Keychain or config".to_owned()
         });
     }
+    if lower.contains("http 403") {
+        let action = if lower.contains("key spending limit") {
+            "check your key spending limit"
+        } else if lower.contains("concurrent request budget") {
+            "wait for other requests to finish"
+        } else {
+            "check model access and provider privacy settings"
+        };
+        return Some(format!("{provider} denied access (403) — {action}"));
+    }
     if lower.contains("http 401")
-        || lower.contains("http 403")
         || lower.contains("unauthorized")
         || lower.contains("api key not valid")
         || lower.contains("invalid api key")
     {
-        return Some(format!("{provider} API key rejected (401/403)"));
+        return Some(format!("{provider} API key rejected (401)"));
     }
     if lower.contains("http 429")
         || lower.contains("rate limit")
@@ -281,7 +321,7 @@ pub fn humanize_cloud_error(raw: &str) -> Option<String> {
         || lower.contains("resource_exhausted")
     {
         return Some(format!(
-            "{provider} rate-limited (429) — try again in a moment"
+            "{provider} rate-limited (429) — retry later or check your quota"
         ));
     }
     if lower.contains("http 500")
@@ -310,6 +350,25 @@ pub fn humanize_cloud_error(raw: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cloud_limits_are_actionable_even_after_a_successful_backup() {
+        let message = cleanup_diagnostic(
+            "Gemini HTTP 429; gemini-test failed (OpenRouter HTTP 403: private); edited on device",
+            0,
+        );
+        assert!(message.starts_with("Edited on this device"));
+        assert!(message.contains("Gemini rate-limited (429)"));
+        assert!(message.contains("OpenRouter denied access (403)"));
+        assert!(message.contains("model access"));
+        assert!(!message.contains("private"));
+        assert!(!message.contains("gemini-test"));
+        assert!(
+            humanize_cloud_error("OpenRouter HTTP 403: key spending limit")
+                .unwrap()
+                .contains("key spending limit")
+        );
+    }
 
     #[test]
     fn complete_edits_stay_quiet_but_reduced_results_need_attention() {
@@ -344,7 +403,7 @@ mod tests {
         );
         assert_eq!(
             cleanup_message("OpenRouter HTTP 429", 1).0,
-            "OpenRouter is busy"
+            "OpenRouter rate limit (429)"
         );
         assert_eq!(
             cleanup_message("gemini-flash failed (Gemini API key not valid)", 1).0,
@@ -354,7 +413,10 @@ mod tests {
             cleanup_message("gemini-flash failed (OpenRouter HTTP 403)", 1).0,
             "OpenRouter denied access"
         );
-        assert_eq!(cleanup_message("Gemini HTTP 429", 1).0, "Gemini is busy");
+        assert_eq!(
+            cleanup_message("Gemini HTTP 429", 1).0,
+            "Gemini rate limit (429)"
+        );
         assert_eq!(cleanup_message("OpenRouter HTTP 503", 0).0, "Edit complete");
     }
 
@@ -367,12 +429,12 @@ mod tests {
         assert_eq!(
             humanize_cloud_error("Gemini Transcribe HTTP 401 (gemini-transcribe-1): bad key")
                 .as_deref(),
-            Some("Gemini API key rejected (401/403)")
+            Some("Gemini API key rejected (401)")
         );
         assert_eq!(
             humanize_cloud_error("OpenRouter audio error (HTTP 429): rate limit exceeded")
                 .as_deref(),
-            Some("OpenRouter rate-limited (429) — try again in a moment")
+            Some("OpenRouter rate-limited (429) — retry later or check your quota")
         );
         assert_eq!(
             humanize_cloud_error("Gemini Transcribe HTTP 503: upstream unavailable").as_deref(),

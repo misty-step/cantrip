@@ -37,7 +37,7 @@ pub(super) fn repair(model: &str) -> color_eyre::Result<()> {
 fn imported(model: &str) -> color_eyre::Result<CustomModelId> {
     CustomModelId::parse(model)
         .filter(|id| custom_models::is_registered(*id))
-        .ok_or_else(|| eyre!("no imported model is {model}; run `hex model list`"))
+        .ok_or_else(|| eyre!("no imported model is {model}; run `cantrip model list`"))
 }
 
 /// `hex model remove`: deletes a downloaded catalog model or Hex's copy of
@@ -56,7 +56,10 @@ pub(super) fn remove(model: &str) -> color_eyre::Result<()> {
         let _ = crate::transcription::found_models::scan();
         let path = models::model_path(&definition)?;
         if !path.exists() && !path.with_extension("gguf.partial").exists() {
-            bail!("{} is not downloaded; run `hex model list`", id.as_str());
+            bail!(
+                "{} is not downloaded; run `cantrip model list`",
+                id.as_str()
+            );
         }
     }
     models::remove_installed(&definition)?;
@@ -70,7 +73,7 @@ fn refuse_selected(
 ) -> color_eyre::Result<()> {
     if settings.transcription.model == id {
         bail!(
-            "{} is the selected model; choose another with `hex model use` first",
+            "{} is the selected model; choose another with `cantrip model use` first",
             id.as_str()
         );
     }

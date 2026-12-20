@@ -182,7 +182,7 @@ impl LiveTyping {
         let thread_accepting = accepting.clone();
         let thread_queued = queued.clone();
         if let Err(error) = thread::Builder::new()
-            .name("hex-live-typing".into())
+            .name("cantrip-live-typing".into())
             .spawn(move || {
                 run(
                     receiver,

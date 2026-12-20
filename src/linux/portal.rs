@@ -274,7 +274,7 @@ impl PortalBus {
         ) {
             Ok(version) => bus.version = u32::try_from(&version).unwrap_or(1),
             Err(error) => {
-                tracing::info!(%error, interface, "the desktop has no such portal");
+                tracing::debug!(%error, interface, "the desktop has no such portal");
                 return Ok(None);
             }
         }

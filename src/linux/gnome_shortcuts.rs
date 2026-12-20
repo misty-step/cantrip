@@ -1,7 +1,7 @@
-//! Hex's own GNOME custom keyboard shortcuts, for GNOME without a
+//! Cantrip's own GNOME custom keyboard shortcuts, for GNOME without a
 //! GlobalShortcuts portal (GNOME 46 and older, #781): entries in GNOME
-//! Settings › Keyboard › Custom Shortcuts that run `hex` commands. Hex owns
-//! only the entries under its own paths (`…/custom-keybindings/hex-*/`) and
+//! Settings › Keyboard › Custom Shortcuts that run `cantrip` commands. Cantrip owns
+//! only the entries under its own paths (`…/custom-keybindings/cantrip-*/`) and
 //! leaves every other custom shortcut alone. GNOME runs a custom shortcut on
 //! the key press only, so dictation toggles there.
 
@@ -16,16 +16,16 @@ use crate::linux::gsettings::{
 const LIST_SCHEMA: &str = "org.gnome.settings-daemon.plugins.media-keys";
 const ENTRY_SCHEMA: &str = "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding";
 const BASE: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/";
-/// Every entry Hex may write, by path name.
+/// Every entry Cantrip may write, by path name.
 const ENTRIES: [&str; 5] = [
-    "hex-dictation",
-    "hex-paste-last",
-    "hex-typed-text",
-    "hex-annotate",
-    "hex-model-switch",
+    "cantrip-dictation",
+    "cantrip-paste-last",
+    "cantrip-typed-text",
+    "cantrip-annotate",
+    "cantrip-model-switch",
 ];
 
-/// One custom shortcut: its path name, its name in GNOME Settings, the `hex`
+/// One custom shortcut: its path name, its name in GNOME Settings, the `cantrip`
 /// arguments it runs, and its GTK accelerator.
 #[derive(Debug, PartialEq)]
 struct Entry {
@@ -35,10 +35,10 @@ struct Entry {
     accelerator: String,
 }
 
-/// Whether Hex's entries should exist, or `None` while a starting listener
+/// Whether Cantrip's entries should exist, or `None` while a starting listener
 /// hasn't said how it gets its shortcuts. They stand in for a missing
 /// shortcuts portal only: once the portal (or X11) binds the shortcuts, an
-/// entry on the same key would also run `hex dictation toggle` on every press
+/// entry on the same key would also run `cantrip dictation toggle` on every press
 /// and repeat, stopping the hold the portal just started (#931).
 pub(crate) fn wanted(requested: bool, shortcuts: Option<DesktopShortcuts>) -> Option<bool> {
     match shortcuts {
@@ -49,16 +49,16 @@ pub(crate) fn wanted(requested: bool, shortcuts: Option<DesktopShortcuts>) -> Op
     }
 }
 
-/// Writes Hex's entries for `settings`' shortcuts, starting `hex`, and
-/// removes Hex's entries it no longer has a shortcut for. An entry already
+/// Writes Cantrip's entries for `settings`' shortcuts, starting `cantrip`, and
+/// removes Cantrip's entries it no longer has a shortcut for. An entry already
 /// listed keeps its key, which the person may have changed in GNOME Settings.
 /// Only what differs is written: every write makes GNOME's shortcut daemon
 /// rebuild its keys, and a burst of them can leave it holding a stale key
 /// that no shortcut fires through (#3207, #3681).
-pub(crate) fn install(settings: &AppSettings, hex: &std::path::Path) -> Result<()> {
+pub(crate) fn install(settings: &AppSettings, cantrip: &std::path::Path) -> Result<()> {
     let entries = entries(settings);
     let listed = listed()?;
-    let command_path = hex.to_string_lossy();
+    let command_path = cantrip.to_string_lossy();
     for entry in &entries {
         let path = format!("{ENTRY_SCHEMA}:{BASE}{}/", entry.id);
         let command = format!("{} {}", shell_word(&command_path), entry.arguments);
@@ -72,7 +72,7 @@ pub(crate) fn install(settings: &AppSettings, hex: &std::path::Path) -> Result<(
     write_list(&listed, &kept)
 }
 
-/// Removes every entry Hex wrote.
+/// Removes every entry Cantrip wrote.
 pub(crate) fn remove() -> Result<()> {
     write_list(&listed()?, &[])
 }
@@ -96,8 +96,8 @@ fn set_if_changed(path: &str, key: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
-/// Lists Hex's entries `kept` (and every entry that isn't Hex's) in GNOME's
-/// custom shortcuts, and resets Hex's others. The list is written only when
+/// Lists Cantrip's entries `kept` (and every entry that isn't Cantrip's) in GNOME's
+/// custom shortcuts, and resets Cantrip's others. The list is written only when
 /// it changes.
 fn write_list(listed: &[String], kept: &[&str]) -> Result<()> {
     let (reset, paths) = list_after(listed, kept);
@@ -117,8 +117,8 @@ fn write_list(listed: &[String], kept: &[&str]) -> Result<()> {
     Ok(())
 }
 
-/// For GNOME's custom shortcut list `listed`: Hex's listed entries to reset
-/// (those not `kept`), and the list with only Hex's `kept` entries. Entries
+/// For GNOME's custom shortcut list `listed`: Cantrip's listed entries to reset
+/// (those not `kept`), and the list with only Cantrip's `kept` entries. Entries
 /// keep their order, so an unchanged list comes back equal.
 fn list_after(listed: &[String], kept: &[&str]) -> (Vec<&'static str>, Vec<String>) {
     let ours = |path: &str| {
@@ -136,7 +136,7 @@ fn list_after(listed: &[String], kept: &[&str]) -> (Vec<&'static str>, Vec<Strin
                     reset.push(id);
                 }
             }
-            // Only Hex's own duplicates go; the person's entries stay as
+            // Only Cantrip's own duplicates go; the person's entries stay as
             // they are.
             Some(_) if paths.contains(path) => {}
             _ => paths.push(path.clone()),
@@ -151,7 +151,7 @@ fn list_after(listed: &[String], kept: &[&str]) -> (Vec<&'static str>, Vec<Strin
     (reset, paths)
 }
 
-/// Hex's entries for the shortcuts `settings` records. A shortcut GNOME
+/// Cantrip's entries for the shortcuts `settings` records. A shortcut GNOME
 /// can't bind (modifiers alone, a mouse button) gets none.
 fn entries(settings: &AppSettings) -> Vec<Entry> {
     let mut entries = Vec::new();
@@ -166,38 +166,38 @@ fn entries(settings: &AppSettings) -> Vec<Entry> {
         }
     };
     add(
-        "hex-dictation",
-        "Hex: dictation",
+        "cantrip-dictation",
+        "Cantrip: dictation",
         "dictation toggle",
         Some(&settings.dictation_hotkey),
     );
     add(
-        "hex-paste-last",
-        "Hex: paste last dictation",
+        "cantrip-paste-last",
+        "Cantrip: paste last dictation",
         "paste-last",
         settings.paste_last_hotkey.as_ref(),
     );
     // Only while Labs › Transform typed text is on and its key is bound.
     if settings.labs.typed_text {
         add(
-            "hex-typed-text",
-            "Hex: transform typed text",
+            "cantrip-typed-text",
+            "Cantrip: transform typed text",
             "typed-text",
             settings.active_typed_text_hotkey(),
         );
     }
     // Labs › Model switch shortcut: one key swaps the dictation model.
     add(
-        "hex-model-switch",
-        "Hex: switch speech model",
+        "cantrip-model-switch",
+        "Cantrip: switch speech model",
         "model switch",
         settings.active_model_switch_hotkey(),
     );
     #[cfg(hex_capture)]
     if settings.capture.enabled {
         add(
-            "hex-annotate",
-            "Hex: annotate",
+            "cantrip-annotate",
+            "Cantrip: annotate",
             "annotate toggle",
             Some(&settings.capture.hotkey),
         );
@@ -290,48 +290,48 @@ mod tests {
     }
 
     /// #3681: a restart with the same shortcuts leaves GNOME's list as it
-    /// was, so nothing is written; only Hex's dropped entries are reset.
+    /// was, so nothing is written; only Cantrip's dropped entries are reset.
     #[test]
     fn an_unchanged_list_is_left_alone() {
         let own = |name: &str| format!("{BASE}{name}/");
         let listed = [
             own("custom0"),
-            own("hex-dictation"),
+            own("cantrip-dictation"),
             own("custom1"),
-            own("hex-paste-last"),
+            own("cantrip-paste-last"),
         ];
-        let (reset, paths) = list_after(&listed, &["hex-paste-last", "hex-dictation"]);
+        let (reset, paths) = list_after(&listed, &["cantrip-paste-last", "cantrip-dictation"]);
         assert!(reset.is_empty());
         assert_eq!(paths, listed);
 
-        let (reset, paths) = list_after(&listed, &["hex-dictation", "hex-model-switch"]);
-        assert_eq!(reset, ["hex-paste-last"]);
+        let (reset, paths) = list_after(&listed, &["cantrip-dictation", "cantrip-model-switch"]);
+        assert_eq!(reset, ["cantrip-paste-last"]);
         assert_eq!(
             paths,
             [
                 own("custom0"),
-                own("hex-dictation"),
+                own("cantrip-dictation"),
                 own("custom1"),
-                own("hex-model-switch"),
+                own("cantrip-model-switch"),
             ]
         );
 
         let (reset, paths) = list_after(&listed, &[]);
-        assert_eq!(reset, ["hex-dictation", "hex-paste-last"]);
+        assert_eq!(reset, ["cantrip-dictation", "cantrip-paste-last"]);
         assert_eq!(paths, [own("custom0"), own("custom1")]);
 
-        // A duplicate of Hex's goes; a duplicate of the person's stays.
+        // A duplicate of Cantrip's goes; a duplicate of the person's stays.
         let doubled = [
             own("custom0"),
-            own("hex-dictation"),
+            own("cantrip-dictation"),
             own("custom0"),
-            own("hex-dictation"),
+            own("cantrip-dictation"),
         ];
-        let (reset, paths) = list_after(&doubled, &["hex-dictation"]);
+        let (reset, paths) = list_after(&doubled, &["cantrip-dictation"]);
         assert!(reset.is_empty());
         assert_eq!(
             paths,
-            [own("custom0"), own("hex-dictation"), own("custom0")]
+            [own("custom0"), own("cantrip-dictation"), own("custom0")]
         );
     }
 
@@ -344,15 +344,15 @@ mod tests {
         };
         let entries = entries(&settings);
         assert_eq!(entries[0].arguments, "dictation toggle");
-        assert!(entries.iter().all(|entry| entry.id != "hex-paste-last"));
+        assert!(entries.iter().all(|entry| entry.id != "cantrip-paste-last"));
         assert_eq!(
-            shell_word("/home/a/.local/bin/hex"),
-            "/home/a/.local/bin/hex"
+            shell_word("/home/a/.local/bin/cantrip"),
+            "/home/a/.local/bin/cantrip"
         );
-        assert_eq!(shell_word("/home/a b/hex"), "'/home/a b/hex'");
+        assert_eq!(shell_word("/home/a b/cantrip"), "'/home/a b/cantrip'");
     }
 
-    /// Transform typed text gets a `hex typed-text` entry only while its lab
+    /// Transform typed text gets a `cantrip typed-text` entry only while its lab
     /// is on and its shortcut is bound; paste-last stays as it was.
     #[test]
     fn typed_text_joins_the_commands_only_while_its_lab_is_on() {
@@ -363,14 +363,14 @@ mod tests {
             ..AppSettings::default()
         };
         let off = entries(&settings);
-        assert!(off.iter().all(|entry| entry.id != "hex-typed-text"));
-        assert!(off.iter().any(|entry| entry.id == "hex-paste-last"));
+        assert!(off.iter().all(|entry| entry.id != "cantrip-typed-text"));
+        assert!(off.iter().any(|entry| entry.id == "cantrip-paste-last"));
 
         settings.labs.typed_text = true;
         let on = entries(&settings);
         let typed = on
             .iter()
-            .find(|entry| entry.id == "hex-typed-text")
+            .find(|entry| entry.id == "cantrip-typed-text")
             .expect("typed text entry");
         assert_eq!(typed.arguments, "typed-text");
         assert_eq!(typed.accelerator, "<Control><Alt>t");
@@ -379,7 +379,7 @@ mod tests {
         assert!(
             entries(&settings)
                 .iter()
-                .all(|entry| entry.id != "hex-typed-text")
+                .all(|entry| entry.id != "cantrip-typed-text")
         );
     }
 }

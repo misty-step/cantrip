@@ -31,6 +31,14 @@ CC=clang CXX=clang++ BLA_VENDOR=OpenBLAS OPENSSL_NO_VENDOR=1 \
 
 Use ALSA or PipeWire with ALSA compatibility. The window requires a Vulkan driver even with CPU speech recognition. On Wayland, install `wl-clipboard` for `wl-copy`. The desktop needs a GlobalShortcuts portal or a manual binding. Paste depends on `wtype` or the RemoteDesktop portal. On X11, test both shortcuts and paste in a scratch editor. Keep History available for manual copy if insertion fails. The [inherited platform reference](linux.md) covers desktop-specific limitations. Its installer commands target upstream Hex.
 
+### Launch at login on Linux (source build)
+
+Run `cantrip start`, then `cantrip launch-at-login on`. Check with `cantrip launch-at-login` and remove the hook with `cantrip launch-at-login off`. No root access or Hex installation is needed.
+
+Cantrip asks the desktop’s Background portal first. If it’s missing, as on some Omarchy and Hyprland sessions, Cantrip uses an active systemd user graphical session (`io.mistystep.cantrip-login.service`) or an XDG autostart entry (`io.mistystep.cantrip.desktop`). A desktop refusal is not permission to install another hook. Cantrip leaves a separately enabled `cantrip.service` under your control.
+
+If your session runs neither mechanism, turn the switch off and add `cantrip start` to your session’s startup commands instead. If global shortcuts are unavailable, bind `cantrip dictation toggle` in your desktop settings.
+
 ## First take
 
 1. In General, click the shortcut to change it. Under **Cloud access**, **Transcription** allows a provider to receive audio from dictation and meetings. **Editing** allows a provider to receive dictation transcripts. New profiles start with both switches off. Existing profiles keep their selections. Under **More settings**, choose the microphone and models. Prepare a local model or [configure provider keys](#api-keys).
@@ -158,3 +166,8 @@ In General, open **API keys** to check for a key spending limit after a 402 or 4
 Models can change meaning. Compare important details with the original transcript in History. Choose **Retry cleanup** to edit the saved text again without sending audio.
 
 The [previous v3.8.1 download](https://github.com/misty-step/cantrip/releases/tag/v3.8.1) also checked wording and numbers. You may see **Kept your original numbers** or **Kept your original wording** on those takes. Version 3.8.2 leaves those judgments to the editor. Older `*.rejected-*.json` files contain private drafts. Cantrip never reuses them as successful edits or sends them to another model.
+
+
+### Cloud fallback messages
+
+A rate limit (429) means you can retry later or check your provider quota. For denied access (403), check model permissions and provider privacy settings. If Cantrip identifies a key spending limit, check that limit instead. A failed request can still leave a usable local result. Check History before dictating again.
