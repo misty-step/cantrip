@@ -813,18 +813,19 @@ mod tests {
     fn cloud_limits_explain_the_local_fallback_without_echoing_provider_data() {
         let mut config = Config::default();
         config.transcription.fallback_openrouter = true;
-        let result = route_window(
-            &config,
-            TranscriptionProvider::Gemini,
-            None,
-            |provider| match provider {
-                TranscriptionProvider::Gemini => bail!("Gemini HTTP 429: private"),
-                TranscriptionProvider::Openrouter => bail!("OpenRouter HTTP 403: private"),
-                TranscriptionProvider::Local => unreachable!(),
-            },
-        )
-        .complete(|| Ok(("fixture".into(), "local".into())))
-        .unwrap();
+        let result =
+            route_window(
+                &config,
+                TranscriptionProvider::Gemini,
+                None,
+                |provider| match provider {
+                    TranscriptionProvider::Gemini => bail!("Gemini HTTP 429: private"),
+                    TranscriptionProvider::Openrouter => bail!("OpenRouter HTTP 403: private"),
+                    TranscriptionProvider::Local => unreachable!(),
+                },
+            )
+            .complete(|| Ok(("fixture".into(), "local".into())))
+            .unwrap();
         assert_eq!(result.provider, TranscriptionProvider::Local);
         let reason = result.fallback_reason.unwrap();
         assert!(reason.contains("Gemini rate-limited (429)"));
