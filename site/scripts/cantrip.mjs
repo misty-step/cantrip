@@ -27,10 +27,13 @@ const kit = [
 mkdirSync(new URL("manaburn/fonts/", out), { recursive: true })
 const iphoneDirs = ["ios-privacy", "ios-support"]
 for (const dir of iphoneDirs) mkdirSync(new URL(dir + "/", out), { recursive: true })
+const stamp = html => html.replace("</head>", `  <meta name="cantrip-site-release" content="${release}">\n</head>`)
 const iphoneAssets = ["ios-privacy/index.html", "ios-privacy/policy.css", "ios-support/index.html", "ios-support/support.css"]
 const assets = [...iphoneAssets, ...kit.map(file => "manaburn/" + file), "github.svg", "github-license.txt", "review.wav", "mark.svg", "currents.svg", "horizon.png", "paper.png", "page.mjs", "strands.mjs", "style.css", "_redirects", "_headers", "evals/latest.json"]
 for (const file of assets) {
-  copyFileSync(new URL("site/cantrip/" + file, root), new URL(file, out))
+  const source = new URL("site/cantrip/" + file, root)
+  if (file.endsWith(".html")) writeFileSync(new URL(file, out), stamp(readFileSync(source, "utf8")))
+  else copyFileSync(source, new URL(file, out))
 }
 copyFileSync(new URL("design/cantrip-gallery/cantrip-hud.mp4", root), new URL("cantrip-hud.mp4", out))
 copyFileSync(new URL("tests/golden/rune-cantrip-recording-dark.png", root), new URL("listening.png", out))
@@ -57,11 +60,10 @@ function waveform(wav) {
   })
   return `<svg viewBox="0 0 ${bins*4} 44" preserveAspectRatio="none" aria-hidden="true">${bars.join("")}</svg>`
 }
-const pages = ["index.html", "releases.html", "compare.html", "404.html"]
+const pages = ["index.html", "releases.html", "compare.html", "privacy.html", "terms.html", "404.html"]
 for (const file of pages) {
   const html = readFileSync(new URL("site/cantrip/" + file, root), "utf8")
-    .replace("</head>", `  <meta name="cantrip-site-release" content="${release}">\n</head>`)
-  const page = layout(html, file)
+  const page = layout(stamp(html), file)
   assert(!/href="[^"]*\.mp4"/.test(page))
   if (file === "index.html") {
     assert(page.includes('src="review.wav"') && page.includes('id="demo"'))
@@ -99,7 +101,7 @@ for (const file of [...pages, "style.css"]) {
   for (const [, link] of source.matchAll(/(?:href=|src=|srcset=|url\()"([^"]+)"/g)) {
     const doc = link.match(/^https:\/\/github\.com\/misty-step\/cantrip\/blob\/master\/([^#]+)/)
     if (doc) assert(existsSync(new URL(doc[1], root)), link)
-    if (link.startsWith("https://")) continue
+    if (link.startsWith("https://") || link === "mailto:hello@mistystep.io") continue
     const [name, anchor] = link.replace(/^\//, "").split("#")
     assert(existsSync(new URL(name || file, out)), link)
     if (anchor) assert(read(name || file).includes(`id="${anchor}"`), link)
@@ -119,4 +121,4 @@ const mac = `cantrip-${tag}-aarch64-apple-darwin`
 for (const asset of [`${mac}.zip`, "INSTALL.md", "provenance.json", `cantrip-${tag}-x86_64-unknown-linux-gnu.tar.gz`, "SHA256SUMS"]) {
   assert(releases.includes(`href="https://github.com/misty-step/cantrip/releases/download/${tag}/${asset}"`), asset)
 }
-console.log(`Built and checked Cantrip home, comparison and release index (${tag})`)
+console.log(`Built and checked Cantrip home, comparison, policies and release index (${tag})`)

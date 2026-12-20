@@ -14,7 +14,7 @@ export function layout(html, file) {
   // A 404 can be served at any depth.
   const base = file === "404.html" ? "/" : ""
   const home = file === "index.html" ? "" : base + "index.html"
-  const link = (to, label) => `<a href="${to}"${file === to ? ' aria-current="page"' : ""}>${label}</a>`
+  const link = (to, label, pill = false) => `<a href="${to}"${pill ? ` class="mb-pill${file === to ? "" : " mb-pill-secondary"}"` : ""}${file === to ? ' aria-current="page"' : ""}>${label}</a>`
   const nav = `<header id="top">
     <div class="wrap bar">
       <a class="brand" href="${home || '#top'}"><img src="${base}currents.svg" width="40" height="40" alt="">Cantrip</a>
@@ -51,6 +51,8 @@ export function layout(html, file) {
           <a href="${repo}/blob/master/docs/cantrip-agents.md">Agent setup</a>
           <a href="${repo}/issues">Report an issue</a>
           <a class="source" href="${repo}">GitHub</a>
+          ${link(base + "privacy.html", "Privacy")}
+          ${link(base + "terms.html", "Terms")}
         </nav>
       </div>
       <div class="signature" aria-hidden="true">
@@ -82,6 +84,10 @@ export function layout(html, file) {
   <link rel="stylesheet" href="${base}manaburn/manaburn.css">
   <link rel="stylesheet" href="${base}manaburn/primitives.css">
   <link rel="stylesheet" href="${base}manaburn/feedback.css">`)
+    .replace("<!-- policies -->", `<nav aria-label="Policies">
+      ${link("privacy.html", "Privacy", true)}${link("terms.html", "Terms of use", true)}
+    </nav>
+    <div class="policy-print" aria-hidden="true"></div>`)
     .replace('<html lang="en">', '<html lang="en" class="mb mb-feedback">')
     .replace("<!-- masthead -->", nav).replace("<!-- footer -->", footer)
     .replace("<!-- player -->", player).replace(/<!-- icon:(\w+) -->/g, (_, name) => icon(name))

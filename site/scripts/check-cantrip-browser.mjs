@@ -128,9 +128,21 @@ try {
       await page.waitForSelector("#theme")
       await fits()
     }
+    for (const slug of ["privacy", "terms"]) {
+      await page.locator(`footer a[href$="${slug}.html"]`).click()
+      await page.waitForSelector(".policy article")
+      assert.equal(await page.locator(".policy a[aria-current]").getAttribute("href"), slug + ".html")
+      assert.equal(await page.locator(".policy a[href^='mailto:']").count(), 1)
+      for (let i = 0; i < 3; i++) {
+        const mode = await page.locator("#theme").getAttribute("data-mode")
+        await page.locator("#theme").press("Enter")
+        await page.waitForFunction(old => document.querySelector("#theme").dataset.mode !== old, mode)
+        await fits()
+      }
+    }
     assert.deepEqual(errors, [])
     await page.close()
-    console.log(`Passed motion, themes, media, guide, comparisons, downloads and error page at ${width}px`)
+    console.log(`Passed motion, themes, media, guide, comparisons, policies, downloads and error page at ${width}px`)
   }
   const moving = await browser.newPage({ reducedMotion: "no-preference" })
   const transitionErrors = []

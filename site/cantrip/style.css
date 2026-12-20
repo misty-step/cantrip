@@ -33,6 +33,10 @@ h2.mb-display { font-size: clamp(2.75rem, 4.65vw, 4.25rem) }
   content: ''; display: block; width: 18px; height: 18px;
   background: currentColor; mask: url("github.svg") center / contain no-repeat;
 }
+/* The theme script reveals this button after first paint. */
+@media (scripting: enabled) {
+  .tools:has(#theme[hidden])::before { content: ''; width: var(--mb-tap) }
+}
 #theme svg { display: none }
 #theme[data-mode=system] svg:first-child, #theme[data-mode=light] svg:nth-child(2), #theme[data-mode=dark] svg:last-child { display: block }
 .text-link { width: fit-content; text-decoration: underline; text-underline-offset: .3em; text-decoration-color: var(--mb-line) }
@@ -311,4 +315,34 @@ footer {
 }
 @media (prefers-reduced-motion: reduce) {
   [aria-busy] { opacity: .65 }
+}
+
+/* The introduction stays beside the reading column on wide screens. */
+.policy {
+  display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1fr);
+  align-items: start; gap: var(--gap); padding-block: var(--space);
+}
+.policy-intro h1 { font-size: clamp(4rem, 8.5vw, 8rem); text-wrap: balance }
+.policy-intro p { font-size: clamp(1.125rem, 1.65vw, 1.375rem); max-width: 37ch; margin-block: var(--mb-space-6) }
+.policy-intro nav { display: flex; flex-wrap: wrap; gap: var(--mb-space-2) }
+.policy-print {
+  margin-top: var(--mb-space-6); aspect-ratio: 3.6;
+  background: url("paper.png") center / cover;
+  mask-image: linear-gradient(90deg, transparent, black 12% 88%, transparent);
+}
+:root[data-mb-theme=dark] .policy-print { background-image: url("horizon.png") }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mb-theme=light]) .policy-print { background-image: url("horizon.png") }
+}
+.policy article { max-width: 64ch; font-size: 1.0625rem; line-height: 1.55; overflow-wrap: anywhere }
+.policy section + section { margin-top: var(--mb-space-8); border-top: var(--mb-hairline); padding-top: var(--mb-space-8) }
+.policy article p { margin: var(--mb-space-4) 0 0 }
+.policy article a { text-decoration-color: var(--mb-accent-text) }
+@media (min-width: 861px) and (min-height: 720px) {
+  .policy-intro { position: sticky; top: var(--mb-gap-regions) }
+}
+@media (max-width: 860px) {
+  .policy { grid-template-columns: minmax(0, 1fr); max-width: 64ch; gap: var(--mb-space-6); padding-top: var(--mb-gap-regions) }
+  .policy-print { margin-top: var(--mb-space-2); aspect-ratio: 5 }
+  .policy-intro p { margin-block: var(--mb-space-4) var(--mb-space-2) }
 }
