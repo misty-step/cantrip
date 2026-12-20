@@ -41,6 +41,7 @@ pub(super) const SCENES: &[Scene] = &[
                     name: "Dictation".into(),
                     trigger: None,
                     unconfirmed: false,
+                    reason: None,
                 }]);
         }
     }),
@@ -1403,11 +1404,13 @@ pub(super) fn portal_fixture() -> Ui {
             name: "Dictation".into(),
             trigger: Some("F12".into()),
             unconfirmed: false,
+            reason: None,
         },
         DesktopGrantedShortcut {
             name: "Paste last dictation".into(),
             trigger: Some("Ctrl+Alt+V".into()),
             unconfirmed: false,
+            reason: None,
         },
     ]))
 }

@@ -158,6 +158,9 @@ pub(crate) struct DesktopGrantedShortcut {
     /// refusal: Hex cannot confirm which key, if any, runs it.
     #[serde(default)]
     pub(crate) unconfirmed: bool,
+    /// Why the compositor refused or revoked the shortcut, when reported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) reason: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]

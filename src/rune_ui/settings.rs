@@ -729,19 +729,27 @@ pub(super) fn listener_card(ui: &Ui, p: Paint) -> (String, El) {
 
 /// The desktop kept `target`'s shortcut for itself: the note under its row.
 pub(super) fn refused_note(ui: &Ui, p: Paint, target: ShortcutTarget) -> Option<El> {
-    portal_grant(ui, target)
-        .is_some_and(|shortcut| shortcut.trigger.is_none() && !shortcut.unconfirmed)
-        .then(|| {
-            note(
-                "refused",
-                if binding(&ui.settings, target).is_some_and(|binding| binding.key.as_ref().is_some_and(HotkeyKey::is_mouse)) {
-                    tr("Configure mouse shortcuts in your Wayland desktop using the cantrip commands")
-                } else {
-                    tr("Your desktop kept a shortcut for itself. Record another one, or free it in your desktop's keyboard settings (on niri, remove its bind from config.kdl).")
-                },
-                p.danger(),
-            )
-        })
+    let shortcut = portal_grant(ui, target)
+        .filter(|shortcut| shortcut.trigger.is_none() && !shortcut.unconfirmed)?;
+    let is_mouse = binding(&ui.settings, target)
+        .is_some_and(|binding| binding.key.as_ref().is_some_and(HotkeyKey::is_mouse));
+    let base = if is_mouse {
+        tr("Configure mouse shortcuts in your Wayland desktop using the cantrip commands")
+    } else {
+        tr(
+            "Your desktop kept a shortcut for itself. Record another one, or free it in your desktop's keyboard settings (on niri, remove its bind from config.kdl).",
+        )
+    };
+    let message = match shortcut
+        .reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|reason| !reason.is_empty())
+    {
+        Some(reason) if !is_mouse => format!("{base} ({reason})"),
+        _ => base.to_string(),
+    };
+    Some(note("refused", &message, p.danger()))
 }
 
 /// Without a shortcuts portal the desktop's keybindings own every shortcut:

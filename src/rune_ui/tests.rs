@@ -230,6 +230,7 @@ fn a_refused_portal_shortcut_says_how_to_free_it() {
             name: "Dictation".into(),
             trigger: None,
             unconfirmed: false,
+            reason: None,
         }]);
     }
     rt.invalidate();
@@ -257,6 +258,7 @@ fn an_unconfirmed_portal_shortcut_is_not_called_refused() {
             name: "Dictation".into(),
             trigger: None,
             unconfirmed: true,
+            reason: None,
         }]);
     }
     rt.invalidate();
@@ -273,6 +275,81 @@ fn an_unconfirmed_portal_shortcut_is_not_called_refused() {
             .any(|text| text == "Your desktop did not grant this shortcut")
     );
     assert!(rt.find("basics/refused").is_none());
+}
+
+#[test]
+fn a_refused_portal_shortcut_shows_the_compositor_reason() {
+    let reason = "the trigger is reserved by a compositor keybind (Toggle raw dictation)";
+    let mut rt = runtime("portal", true, GOLDEN_SIZE);
+    if let Some(view) = &mut rt.state.view {
+        view.listener.shortcuts = DesktopShortcuts::Portal(vec![DesktopGrantedShortcut {
+            name: "Dictation".into(),
+            trigger: None,
+            unconfirmed: false,
+            reason: Some(reason.into()),
+        }]);
+    }
+    rt.invalidate();
+    rt.frame(0.0);
+    let shown = texts(&rt);
+    assert!(rt.find("basics/refused").is_some());
+    assert!(shown.iter().any(|text| text.contains(reason)));
+}
+
+#[test]
+fn cantrip_hero_shows_saved_or_granted_shortcut_and_surfaces_refusal_reason() {
+    let mut rt = runtime("cantrip-settings", true, GOLDEN_SIZE);
+    rt.state.settings.dictation_hotkey = HotkeyBinding::from(&crate::linux::input::LinuxHotkey {
+        alt: true,
+        key: "r".into(),
+        ..Default::default()
+    });
+    let expected_saved =
+        settings::shortcut_caps(&rt.state.settings.dictation_hotkey, false).join(" ");
+
+    // Unconfirmed portal grant: fall back to saved keycaps, never "Shortcut".
+    if let Some(view) = &mut rt.state.view {
+        view.listener.shortcuts = DesktopShortcuts::Portal(vec![DesktopGrantedShortcut {
+            name: "Dictation".into(),
+            trigger: None,
+            unconfirmed: true,
+            reason: None,
+        }]);
+    }
+    rt.invalidate();
+    rt.frame(0.0);
+    let shown = texts(&rt);
+    assert!(shown.iter().any(|text| text == &expected_saved));
+    assert!(!shown.iter().any(|text| text == "Shortcut"));
+
+    // Confirmed grant: show the confirmed trigger.
+    if let Some(view) = &mut rt.state.view {
+        view.listener.shortcuts = DesktopShortcuts::Portal(vec![DesktopGrantedShortcut {
+            name: "Dictation".into(),
+            trigger: Some("Alt+R".into()),
+            unconfirmed: false,
+            reason: None,
+        }]);
+    }
+    rt.invalidate();
+    rt.frame(0.0);
+    assert!(texts(&rt).iter().any(|text| text == "Alt+R"));
+
+    // Refused grant: surface setup warning and compositor reason under hero.
+    let reason = "the trigger is reserved by a compositor keybind (Toggle raw dictation)";
+    if let Some(view) = &mut rt.state.view {
+        view.listener.shortcuts = DesktopShortcuts::Portal(vec![DesktopGrantedShortcut {
+            name: "Dictation".into(),
+            trigger: None,
+            unconfirmed: false,
+            reason: Some(reason.into()),
+        }]);
+    }
+    rt.invalidate();
+    rt.frame(0.0);
+    assert!(rt.find("setup-warning").is_some());
+    assert!(rt.find("dictation-hotkey").is_some());
+    assert!(texts(&rt).iter().any(|text| text.contains(reason)));
 }
 
 /// #1120: a check the person asked for says how it went; the hourly check
@@ -333,11 +410,13 @@ fn a_refused_note_sits_with_the_shortcut_the_desktop_kept() {
                 name: "Dictation".into(),
                 trigger: Some("F12".into()),
                 unconfirmed: false,
+                reason: None,
             },
             DesktopGrantedShortcut {
                 name: "Paste last dictation".into(),
                 trigger: None,
                 unconfirmed: false,
+                reason: None,
             },
         ]);
     }

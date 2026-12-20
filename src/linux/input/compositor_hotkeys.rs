@@ -65,7 +65,7 @@ pub(super) fn offered() -> bool {
 enum Answer {
     Bound,
     /// Denied, revoked, or never asked for (a key the protocol can't name).
-    Refused,
+    Refused(Option<String>),
 }
 
 /// What the compositor has told this connection.
@@ -98,6 +98,10 @@ impl Hotkeys {
                     name: shortcut.portal_id().1.into(),
                     trigger: (answer == &Some(Answer::Bound)).then(|| key.label()),
                     unconfirmed: answer.is_none(),
+                    reason: match answer {
+                        Some(Answer::Refused(reason)) => reason.clone(),
+                        _ => None,
+                    },
                 }
             })
             .collect()
@@ -162,7 +166,8 @@ impl Backend {
                         error = format!("{error:#}"),
                         "the compositor can't bind this Cantrip shortcut"
                     );
-                    state.answers[shortcut.index()] = Some(Answer::Refused);
+                    state.answers[shortcut.index()] =
+                        Some(Answer::Refused(Some(error.to_string())));
                 }
             }
         }
@@ -322,11 +327,15 @@ impl Hotkeys {
                     message,
                     "the compositor refused a Cantrip shortcut"
                 );
-                self.answers[index] = Some(Answer::Refused);
+                let detail = (!message.trim().is_empty())
+                    .then(|| message.trim().to_owned())
+                    .or_else(|| Some(reason.to_owned()));
+                self.answers[index] = Some(Answer::Refused(detail));
             }
             xx_hotkey_v1::Event::Revoked { message } => {
                 tracing::warn!(name, message, "the compositor withdrew a Cantrip shortcut");
-                self.answers[index] = Some(Answer::Refused);
+                let detail = (!message.trim().is_empty()).then(|| message.trim().to_owned());
+                self.answers[index] = Some(Answer::Refused(detail));
                 self.release(shortcut);
             }
             xx_hotkey_v1::Event::Triggered { .. } => {
@@ -411,6 +420,35 @@ mod tests {
         assert!(!shown[0].unconfirmed);
         assert_eq!(shown[1].trigger, None);
         assert!(!shown[1].unconfirmed);
+        assert_eq!(
+            shown[1].reason.as_deref(),
+            Some("another shortcut holds this key")
+        );
+
+        state.apply(
+            Shortcut::PasteLast,
+            xx_hotkey_v1::Event::Denied {
+                reason: WEnum::Value(DenyReason::AlreadyBound),
+                message: "the trigger is reserved by a compositor keybind (Toggle raw dictation)"
+                    .into(),
+            },
+        );
+        assert_eq!(
+            state.granted(&requested)[1].reason.as_deref(),
+            Some("the trigger is reserved by a compositor keybind (Toggle raw dictation)")
+        );
+
+        state.apply(
+            Shortcut::PasteLast,
+            xx_hotkey_v1::Event::Denied {
+                reason: WEnum::Value(DenyReason::NotPermitted),
+                message: String::new(),
+            },
+        );
+        assert_eq!(
+            state.granted(&requested)[1].reason.as_deref(),
+            Some("the compositor does not allow this key")
+        );
 
         state.apply(
             Shortcut::Dictation,
@@ -430,5 +468,6 @@ mod tests {
             ]
         );
         assert_eq!(state.granted(&requested)[0].trigger, None);
+        assert_eq!(state.granted(&requested)[0].reason, None);
     }
 }

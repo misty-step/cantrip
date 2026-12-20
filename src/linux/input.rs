@@ -579,6 +579,7 @@ fn project_grants(
                 name: shortcut.portal_id().1.into(),
                 unconfirmed: desktop_assigns && trigger.is_none(),
                 trigger,
+                reason: None,
             }
         })
         .collect()
@@ -1239,8 +1240,11 @@ impl Backend {
         binding: LinuxHotkey,
         options: HotkeyOptions,
     ) -> Result<()> {
-        // Labs › Compositor shortcuts: the compositor binds the exact keys.
-        if options.compositor_shortcuts && compositor_hotkeys::offered() {
+        // Bind directly through xx-hotkey-v1 when the lab is on, or on desktops
+        // whose portal cannot assign recorded keys (Hyprland 0.57+).
+        if (options.compositor_shortcuts || crate::linux::portal::desktop_assigns_triggers())
+            && compositor_hotkeys::offered()
+        {
             return self.run_compositor_hotkeys(dispatcher, binding, options);
         }
         let portal = match crate::linux::portal::Portal::connect(&self.stop)? {
