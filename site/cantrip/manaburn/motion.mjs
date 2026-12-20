@@ -197,11 +197,22 @@ function followSpring(state, motion, paint) {
   }
 }
 
+// Copy a choice's own icons and label into the ink so the selected pill shows
+// the same crisp content in inverse. Copies are decorative: no ids, no names.
+function mirror(button) {
+  const span = document.createElement('span')
+  span.append(...[...button.childNodes].map((child) => child.cloneNode(true)))
+  for (const node of span.querySelectorAll('[id]')) node.removeAttribute('id')
+  for (const node of span.querySelectorAll('svg, img')) node.setAttribute('aria-hidden', 'true')
+  return span
+}
+
 /**
  * Wire any `.mb-segment` (2, 3, or N buttons) with an interruptible 240Hz
- * spring selection capsule (`.mb-segment-ink`) that mirrors labels cleanly,
- * follows corner radius from sharp (0px) through pill, supports keyboard
- * navigation, and shifts to a calm opacity settle under reduced motion.
+ * spring selection capsule (`.mb-segment-ink`) that mirrors each choice's
+ * label and icons, measures variable widths (and wrapped rows), follows corner
+ * radius from sharp (0px) through pill, supports keyboard navigation, and
+ * shifts to a calm opacity settle under reduced motion.
  */
 export function mountSegment(container, {
   spring: initialSpring = DEFAULT_SPRING,
@@ -219,18 +230,25 @@ export function mountSegment(container, {
     ink = document.createElement('div')
     ink.className = 'mb-segment-ink'
     ink.setAttribute('aria-hidden', 'true')
-    for (const btn of buttons) {
-      const span = document.createElement('span')
-      span.textContent = btn.textContent
-      ink.append(span)
-    }
+    for (const btn of buttons) ink.append(mirror(btn))
     container.append(ink)
     createdInk = true
   }
 
   const motion = reducedMotion()
+  const scroller = container.parentElement?.classList.contains('mb-segment-scroll') ? container.parentElement : null
   const pin = pinFrame(ink)
+  // Each copy is pinned over its button, so consumer padding, widths or
+  // wrapping on the buttons alone can never misalign the inverse label.
+  const copies = ink.children.length === buttons.length ? [...ink.children].map((copy) => ({ copy, pin: pinFrame(copy) })) : []
   const isTablist = container.getAttribute('role') === 'tablist' || buttons.some((b) => b.getAttribute('role') === 'tab')
+
+  const syncScroll = () => {
+    if (!scroller) return
+    const max = scroller.scrollWidth - scroller.clientWidth
+    scroller.toggleAttribute('data-overflow-start', max > 6 && scroller.scrollLeft > 6)
+    scroller.toggleAttribute('data-overflow-end', max > 6 && scroller.scrollLeft < max - 6)
+  }
 
   const readSelected = () => {
     if (typeof getSelectedIndex === 'function') return getSelectedIndex()
@@ -242,9 +260,23 @@ export function mountSegment(container, {
     return byPressed >= 0 ? byPressed : 0
   }
 
+  // Rows are measured with the widths, so a wrapped bar keeps the pill on the
+  // chosen button's line while the spring carries it across.
+  let rows = buttons.map(() => ({ top: 0, bottom: 0 }))
   const measure = () => {
     if (container.offsetParent === null || !ink.offsetWidth) return null
     const base = ink.offsetLeft
+    const height = ink.offsetHeight
+    rows = buttons.map((b) => {
+      const top = Math.max(0, b.offsetTop - ink.offsetTop)
+      return { top, bottom: Math.max(0, height - top - b.offsetHeight) }
+    })
+    container.toggleAttribute('data-wrapped', rows.some((row) => row.top > 1))
+    if (copies.length) ink.setAttribute('data-measured', '')
+    copies.forEach(({ pin: frame }, i) => {
+      const b = buttons[i]
+      frame.set({ transform: `translate(${b.offsetLeft - base}px, ${rows[i].top}px)`, width: b.offsetWidth + 'px', height: b.offsetHeight + 'px' })
+    })
     return buttons.map((b) => ({ left: b.offsetLeft - base, width: b.offsetWidth }))
   }
 
@@ -252,8 +284,10 @@ export function mountSegment(container, {
   let fadeAnim
 
   const clipFor = (snap) => {
-    const radius = getComputedStyle(ink).borderTopLeftRadius || '9999px'
-    return `inset(0 ${snap.right.toFixed(2)}px 0 ${snap.left.toFixed(2)}px round ${radius})`
+    // The chosen button owns the pill's corners; a wrapped ink layer is square.
+    const radius = getComputedStyle(buttons[snap.index] ?? ink).borderTopLeftRadius || '9999px'
+    const row = rows[snap.index] ?? { top: 0, bottom: 0 }
+    return `inset(${row.top}px ${snap.right.toFixed(2)}px ${row.bottom}px ${snap.left.toFixed(2)}px round ${radius})`
   }
 
   const follower = followSpring(state, motion, (frame) => {
@@ -276,6 +310,7 @@ export function mountSegment(container, {
 
   function sync(snap = false) {
     const boxes = measure()
+    syncScroll()
     if (!boxes) return
     state.resize(boxes)
     follower.render(state.select(readSelected(), { snap: snap || motion.matches }))
@@ -292,13 +327,18 @@ export function mountSegment(container, {
     applyDomSelection(idx)
     const instant = snap || motion.matches || keyboard
     follower.render(state.select(idx, { snap: instant }))
+    const chosen = buttons[state.inspect().index]
+    if (scroller && typeof chosen?.scrollIntoView === 'function') {
+      chosen.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: instant ? 'instant' : 'smooth' })
+      syncScroll()
+    }
     if (motion.matches && !snap && typeof ink.animate === 'function') {
       fadeAnim?.cancel()
       fadeAnim = ink.animate([{ opacity: 0.78 }, { opacity: 1 }], { duration: 130, easing: 'ease-out' })
     }
-    if (focus) buttons[state.inspect().index]?.focus()
+    if (focus) chosen?.focus()
     if (!silent && typeof onSelect === 'function') {
-      onSelect(state.inspect().index, { button: buttons[state.inspect().index], keyboard })
+      onSelect(state.inspect().index, { button: chosen, keyboard })
     }
   }
 
@@ -326,6 +366,11 @@ export function mountSegment(container, {
 
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => sync(true)) : null
   ro?.observe(container)
+  if (scroller) {
+    ro?.observe(scroller)
+    scroller.addEventListener('scroll', syncScroll, { passive: true })
+    scroller.addEventListener('scrollend', syncScroll, { passive: true })
+  }
   sync(true)
 
   return {
@@ -340,6 +385,15 @@ export function mountSegment(container, {
       follower.destroy()
       fadeAnim?.cancel()
       pin.clear()
+      copies.forEach(({ pin: frame }) => frame.clear())
+      ink.removeAttribute('data-measured')
+      container.removeAttribute('data-wrapped')
+      if (scroller) {
+        scroller.removeEventListener('scroll', syncScroll)
+        scroller.removeEventListener('scrollend', syncScroll)
+        scroller.removeAttribute('data-overflow-start')
+        scroller.removeAttribute('data-overflow-end')
+      }
       ro?.disconnect()
       if (manageSelection) {
         container.removeEventListener('click', onClick)
@@ -424,73 +478,47 @@ export function mountTabs(nav, { spring: initialSpring = DEFAULT_SPRING, onSelec
 }
 
 /**
- * Interruptible WAAPI content swapper. Cancels any in-flight transition cleanly
- * before starting the next; falls back to a calm opacity settle under reduced motion.
+ * Interruptible WAAPI content swapper. Only one panel is ever painted: reveal()
+ * unmounts the outgoing panel before the incoming one settles in with opacity
+ * and a short directional shift. A new call cancels any settle in flight.
+ * Reduced motion swaps at once (reveal) or uses a calm opacity settle (play).
  */
 export function createSwapper(node) {
-  let active, layers
+  let active
   const motion = reducedMotion()
   function cancel() {
     motion.removeEventListener('change', cancel)
     active?.cancel()
     active = undefined
-    if (layers) {
-      layers.outgoing.remove()
-      layers.outgoing.inert = false
-      layers = undefined
+  }
+  function settle(target, frames, options) {
+    const animation = target.animate(frames, options)
+    active = animation
+    motion.addEventListener('change', cancel)
+    animation.onfinish = animation.oncancel = () => {
+      if (active !== animation) return
+      motion.removeEventListener('change', cancel)
+      active = undefined
     }
   }
+  const shift = (direction, px) => direction < 0 ? 'translateX(-' + px + 'px)' : direction > 0 ? 'translateX(' + px + 'px)' : 'translateY(' + Math.round(px * 0.6) + 'px)'
   return {
-    // Stack two panels in the same grid cell. Keep the first painted under
-    // the moving edge, including while a quick backstep reverses that edge.
-    reveal(next, { direction = 1, duration = 560 } = {}) {
-      if (layers?.incoming === next) return
-      if (layers?.outgoing === next && duration > 0 && !motion.matches) {
-        layers = { incoming: next, outgoing: layers.incoming }
-        layers.outgoing.inert = true
-        next.inert = false
-        active.reverse()
-        return
-      }
+    // Replace the panel, then settle the newcomer in. Passing the panel that
+    // is already settling in lets it finish; any other panel interrupts it.
+    reveal(next, { direction = 1, duration = 320 } = {}) {
+      if (node.firstElementChild === next && node.childElementCount === 1) return
       cancel()
-      const previous = node.firstElementChild
-      if (previous === next) return
-      if (!previous || !next.animate || motion.matches || !(duration > 0)) {
-        node.replaceChildren(next)
-        return
-      }
-      layers = { incoming: next, outgoing: previous }
-      previous.inert = true
-      node.append(next)
-      const clip = direction < 0 ? '0 0 0 100%' : direction > 0 ? '0 100% 0 0' : '100% 0 0 0'
-      const animation = next.animate([
-        { clipPath: 'inset(' + clip + ')', transform: 'scale(1.065)' },
-        { clipPath: 'inset(0% 0% 0% 0%)', transform: 'scale(1)' },
-      ], { duration, easing: 'cubic-bezier(.45, 0, .17, 1)', fill: 'both' })
-      active = animation
-      motion.addEventListener('change', cancel)
-      animation.onfinish = animation.oncancel = () => { if (active === animation) cancel() }
+      node.replaceChildren(next)
+      if (typeof next.animate !== 'function' || motion.matches || !(duration > 0)) return
+      const ms = Math.max(80, Math.min(600, Number(duration) || 320))
+      settle(next, [{ opacity: 0, transform: shift(direction, 12) }, { opacity: 1, transform: 'none' }], { duration: ms, easing: EASE_OUT })
     },
     play({ direction = 0, duration = 200 } = {}) {
       cancel()
       if (!node || typeof node.animate !== 'function' || duration <= 0) return
       const ms = Math.max(80, Math.min(360, Number(duration) || 200))
-      if (motion.matches) {
-        active = node.animate([{ opacity: 0.65 }, { opacity: 1 }], { duration: Math.min(140, ms), easing: 'ease-out' })
-        return
-      }
-      const fromTransform = direction < 0 ? 'translateX(-10px)' : direction > 0 ? 'translateX(10px)' : 'translateY(6px)'
-      const animation = node.animate(
-        [{ opacity: 0.45, transform: fromTransform }, { opacity: 1, transform: 'none' }],
-        { duration: ms, easing: EASE_OUT },
-      )
-      active = animation
-      motion.addEventListener('change', cancel)
-      animation.onfinish = animation.oncancel = () => {
-        if (active !== animation) return
-        motion.removeEventListener('change', cancel)
-        active = undefined
-      }
+      if (motion.matches) settle(node, [{ opacity: 0.65 }, { opacity: 1 }], { duration: Math.min(140, ms), easing: 'ease-out' })
+      else settle(node, [{ opacity: 0.45, transform: shift(direction, 10) }, { opacity: 1, transform: 'none' }], { duration: ms, easing: EASE_OUT })
     },
     cancel,
   }

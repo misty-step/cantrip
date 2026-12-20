@@ -58,24 +58,11 @@
    explicit preference. There is deliberately no palette transition on the root. */
 :root {
   color-scheme: light dark;
-  --mb-canvas: light-dark(#ECE7DB, #0E1115);
-  --mb-surface: light-dark(#F3EFE5, #13171C);
-  --mb-ink: light-dark(#1B1A16, #ECE8DE);
-  --mb-muted: light-dark(#5E5A4F, #9AA2AB);
-  --mb-line: light-dark(#1B1A1626, #ECE8DE1F);
-  --mb-accent: light-dark(#D23F1E, #E85B3A);
-  /* The accent for small text: 4.5:1 on paper and slate. --mb-accent is for marks, rules and large type. */
-  --mb-accent-text: light-dark(#BB381B, #E85B3A);
-  --mb-accent-secondary: light-dark(#D23F1E, #7EA2FF);
-  --mb-cta-bg: light-dark(#1B1A16, #ECE8DE);
-  --mb-cta-fg: light-dark(#F3EFE5, #0E1115);
+  /* The fold for .mb-page: content above a page footer fills at least this much. */
+  --mb-page-fold: 100dvh;
 
-  --mb-display: 'Instrument Serif', serif;
   --mb-sans: 'IBM Plex Sans', sans-serif;
   --mb-mono: 'IBM Plex Mono', monospace;
-  --mb-display-weight: 400;
-  --mb-display-leading: 0.96;
-  --mb-display-tracking: -0.015em;
   --mb-body-weight: 400;
   --mb-body-leading: 1.55;
   --mb-mono-weight: 400;
@@ -89,6 +76,18 @@
   --mb-body-tracking: 0em;
   --mb-meta-tracking: 0em;
 
+  --mb-gap-fact: 2px;
+  --mb-gap-label: 4px;
+  --mb-gap-siblings: 8px;
+  --mb-gap-groups: 16px;
+  --mb-gap-sections: 24px;
+  --mb-gap-regions: 40px;
+  --mb-card-padding: 16px;
+  --mb-quiet-inset: 16px;
+  --mb-optical-shift: .06em;
+  --mb-inset-compact: 16px;
+  --mb-inset-regular: 24px;
+  --mb-inset-roomy: 32px;
   --mb-space-1: 4px;
   --mb-space-2: 8px;
   --mb-space-3: 12px;
@@ -98,17 +97,10 @@
   --mb-space-8: 32px;
   --mb-space-12: 48px;
   --mb-gutter: clamp(var(--mb-space-5), 3.4vw, var(--mb-space-12));
-  --mb-card-radius: 16px;
-  --mb-drawer-radius: 20px;
-  --mb-pill-radius: 9999px;
   --mb-measure: 68ch;
   --mb-pad: 20px;
   --mb-row: 44px;
-  --mb-stroke: 1px;
-  --mb-hairline: var(--mb-stroke) solid var(--mb-line);
-  --mb-shadow: none;
   --mb-tap: 44px;
-  --mb-press-scale: 0.97;
   --mb-field-intensity: 0.8;
   --mb-field-cell: 12px;
   --mb-field-dot: 0.7;
@@ -120,6 +112,60 @@
   --mb-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --mb-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --mb-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+/* Registers. Structure, spacing, motion and the field stay universal in :root.
+   A register is the stylistic skin: palette, display lettering, corners, stroke
+   and press. editorial-ink is the default. Set data-register on the root or on
+   an .mb wrapper to switch; author your own by overriding these same roles
+   under [data-register='your-name']. */
+:root, [data-register='editorial-ink'] {
+  --mb-canvas: light-dark(#ECE7DB, #0E1115);
+  --mb-surface: light-dark(#F3EFE5, #13171C);
+  --mb-ink: light-dark(#1B1A16, #ECE8DE);
+  --mb-muted: light-dark(#5E5A4F, #9AA2AB);
+  --mb-line: light-dark(#1B1A1626, #ECE8DE1F);
+  --mb-accent: light-dark(#D23F1E, #E85B3A);
+  /* The accent for small text: 4.5:1 on paper and slate. --mb-accent is for marks, rules and large type. */
+  --mb-accent-text: light-dark(#BB381B, #E85B3A);
+  --mb-accent-secondary: light-dark(#D23F1E, #7EA2FF);
+  --mb-cta-bg: light-dark(#1B1A16, #ECE8DE);
+  --mb-cta-fg: light-dark(#F3EFE5, #0E1115);
+  --mb-display: 'Instrument Serif', serif;
+  --mb-display-weight: 400;
+  --mb-display-leading: 0.96;
+  --mb-display-tracking: -0.015em;
+  --mb-card-radius: 16px;
+  --mb-drawer-radius: 20px;
+  --mb-pill-radius: 9999px;
+  --mb-stroke: 1px;
+  --mb-hairline: var(--mb-stroke) solid var(--mb-line);
+  --mb-shadow: none;
+  --mb-press-scale: 0.97;
+}
+
+/* A vivid, high-contrast studio register for instruments and dashboards. */
+[data-register='instrument'] {
+  --mb-canvas: light-dark(#E6EAEF, #06080C);
+  --mb-surface: light-dark(#F7F9FB, #0E131B);
+  --mb-ink: light-dark(#05080C, #F4F8FF);
+  --mb-muted: light-dark(#3A4452, #A9B6C8);
+  --mb-line: light-dark(#05080C3D, #F4F8FF38);
+  --mb-accent: light-dark(#0047D6, #4D9BFF);
+  --mb-accent-text: light-dark(#0047D6, #6AACFF);
+  --mb-accent-secondary: light-dark(#C2300A, #FF8A4C);
+  --mb-cta-bg: light-dark(#0047D6, #4D9BFF);
+  --mb-cta-fg: light-dark(#FFFFFF, #05080C);
+  --mb-display: 'IBM Plex Sans', sans-serif;
+  --mb-display-weight: 600;
+  --mb-display-leading: 1.02;
+  --mb-display-tracking: -0.025em;
+  --mb-card-radius: 3px;
+  --mb-drawer-radius: 4px;
+  --mb-pill-radius: 2px;
+  --mb-stroke: 1px;
+  --mb-hairline: var(--mb-stroke) solid var(--mb-line);
+  --mb-shadow: none;
+  --mb-press-scale: 0.94;
 }
 :root[data-mb-theme='light'] { color-scheme: light; }
 :root[data-mb-theme='dark'] { color-scheme: dark; }

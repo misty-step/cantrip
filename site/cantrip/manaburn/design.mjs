@@ -45,6 +45,12 @@ export function textAccent(accent, backgrounds, ink) {
 // ---- Expressive accents (12 WCAG-verified editorial pairs) -----------------
 // `light`/`dark` drive marks, rules, focus and display type (>= 3:1);
 // `text` carries the same hue at >= 4.5:1 on both paper and slate.
+/** Built-in stylistic registers. Set one with data-register on the root or an .mb wrapper. */
+export const REGISTERS = Object.freeze({
+  'editorial-ink': Object.freeze({ label: 'Editorial ink', description: 'Archival paper, slate, Instrument Serif display, vermilion and round pills. The default.' }),
+  instrument: Object.freeze({ label: 'Instrument', description: 'Vivid, high-contrast carbon and stone, cobalt accent, IBM Plex Sans 600 display and sharp corners.' }),
+})
+
 export const ACCENTS = Object.freeze({
   vermilion: Object.freeze({ label: 'Vermilion', light: '#D23F1E', dark: '#E85B3A', text: Object.freeze(['#BB381B', '#E85B3A']) }),
   ultramarine: Object.freeze({ label: 'Ultramarine', light: '#2F4FC4', dark: '#7EA2FF', text: Object.freeze(['#2F4FC4', '#7EA2FF']) }),
@@ -300,6 +306,7 @@ export function cssLines(design) {
   if (diff.has('intensity')) add('field-intensity', d.intensity / 100)
   if (diff.has('cell')) add('field-cell', `${d.cell * 4}px`)
   if (diff.has('dot')) add('field-dot', d.dot / 100)
+  if (diff.has('calm')) add('calm-feather', `${d.calm}px`)
   return lines
 }
 

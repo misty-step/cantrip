@@ -78,6 +78,87 @@
   .mb-footer > .mb-meta { flex-basis: 100%; }
 }
 
+/* Page shell. Everything above the footer fills at least one viewport
+   (--mb-page-fold, 100dvh by default), so a footer never shows above the fold,
+   even on a short page. Wrap the header and main content in .mb-page-main. */
+.mb-page {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100vh;
+  min-block-size: 100dvh;
+}
+.mb-page > .mb-page-main {
+  flex: 1 0 auto;
+  min-block-size: var(--mb-page-fold, 100dvh);
+}
+.mb-page > :is(footer, .mb-studio-footer) { flex: none; }
+
+/* The classic Misty Step footer: the studio imprint and a site row on a rule,
+   over a quiet halftone. Inline the mark so it follows the theme without a request. */
+.mb-studio-footer {
+  container: mb-studio-footer / inline-size;
+  position: relative;
+  isolation: isolate;
+  padding-block: clamp(48px, 6vw, 88px) clamp(72px, 8vw, 110px);
+  padding-inline: var(--mb-gutter);
+  color: var(--mb-ink);
+  font: 500 calc(.9375rem * var(--mb-type-scale) * var(--mb-body-scale))/1.3 var(--mb-sans);
+  overflow-wrap: anywhere;
+}
+.mb-studio-footer::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(var(--mb-muted) .75px, transparent 1.1px) 0 0 / 6px 6px;
+  opacity: .32;
+  mask-image: linear-gradient(transparent, #0003 30%, black 95%);
+}
+.mb-studio-footer > .mb-studio-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--mb-space-3) var(--mb-space-5);
+  max-inline-size: var(--mb-studio-wrap, 1200px);
+  margin-inline: auto;
+  padding-block-start: var(--mb-space-6);
+  border-block-start: var(--mb-stroke) solid color-mix(in srgb, var(--mb-ink) 34%, transparent);
+  text-shadow: 0 0 4px var(--mb-canvas), 0 0 7px var(--mb-canvas);
+}
+.mb-studio-imprint, .mb-studio-footer nav { display: flex; flex-wrap: wrap; align-items: center; }
+.mb-studio-imprint { gap: 0 var(--mb-space-4); }
+.mb-studio-footer nav { gap: 0 clamp(15px, 2.4vw, 35px); }
+.mb-studio-footer a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: max(44px, var(--mb-tap));
+  min-inline-size: 44px;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 4px;
+}
+.mb-studio-footer a:is(:hover, :focus-visible, [aria-current]) { color: var(--mb-accent-text); }
+.mb-studio-footer a[aria-current] { text-decoration: underline 1px; text-underline-offset: 4px; }
+.mb-studio-footer a:focus-visible { outline: 2px solid var(--mb-accent); outline-offset: 2px; }
+.mb-studio-footer .mb-studio-credit { gap: 9px; white-space: nowrap; }
+.mb-studio-footer .mb-studio-credit svg { inline-size: 30px; block-size: 30px; flex: none; }
+.mb-studio-footer .mb-studio-credit polygon:nth-child(1) { fill: light-dark(#171717, #F5F5F4); }
+.mb-studio-footer .mb-studio-credit polygon:nth-child(2) { fill: light-dark(#44403C, #A8A29E); }
+.mb-studio-footer .mb-studio-credit polygon:nth-child(3) { fill: light-dark(#0562EF, #4D8DFF); }
+.mb-studio-footer .mb-studio-printed {
+  color: var(--mb-muted);
+  font: 500 calc(.75rem * var(--mb-type-scale) * var(--mb-meta-scale))/1.4 var(--mb-mono);
+}
+.mb-studio-footer nav svg { inline-size: 16px; block-size: 16px; flex: none; }
+@container mb-studio-footer (max-width: 37.5rem) {
+  .mb-studio-footer > .mb-studio-row { flex-direction: column; }
+  .mb-studio-imprint { inline-size: 100%; justify-content: space-between; }
+  .mb-studio-footer nav { display: grid; inline-size: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+}
+
 /* The product supplies the print. Keep navigation on solid ground. */
 .mb-footer-illustrated {
   container: ending / inline-size;
@@ -161,6 +242,24 @@
 .mb-field canvas.mb-downsample { image-rendering: auto; }
 .mb-field canvas.ready { opacity: var(--mb-field-intensity); }
 .mb-field:is([data-mb-texture='dots'], [data-mb-texture='hatch'], [data-mb-texture='off']) canvas { visibility: hidden; }
+
+/* Quiet surface for copy over any field texture, WebGL or not: canvas paper
+   that feathers out inside the element's own box, so it never reaches past it
+   to cover neighbouring copy or widen the page. Pad the element by at least
+   --mb-calm-feather (the design's Quiet area) to keep its text on solid paper. */
+:where(.mb-calm) { position: relative; isolation: isolate; }
+.mb-calm::before {
+  --mb-feather: var(--mb-calm-feather, 16px);
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--mb-canvas);
+  mask: linear-gradient(90deg, #0000, #000 var(--mb-feather) calc(100% - var(--mb-feather)), #0000),
+    linear-gradient(#0000, #000 var(--mb-feather) calc(100% - var(--mb-feather)), #0000);
+  mask-composite: intersect;
+}
 
 /* Package-owned pointer lens and poke ripple for the CSS textures (dots / hatch). */
 .mb-field-lens, .mb-field-ripple {
@@ -267,13 +366,15 @@
 .mb-pill svg { inline-size: 16px; block-size: 16px; flex: none; }
 .mb-pill .mb-mark-image { inline-size: 22px; block-size: 22px; flex: none; }
 
+/* Segment: choices size to their own label and icons, never below
+   --mb-seg-width, and wrap to a second line before anything is clipped.
+   The ink layer lays out the same copies with the same rules. */
 .mb-segment {
   --mb-seg-width: 90px;
   --mb-seg-inner-radius: max(0px, calc(var(--mb-pill-radius) - var(--mb-space-1)));
   position: relative;
-  display: inline-grid;
-  grid-auto-columns: var(--mb-seg-width);
-  grid-auto-flow: column;
+  display: inline-flex;
+  flex-wrap: wrap;
   align-items: stretch;
   max-inline-size: 100%;
   padding: var(--mb-space-1);
@@ -281,19 +382,25 @@
   background: var(--mb-surface);
   box-shadow: inset 0 0 0 var(--mb-stroke) var(--mb-line);
 }
+/* A wrapped bar keeps pill choices inside a softer rectangle. */
+.mb-segment[data-wrapped] { border-radius: min(var(--mb-pill-radius), calc(var(--mb-tap) / 2 + var(--mb-space-1))); }
+.mb-segment[data-wrapped] > .mb-segment-ink { border-radius: 0; }
 .mb .mb-segment > button, .mb-segment-ink > span {
-  display: grid;
-  place-items: center;
+  display: inline-flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
   min-block-size: var(--mb-tap);
-  min-inline-size: 0;
-  padding: 0 10px;
+  min-inline-size: var(--mb-seg-width);
+  padding: 0 12px;
   border: 0;
   border-radius: var(--mb-seg-inner-radius);
   font: 500 calc(.875rem * var(--mb-type-scale) * var(--mb-body-scale))/1.1 var(--mb-sans);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
+.mb-segment :is(button, .mb-segment-ink > span) > svg { inline-size: 16px; block-size: 16px; flex: none; }
 .mb .mb-segment > button {
   position: relative;
   color: var(--mb-muted);
@@ -318,17 +425,51 @@
 .mb-segment-ink {
   position: absolute;
   inset: var(--mb-space-1);
-  display: grid;
-  grid-auto-columns: var(--mb-seg-width);
-  grid-auto-flow: column;
+  display: flex;
+  flex-wrap: wrap;
   background: var(--mb-cta-bg);
   color: var(--mb-cta-fg);
   border-radius: var(--mb-seg-inner-radius);
   pointer-events: none;
   clip-path: inset(0 var(--mb-seg-width) 0 0 round var(--mb-seg-inner-radius));
 }
+/* Once mounted, every copy sits exactly over its measured button. */
+.mb-segment-ink[data-measured] > span { position: absolute; left: 0; top: 0; min-inline-size: 0; min-block-size: 0; }
 .mb-segment:has(> button:nth-child(2)[aria-selected='true']) .mb-segment-ink {
   clip-path: inset(0 0 0 var(--mb-seg-width) round var(--mb-seg-inner-radius));
+}
+
+/* Single-row horizontal scroll wrapper for multi-item segmented strips on narrow viewports. */
+.mb-segment-scroll {
+  display: block;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  border-radius: var(--mb-pill-radius);
+  background: var(--mb-surface);
+  box-shadow: inset 0 0 0 var(--mb-stroke) var(--mb-line);
+}
+.mb-segment-scroll::-webkit-scrollbar { display: none; }
+.mb-segment-scroll > .mb-segment {
+  flex-wrap: nowrap;
+  gap: 2px;
+  max-inline-size: none;
+  background: transparent;
+  box-shadow: none;
+}
+.mb-segment-scroll > .mb-segment > button,
+.mb-segment-scroll > .mb-segment .mb-segment-ink > span {
+  flex: 0 0 auto;
+}
+.mb-segment-scroll > .mb-segment > button { scroll-margin-inline: var(--mb-space-3); }
+@media (max-width: 520px) {
+  .mb .mb-segment-scroll > .mb-segment > button,
+  .mb-segment-scroll > .mb-segment .mb-segment-ink > span {
+    padding: 0 10px;
+    gap: 5px;
+  }
 }
 
 /* Underlined horizontal tabs with optional spring bar (.mb-tabs-bar). */
@@ -414,6 +555,20 @@
 .mb-badge-ok { background: color-mix(in srgb, var(--mb-ink) 12%, transparent); }
 .mb-badge-warn { background: var(--mb-surface); box-shadow: inset 0 0 0 var(--mb-stroke) var(--mb-accent); color: var(--mb-accent-text); }
 .mb-badge-bad { background: var(--mb-accent-text); color: var(--mb-surface); }
+/* New: one quiet word marking something recently added. It never wraps,
+   shrinks or splits, so it can ride inside a moving rail label or a list row. */
+.mb-badge-new {
+  flex: none;
+  padding: 1px 7px;
+  background: color-mix(in srgb, var(--mb-accent) 10%, var(--mb-surface));
+  box-shadow: inset 0 0 0 var(--mb-stroke) color-mix(in srgb, var(--mb-accent) 32%, transparent);
+  color: var(--mb-accent-text);
+  font-size: calc(.6875rem * var(--mb-type-scale) * var(--mb-meta-scale));
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
 
 .mb-notice {
   display: flex;
@@ -620,6 +775,98 @@
   .mb-select:not([multiple]):not([size]) { appearance:auto; background-image:none; }
 }
 .mb-input:focus-visible, .mb-select:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--mb-accent); }
+/* Manaburn select (select.mjs): a field that opens a listbox from its edge.
+   The native select stays in the form, hidden. Tokens carry every register. */
+.mb-select-native[hidden] { display: none; }
+.mb-select-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mb-space-2);
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--mb-tap);
+  margin: 0;
+  padding: 0 var(--mb-space-3);
+  border: 0;
+  border-radius: calc(var(--mb-card-radius) * .6);
+  background: var(--mb-surface);
+  color: var(--mb-ink);
+  box-shadow: inset 0 0 0 var(--mb-stroke) color-mix(in srgb, var(--mb-ink) 26%, transparent);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: box-shadow var(--mb-tint-time) var(--mb-ease-out);
+}
+.mb-select-value { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mb-select-placeholder .mb-select-value { color: var(--mb-muted); }
+.mb-select-chevron { flex: none; inline-size: 16px; block-size: 16px; color: var(--mb-muted); }
+.mb-select-open .mb-select-chevron { rotate: 180deg; }
+.mb-select-trigger:enabled:is(:hover, .mb-select-open) { box-shadow: inset 0 0 0 var(--mb-stroke) color-mix(in srgb, var(--mb-ink) 50%, transparent); }
+.mb-select-trigger:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--mb-accent); }
+.mb-select-trigger[aria-invalid='true'] { box-shadow: inset 0 0 0 2px var(--mb-accent-text); }
+.mb-select-trigger:disabled { color: var(--mb-muted); background-color: color-mix(in srgb, var(--mb-ink) 6%, var(--mb-surface)); cursor: not-allowed; }
+
+/* Floating layers (popover.mjs) are placed and animated from script. */
+.mb-floating { position: fixed; inset: auto; margin: 0; box-sizing: border-box; overflow: auto; overscroll-behavior: contain; }
+.mb-listbox, .mb-menu {
+  max-inline-size: min(28rem, calc(100vw - 16px));
+  padding: var(--mb-space-1);
+  border: var(--mb-hairline);
+  border-radius: var(--mb-card-radius);
+  background: var(--mb-surface);
+  color: var(--mb-ink);
+  box-shadow: 0 12px 40px #0000002e, 0 2px 6px #0000001a;
+  font: inherit;
+}
+.mb-listbox { max-block-size: min(20rem, calc(100dvh - 16px)); }
+.mb-menu { min-inline-size: 13rem; }
+.mb-listbox-option, .mb-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--mb-space-3);
+  inline-size: 100%;
+  min-block-size: var(--mb-tap);
+  margin: 0;
+  padding: 0 var(--mb-space-3);
+  border: 0;
+  border-radius: max(2px, calc(var(--mb-card-radius) - var(--mb-space-1)));
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+}
+.mb-listbox-option > span, .mb-menu-item > span { flex: 1; min-inline-size: 0; }
+.mb-listbox-option[data-active], .mb-menu-item:is(:hover, :focus-visible, [aria-expanded='true']) {
+  background: color-mix(in srgb, var(--mb-ink) 8%, transparent);
+  outline: none;
+}
+.mb-menu-item:focus-visible { box-shadow: inset 0 0 0 2px var(--mb-accent); }
+.mb-listbox-option[aria-selected='true'] { font-weight: 500; }
+.mb-listbox-check { flex: none; inline-size: 16px; block-size: 16px; color: var(--mb-accent-text); visibility: hidden; }
+.mb-listbox-option[aria-selected='true'] .mb-listbox-check { visibility: visible; }
+.mb-listbox-option[aria-disabled='true'], .mb-menu-item:is(:disabled, [aria-disabled='true']) { color: var(--mb-muted); cursor: not-allowed; }
+.mb-listbox-label {
+  padding: var(--mb-space-3) var(--mb-space-3) var(--mb-space-1);
+  color: var(--mb-muted);
+  font: 500 calc(.6875rem * var(--mb-type-scale) * var(--mb-meta-scale))/1.2 var(--mb-mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.mb-menu-item > svg { flex: none; inline-size: 16px; block-size: 16px; color: var(--mb-muted); }
+.mb-menu-item[aria-haspopup] > svg:last-child { rotate: -90deg; }
+.mb-menu-item[aria-haspopup]:dir(rtl) > svg:last-child { rotate: 90deg; }
+.mb-menu-sep { block-size: 0; margin: var(--mb-space-1) var(--mb-space-2); border: 0; border-block-start: var(--mb-hairline); }
+@media (prefers-reduced-motion: no-preference) {
+  .mb-select-chevron { transition: rotate var(--mb-press-time) var(--mb-ease-out); }
+}
+@media (forced-colors: active) {
+  .mb-listbox-option[data-active], .mb-menu-item:is(:hover, :focus-visible) { outline: 2px solid Highlight; outline-offset: -2px; }
+  .mb-select-trigger { border: 1px solid ButtonText; }
+}
+
 .mb-input[aria-invalid='true'] { box-shadow: inset 0 0 0 2px var(--mb-accent-text); }
 .mb-input:disabled, .mb-select:disabled { color: var(--mb-muted); background-color: color-mix(in srgb, var(--mb-ink) 6%, var(--mb-surface)); cursor: not-allowed; }
 .mb-switch { position: relative; display: inline-flex; align-items: center; gap: var(--mb-space-3); min-block-size: var(--mb-tap); cursor: pointer; }
@@ -783,3 +1030,110 @@ html:has(.mb-dialog:modal) { overflow: hidden; }
 }
 .mb-action-labels > [aria-hidden=true] { visibility: hidden; opacity: 0; }
 .mb-action-labels > [aria-hidden=true] .mb-pulse i { animation: none; }
+
+/* The unclassed floor yields to a product's component styles. */
+:where(.mb) :where(h1, h2, h3):not(:where([class])) {
+  font-family: var(--mb-display);
+  font-weight: var(--mb-display-weight);
+  line-height: 1.06;
+  text-wrap: balance;
+}
+:where(.mb) :where(p, li, h1, h2, h3) { overflow-wrap: anywhere; }
+:where(.mb) :where(code, pre, kbd) { font-family: var(--mb-mono); }
+:where(.mb) :where(button, input:not([type]), input[type=text], select, textarea):not(:where([class])) {
+  min-block-size: var(--mb-tap);
+  max-inline-size: 100%;
+  padding-inline: var(--mb-gap-siblings);
+  color: var(--mb-ink);
+  background: var(--mb-surface);
+  border: var(--mb-hairline);
+  border-radius: var(--mb-gap-siblings);
+  font: inherit;
+}
+:where(.mb) :where(button, select, summary) { cursor: pointer; }
+
+.mb-container {
+  display: grid;
+  min-inline-size: 0;
+  padding: var(--mb-inset, var(--mb-inset-regular));
+  gap: var(--mb-inset, var(--mb-inset-regular));
+}
+[data-mb-density="compact"] { --mb-inset: var(--mb-inset-compact); }
+[data-mb-density="regular"] { --mb-inset: var(--mb-inset-regular); }
+[data-mb-density="roomy"] { --mb-inset: var(--mb-inset-roomy); }
+.mb-card {
+  padding: var(--mb-card-padding);
+  --mb-inner-radius: max(0px, calc(var(--mb-card-radius) - var(--mb-card-padding) - var(--mb-stroke)));
+}
+.mb-card .mb-card {
+  border: 0;
+  box-shadow: none;
+  background: color-mix(in srgb, var(--mb-ink) 6%, var(--mb-surface));
+  border-radius: var(--mb-inner-radius);
+}
+
+/* Ambient dot field (ambient.mjs). A canvas that fills its positioned
+   container behind the content and never takes the pointer. Its colour is
+   the resting ink and its outline colour is the glow; mountAmbient reads both. */
+.mb-ambient {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  z-index: 0;
+  pointer-events: none;
+  color: var(--mb-ambient-ink, var(--mb-ink));
+  outline: 0 none var(--mb-ambient-glow, var(--mb-accent));
+}
+
+/* Tactile press (tactile.mjs pairs with it): squash fast on press, spring
+   back with a small overshoot on release. Uses `scale`, so it composes with
+   transforms; on .mb-pill it replaces the pill's own press. */
+.mb .mb-squish {
+  --mb-squish: .92;
+  transition: scale 420ms linear(0, .5 14%, .9 28%, 1.06 44%, 1.02 62%, .995 80%, 1), transform 0s;
+}
+.mb .mb-squish:active { scale: var(--mb-squish); transform: none; transition-duration: 90ms; transition-timing-function: var(--mb-ease-out); }
+.mb-spark-host { position: relative; }
+.mb-sparks { position: absolute; inset: 0; display: grid; place-items: center; overflow: visible; pointer-events: none; z-index: 1; }
+.mb-spark {
+  grid-area: 1 / 1;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 50%;
+  background: var(--mb-accent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--mb-accent) 70%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mb .mb-squish, .mb .mb-squish:active { scale: none; transition: none; }
+}
+
+/* Relationships, not a free-form spacing dial. Reset block margins so the
+   actual measured space between items is exactly the chosen relationship. */
+.mb-stack, .mb-cluster {
+  display: flex;
+  gap: var(--mb-gap-groups);
+  min-inline-size: 0;
+}
+.mb-stack { flex-direction: column; }
+.mb-cluster { align-items: center; flex-wrap: wrap; gap: var(--mb-gap-siblings); }
+:where(.mb-stack, .mb-cluster) > * { margin-block: 0; min-inline-size: 0; }
+:is(.mb-stack, .mb-cluster)[data-gap=fact] { gap: var(--mb-gap-fact); }
+:is(.mb-stack, .mb-cluster)[data-gap=label] { gap: var(--mb-gap-label); }
+:is(.mb-stack, .mb-cluster)[data-gap=siblings] { gap: var(--mb-gap-siblings); }
+:is(.mb-stack, .mb-cluster)[data-gap=groups] { gap: var(--mb-gap-groups); }
+:is(.mb-stack, .mb-cluster)[data-gap=sections] { gap: var(--mb-gap-sections); }
+:is(.mb-stack, .mb-cluster)[data-gap=regions] { gap: var(--mb-gap-regions); }
+.mb .mb-figures, :where(.mb) :where(td, output, time) { font-variant-numeric: var(--mb-figures); }
+.mb-stack > :is(h1,h2,h3) { text-wrap: balance; }
+.mb-stack > p { max-inline-size: var(--mb-measure); text-wrap: pretty; }
+.mb-optical { translate: var(--mb-optical-shift) 0; }
+.mb-optical:dir(rtl) { translate: calc(-1 * var(--mb-optical-shift)) 0; }
+/* A hard clear zone for all textures; unlike a gradient it needs no
+   coordination between padding, feathering and content length. */
+.mb-quiet {
+  position: relative;
+  isolation: isolate;
+  background: var(--mb-canvas);
+  padding: var(--mb-quiet-inset);
+}
