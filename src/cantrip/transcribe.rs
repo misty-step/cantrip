@@ -811,8 +811,10 @@ mod tests {
 
     #[test]
     fn cloud_limits_explain_the_local_fallback_without_echoing_provider_data() {
+        let mut config = Config::default();
+        config.transcription.fallback_openrouter = true;
         let result = route_window(
-            &Config::default(),
+            &config,
             TranscriptionProvider::Gemini,
             None,
             |provider| match provider {
