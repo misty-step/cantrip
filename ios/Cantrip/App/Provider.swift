@@ -1,6 +1,7 @@
 import AVFAudio
 import Foundation
 import Security
+import os
 
 /// A credential makes a destination available. Only a per-note gesture selects it.
 enum Provider: String, CaseIterable, Sendable, Identifiable {
@@ -39,23 +40,38 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
         guard status == errSecSuccess else { throw Failure.keychain }
     }
 
-    private func key() throws -> String {
+    // No synced API keys on disk. A locked or unreadable Keychain must never
+    // silently switch billing to a shared credential.
+    private static let shared = OSAllocatedUnfairLock(initialState: [String:String]())
+
+    static func replaceShared(_ values: [String:String]) {
+        shared.withLock { $0 = values }
+    }
+
+    private func key(localOnly: Bool = false) throws -> String {
         var query = query
         query[kSecReturnData as String] = true
         var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound, !localOnly, let value = Self.shared.withLock({ $0[rawValue] }) {
+            try check(value)
+            return value
+        }
+        guard status == errSecSuccess,
               let bytes = result as? Data, let value = String(data: bytes, encoding: .utf8), !value.isEmpty
         else { throw Failure.keychain }
         try check(value)
         return value
     }
 
+    static var local: [Provider] { allCases.filter { (try? $0.key(localOnly: true)) != nil } }
     static var connected: [Provider] { allCases.filter { (try? $0.key()) != nil } }
 
     enum Failure: Error {
-        case keychain, rejected, quota, incomplete, connection
+        case keychain, rejected, quota, incomplete, connection, unsupported
         var detail: String {
             switch self {
+            case .unsupported: "Use Gemini for transcription or OpenRouter for editing."
             case .keychain: "Unlock your phone and check your key."
             case .rejected: "Check your API key."
             case .quota: "Check your balance or rate limit."
@@ -74,46 +90,27 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
         try check(key)
         var request: URLRequest
         let body: [String: Any]
-        switch self {
-        case .gemini:
-            let model = switch input {
-            case .audio: "gemini-transcribe-1"
-            case .transcript: "gemini-3.8-flash"
-            }
-            let endpoint = "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent"
+        switch (self, input) {
+        case (.gemini, .audio(let bytes)):
+            let endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-transcribe-1:generateContent"
             guard let url = URL(string: endpoint) else { throw Failure.connection }
             request = URLRequest(url: url)
             request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
-            switch input {
-            case .audio(let bytes):
-                let audio = ["inline_data": ["mime_type": "audio/wav", "data": bytes.base64EncodedString()]]
-                body = ["contents": [["parts": [audio]]],
-                        "generationConfig": ["audioTranscriptionConfig": [String: String]()]]
-            case .transcript(let text, let mode):
-                body = ["systemInstruction": ["parts": [["text": mode.instructions]]],
-                        "contents": [["role": "user", "parts": [["text": try EditMode.source(text)]]]],
-                        "generationConfig": ["temperature": 0]]
-            }
-        case .router:
+            let audio = ["inline_data": ["mime_type": "audio/wav", "data": bytes.base64EncodedString()]]
+            body = ["contents": [["parts": [audio]]],
+                    "generationConfig": ["audioTranscriptionConfig": [String: String]()]]
+        case (.router, .transcript(let text, let mode)):
             guard let url = URL(string: "https://openrouter.ai/api/v1/chat/completions") else {
                 throw Failure.connection
             }
             request = URLRequest(url: url)
             request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-            var payload: [String: Any] = ["model": "google/gemini-3.8-flash", "provider": ["data_collection": "deny"]]
-            switch input {
-            case .audio(let bytes):
-                let prompt = "Transcribe this recording verbatim in its original language. Return only the transcript."
-                let audio = ["format": "wav", "data": bytes.base64EncodedString()]
-                let content: [[String: Any]] = [["type": "text", "text": prompt],
-                                                ["type": "input_audio", "input_audio": audio]]
-                payload["messages"] = [["role": "user", "content": content]]
-            case .transcript(let text, let mode):
-                payload["messages"] = [["role": "system", "content": mode.instructions],
-                                       ["role": "user", "content": try EditMode.source(text)]]
-                payload["temperature"] = 0
-            }
-            body = payload
+            body = ["model": mode.cloudModel, "provider": ["data_collection": "deny"],
+                    "reasoning": ["effort": mode == .clean ? "none" : "minimal", "exclude": true] as [String: Any],
+                    "messages": [["role": "system", "content": mode.instructions],
+                                 ["role": "user", "content": try EditMode.source(text)]]]
+        case (.router, .audio), (.gemini, .transcript):
+            throw Failure.unsupported
         }
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -242,5 +239,11 @@ struct Processed: Sendable {
             let words = try await local()
             return Processed(words: words, notice: "Finished on this iPhone. \(provider.rawValue) failed. \(reason)")
         }
+    }
+}
+
+extension EditMode {
+    var cloudModel: String {
+        self == .clean ? "openai/gpt-6.1-terra" : "thinkingmachines/inkling-2-small"
     }
 }

@@ -318,11 +318,11 @@ fn actions<S: 'static>(
             .build_push(p.k)
             .key("paste-open")
     });
-    let at = shown.view.cursor;
+    let copy_id = id.clone();
     let copy = Button::new(tr("Copy"))
         .variant(ButtonVariant::Neutral)
         .label_with(keyed(tr("Copy"), "⌘C"))
-        .on_press_tx(move |s: &mut S, tx| act(s, Act::Copy(at), tx))
+        .on_press_tx(move |s: &mut S, tx| act(s, Act::Copy(copy_id.clone()), tx))
         .build_push(p.k)
         .key("paste-copy");
     let paste = Button::new(tr("Paste"))

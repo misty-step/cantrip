@@ -152,15 +152,7 @@ fn schedule(model: &mut IndicatorModel, start: Instant, reduce: bool) -> Vec<Dot
             for _ in 0..45 {
                 model.step(now, 1.0 / 60.0, reduce);
             }
-            let mut frame = model.frame();
-            if std::env::var_os("CANTRIP_HUD_PARTS").is_some() {
-                frame.parts = match seconds {
-                    360001 => parts::glyphs(1, 3, 12),
-                    360005 => parts::glyphs(10, 12, 12),
-                    360008 => parts::glyphs(13, 13, 13),
-                    _ => [0.; 4],
-                };
-            }
+            let frame = model.frame();
             frames.push(frame);
         }
         // Matched pairs for verifying caption-independent geometry. The
@@ -168,7 +160,6 @@ fn schedule(model: &mut IndicatorModel, start: Instant, reduce: bool) -> Vec<Dot
         for i in [6, 13] {
             let mut bare = frames[i].clone();
             bare.caption_alpha = 0.;
-            bare.parts = [0.; 4];
             frames.push(bare);
         }
         return frames;
@@ -1366,12 +1357,17 @@ fn an_armed_timer_draws_for_meters_and_a_stopped_one_lets_a_meter_draw() {
 fn the_timer_arms_from_a_start_and_stops_when_frames_stop() {
     let mut hud = hud(true);
     hud.animating.store(true, Ordering::Release);
-    // `handle(Started)` is where a start's arming reference comes from.
+    // Verify the reference came from this start, even if the test process
+    // was descheduled while handling the event.
+    let before = Instant::now();
     hud.handle(HudEvent::Started);
-    assert!(
-        hud.last_drawn.is_some_and(|at| at.elapsed() < RESHOW_AFTER),
-        "the start is the first reference"
-    );
+    let start = hud.last_drawn.expect("the start is the first reference");
+    assert!((before..=Instant::now()).contains(&start));
+    // With no newer frame, arming ends exactly at the inactivity threshold.
+    let cutoff = start + RESHOW_AFTER;
+    let arm_at = |now| windows_pacing::should_arm(true, Some(start), Some(start), now);
+    assert!(arm_at(cutoff - Duration::from_nanos(1)));
+    assert!(!arm_at(cutoff));
     windows_pacing::poll(&mut hud, 0.0, &mut rune::Tx::default());
     assert!(hud.armed, "the start's frame asks for the next");
 

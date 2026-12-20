@@ -22,7 +22,6 @@ pub(crate) use hover_lock::pointer_over_hud;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) mod hud_placement;
 mod painter;
-pub(crate) mod parts;
 mod wisp;
 pub(crate) use painter::Painter;
 use painter::clear_pass;
@@ -1131,8 +1130,6 @@ impl DotUniforms {
             },
             wing: if widened {
                 [-pill_dx, pose.width * 0.5, 0.0, 0.0]
-            } else if !glass_hud && !layout.island.is_some_and(|island| island.ears) {
-                frame.parts
             } else {
                 [0.0; 4]
             },
@@ -1402,7 +1399,7 @@ impl Compositor<Hud> for HudCompositor {
                 hud.reduce = reduce;
                 let now = Instant::now();
                 if hud.model.active() {
-                    hud.drawn = Some(parts::step(&mut hud.model, now, f.dt as f32, reduce));
+                    hud.drawn = Some(hud.model.step(now, f.dt as f32, reduce));
                 }
                 let active = hud.model.active();
                 hud.animating.store(active, Ordering::Release);
@@ -1517,7 +1514,7 @@ impl Compositor<Hud> for HudCompositor {
                 let dt = windows_pacing::wall_dt(hud.stepped_at, now, f.dt as f32);
                 #[cfg(not(target_os = "windows"))]
                 let dt = f.dt as f32;
-                hud.drawn = Some(parts::step(&mut hud.model, now, dt, reduce));
+                hud.drawn = Some(hud.model.step(now, dt, reduce));
                 #[cfg(target_os = "windows")]
                 {
                     hud.stepped_at = Some(now);

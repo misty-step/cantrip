@@ -249,7 +249,7 @@
         .map(
           (phase, i) =>
             `<div><span class="k-sample-label">${labels[i]}</span><div class="k-sample">
-          ${window.caption(phase, { mode: 'Elevate', seconds: i < 2 ? 81 : 8, part: 1, total: 2 })}
+          ${window.caption(phase, { mode: 'Elevate', seconds: i < 2 ? 81 : 8 })}
         </div></div>`,
         )
         .join('')}</div>

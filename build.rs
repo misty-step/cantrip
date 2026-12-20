@@ -60,6 +60,10 @@ fn main() {
         .expect("xcode-select is required to link ScreenCaptureKit");
     assert!(output.status.success(), "xcode-select -p failed");
     let developer_dir = String::from_utf8(output.stdout).expect("Xcode path must be UTF-8");
+    compile_swift_bridge("cantrip_account", "CantripAccountBridge", &[], None);
+    for framework in ["SwiftUI", "CryptoKit", "CoreImage", "Security"] {
+        println!("cargo:rustc-link-lib=framework={framework}");
+    }
     compile_swift_bridge("apple_speech", "HEXAppleSpeechBridge", &[], None);
     println!("cargo:rustc-link-lib=framework=AVFAudio");
     println!("cargo:rustc-link-lib=framework=Speech");
@@ -442,6 +446,17 @@ fn compile_swift_bridge(
     swift
         .arg(String::from_utf8_lossy(&sdk.stdout).trim())
         .args(["-target", target]);
+    if name == "cantrip_account" {
+        println!("cargo:rerun-if-changed=ios/Cantrip/Account");
+        swift.args(["-whole-module-optimization", "-swift-version", "6"]);
+        for file in ["Stipple", "ParticleSignal"] {
+            println!("cargo:rerun-if-changed=ios/Cantrip/App/{file}.swift");
+            swift.arg(manifest_dir.join(format!("ios/Cantrip/App/{file}.swift")));
+        }
+        for file in ["Vault", "LibrarySync", "Account", "AccountView"] {
+            swift.arg(manifest_dir.join(format!("ios/Cantrip/Account/{file}.swift")));
+        }
+    }
     for framework in without_autolink {
         swift.args([
             "-Xfrontend",

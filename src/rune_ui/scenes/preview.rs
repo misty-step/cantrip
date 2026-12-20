@@ -43,3 +43,15 @@ pub(super) fn meeting_empty(ui: &mut Ui) {
     meetings(ui);
     ui.meetings = meetings::MeetingsPane::default();
 }
+
+#[cfg(all(target_os = "macos", hex_capture))]
+pub(super) fn phone_history(ui: &mut Ui) {
+    cantrip_fixture(ui);
+    ui.pane = Pane::History;
+    ui.history = history::HistoryPane::fixture();
+    ui.history.selected = None;
+    ui.captures = captures::CapturesPane::fixture_empty();
+    ui.settings.capture.enabled = false;
+    ui.settings.labs.screenshots = false;
+    ui.history.unified.phone_fixture();
+}

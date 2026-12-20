@@ -62,7 +62,7 @@ pub(super) enum Act {
     /// Opens a capture in the editor.
     Open(Id),
     /// Copies the row at this index, as its preview shows it.
-    Copy(usize),
+    Copy(Id),
     Dismiss,
     History,
     Scope(Scope),

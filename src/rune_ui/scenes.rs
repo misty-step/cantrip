@@ -510,6 +510,8 @@ pub(super) const SCENES: &[Scene] = &[
         ui.view.as_mut().unwrap().listener.status =
             crate::desktop::host::ListenerStatus::Transcribing;
     }),
+    #[cfg(all(target_os = "macos", hex_capture))]
+    ("cantrip-history-phone", preview::phone_history),
     ("cantrip-history-audio", |ui| {
         cantrip_fixture(ui);
         ui.pane = Pane::History;

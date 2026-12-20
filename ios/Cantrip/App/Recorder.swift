@@ -2,13 +2,14 @@ import AVFAudio
 import Combine
 import Foundation
 import UIKit
+import os
 
 /// Serial ownership prevents a late playback dismissal from deactivating the
 /// next recording. None of the synchronous AVAudioSession calls run on MainActor.
 private actor AudioSession {
     private var owner: UUID?
 
-    func activate(_ id: UUID, record: Bool) throws -> (String, TimeInterval) {
+    func activate(_ id: UUID, record: Bool) throws {
         let session = AVAudioSession.sharedInstance()
         if record {
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
@@ -17,7 +18,6 @@ private actor AudioSession {
         }
         try session.setActive(true)
         owner = id
-        return route()
     }
 
     func route() -> (String, TimeInterval) {
@@ -51,6 +51,9 @@ private actor AudioSession {
     private var subscriptions = Set<AnyCancellable>()
     private var input: AVAudioRecorder?
     private var take: Take?
+    private let signposts = OSSignposter(subsystem: "io.mistystep.cantrip.mobile", category: "Capture")
+    private var latency: OSSignpostIntervalState?
+    private var preparing: URL?
     private var started = 0.0
     private var lastSync = 0.0
     private var syncing: Task<Void, Never>?
@@ -112,7 +115,7 @@ private actor AudioSession {
         let id = UUID()
         playbackID = id
         do {
-            _ = try await session.activate(id, record: false)
+            try await session.activate(id, record: false)
             guard playbackID == id, !recording, !asking else {
                 await session.release(id)
                 return
@@ -151,7 +154,7 @@ private actor AudioSession {
         }
     }
 
-    private func root() throws -> URL {
+    private nonisolated static func root() throws -> URL {
         var directory = URL.applicationSupportDirectory.appending(path: "Takes", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var values = URLResourceValues()
@@ -161,7 +164,7 @@ private actor AudioSession {
     }
 
     func reload() {
-        do { notes = try Take.list(in: root()).filter { $0.id != activeID } }
+        do { notes = try Take.list(in: Self.root()).filter { $0.id != activeID && $0.id != preparing } }
         catch { message = "Can’t open the archive. Check storage and try again." }
     }
 
@@ -170,7 +173,11 @@ private actor AudioSession {
         asking = true
         message = nil
         defer { asking = false }
-        guard await AVAudioApplication.requestRecordPermission() else {
+        let microphone = AVAudioApplication.shared
+        if microphone.recordPermission == .undetermined {
+            _ = await AVAudioApplication.requestRecordPermission()
+        }
+        guard microphone.recordPermission == .granted else {
             message = "Allow microphone access for Cantrip in Settings."
             return
         }
@@ -201,32 +208,64 @@ private actor AudioSession {
         await finishing?.value
     }
 
+    // There is no input or audio session during idle. Once authorized, overlap
+    // the protected directory with hardware startup. Only transfer a prepared,
+    // stopped recorder to the main actor, where we install its delegate.
+    @concurrent private static func destination() async throws -> Take {
+        try Take.start(in: root())
+    }
+
+    @concurrent private static func prepare(_ note: Take) async throws -> sending AVAudioRecorder {
+        let mic = try AVAudioRecorder(url: note.audio, settings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000,
+            AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
+        ])
+        mic.isMeteringEnabled = true
+        guard mic.prepareToRecord() else { throw NoteError.empty }
+        try FileManager.default.setAttributes(
+            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+            ofItemAtPath: note.audio.path
+        )
+        return mic
+    }
+
+    private func finishTiming(_ event: StaticString) {
+        guard let latency else { return }
+        signposts.emitEvent(event)
+        signposts.endInterval("Record to first audio", latency)
+        self.latency = nil
+    }
+
     private func begin(fromShortcut: Bool) async {
         message = nil
-        guard activity.start(required: fromShortcut) else {
+        latency = signposts.beginInterval("Record to first audio")
+        // AudioRecordingIntent must have a visible activity before it captures.
+        if fromShortcut && !activity.startShortcut() {
+            activity.end()
+            finishTiming("Activity unavailable")
             message = "Enable Live Activities for Cantrip, or open Cantrip and tap Record."
             return
         }
         stopPlayback()
         let id = UUID()
         captureID = id
+        defer { preparing = nil }
         do {
-            (source, buffer) = try await session.activate(id, record: true)
+            async let destination = Self.destination()
+            try await session.activate(id, record: true)
+            signposts.emitEvent("Audio session ready")
+            let note = try await destination
             guard captureID == id else { throw CancellationError() }
-            let note = try Take.start(in: root())
-            let mic = try AVAudioRecorder(url: note.audio, settings: [
-                AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000,
-                AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
-                AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
-            ])
+            preparing = note.id
+            async let route = session.route()
+            let mic = try await Self.prepare(note)
+            (source, buffer) = await route
+            guard captureID == id, !Task.isCancelled else { throw CancellationError() }
+            signposts.emitEvent("Writer ready")
             mic.delegate = self
-            mic.isMeteringEnabled = true
-            guard mic.prepareToRecord() else { throw NoteError.empty }
-            try FileManager.default.setAttributes(
-                [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-                ofItemAtPath: note.audio.path
-            )
             guard mic.record() else { throw NoteError.empty }
+            signposts.emitEvent("Recorder started")
             watch = InputWatch()
             noSound = false
             started = ProcessInfo.processInfo.systemUptime
@@ -240,6 +279,16 @@ private actor AudioSession {
             take = note
             open = nil
             recording = true
+            if !fromShortcut {
+                // Never make foreground audio wait for the Lock Screen.
+                Task { @MainActor [weak self] in
+                    await Task.yield()
+                    guard let self, recording, captureID == id else { return }
+                    await activity.startForeground()
+                    guard recording, captureID == id else { return }
+                    _ = activity.update(recorded: lastAudioTime, noSound: noSound)
+                }
+            }
             monitoring = Task { [weak self] in
                 while !Task.isCancelled, self?.recording == true, self?.take == note {
                     self?.poll()
@@ -247,6 +296,7 @@ private actor AudioSession {
                 }
             }
         } catch {
+            finishTiming("Start failed")
             activity.end()
             captureID = nil
             await session.release(id)
@@ -264,6 +314,7 @@ private actor AudioSession {
         let silent = watch.observe(elapsed: now - started,
                                    recorded: time, peakDB: peak)
         if time > lastAudioTime {
+            if lastAudioTime == 0 { finishTiming("First audio") }
             meter.level = silent ? 0 : InputWatch.level(average: input.averagePower(forChannel: 0), peak: peak)
         } else if silent {
             meter.level = 0
@@ -345,6 +396,7 @@ private actor AudioSession {
             if let reason { resolve(reason) }
             return
         }
+        finishTiming("Stopped before first audio")
         monitoring?.cancel()
         monitoring = nil
         message = nil

@@ -29,20 +29,20 @@ Compare the [recording offer](../tests/golden/rune-cantrip-call-offer-light.png)
 
 ## Progress on long recordings
 
-The Stipple indicator pairs an italic Instrument Serif label with Plex Mono figures. Check that the stage sits 21 points below the left tip and the part range sits above the right. After five seconds the timer appears 21 points below the right tip. The range stays put. The stream must keep its width and position.
+The Stipple indicator pairs an italic Instrument Serif label with Plex Mono figures. Check that the stage sits 21 points below the left tip and the space above the right tip stays clear. After five seconds the timer appears 21 points below the right tip. The stream must keep its width and position.
 
-Compare [Transcribing in dark mode](../tests/golden/rune-cantrip-parts-transcribing-dark.png) and [light mode](../tests/golden/rune-cantrip-parts-transcribing-light.png), then [Editing in dark mode](../tests/golden/rune-cantrip-parts-editing-dark.png) and [light mode](../tests/golden/rune-cantrip-parts-editing-light.png). The range identifies work in flight. For example, 10–12/12 means the last three requests are running.
+Compare [Transcribing in dark mode](../tests/golden/rune-cantrip-parts-transcribing-dark.png) and [light mode](../tests/golden/rune-cantrip-parts-transcribing-light.png), then [Editing in dark mode](../tests/golden/rune-cantrip-parts-editing-dark.png) and [light mode](../tests/golden/rune-cantrip-parts-editing-light.png). Neither stage should show request numbers.
 
 Run `scripts/check rune_hud:: dictation::indicator::` to cover concurrent jobs, completion, output changes and reduced motion. Render the synthetic frames on a Mac with the cargo-test fallback to `scripts/check`. With nextest, replace `--ignored` with `--run-ignored only`.
 
 ```sh
 frames=$(mktemp -d)
-CANTRIP_HUD_CLOCKS=1 CANTRIP_HUD_PARTS=1 HEX_HUD_FRAMES="$frames/dark" scripts/check --ignored rune_hud_frames
-CANTRIP_HUD_CLOCKS=1 CANTRIP_HUD_PARTS=1 HEX_HUD_FRAMES="$frames/light" HEX_HUD_THEME=light \
+CANTRIP_HUD_CLOCKS=1 HEX_HUD_FRAMES="$frames/dark" scripts/check --ignored rune_hud_frames
+CANTRIP_HUD_CLOCKS=1 HEX_HUD_FRAMES="$frames/light" HEX_HUD_THEME=light \
   HEX_HUD_REDUCE_MOTION=1 HEX_HUD_BUFFERS=1 scripts/check --ignored rune_hud_frames
 ```
 
-Check the [mode selector in dark](../tests/golden/rune-cantrip-hud-mode-dark.png) and [light](../tests/golden/rune-cantrip-hud-mode-light.png) at frame 0006. The clock should reach 59:59 without shifting the mode. Inspect frame 0011 for the first batch. Use 0012 for the transcription golden with a double-digit range and 0013 for the editing golden with its final part and clock. Frame 0014 must clear the count. At frame 0018 inspect [failure in dark](../tests/golden/rune-cantrip-hud-error-dark.png) and [light](../tests/golden/rune-cantrip-hud-error-light.png). Confirm the grains stay clear of the cross and text. Compare the central 24-point strip in frames 0006 and 0019, then 0013 and 0020. Removing the captions must leave those pixels unchanged. Repeat with `HEX_HUD_EARS=1` to check the entire signal below the Mac camera. The notch setting changes Wisp’s placement. Classic and Liquid Glass keep the separate progress notice.
+Check the [mode selector in dark](../tests/golden/rune-cantrip-hud-mode-dark.png) and [light](../tests/golden/rune-cantrip-hud-mode-light.png) at frame 0006. The clock should reach 59:59 without shifting the mode. Use frame 0012 for transcription and 0013 for editing with the clock. Frame 0014 must clear the labels. At frame 0018 inspect [failure in dark](../tests/golden/rune-cantrip-hud-error-dark.png) and [light](../tests/golden/rune-cantrip-hud-error-light.png). Confirm the grains stay clear of the cross and text. Compare the central 24-point strip in frames 0006 and 0019, then 0013 and 0020. Removing the captions must leave those pixels unchanged. Repeat with `HEX_HUD_EARS=1` to check the entire signal below the Mac camera. The notch setting changes Wisp’s placement. Classic and Liquid Glass show only the stage in their progress notice.
 
 ## Prompts and reasoning
 

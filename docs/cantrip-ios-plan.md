@@ -10,7 +10,7 @@ Record a thought, find it later and share the recording or the words. The iOS 26
 
 ## Record a note
 
-1. Open Cantrip and tap **Record**. Allow microphone access. Check the input name, length and moving ink. **No sound detected** means the signal has been very quiet or stopped advancing for two seconds. Recording continues through pauses.
+1. Open Cantrip and tap **Record**. Allow microphone access. The idle current drifts before capture. Wait for **Recording**, then check that the timer advances and the particles respond to your voice. **No sound detected** means the signal has been very quiet or stopped advancing for two seconds. Recording continues through pauses.
 2. Tap **Stop**. Cantrip checks the recording and starts transcription on this iPhone. You can open another note while it works. Apple Speech uses the phone’s language and may need to download speech assets first. On supported languages Cantrip can also use Apple’s local dictation model.
 3. Open the note to play it, share a WAV or copy text. **Clean** removes filler and repetition. **Elevate** reorganizes your words. Choose an edit and tap its action to run it locally with Apple Intelligence on a compatible, enabled device. Every edit starts from the selected **Raw** transcript. An unavailable editor leaves the other versions readable.
 4. Search by title or words in any saved transcript or edit. Cantrip requests a short, plain title in the transcript’s language. If the model is unavailable or the proposed title looks wrong, the first few words identify the note. This check also applies to older automatic titles. Open **Note options** to rename, transcribe again or delete a note. A name you choose wins over later automatic titles.
@@ -27,20 +27,31 @@ Open the note and tap **Copy**, then paste into the destination. Only an explici
 
 ## Optional connections
 
-Tap the sliders at the top left. A new installation needs no sign-in. Apple Speech handles sound and Apple Intelligence handles edits on compatible phones. You can use either of these options independently.
+Open Cantrip on your iPhone, return to the notes list and finish recording or searching. Tap the **person icon at the top left** to open **Connections**. **Cantrip account** is the first row. You can still use Apple Speech and Apple Intelligence without pairing.
+
+If you see sliders or a list starting with Apple Speech, check which project Xcode ran. Older kits used the same app name, bundle identifier and version as the first account preview. The camera and recording beta is **0.4.0 (4)**. Look for the build at the bottom of Connections. Close the older Cantrip project, open the project inside the newly extracted kit and run the Cantrip scheme on your phone. Keep the same signing team and bundle identifier. You do not need to delete the app or its notes.
 
 <p align="center">
   <img src="images/iphone-record.png" width="260" alt="Cantrip on first launch with the Stipple print and a single Record button">
-  <img src="images/iphone-connections.png" width="260" alt="Connections shows on-device models, two optional providers and a folder picker">
+  <img src="images/iphone-connections.png" width="260" alt="Connections shows the Cantrip account, on-device models, cloud keys and Files">
 </p>
 
 ### Use a cloud model for one version
 
 Save a personal Gemini or OpenRouter API key in **Connections**. The key stays in this phone’s Keychain and is available only while unlocked. Saving it makes no network request. Requests use your provider account and may cost money. Remove a saved key from the same screen.
 
-- For a new transcript, open **Note options**, choose the provider and confirm **Send audio**. Cantrip splits a long WAV into parts of up to three minutes. Gemini uses Gemini Transcribe 1. OpenRouter routes to Gemini 3.8 Flash with data collection set to deny.
-- For an edit, select the desired raw revision and choose **Clean** or **Elevate**. **Send transcript** sends that revision and the edit instructions to Gemini 3.8 Flash through the named provider. Audio stays out of this request.
+- For a new transcript, open **Note options → Transcribe with Gemini** and confirm **Send audio**. Cantrip sends up to three minutes per request to Gemini Transcribe 1. OpenRouter never receives a recording from this app.
+- For an edit, select the desired raw version and choose **Clean** or **Elevate**. **Send transcript to OpenRouter** sends only the selected text and the editing instructions. Clean uses GPT-6.1 Terra. Elevate uses Inkling 2 Small. Requests ask OpenRouter to deny data collection.
 - If the request fails, Cantrip tries the entire input locally. An unsuccessful edit leaves the original and all prior versions available. Cancellation or relaunch never replays an upload. Note titles are generated locally.
+
+### Pair with a Mac
+
+The [private account beta](cantrip-account.md) lets you scan a Mac code from **Connections → Cantrip account**. Compare the codes before approving. Share either provider key on the Mac, or turn on completed note uploads separately on each device. Both are off initially. Mac dictations appear in the main notes list with a **Mac** label. Find a note by its title or any transcript, choose a version and tap **Copy**. Audio downloads only when you request it.
+
+<p align="center">
+  <img src="images/iphone-library.png" width="260" alt="The iPhone notes list includes a dictation from a paired Mac">
+  <img src="images/iphone-shared-note.png" width="260" alt="Copying a Mac dictation without downloading the recording">
+</p>
 
 ### Keep copies in your own storage account
 
@@ -48,7 +59,7 @@ Choose **Connections → Choose a folder** and select a private folder in iCloud
 
 While open, Cantrip copies existing and new completed notes into a `Cantrip` subfolder. Each note has a WAV, a recording manifest with its checksum, and individual text versions. Open those files on another device through the same storage provider. **Copy now** retries a transfer. Check the provider for upload status. **Restore missing notes** imports complete folders after checking their audio. It skips notes already on the phone. **Disconnect folder** stops future copies and leaves both sets of files in place.
 
-This preview uses your storage account. It has no Cantrip login, shared provider billing or automatic two-way merge with desktop History. Local deletion leaves copies in Files. Interrupted recordings need manual export.
+This Files export uses your storage account. It is separate from Cantrip account sync and does not merge into desktop History. Local deletion leaves copies in Files. Interrupted recordings need manual export.
 
 ### Bring desktop takes to iPhone
 
@@ -93,7 +104,7 @@ xcodebuild -project Cantrip.xcodeproj -scheme Cantrip -destination 'generic/plat
 | Cantrip | `io.mistystep.cantrip.mobile` |
 | Lock Screen and Control Center | `io.mistystep.cantrip.mobile.widgets` |
 
-For an internal TestFlight build, use the standalone scheme, set a new build number for both products in [project.yml](../ios/Cantrip/project.yml), regenerate, and archive for a generic iOS device. Validate the signed archive and privacy declarations in Organizer. Use a Cantrip App Store Connect record for the app identifier above. Distribute the validated build to internal testers. The inherited Hex project, signing team, App Group and release tags belong to Hex.
+Use the [internal TestFlight procedure](cantrip-testflight.md) for distribution signing, archive checks and the device release gate.
 
 ### Optional keyboard experiment
 
@@ -128,6 +139,12 @@ If the warning recurs, record the exact message and the stop action. When storag
 | Save a restricted test key and explicitly transcribe or edit synthetic content | Only the selected input leaves the device. Test a revoked key and an offline retry. Verify prior versions and remove the key |
 | Connect a private test folder, open the files from another device, then restore on a fresh installation | Verify the recording checksum, every version and the title. Disconnect and check that new notes remain local |
 | Enable VoiceOver, larger text, reduced motion and Dark Mode | Readable recording controls, elapsed time, errors and accessible actions |
+
+### Camera and start time
+
+Use the physical phone directly. In **Connections → Cantrip account → Scan Mac code**, confirm that the rear view fills the scanner and turns with the phone. Cover and uncover the lens. Try an unrelated code, then a fresh code from the Mac. Check both fingerprints before approval. Deny access, return from Settings, cancel, reopen, background and resume. The camera must stop on exit. A missing preview should offer a retry within six seconds. Never save a screenshot of an active code.
+
+With permission granted, profile a Release build using Instruments and Points of Interest. Filter the Capture category for **Record to first audio**. Compare the same phone, input and OS over ten warm and ten cold starts. Inspect the session, writer, start and first advancing clock markers. Separate failures from timings. Start speaking at **Recording** and verify the first and last words in playback. Repeat with Live Activities off and test shortcut refusal. Verify rapid Stop and restart, including a late lock-screen response. Only the foreground path can start without an activity.
 
 ## Developer checks
 

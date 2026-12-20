@@ -213,9 +213,11 @@ fn join_windows(
     let mut models = Vec::new();
     let mut provider = None;
     let mut skip_cloud = false;
+    #[cfg(not(test))]
+    if windows.len() > 1 {
+        cloud::progress("Transcribing");
+    }
     for batch in windows.chunks(cloud::BATCH) {
-        #[cfg(not(test))]
-        let _progress = cloud::progress("Transcribing", parts.len(), windows.len());
         let request = || {
             cloud::in_order(batch, |offset, window| {
                 transcribe(parts.len() + offset, window, skip_cloud)
@@ -763,6 +765,7 @@ mod tests {
         };
         let mut config = Config::default();
         config.transcription.fallback_local = false;
+        config.transcription.fallback_openrouter = true;
         let mut requests = vec![];
         let attempt = route_window(&config, Gemini, Some(checkpoint()), |provider| {
             requests.push(provider);
@@ -787,6 +790,7 @@ mod tests {
     fn requested_cloud_alternate_precedes_local_and_disabled_alternate_is_never_contacted() {
         use TranscriptionProvider::{Gemini, Openrouter};
         let mut config = Config::default();
+        config.transcription.fallback_openrouter = true;
         let recovered = route_window(&config, Gemini, None, |provider| {
             if provider == Gemini {
                 bail!("timeout")

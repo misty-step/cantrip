@@ -36,12 +36,7 @@ const FAILURE_VISIBLE: Duration = Duration::from_secs(6);
 enum Notice {
     Warning(String),
     Info(String),
-    Progress {
-        stage: &'static str,
-        first: usize,
-        last: usize,
-        total: usize,
-    },
+    Progress(&'static str),
 }
 
 #[derive(Default)]
@@ -285,16 +280,8 @@ pub(crate) fn show_warning(message: String, visible: Duration) {
 }
 
 #[cfg(not(test))]
-pub(crate) fn show_progress(stage: &'static str, first: usize, last: usize, total: usize) {
-    show_for(
-        Notice::Progress {
-            stage,
-            first,
-            last,
-            total,
-        },
-        Duration::from_secs(3),
-    );
+pub(crate) fn show_progress(stage: &'static str) {
+    show_for(Notice::Progress(stage), Duration::from_secs(3));
 }
 
 fn show_for(message: Notice, visible: Duration) {
@@ -464,49 +451,12 @@ fn notice_line(notice: &Notice, dark: bool, hair: f32) -> El {
         .fill(c.bg_base)
         .border(hair, c.border_muted);
     match notice {
-        Notice::Progress {
-            stage,
-            first,
-            last,
-            total,
-        } => {
-            let count = if first == last {
-                format!("{last} / {total}")
-            } else {
-                format!("{first}–{last} / {total}")
-            };
-            // Sample the actual batch range. Completed parts stay inked,
-            // the active batch is taller, untouched parts stay faint.
-            let steps = (*total).min(12);
-            let meter = row().center_y().gap(2.).children((0..steps).map(|i| {
-                let done = (i + 1) * total <= (first - 1) * steps;
-                let active = !done && i * total < last * steps;
-                rune::el()
-                    .w(3.)
-                    .h(if active { 12. } else { 6. })
-                    .radius(1.)
-                    .fill(if active {
-                        c.bg_accent
-                    } else if done {
-                        c.text_base
-                    } else {
-                        c.border_base
-                    })
-            }));
-            line.child(
-                text(crate::desktop::i18n::tr(stage))
-                    .key("progress")
-                    .font(font)
-                    .color(c.text_base),
-            )
-            .child(meter)
-            .child(
-                text(count)
-                    .key("count")
-                    .font(font.mono())
-                    .color(c.text_muted),
-            )
-        }
+        Notice::Progress(stage) => line.child(
+            text(crate::desktop::i18n::tr(stage))
+                .key("progress")
+                .font(font)
+                .color(c.text_base),
+        ),
         Notice::Warning(message) | Notice::Info(message) => {
             let (key, mark) = if matches!(notice, Notice::Warning(_)) {
                 (
@@ -802,18 +752,8 @@ mod tests {
 
     fn example(name: &str, stable: &str, tentative: &str, dark: bool) -> Runtime<Plate> {
         let notice = match name {
-            "progress" => Notice::Progress {
-                stage: "Transcribing",
-                first: 4,
-                last: 6,
-                total: 12,
-            },
-            "last" => Notice::Progress {
-                stage: "Processing",
-                first: 19,
-                last: 19,
-                total: 19,
-            },
+            "progress" => Notice::Progress("Transcribing"),
+            "last" => Notice::Progress("Editing"),
             "failure" => {
                 Notice::Warning("No microphone is available. Connect a microphone.".into())
             }
@@ -836,7 +776,8 @@ mod tests {
         for name in ["progress", "last", "info"] {
             let rt = example(name, "", "", false);
             assert!(rect(&rt, "failure").is_none());
-            assert!(rect(&rt, if name == "info" { "info" } else { "count" }).is_some());
+            assert!(rect(&rt, if name == "info" { "info" } else { "progress" }).is_some());
+            assert!(rect(&rt, "count").is_none());
         }
     }
 

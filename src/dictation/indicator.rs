@@ -321,7 +321,6 @@ pub struct DotFrame {
     pub readout: Readout,
     pub no_audio: bool,
     pub work_seconds: u64,
-    pub(crate) parts: [f32; 4],
     /// Listening weights in Audio, Raw, Clean, Elevate order.
     pub(crate) output_mix: [f32; 4],
     pub caption_alpha: f32,
@@ -521,7 +520,6 @@ impl IndicatorModel {
             readout: self.readout,
             no_audio: self.no_audio && matches!(self.state, HudState::Recording { .. }),
             work_seconds: self.work_seconds,
-            parts: [0.; 4],
             output_mix: self.output_mix,
             caption_alpha: self.caption_alpha,
             work_mix: self.work_mix,
@@ -548,15 +546,6 @@ impl IndicatorModel {
             self.island = island;
             self.scope.tune(fill_island(self.tuning, island));
         }
-    }
-
-    /// Newest visible text job and whether it is the only pending take.
-    pub(crate) fn working_job(&self) -> Option<(u64, bool)> {
-        let HudState::Working { jobs } = &self.state else {
-            return None;
-        };
-        let (id, job) = jobs.last_key_value()?;
-        (job.step != Work::Saving).then_some((*id, jobs.len() == 1))
     }
 
     pub fn handle(&mut self, event: DictationIndicatorEvent, now: Instant, reduce: bool) {

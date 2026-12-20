@@ -28,8 +28,8 @@
   const notes = [
     'The simulated voice lifts the strands. At actual size, hover to bring the timer back.',
     'The strands settle when input goes quiet. The microphone can still be open.',
-    'The voice runs inward as Cantrip transcribes. The count shows the current part.',
-    'The strands fold back on themselves. The same line shows which part is being edited.',
+    'The stream cools as Cantrip transcribes.',
+    'The strands weave together as Cantrip edits.',
     'A tighter ripple follows the recording as Cantrip writes the audio file.',
     'The primary editor hit its limit. A second editor is finishing the take. The details stay in History.',
     'The edit is ready. A backup can finish with the same gesture as the primary editor.',
@@ -61,12 +61,12 @@
     toastTimer
   window.studioDirection = () => state.dir
   const clock = (s) => [Math.floor(s / 60), s % 60].map((x) => String(x).padStart(2, '0')).join(':')
-  window.caption = (phase, { mode, seconds, part, total }) => {
+  window.caption = (phase, { mode, seconds }) => {
     const [name, details] = {
       listening: [mode, clock(seconds)],
       silent: ['No audio', clock(seconds)],
-      transcribing: ['Transcribing', part + ' / ' + total],
-      editing: ['Editing', part + ' / ' + total],
+      transcribing: ['Transcribing', seconds >= 5 ? clock(seconds) : null],
+      editing: ['Editing', seconds >= 5 ? clock(seconds) : null],
       saving: ['Saving', clock(seconds)],
       success: ['Done'],
       backup: ['Editing', clock(seconds)],
@@ -128,7 +128,7 @@
       <div class="samples">${phases
         .map(
           (phase, i) => `<button data-jump="${i}" aria-label="Inspect ${labels[i]}">${canvas('', phase)}
-        ${window.caption(phase, { mode: modes[state.mode], seconds: i < 2 ? 81 : 8, part: 1, total: 2 })}</button>`,
+        ${window.caption(phase, { mode: modes[state.mode], seconds: i < 2 ? 81 : 8 })}</button>`,
         )
         .join('')}</div></section>`
   }
@@ -177,8 +177,6 @@
     const markup = window.caption(phase, {
       mode: modes[state.mode],
       seconds: (state.phase < 2 ? 81 : 5) + elapsed,
-      part: Math.min(2, 1 + Math.floor(elapsed / 2)),
-      total: 2,
     })
     for (const r of work.querySelectorAll('.readout')) {
       if (r.dataset.caption !== markup) {

@@ -138,6 +138,8 @@ fn visible(pane: &HistoryPane) -> Vec<u64> {
 /// (Control on Windows and Linux) toggles the row, and a plain press selects
 /// it and makes it the anchor.
 fn choose(ui: &mut Ui, id: u64, click: Click) {
+    #[cfg(all(target_os = "macos", hex_capture))]
+    ui.history.unified.clear_pick();
     ui.history.clear_armed = false;
     ui.history.delete_armed = None;
     let previous = ui.history.selection.anchor.or(ui.history.selected);

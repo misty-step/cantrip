@@ -14,7 +14,9 @@
 | Record a conversation | [Meeting detection, recording and review](cantrip-meetings.md) |
 | Automate setup | [Agent configuration](cantrip-agents.md) |
 | Check a download or roll back | [Releases and checksums](cantrip-releases.md) |
+| Pair a Mac and iPhone | [Encrypted account sync](cantrip-account.md) |
 | Take notes on iPhone | [Build the iOS preview](cantrip-ios-plan.md) |
+| Prepare an internal iPhone build | [TestFlight and device checks](cantrip-testflight.md) |
 
 For development, start with the [product contract](../PRODUCT.md), [desktop design](../DESIGN.md) and [public site preview](../site/README.md).
 

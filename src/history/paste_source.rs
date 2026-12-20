@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub(crate) enum Id {
     Retained(u64),
     Session(u64),
+    Phone(crate::cantrip::account::phone::Key),
 }
 
 pub(crate) struct Row {
@@ -98,6 +99,7 @@ impl HistoryStore {
 
     pub(crate) fn resolve_paste(&self, id: Id, now: u64) -> Option<&str> {
         match id {
+            Id::Phone(_) => None,
             Id::Session(_) => self
                 .recovery
                 .as_ref()
@@ -138,7 +140,7 @@ impl HistoryStore {
         let text = self.resolve_paste(id, now)?.to_owned();
         let entry = match id {
             Id::Retained(id) => self.entries().find(|e| e.id == id),
-            Id::Session(_) => None,
+            Id::Session(_) | Id::Phone(_) => None,
         };
         let raw_text = entry
             .map(|e| e.raw_text.trim())
