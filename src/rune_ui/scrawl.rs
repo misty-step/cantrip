@@ -250,7 +250,7 @@ fn top_rows(ui: &Ui, p: Paint, view: &ScrawlView) -> Vec<CardRow> {
                     "capture-command",
                     tr("Annotate"),
                     tr("Start and stop an annotation"),
-                    &["hex annotate toggle"],
+                    &["cantrip annotate toggle"],
                 )
                 .into(),
             );

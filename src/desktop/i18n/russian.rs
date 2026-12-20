@@ -798,7 +798,7 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Turn Hex on in every app whenever it opens", "Включать Hex во всех приложениях при каждом открытии"),
     ("Update", "Обновить"),
     ("Use OpenCode default", "Использовать значение OpenCode по умолчанию"),
-    ("Configure mouse shortcuts in your Wayland desktop using the hex commands", "Настройте сочетания с мышью в вашем окружении Wayland с помощью команд hex"),
+    ("Configure mouse shortcuts in your Wayland desktop using the cantrip commands", "Настройте сочетания с мышью в вашем окружении Wayland с помощью команд cantrip"),
     ("Wayland doesn't report the frontmost app. These apply under X11.", "Wayland не сообщает, какое приложение на переднем плане. Это работает в X11."),
     ("Accessibility", "Универсальный доступ"),
     ("Allow", "Разрешить"),

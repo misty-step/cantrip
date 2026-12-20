@@ -550,7 +550,16 @@ fn clear_history(host: &dyn Host) -> Result<ControlReply, ControlError> {
 }
 
 fn launch_at_login(host: &dyn Host, enabled: Option<bool>) -> ControlReply {
-    let on = |enabled: bool| if enabled { "on" } else { "off" };
+    let on = |enabled: bool| {
+        if !enabled {
+            return "off".to_owned();
+        }
+        #[cfg(target_os = "linux")]
+        if let Ok(Some(method)) = crate::linux::login_item::method() {
+            return format!("on ({method})");
+        }
+        "on".to_owned()
+    };
     let before = match host.launch_at_login(None) {
         None => return unsupported("Launch at login isn't available on this OS"),
         Some(Err(error)) => return ControlReply::error("failed", error),

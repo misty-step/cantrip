@@ -998,7 +998,7 @@ fn record_in_place(
         .is_some_and(|existing| existing.path.is_none())
         && names_same_file(path, &copy)
     {
-        tracing::info!(id = id.as_str(), path = %path.display(), "the file chosen to use in place is Hex's own copy; keeping the import as it is");
+        tracing::info!(id = id.as_str(), path = %path.display(), "the file chosen to use in place is Cantrip's own copy; keeping the import as it is");
         return Ok(id);
     }
     super::models::write_json_atomically(
@@ -1037,7 +1037,7 @@ fn record_in_place(
     if existing.is_some_and(|existing| existing.path.is_none()) && independent(path, &copy) {
         match fs::remove_file(&copy) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                tracing::warn!(%error, id = id.as_str(), "could not remove Hex's copy of a model now used in place");
+                tracing::warn!(%error, id = id.as_str(), "could not remove Cantrip's copy of a model now used in place");
             }
             _ => {}
         }

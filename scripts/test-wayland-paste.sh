@@ -55,18 +55,18 @@ if [[ "${1:-}" == --inside ]]; then
     sleep 0.05
   done
   "$HEX_WAYLAND_APP_BINARY" status >/dev/null
-  # A second launch forwards Activate to the running Hex and exits; the
+  # A second launch forwards Activate to the running Cantrip and exits; the
   # window opens in the service's own process.
   open_window() {
     "$HEX_WAYLAND_APP_BINARY" app >>"$HEX_WAYLAND_APP_LOG" 2>&1
     for ((attempt = 0; attempt < 200; attempt++)); do
       kill -0 "$service"
-      if swaymsg -t get_tree -r | grep '"name": "Hex"' >/dev/null; then break; fi
+      if swaymsg -t get_tree -r | grep '"name": "Cantrip"' >/dev/null; then break; fi
       sleep 0.05
     done
-    swaymsg -t get_tree -r | grep '"name": "Hex"' >/dev/null
+    swaymsg -t get_tree -r | grep '"name": "Cantrip"' >/dev/null
     swaymsg -t get_tree -r | grep "\"pid\": $service," >/dev/null
-    swaymsg -t get_tree -r | grep '"app_id": "anomaly.hex"' >/dev/null
+    swaymsg -t get_tree -r | grep '"app_id": "io.mistystep.cantrip"' >/dev/null
   }
   open_window
   # Keep the window connected while the paste helper creates a virtual keyboard.
@@ -92,14 +92,14 @@ if [[ "${1:-}" == --inside ]]; then
   wait "$target" 2>/dev/null || true
   target=
 
-  # Closing the window keeps Hex; a later launch opens it again.
-  swaymsg '[app_id="anomaly.hex"] kill' >/dev/null
+  # Closing the window keeps Cantrip; a later launch opens it again.
+  swaymsg '[app_id="io.mistystep.cantrip"] kill' >/dev/null
   for ((attempt = 0; attempt < 100; attempt++)); do
-    if ! swaymsg -t get_tree -r | grep '"name": "Hex"' >/dev/null; then break; fi
+    if ! swaymsg -t get_tree -r | grep '"name": "Cantrip"' >/dev/null; then break; fi
     sleep 0.05
   done
-  if swaymsg -t get_tree -r | grep '"name": "Hex"' >/dev/null; then
-    echo "The Hex window did not close." >&2
+  if swaymsg -t get_tree -r | grep '"name": "Cantrip"' >/dev/null; then
+    echo "The Cantrip window did not close." >&2
     exit 1
   fi
   sleep 0.5
@@ -115,15 +115,28 @@ if [[ "${1:-}" == --inside ]]; then
 fi
 
 if [[ $# != 2 || $(id -u) == 0 ]]; then
-  echo "Usage: $0 /path/to/compiled-test /path/to/hex (run as an unprivileged user)" >&2
+  echo "Usage: $0 /path/to/compiled-test /path/to/cantrip (run as an unprivileged user)" >&2
   exit 1
 fi
-for command in cc pkg-config sway swaymsg wtype wl-copy wl-paste dbus-run-session timeout; do
+for command in cc pkg-config sway swaymsg wtype wl-copy wl-paste dbus-run-session timeout mountpoint; do
   command -v "$command" >/dev/null
 done
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
+cleanup() {
+  # dbus-run-session can exit just before the document portal unmounts.
+  # Never recurse into the portal's FUSE mount while it is still live.
+  for ((attempt = 0; attempt < 100; attempt++)); do
+    if ! mountpoint -q "$work/runtime/doc"; then
+      rm -rf --one-file-system -- "$work"
+      return
+    fi
+    sleep 0.05
+  done
+  echo "Document portal did not release its temporary mount." >&2
+  return 1
+}
+trap cleanup EXIT
 export HEX_WAYLAND_TEST_BINARY
 HEX_WAYLAND_TEST_BINARY=$(realpath -- "$1")
 export HEX_WAYLAND_APP_BINARY

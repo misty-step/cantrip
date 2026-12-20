@@ -99,7 +99,7 @@ pub(super) fn run_supervisor() {
                 } else {
                     error.to_string()
                 };
-                tracing::warn!(%reason, "could not start the Hex Microphone source");
+                tracing::warn!(%reason, "could not start the Cantrip Microphone source");
                 set_driver_action_state(DriverActionState::Failed(reason));
                 thread::sleep(RETRY);
                 continue;
@@ -123,7 +123,7 @@ pub(super) fn run_supervisor() {
         let writer = thread::Builder::new()
             .name("hex-mic-feed".into())
             .spawn(move || feed(input));
-        tracing::info!("Hex Microphone virtual source started");
+        tracing::info!("Cantrip Microphone virtual source started");
         let started = Instant::now();
         let mut confirmed = false;
         let exited = loop {
@@ -154,11 +154,11 @@ pub(super) fn run_supervisor() {
         match exited {
             Some(status) => {
                 let reason = reason(&stderr, status);
-                tracing::warn!(%reason, "Hex Microphone virtual source stopped; restarting");
+                tracing::warn!(%reason, "Cantrip Microphone virtual source stopped; restarting");
                 set_driver_action_state(DriverActionState::Failed(reason));
                 thread::sleep(RETRY);
             }
-            None => tracing::info!("Hex Microphone virtual source stopped"),
+            None => tracing::info!("Cantrip Microphone virtual source stopped"),
         }
     }
 }

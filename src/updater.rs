@@ -706,7 +706,7 @@ impl Updater {
             _ => return,
         };
         if let Err(error) = crate::desktop::opencode_catalog::open_url(&url) {
-            tracing::warn!(%error, "could not open the Hex download");
+            tracing::warn!(%error, "could not open the Cantrip download");
         }
     }
 

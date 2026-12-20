@@ -284,14 +284,14 @@ fn inspect(
     let header = match super::gguf_header::read(path) {
         Ok(header) => header,
         Err(error) => {
-            tracing::debug!(path = %path.display(), %error, "skipping a cached file Hex can't read");
+            tracing::debug!(path = %path.display(), %error, "skipping a cached file Cantrip can't read");
             return None;
         }
     };
     let profile = match super::custom_models::profile_of(&header, &file_name, types) {
         Ok(profile) => profile,
         Err(error) => {
-            tracing::debug!(path = %path.display(), %error, "skipping a cached model Hex can't run");
+            tracing::debug!(path = %path.display(), %error, "skipping a cached model Cantrip can't run");
             return None;
         }
     };

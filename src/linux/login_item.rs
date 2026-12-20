@@ -133,13 +133,21 @@ fn move_legacy_entry_in(directory: &Path) -> Result<()> {
 /// target that wants `cantrip.service`, as the Home Manager module's `autostart`
 /// or `systemctl --user enable cantrip.service` sets up (#1164).
 pub fn is_enabled() -> Result<bool> {
-    if service_enabled() || session::Session::new(&config_dir()?).enabled() {
-        return Ok(true);
+    Ok(method()?.is_some())
+}
+
+pub(crate) fn method() -> Result<Option<&'static str>> {
+    if service_enabled() {
+        return Ok(Some("systemd user service: cantrip.service"));
+    }
+    if session::Session::new(&config_dir()?).enabled() {
+        return Ok(Some("systemd user session"));
     }
     let path = entry_path()?;
     match fs::read_to_string(&path) {
-        Ok(entry) => Ok(starts(&entry)),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        Ok(entry) if starts(&entry) => Ok(Some("XDG autostart")),
+        Ok(_) => Ok(None),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error).wrap_err_with(|| format!("could not read {}", path.display())),
     }
 }

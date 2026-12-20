@@ -119,7 +119,7 @@ fn finish_within(drain: &Drain, deadline: Duration, code: i32) -> ! {
     crate::cantrip::postproc::stop_children();
     let started = std::time::Instant::now();
     let _ = std::thread::Builder::new()
-        .name("hex-exit-deadline".into())
+        .name("cantrip-exit-deadline".into())
         .spawn(move || {
             std::thread::sleep(deadline);
             // A recording in flight may have started just before quitting was
@@ -146,11 +146,11 @@ fn finish_within(drain: &Drain, deadline: Duration, code: i32) -> ! {
                     std::thread::sleep(grace);
                 }
             }
-            tracing::warn!("Hex stopped before its workers finished");
+            tracing::warn!("Cantrip stopped before its workers finished");
             end_process(code);
         });
     drain.run();
-    tracing::info!("Hex stopped");
+    tracing::info!("Cantrip stopped");
     end_process(code)
 }
 
@@ -207,7 +207,7 @@ pub(crate) fn arm_deadline() {
     static ARMED: Once = Once::new();
     ARMED.call_once(|| {
         if let Err(error) = run_deadline(STOP_DEADLINE, false, pending_work, || end_process(0)) {
-            tracing::warn!(%error, "could not arm Hex's exit deadline");
+            tracing::warn!(%error, "could not arm Cantrip's exit deadline");
         }
     });
 }
@@ -244,7 +244,7 @@ fn drain_linux() {
     begin_quitting();
     arm_deadline();
     LINUX_DRAIN.run();
-    tracing::info!("Hex stopped");
+    tracing::info!("Cantrip stopped");
     let _ = std::io::stdout().flush();
     let _ = std::io::stderr().flush();
 }
@@ -271,7 +271,7 @@ pub(crate) fn arm_windows_deadline(code: i32) {
             || "the runtime, meetings, local API, or tray",
             move || end_process(code),
         ) {
-            tracing::warn!(%error, "could not arm Hex's exit deadline");
+            tracing::warn!(%error, "could not arm Cantrip's exit deadline");
         }
     });
 }
@@ -288,7 +288,7 @@ fn run_deadline(
     exit: impl FnOnce() + Send + 'static,
 ) -> std::io::Result<()> {
     std::thread::Builder::new()
-        .name("hex-exit-deadline".into())
+        .name("cantrip-exit-deadline".into())
         .spawn(move || {
             let started = std::time::Instant::now();
             std::thread::sleep(deadline);
@@ -305,7 +305,7 @@ fn run_deadline(
             }
             tracing::warn!(
                 pending = pending(),
-                "Hex's shutdown did not finish before its exit deadline"
+                "Cantrip's shutdown did not finish before its exit deadline"
             );
             exit();
         })

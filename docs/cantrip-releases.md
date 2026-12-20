@@ -1,5 +1,11 @@
 # Cantrip releases
 
+## v3.8.3 · Website and source only
+
+[Privacy](https://cantrip.mistystep.io/privacy) and [Terms](https://cantrip.mistystep.io/terms) explain where recordings go and when providers can charge for requests. The Linux source build can start at login without a Background portal and explains cloud rate limits and denied access. The latest packaged apps remain v3.8.2.
+
+Technical changes: use a graphical systemd user session or managed XDG entry when portal registration is unavailable. Keep refusals distinct, identify Cantrip in Linux logs and shortcuts, and report provider failures without response bodies. Stamp each site page with the health revision.
+
 ## Cantrip v3.8.2
 
 [Mac ZIP](https://github.com/misty-step/cantrip/releases/download/v3.8.2/cantrip-v3.8.2-aarch64-apple-darwin.zip) · [Linux preview](https://github.com/misty-step/cantrip/releases/download/v3.8.2/cantrip-v3.8.2-x86_64-unknown-linux-gnu.tar.gz) · [Installation and rollback](https://github.com/misty-step/cantrip/releases/download/v3.8.2/INSTALL.md) · [Checksums](https://github.com/misty-step/cantrip/releases/download/v3.8.2/SHA256SUMS) · [Build provenance](https://github.com/misty-step/cantrip/releases/download/v3.8.2/provenance.json)

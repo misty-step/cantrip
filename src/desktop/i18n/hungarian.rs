@@ -787,7 +787,7 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Turn Hex on in every app whenever it opens", "A Hex bekapcsolása minden alkalmazásban, valahányszor megnyílik"),
     ("Update", "Frissítés"),
     ("Use OpenCode default", "OpenCode alapértelmezésének használata"),
-    ("Configure mouse shortcuts in your Wayland desktop using the hex commands", "A hex parancsokkal állítsa be az egér-billentyűparancsokat a Wayland asztali környezetében"),
+    ("Configure mouse shortcuts in your Wayland desktop using the cantrip commands", "A cantrip parancsokkal állítsa be az egér-billentyűparancsokat a Wayland asztali környezetében"),
     ("Wayland doesn't report the frontmost app. These apply under X11.", "A Wayland nem jelzi az előtérben lévő alkalmazást. Ezek X11 alatt érvényesek."),
     ("Accessibility", "Kisegítő lehetőségek"),
     ("Allow", "Engedélyezés"),

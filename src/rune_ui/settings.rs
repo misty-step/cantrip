@@ -735,7 +735,7 @@ pub(super) fn refused_note(ui: &Ui, p: Paint, target: ShortcutTarget) -> Option<
             note(
                 "refused",
                 if binding(&ui.settings, target).is_some_and(|binding| binding.key.as_ref().is_some_and(HotkeyKey::is_mouse)) {
-                    tr("Configure mouse shortcuts in your Wayland desktop using the hex commands")
+                    tr("Configure mouse shortcuts in your Wayland desktop using the cantrip commands")
                 } else {
                     tr("Your desktop kept a shortcut for itself. Record another one, or free it in your desktop's keyboard settings (on niri, remove its bind from config.kdl).")
                 },
@@ -760,28 +760,28 @@ pub(super) fn desktop_commands(ui: &Ui, p: Paint) -> El {
             "hold",
             tr("Hold to dictate"),
             tr("Bind start to the key press and stop to its release"),
-            &["hex dictation start", "hex dictation stop"],
+            &["cantrip dictation start", "cantrip dictation stop"],
         ),
         command_row(
             p,
             "toggle",
             tr("Toggle dictation"),
             tr("Press to start dictating, press again to transcribe"),
-            &["hex dictation toggle"],
+            &["cantrip dictation toggle"],
         ),
         command_row(
             p,
             "paste-last",
             tr("Paste last dictation"),
             tr("Re-paste the most recent dictation"),
-            &["hex paste-last"],
+            &["cantrip paste-last"],
         ),
         command_row(
             p,
             "raw-dictation",
             tr("Dictate without processing"),
             tr("Paste your words as Hex heard them, skipping every step"),
-            &["hex dictation toggle --raw"],
+            &["cantrip dictation toggle --raw"],
         ),
     ];
     // Annotate's shortcut goes through the same portal, so it needs a command
@@ -793,7 +793,7 @@ pub(super) fn desktop_commands(ui: &Ui, p: Paint) -> El {
             "annotate",
             tr("Annotate"),
             tr("Start and stop an annotation"),
-            &["hex annotate toggle"],
+            &["cantrip annotate toggle"],
         ));
     }
     // GNOME without a shortcuts portal (GNOME 46 and older, #781): Hex writes

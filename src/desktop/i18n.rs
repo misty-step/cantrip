@@ -365,6 +365,7 @@ pub(crate) fn rebrand_for_cantrip(input: &str) -> String {
         .replace("hex://", "cantrip://")
         .replace("hex dictation ", "cantrip dictation ")
         .replace("hex meetings ", "cantrip meetings ")
+        .replace("hex annotate ", "cantrip annotate ")
         .replace("anoma.ly/hex", "github.com/misty-step/cantrip")
         .replace("Hex.app", "Cantrip.app")
         .replace("Hex Microphone", "Cantrip Microphone")
