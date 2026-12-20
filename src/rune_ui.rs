@@ -9,6 +9,8 @@
 //! shows. Cantrip applies Manaburn’s roles to Rune Kit controls.
 //! See DESIGN.md and docs/design-system.md.
 
+#[cfg(target_os = "linux")]
+mod account;
 mod activity;
 mod agent_card;
 mod api_keys;
@@ -512,6 +514,8 @@ pub(crate) struct Ui {
     preview_access: Option<crate::cantrip::config::CloudAccess>,
     preview_style: crate::cantrip::config::PostProcMode,
     api_keys: api_keys::State,
+    #[cfg(target_os = "linux")]
+    account: account::State,
     editor: Option<Box<editor::Editor>>,
     preview_editors: [crate::cantrip::config::EditorSettings; 2],
     settings: AppSettings,
@@ -707,6 +711,8 @@ impl Ui {
             preview_access: None,
             preview_style: Default::default(),
             api_keys: Default::default(),
+            #[cfg(target_os = "linux")]
+            account: Default::default(),
             editor: None,
             preview_editors: Default::default(),
             service,
@@ -1181,6 +1187,8 @@ impl Ui {
                 self.open = None;
             }
             Modal::HistoryStats | Modal::AgentSetup | Modal::ApiKeys => {}
+            #[cfg(target_os = "linux")]
+            Modal::Account => self.account = Default::default(),
             #[cfg(hex_capture)]
             Modal::RoutingRules => scrawl::routing_rules::on_close(self),
         }
@@ -1378,6 +1386,10 @@ fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     let now = Instant::now();
     let mut changed = ui.save_drafts(now);
     changed |= api_keys::poll(ui, tx);
+    #[cfg(target_os = "linux")]
+    {
+        changed |= account::poll(ui, tx);
+    }
     changed |= paste_access::poll(ui);
     // The OpenCode catalog is read only while a pane that uses it shows:
     // Modes, or Meetings › Settings while OpenCode writes the summaries.
@@ -1597,6 +1609,8 @@ fn view(ui: &Ui, cx: &mut Cx<Ui>) -> El {
         Some(Modal::Vocabulary) => layer.extend(vocabulary::modal(ui, p)),
         Some(Modal::Calls) => layer.extend(calls::modal(ui, p)),
         Some(Modal::ApiKeys) => layer.extend(api_keys::modal(ui, p)),
+        #[cfg(target_os = "linux")]
+        Some(Modal::Account) => layer.extend(account::modal(ui, p)),
         Some(Modal::Editor) => layer.extend(editor::modal(ui, p)),
         Some(Modal::HistoryStats) => {
             layer.extend(history::stats_modal(ui, p, cx).into_iter().flatten());

@@ -371,3 +371,53 @@ fn mac_account_and_api_keys_are_distinct_targets() {
         assert!(x + width <= keys);
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn account_controls_pair_and_require_consent_for_changes() {
+    for size in [SIZE, (860., 560.)] {
+        let mut rt = at_size("cantrip-account", size);
+        let before = rt.state.cantrip_config().cloud_access;
+        assert_eq!(name(&node(&rt, "join-account")), "Join");
+        press_editor(&mut rt, "create-account");
+        assert_eq!(name(&node(&rt, "create")), "Create account");
+        press_editor(&mut rt, "back");
+        press_editor(&mut rt, "done");
+        assert!(rt.state.modal.is_none());
+        press_editor(&mut rt, "account-sync");
+        assert!(rt.state.is_modal(Modal::Account));
+        assert_eq!(rt.state.cantrip_config().cloud_access, before);
+        let mut rt = at_size("cantrip-devices", size);
+        assert!(rt.find("remove-0").is_none());
+        assert_eq!(name(&node(&rt, "invite")), "Add device");
+        press_editor(&mut rt, "remove-1");
+        let visible = texts(&rt).join(" ");
+        assert!(visible.contains(&cantrip_account::device_label("626ade4edebd")));
+        assert!(!visible.contains("626ade4edebd"));
+        assert_eq!(name(&node(&rt, "confirm")), "Remove");
+        press_editor(&mut rt, "cancel");
+        assert!(rt.find("confirm").is_none());
+    }
+    let mut rt = runtime("cantrip-devices");
+    press_editor(&mut rt, "share-OpenRouter");
+    assert!(texts(&rt).join(" ").contains("saved OpenRouter key"));
+    press_editor(&mut rt, "cancel");
+    press_editor(&mut rt, "unshare-Gemini");
+    assert!(texts(&rt).join(" ").contains("Stop sharing Gemini?"));
+}
+
+#[test]
+fn shared_history_has_search_and_versions_but_no_delete_or_retry() {
+    let mut rt = runtime("cantrip-history-shared");
+    assert!(rt.find("phone-recording").is_some());
+    assert!(rt.find("phone-copy-1").is_some());
+    assert!(rt.find("history-delete").is_none());
+    press_editor(&mut rt, "history-entry2");
+    assert!(rt.find("phone-recording").is_none());
+    press_editor(&mut rt, "history-iphone-0");
+    assert!(rt.find("phone-recording").is_some());
+    edit_prompt(&mut rt, "history-search", "other text");
+    assert!(rt.find("phone-recording").is_none());
+    edit_prompt(&mut rt, "history-search", "meet lighthouse");
+    assert!(rt.find("phone-copy-1").is_some());
+}

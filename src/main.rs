@@ -147,6 +147,7 @@ fn main() -> Result<()> {
     // lock, GUI, or permission setup of their own, so an agent may run them
     // over SSH while the app is running.
     let cli = match cli.command {
+        Some(Command::Account { args }) => return cantrip::account::cli(&args),
         Some(Command::Cantrip { command }) => return cantrip::run_cli(command),
         Some(Command::Control(command)) => {
             control::cli::finish(control::cli::run(command, Cli::command))
@@ -253,7 +254,9 @@ fn main() -> Result<()> {
             }
             local_api::run_service(&log_dir, event_path, embedded, &SHUTDOWN)
         }
-        Command::Cantrip { .. } | Command::Control(_) => unreachable!("handled before startup"),
+        Command::Account { .. } | Command::Cantrip { .. } | Command::Control(_) => {
+            unreachable!("handled before startup")
+        }
         Command::Dev { command } => {
             #[cfg(debug_assertions)]
             {

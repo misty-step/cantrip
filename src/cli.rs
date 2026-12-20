@@ -25,6 +25,12 @@ pub(super) struct Cli {
 #[cfg(target_os = "macos")]
 #[derive(Subcommand)]
 pub(super) enum Command {
+    /// Manage encrypted devices, provider keys and shared recordings.
+    #[command(disable_help_flag = true)]
+    Account {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     #[command(flatten)]
     Control(control::cli::ControlCli),
     /// Cantrip cloud transcription, OpenRouter post-processing, and simple TOML config.

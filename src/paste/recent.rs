@@ -185,7 +185,11 @@ fn with_phone(mut local: Vec<Entry>, limit: usize) -> Vec<Entry> {
             detail: Detail {
                 text: text.to_string(),
                 raw: true,
-                application: Some("iPhone".into()),
+                application: Some(
+                    note.source
+                        .clone()
+                        .unwrap_or_else(|| crate::desktop::i18n::tr("Shared").to_owned()),
+                ),
                 ..Detail::default()
             },
         });
@@ -291,7 +295,7 @@ mod tests {
         let mut note = serde_json::to_value(&*phone::demo()).unwrap();
         let publish = |value: &serde_json::Value| {
             let data = serde_json::to_vec(value).unwrap();
-            unsafe { phone::replace(data.as_ptr(), data.len()) };
+            phone::publish(&data);
         };
         publish(&note);
         let picker = with_phone(vec![], 10);

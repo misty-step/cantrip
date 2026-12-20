@@ -9,7 +9,7 @@ struct Connections: View {
     @State private var confirm = false
     @State private var selection: URL?
     @State private var connected = Provider.local
-    @ObservedObject private var account = Account.shared
+    private let account = Account.shared
     @State private var editing: Provider?
     @State private var key = ""
     @State private var error: String?
@@ -23,8 +23,8 @@ struct Connections: View {
                             .accessibilityIdentifier("account-link")
                     }.accessibilityIdentifier("account-link")
                 } footer: {
-                    Text(account.paired ? "Mac paired · Manage encrypted notes and shared keys." :
-                        "Pair with your Mac to share notes and API keys. Optional and end-to-end encrypted.")
+                    Text(account.paired ? "Manage devices, encrypted notes and shared keys." :
+                        "Share notes and API keys between devices. Optional and end-to-end encrypted.")
                 }.listRowBackground(Color.surface)
                 Section {
                     Label("Apple Speech", systemImage: "waveform")
@@ -48,7 +48,7 @@ struct Connections: View {
                                 Text(provider.rawValue).foregroundStyle(Color.ink)
                                 Spacer()
                                 Text(connected.contains(provider) ? "On iPhone" :
-                                     account.keys.contains(provider.rawValue) ? "From Mac" : "Add key")
+                                     account.keys.contains(provider.rawValue) ? "Shared" : "Add key")
                                     .foregroundStyle(Color.cantrip)
                                 Image(systemName: "chevron.right").font(.caption)
                             }

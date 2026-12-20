@@ -6,15 +6,160 @@ const box = (s, max = 820_000) => typeof s === "string" && s.length >= 40 &&
 export const hash = async text => [...new Uint8Array(await crypto.subtle.digest(
   "SHA-256", new TextEncoder().encode(text)))].map(x => x.toString(16).padStart(2,"0")).join("")
 
-export function handle(sql, auth, {id, op, tokenHash, name, value, version, cursor}, now = Date.now(), cap = limit) {
+const denied = [403, {}], invalid = [400, {}], conflict = [409, {}], ok = [200, {}]
+const providers = ["Gemini","OpenRouter"]
+const object = value => value !== null && typeof value === "object" && !Array.isArray(value)
+const validWrap = entry => object(entry) && hex(entry.proof) && box(entry.envelope, 131072)
+const validCredentials = (values, slots) => object(values) &&
+  Object.keys(values).length === slots.length && slots.every(k => box(values[k],8192))
+
+export function handle(sql, auth, request, now = Date.now(), cap = limit) {
   const exec = (...args) => Array.from(sql.exec(...args))
   exec("CREATE TABLE IF NOT EXISTS vault (key TEXT PRIMARY KEY, val TEXT, rev TEXT) WITHOUT ROWID")
   const get = key => exec("SELECT val FROM vault WHERE key = ?", key)[0]?.val
   const set = (key, val, rev = "") => exec("INSERT OR REPLACE INTO vault VALUES (?,?,?)",key,val,rev)
   const del = key => exec("DELETE FROM vault WHERE key = ?",key)
+  const all = prefix => exec("SELECT key,val FROM vault WHERE key GLOB ? ORDER BY key",prefix+"*")
+  const credentials = () => Object.fromEntries(providers.filter(k => get(k)).map(k => [k,get(k)]))
+  const store = {exec, get, set, del, all, credentials, now, cap}
+  if (request.protocol === 2) return peers(store, auth, request)
+  if (get("epoch") != null) return denied
+  return legacy(store, auth, request)
+}
+
+function peers(store, auth, request) {
+  const {exec, get, set, del, all, now} = store
+  const {id, op, name, tokenHash, publicKey, value, wraps, previousCredentials} = request
+  const epoch = Number(get("epoch") ?? -1)
+  const device = key => JSON.parse(get("device:"+key) ?? "null")
+  const devices = () => all("device:").map(r => ({id:r.key.slice(7), ...JSON.parse(r.val)}))
+  const unused = key => hex(key) && key !== id && !device(key) && !get("revoked:"+key) && !get("issued:"+key)
+  const register = (key, publicKey, {proof, envelope}) => {
+    set("device:"+key, JSON.stringify({publicKey, proof}))
+    set("envelope:"+key, envelope)
+  }
+
+  if (op === "create") {
+    if (auth !== id || epoch >= 0 || get("owner") || !unused(tokenHash)) return denied
+    if (!hex(publicKey) || !validWrap(request)) return invalid
+    register(tokenHash, publicKey, request)
+    set("epoch", "0")
+    return ok
+  }
+  if (op === "migrate") {
+    if (!hex(publicKey) || !validWrap(request)) return invalid
+    if (epoch === -1) {
+      // The first legacy bearer freezes v1 in the same transaction. Keep
+      // the original namespaces and ciphertext in place; no bulk rewrite.
+      const mac = get("owner"), ios = get("phone")
+      if (!mac || (auth !== mac && auth !== ios)) return denied
+      for (const [source, key] of [["mac",mac],["ios",ios]]) {
+        if (!key) continue
+        set("legacy:"+source, key)
+        set("device:"+key, JSON.stringify({publicKey:null, proof:null}))
+      }
+      for (const k of ["owner","phone","envelope","challenge","waiting","until","reserve:mac","reserve:ios"]) del(k)
+      set("epoch", "0")
+    } else if (epoch !== 0 || device(auth)?.publicKey !== null) return denied
+    register(auth, publicKey, request)
+    return ok
+  }
+  if (epoch < 0) return denied
+
+  // Each member can issue one outstanding invitation, bound to that member.
+  // Never reuse a challenge, including cancelled and expired invitations.
+  const invitations = () => all("pair:").map(r => [r.key, JSON.parse(r.val)])
+  if (op === "join") {
+    const active = invitations().find(([,p]) => p.challenge === auth && p.until > now)
+    if (!active || !unused(tokenHash) || !hex(publicKey)) return denied
+    const [key, {until}] = active
+    set(key, JSON.stringify({until, waiting:{id:tokenHash,publicKey}}))
+    return ok
+  }
+  const me = device(auth)
+  if (!me?.publicKey) {
+    if (op === "state" && invitations().some(([,p]) => p.waiting?.id === auth && p.until > now)) return [202,{}]
+    return denied
+  }
+  if (["pair","cancel","approve","revoke","destroy","share","reserve","chunk","put"].includes(op) &&
+      request.epoch !== epoch) return conflict
+
+  const key = "pair:"+auth
+  const invite = JSON.parse(get(key) ?? "null")
+  const pending = invite?.until > now
+  // Only existing v1 accounts have provider-named entries. In new
+  // accounts even the two provider slots are opaque per-account tags.
+  const legacy = !!get("legacy:mac")
+  const credentials = () => legacy ? store.credentials() : JSON.parse(get("slots") || "{}")
+  const save = values => {
+    if (!legacy) return set("slots",JSON.stringify(values))
+    for (const k of providers) values[k] ? set(k,values[k]) : del(k)
+  }
+  if (op === "state") return [200, {
+    epoch, legacy, devices:devices(), used:Number(get("used") || 0), credentials:credentials(),
+    envelope:get("envelope:"+auth), pending, waiting:pending ? invite.waiting : undefined
+  }]
+  if (op === "pair") {
+    if (!unused(tokenHash)) return denied
+    set("issued:"+tokenHash, "1")
+    set(key, JSON.stringify({challenge:tokenHash, until:now+300_000}))
+    return ok
+  }
+  if (op === "cancel") {
+    del(key)
+    return ok
+  }
+  if (op === "approve") {
+    if (!pending || !unused(tokenHash) || tokenHash !== invite.waiting?.id ||
+        publicKey !== invite.waiting.publicKey) return denied
+    if (!validWrap(request)) return invalid
+    register(tokenHash, publicKey, request)
+    del(key)
+    return ok
+  }
+  if (op === "revoke") {
+    if (!hex(name) || !device(name)) return denied
+    // Validate the full replacement before changing anything: no missing
+    // peer, re-grant to a removed peer or stale credential resurrection.
+    const remaining = devices().filter(d => d.id !== name)
+    const previous = credentials(), next = request.credentials, slots = Object.keys(previous)
+    if (!remaining.length || !object(wraps) || Object.keys(wraps).length !== remaining.length ||
+        remaining.some(d => !d.publicKey || !validWrap(wraps[d.id])) ||
+        !validCredentials(previousCredentials, slots) || !validCredentials(next, slots) ||
+        slots.some(k => previous[k] !== previousCredentials[k] || previous[k] === next[k])) return conflict
+    for (const d of remaining) register(d.id, d.publicKey, wraps[d.id])
+    save(next)
+    set("revoked:"+name, "1")
+    del("device:"+name)
+    del("envelope:"+name)
+    exec("DELETE FROM vault WHERE key GLOB 'pair:*' OR key GLOB 'reserve:*'")
+    set("epoch", String(epoch+1))
+    return ok
+  }
+  if (op === "destroy") {
+    exec("DELETE FROM vault")
+    return ok
+  }
+  if (op === "share") {
+    if (legacy ? !providers.includes(name) : !hex(name)) return invalid
+    const next = credentials()
+    if (value == null) delete next[name]
+    else if (box(value,8192)) next[name] = value
+    else return invalid
+    if (Object.keys(next).length > providers.length) return invalid
+    save(next)
+    return ok
+  }
+  const legacySource = ["mac","ios"].find(origin => get("legacy:"+origin) === auth)
+  return library(store, request, auth, legacySource, epoch)
+}
+
+// Existing Apple accounts remain on their original protocol until migration.
+function legacy(store, auth, request) {
+  const {exec, get, set, del, credentials, now} = store
+  const {id, op, tokenHash, name, value} = request
   const owner = get("owner")
   const phone = get("phone")
-  const denied = [403, {}], invalid = [400, {}], ok = [200, {}]
   if (op === "create") {
     if (auth !== id || !hex(tokenHash) || (owner && owner !== tokenHash)) return denied
     set("owner", tokenHash)
@@ -70,31 +215,63 @@ export function handle(sql, auth, {id, op, tokenHash, name, value, version, curs
   if (op === "state") return [200, {
     used, peer: phone, paired: !!phone, pending, waiting: admin && pending ? get("waiting") : undefined,
     envelope: !admin ? get("envelope") : undefined,
-    credentials: Object.fromEntries(["Gemini","OpenRouter"].filter(k => get(k)).map(k => [k,get(k)]))
+    credentials: credentials()
   }]
   const mine = admin ? "mac" : "ios"
   const other = admin ? "ios" : "mac"
+  return library(store, request, mine, other)
+}
+
+function library({exec,get,set,del,all,now,cap}, request, mine, legacy, epoch) {
+  const {op,name,value,version,cursor,source} = request
+  const peers = epoch != null
+  const used = Number(get("used") || "0")
   if (op === "list") {
-    if (cursor && !hex(cursor)) return invalid
-    const records = exec("SELECT key,rev FROM vault WHERE key GLOB ? AND key > ? ORDER BY key LIMIT 250",
-      other + ":note:*",other + ":note:" + (cursor || ""))
-    return [200, {records: records.map(r => ({name:r.key.split(":")[2], version:r.rev}))}]
+    if (!peers) {
+      if (cursor && !hex(cursor)) return invalid
+      const records = exec("SELECT key,rev FROM vault WHERE key GLOB ? AND key > ? ORDER BY key LIMIT 250",
+        legacy + ":note:*",legacy + ":note:" + (cursor || ""))
+      return [200, {records: records.map(r => ({name:r.key.split(":")[2], version:r.rev}))}]
+    }
+    if (cursor != null && (typeof cursor !== "string" ||
+        !/^(?:mac|ios|[0-9a-f]{64}):note:[0-9a-f]{64}$/.test(cursor))) return invalid
+    // Durable Object SQL limits GLOB patterns to less than one device ID.
+    const rows = exec(`SELECT key,rev FROM vault WHERE key GLOB '*:note:*' AND key > ?
+      AND substr(key,1,instr(key,':')-1) NOT IN (?,?) ORDER BY key LIMIT 251`,
+      cursor ?? "", mine, legacy || "-")
+    const records = rows.slice(0,250).map(({key,rev}) => {
+      const [source,,name] = key.split(":")
+      const [version,epoch] = rev.split(":")
+      return {source, name, version, epoch:Number(epoch || 0)}
+    })
+    return [200, {records, ...(rows.length > 250 && {cursor:rows[249].key})}]
   }
   if (!hex(name)) return invalid
   if (op === "get" || op === "audio") {
-    const record = get(other + (op === "get" ? ":note:" : ":wav:") + name)
-    return record ? [200, {value:record}] : [404, {}]
+    if (peers && !hex(source) && source !== "mac" && source !== "ios") return invalid
+    const origin = peers ? source : legacy
+    const key = origin + (op === "get" ? ":note:" : ":wav:") + name
+    const record = exec("SELECT val,rev FROM vault WHERE key = ?",key)[0]
+    if (!record) return [404, {}]
+    if (!peers) return [200, {value:record.val}]
+    const [version,epoch] = record.rev.split(":")
+    return [200, {value:record.val, epoch:Number(epoch || 0), ...(version && {version})}]
   }
-  // Preflight an entire recording before accepting its first chunk.
-  // Concurrent clients account for the other device's remaining reservation.
-  const reservation = device => {
-    const record = JSON.parse(get("reserve:"+device) || "null")
+  // Preflight an entire recording. Concurrent uploads must honor the
+  // unconsumed portion of every other active reservation.
+  const reserved = key => {
+    const record = JSON.parse(get(key) || "null")
     return record?.until > now ? record.bytes : 0
   }
-  const reserve = bytes => set("reserve:"+mine, JSON.stringify({bytes, until:now+300_000}))
+  const own = "reserve:"+mine
+  const otherBytes = () => all("reserve:").reduce((sum,r) => {
+    const record = JSON.parse(r.val)
+    return sum + (r.key !== own && record.until > now ? record.bytes : 0)
+  },0)
+  const reserve = bytes => set(own, JSON.stringify({bytes, until:now+300_000}))
   if (op === "reserve") {
     if (!Number.isSafeInteger(value) || value <= 0) return invalid
-    if (used + value + reservation(other) > cap) return [507,{}]
+    if (used + value + otherBytes() > cap) return [507,{}]
     reserve(value)
     return ok
   }
@@ -105,10 +282,11 @@ export function handle(sql, auth, {id, op, tokenHash, name, value, version, curs
     if (prev && op === "chunk") return ok
     // Charge decoded ciphertext and reserved per-object overhead, including its index.
     const next = used + (value.length - (prev?.length || 0)) * 0.75 + (prev ? 0 : 512)
-    if (next + reservation(other) > cap) return [507, {}]
-    if (op === "put") del("reserve:"+mine)
-    else reserve(Math.max(0, reservation(mine) - (next-used)))
-    set(key,value,op === "put" ? version : "")
+    if (next + otherBytes() > cap) return [507, {}]
+    if (op === "put") del(own)
+    else reserve(Math.max(0, reserved(own) - (next-used)))
+    const rev = op === "put" ? version : ""
+    set(key,value,peers ? rev+":"+epoch : rev)
     set("used", String(next))
     return ok
   }

@@ -3,7 +3,6 @@
 //! - Native Google `gemini-transcribe-1` and OpenRouter audio transcription
 //! - Deterministic cleanup, cloud editing and on-device recovery
 
-#[cfg(target_os = "macos")]
 pub(crate) mod account;
 pub mod archive;
 pub(crate) mod audio_file;

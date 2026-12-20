@@ -25,7 +25,7 @@ Upgrading from v3.8.1 keeps your settings and archive. **Upgrading from v0.1.x?*
 | --- | --- |
 | [macOS 15+ on Apple silicon](docs/cantrip-desktop.md#mac) | Unzip the signed, notarized app and move it to Applications. Allow Microphone to record and Accessibility to paste. |
 | [Linux x86-64 preview](docs/cantrip-desktop.md#linux) | Extract the archive and run `./cantrip`. Requires AVX2, a Vulkan driver and Ubuntu 24.04 or compatible. Tested on virtual X11 and Wayland desktops. |
-| [iPhone](docs/cantrip-ios-plan.md) | iOS 26+ source preview with voice notes, Shortcuts, optional cloud models and Files copies. [Encrypted Mac pairing](docs/cantrip-account.md) is in private beta. |
+| [iPhone](docs/cantrip-ios-plan.md) | iOS 26+ source preview with voice notes, Shortcuts, optional cloud models and Files copies. [Encrypted device pairing](docs/cantrip-account.md) is in private beta. |
 | Windows | No verified installer yet. |
 
 ## Inside the app
@@ -107,9 +107,9 @@ During a hands-free take, tap both keys together to cycle or hover the waves and
 
 Use Audio file in a composer that accepts pasted files. Check the attachment before sending. For a previous take, select **History → Copy audio**. [File handling and clipboard behavior](docs/cantrip-desktop.md#recording-shortcuts)
 
-## From iPhone to Mac
+## Use one account on Linux, Mac and iPhone
 
-In the [private pairing beta](docs/cantrip-account.md), record on your phone and find the transcript in Mac History. Hold Paste Last to choose a phone recording. On iPhone, search and copy Mac dictations from the notes list. Keep either device local or choose which completed notes to share. Sharing a provider key is a separate choice.
+In the [private account beta](docs/cantrip-account.md), open Account on any connected device to add another. Compare the codes before approving. Share provider keys and completed recordings separately. Search incoming notes in History or on iPhone, copy the transcript or an edit, and download the original audio on request. Each device can remove any other. On desktop, run `cantrip account --help`.
 
 The public Mac download predates pairing. See the [iPhone source preview](docs/cantrip-ios-plan.md) and [internal distribution guide](docs/cantrip-testflight.md).
 

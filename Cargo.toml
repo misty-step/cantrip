@@ -25,7 +25,7 @@ bench = false
 # them. The root package is a member without being listed; listing "." would
 # defeat `exclude`.
 [workspace]
-members = ["crates/console", "crates/router"]
+members = ["crates/account", "crates/console", "crates/router"]
 exclude = ["crates/capture", "crates/capture-core"]
 
 [[test]]
@@ -86,6 +86,8 @@ accesskit_unix = { git = "https://github.com/anomalyco/rune.git", rev = "ba59086
 accesskit_macos = { git = "https://github.com/anomalyco/rune.git", rev = "ba5908636fc9d4dae6a3fd40ba67d495bb36c260" }
 
 [dependencies]
+cantrip-account = { path = "crates/account" }
+qrcode = {version="0.14",default-features=false}
 base64 = "0.23.1"
 clap = { version = "4.6.7", features = ["derive"] }
 clap_complete = { version = "4.6.11", default-features = false }
@@ -269,3 +271,6 @@ unwrap_used = "allow"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tempfile = "3"

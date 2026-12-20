@@ -59,6 +59,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Manage encrypted devices, provider keys and shared recordings.
+    #[command(disable_help_flag = true)]
+    Account {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     #[command(flatten)]
     Control(ControlCli),
     /// Cloud transcription, cleanup, and configuration.
@@ -147,6 +153,9 @@ pub(crate) fn run(shutdown: &'static AtomicBool) -> Result<()> {
         }
         None => None,
     };
+    if let Command::Account { args } = command {
+        return crate::cantrip::account::cli(&args);
+    }
     if let Command::Cloud { command } = command {
         return crate::cantrip::run_cli(command);
     }
@@ -225,7 +234,7 @@ pub(crate) fn run(shutdown: &'static AtomicBool) -> Result<()> {
             }
             Ok(())
         }
-        Command::Cloud { .. } | Command::Control(_) | Command::Stop => {
+        Command::Account { .. } | Command::Cloud { .. } | Command::Control(_) | Command::Stop => {
             unreachable!("handled before logging")
         }
     }

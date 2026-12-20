@@ -57,6 +57,15 @@ fn cache(provider: Provider) -> &'static Mutex<Option<Zeroizing<String>>> {
     .get_or_init(|| Mutex::new(None))
 }
 
+fn shared(provider: Provider) -> Option<Zeroizing<String>> {
+    let dir = crate::app_paths::support_dir().ok()?;
+    let name = match provider {
+        Provider::Gemini => "Gemini",
+        Provider::OpenRouter => "OpenRouter",
+    };
+    cantrip_account::shared_key(&dir, name).map(Zeroizing::new)
+}
+
 fn resolve(provider: Provider) -> Result<Zeroizing<String>> {
     if let Some(val) = non_empty_env(setup::env_name(provider)) {
         return Ok(val);
@@ -67,6 +76,7 @@ fn resolve(provider: Provider) -> Result<Zeroizing<String>> {
     }
     let resolved = match setup::stored(provider)? {
         Some(key) => key,
+        None if let Some(key) = shared(provider) => return Ok(key),
         None => match provider {
             Provider::Gemini => resolve_gemini_non_env()?,
             Provider::OpenRouter => resolve_openrouter_non_env()?,
@@ -139,6 +149,7 @@ fn present(provider: Provider, files: &[&str], _services: &[&str]) -> bool {
     };
     match setup::stored(provider) {
         Ok(Some(key)) => return remember(key),
+        Ok(None) if shared(provider).is_some() => return true,
         Ok(None) => {}
         Err(_) => return false,
     }

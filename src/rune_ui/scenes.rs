@@ -468,18 +468,8 @@ pub(super) const SCENES: &[Scene] = &[
         ui.preview_access = Some(crate::cantrip::config::CloudAccess::Local);
         ui.history.activity = Default::default();
     }),
-    ("cantrip-settings-recording", |ui| {
-        cantrip_fixture(ui);
-        ui.view.as_mut().unwrap().listener.status = crate::desktop::host::ListenerStatus::Recording;
-    }),
-    ("cantrip-setup-required", |ui| {
-        cantrip_fixture(ui);
-        ui.cantrip_preview = CantripPreview::SetupRequired;
-        ui.settings.dictation_hotkey = HotkeyBinding {
-            modifiers: Default::default(),
-            key: None,
-        };
-    }),
+    ("cantrip-settings-recording", preview::settings_recording),
+    ("cantrip-setup-required", preview::setup_required),
     ("cantrip-settings-recovery", |ui| {
         cantrip_fixture(ui);
         ui.cantrip_preview = CantripPreview::Recovery;
@@ -492,10 +482,14 @@ pub(super) const SCENES: &[Scene] = &[
         cantrip_fixture(ui);
         picker::open(ui);
     }),
-    ("cantrip-api-keys", |ui| {
-        cantrip_fixture(ui);
-        super::api_keys::open(ui);
-    }),
+    ("cantrip-api-keys", preview::api_keys),
+    #[cfg(target_os = "linux")]
+    ("cantrip-account", preview::account),
+    #[cfg(target_os = "linux")]
+    ("cantrip-devices", |ui| super::account::fixture(ui, false)),
+    #[cfg(target_os = "linux")]
+    ("cantrip-pair", |ui| super::account::fixture(ui, true)),
+    ("cantrip-history-shared", preview::history_shared),
     ("cantrip-prompts", super::editor::fixture),
     ("cantrip-cleanup-picker", |ui| {
         cantrip_fixture(ui);
@@ -505,11 +499,7 @@ pub(super) const SCENES: &[Scene] = &[
     ("cantrip-meetings-live", preview::meeting_live),
     ("cantrip-meetings-setup", preview::meeting_setup),
     ("cantrip-meetings-empty", preview::meeting_empty),
-    ("cantrip-transcribing", |ui| {
-        cantrip_fixture(ui);
-        ui.view.as_mut().unwrap().listener.status =
-            crate::desktop::host::ListenerStatus::Transcribing;
-    }),
+    ("cantrip-transcribing", preview::transcribing),
     #[cfg(all(target_os = "macos", hex_capture))]
     ("cantrip-history-phone", preview::phone_history),
     ("cantrip-history-audio", |ui| {

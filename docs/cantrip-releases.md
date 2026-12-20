@@ -1,5 +1,13 @@
 # Cantrip releases
 
+## v3.9.0 · Private account service and source beta
+
+Connect Linux, Mac and iPhone in any order. Each connected device can add or remove devices, share a provider key and find completed recordings from another device. Uploading notes and turning on cloud processing remain separate choices. See [Cantrip accounts](cantrip-account.md) before upgrading: older clients cannot sync after migration. Keep a second device connected and rotate exposed keys with the provider.
+
+Technical changes: one Rust client and Apple C bridge, authenticated device grants, transactional revocation, per-device note namespaces and on-demand WAV retrieval. The service keeps v1 available for unmigrated accounts. After migration, keep a v2-compatible service and client when rolling back. The local archive is unchanged; shared notes use a separate encrypted cache, with additional disk space for downloaded WAVs. The account limit is 1 GB.
+
+No change to the signed downloads or platform minimums. Use the existing [desktop](cantrip-desktop.md) or [iPhone](cantrip-ios-plan.md) build instructions for source testing. The packaged apps remain v3.8.2.
+
 ## v3.8.3 · Website and source only
 
 [Privacy](https://cantrip.mistystep.io/privacy) and [Terms](https://cantrip.mistystep.io/terms) explain where recordings go and when providers can charge for requests. The Linux source build can start at login without a Background portal and explains cloud rate limits and denied access. The latest packaged apps remain v3.8.2.

@@ -219,6 +219,9 @@ pub(super) fn choices(ui: &Ui, p: Paint, compact: bool) -> El {
             tr("Account"),
             controls::ButtonKind::Secondary,
             |ui, _| {
+                #[cfg(target_os = "linux")]
+                crate::rune_ui::account::open(ui);
+                #[cfg(not(target_os = "linux"))]
                 if ui.live() {
                     #[cfg(target_os = "macos")]
                     crate::cantrip::account::start(true);

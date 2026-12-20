@@ -27,6 +27,7 @@ mod audio;
 mod cantrip;
 mod heatmap;
 mod selection;
+mod shared;
 mod stats;
 #[cfg(all(target_os = "macos", hex_capture))]
 pub(super) mod unified;
@@ -40,6 +41,7 @@ use super::output::preview;
 pub(super) struct HistoryPane {
     #[cfg(all(target_os = "macos", hex_capture))]
     pub(super) unified: unified::Pane,
+    shared: shared::Library,
     store: Option<History>,
     pub(super) entries: Vec<HistoryEntry>,
     pub(super) search: TextEdit,
@@ -392,6 +394,11 @@ impl HistoryPane {
             typing_wpm: crate::app_settings::DEFAULT_TYPING_WPM,
             ..Self::default()
         }
+    }
+
+    pub(super) fn shared_fixture(&mut self) {
+        self.shared.notes = crate::cantrip::account::phone::demo();
+        self.shared.picked = Some(self.shared.notes[0].key);
     }
 
     pub(super) fn fixture_empty() -> Self {
@@ -776,6 +783,9 @@ pub(super) fn poll(ui: &mut Ui) -> bool {
         stats_on,
         ui.settings.typing_wpm,
     );
+    if ui.live() {
+        changed |= ui.history.shared.poll();
+    }
     if ui.pane == Pane::General
         && !ui.labs_open
         && ui.is_on_screen()
@@ -813,47 +823,7 @@ pub(super) fn pane(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> (Vec<El>, El) {
     let body = match empty(ui, p).filter(|_| !searching) {
         Some(empty) => empty,
         None => {
-            let mut list = col().key("history-list").label(tr("History"));
-            let count = pane.entries.len();
-            let mut rows = pane
-                .entries
-                .iter()
-                .map(|e| (e, pane.is_selected(e.id)))
-                .enumerate()
-                .peekable();
-            let mut selected_above = false;
-            while let Some((index, (entry, selected))) = rows.next() {
-                let id = entry.id;
-                let (title, meta, meta_ink) = entry_list_fields(entry, p);
-                let primary = pane.selected == Some(id);
-                let selected_below = rows.peek().is_some_and(|(_, (_, selected))| *selected);
-                list = list.child(
-                    ld::item_with_press(
-                        p,
-                        Item {
-                            key: format!("history-entry{id}"),
-                            title,
-                            meta,
-                            meta_ink,
-                            time: event_age(entry.timestamp_ms),
-                            hover: row_copy_actions(ui, p, entry),
-                            selected,
-                        },
-                        move |row| {
-                            let row = if selected && (selected_above || selected_below) {
-                                let top = if selected_above { 0.0 } else { p.k.radius.md };
-                                let bottom = if selected_below { 0.0 } else { p.k.radius.md };
-                                row.corners([top, top, bottom, bottom])
-                            } else {
-                                row
-                            };
-                            selection::gesture(row, id, primary)
-                        },
-                    )
-                    .position_in_set(index + 1, count),
-                );
-                selected_above = selected;
-            }
+            let (list, shared_detail) = shared::list(ui, p);
             let search = TextInput::new(&pane.search)
                 .placeholder(tr("Search history"))
                 .width(None)
@@ -862,7 +832,12 @@ pub(super) fn pane(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> (Vec<El>, El) {
                 .build(p.k)
                 .key("history-search");
             let column = ld::list_column(p, search, "history-scroll", list);
-            ld::body(p, "history-body", column, detail(ui, p, layer))
+            ld::body(
+                p,
+                "history-body",
+                column,
+                shared_detail.unwrap_or_else(|| detail(ui, p, layer)),
+            )
         }
     };
     (
@@ -918,7 +893,7 @@ pub(super) fn entry_list_fields(
 /// long.
 fn empty(ui: &Ui, p: Paint) -> Option<El> {
     let pane = &ui.history;
-    if !pane.entries.is_empty() {
+    if !pane.entries.is_empty() || pane.shared.matching(&pane.search.text).next().is_some() {
         return None;
     }
     let retention = ui.settings.history_retention;

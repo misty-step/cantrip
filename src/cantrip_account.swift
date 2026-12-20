@@ -2,9 +2,6 @@ import AppKit
 import SwiftUI
 import os
 
-public typealias VaultPost = @convention(c) @Sendable (
-    UnsafePointer<CChar>, UnsafeRawPointer, Int, UnsafeMutableRawPointer, Int
-) -> Int
 public typealias VaultKey = @convention(c) @Sendable (Int32, UnsafeMutableRawPointer, Int) -> Int
 
 public typealias Inbox = @convention(c) @Sendable (UnsafeRawPointer?, Int) -> Void
@@ -55,17 +52,16 @@ struct MacHooks: Sendable {
             .frame(minWidth: 440, idealWidth: 480, minHeight: 350, idealHeight: 580)
             .onChange(of: account.enrolled) { _, enrolled in
                 guard let window else { return }
-                let height: CGFloat = enrolled ? 620 : 390
+                let height: CGFloat = enrolled ? 650 : 580
                 var frame = window.frame
                 frame.origin.y += frame.height - height
                 frame.size.height = height
                 window.setFrame(frame, display: true, animate: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
             }
-            .onDisappear { account.resetScan() }
         let panel = NSWindow(contentViewController: NSHostingController(rootView: view))
         panel.title = "Cantrip account"
         panel.isReleasedWhenClosed = false
-        panel.setContentSize(NSSize(width: 480, height: account.enrolled ? 580 : 350))
+        panel.setContentSize(NSSize(width: 480, height: 580))
         panel.center()
         panel.makeKeyAndOrderFront(nil)
         window = panel

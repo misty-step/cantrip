@@ -41,14 +41,14 @@ struct CameraPairing: View {
                     }
                 }
                 if phase == .opening || phase == .scanning {
-                    Text(wrongCode ? "That’s a different QR code. Use the one in Cantrip on your Mac."
+                    Text(wrongCode ? "That’s a different QR code. Use the one in Cantrip on your other device."
                                    : "Center the whole code in view. Cantrip scans automatically.")
                         .font(.copy).multilineTextAlignment(.center)
                         .padding().frame(maxWidth: .infinity).background(Color.canvas)
                 }
             }
             .foregroundStyle(Color.ink)
-            .navigationTitle("Pair with Mac").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Pair a device").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { phase = .finished; dismiss() }

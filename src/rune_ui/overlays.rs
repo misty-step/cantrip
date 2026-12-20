@@ -9,6 +9,8 @@ pub(crate) enum Modal {
     Vocabulary,
     Calls,
     ApiKeys,
+    #[cfg(target_os = "linux")]
+    Account,
     Editor,
     HistoryStats,
     /// General's Agent setup, from the Control with an agent card.

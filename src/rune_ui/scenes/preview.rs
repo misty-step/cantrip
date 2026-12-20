@@ -53,5 +53,46 @@ pub(super) fn phone_history(ui: &mut Ui) {
     ui.captures = captures::CapturesPane::fixture_empty();
     ui.settings.capture.enabled = false;
     ui.settings.labs.screenshots = false;
-    ui.history.unified.phone_fixture();
+    ui.history.unified.enabled = true;
+    ui.history.shared_fixture();
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn account(ui: &mut Ui) {
+    cantrip_fixture(ui);
+    ui.platform.caps = platform::Capabilities::LINUX;
+    crate::rune_ui::account::open(ui);
+}
+
+pub(super) fn history_shared(ui: &mut Ui) {
+    cantrip_fixture(ui);
+    ui.platform.caps = platform::Capabilities::LINUX;
+    ui.pane = Pane::History;
+    ui.history = history::HistoryPane::fixture();
+    ui.history.selected = None;
+    ui.history.shared_fixture();
+}
+
+pub(super) fn setup_required(ui: &mut Ui) {
+    cantrip_fixture(ui);
+    ui.cantrip_preview = CantripPreview::SetupRequired;
+    ui.settings.dictation_hotkey = HotkeyBinding {
+        modifiers: Default::default(),
+        key: None,
+    };
+}
+
+pub(super) fn api_keys(ui: &mut Ui) {
+    cantrip_fixture(ui);
+    crate::rune_ui::api_keys::open(ui);
+}
+
+pub(super) fn settings_recording(ui: &mut Ui) {
+    cantrip_fixture(ui);
+    ui.view.as_mut().unwrap().listener.status = crate::desktop::host::ListenerStatus::Recording;
+}
+
+pub(super) fn transcribing(ui: &mut Ui) {
+    cantrip_fixture(ui);
+    ui.view.as_mut().unwrap().listener.status = crate::desktop::host::ListenerStatus::Transcribing;
 }

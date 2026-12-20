@@ -21,7 +21,7 @@ struct CapturePanel: View {
 
     private var storageHint: String {
         if syncing {
-            return linked ? "New notes sync to your Mac and copy to Files." : "New notes sync to your Mac."
+            return linked ? "New notes sync to your account and copy to Files." : "New notes sync to your account."
         }
         if linked { return "Completed notes also copy to Files." }
         return paired ? "New notes stay on this iPhone." : "Notes stay on this iPhone. Share a copy to keep a backup."

@@ -44,9 +44,9 @@ Save a personal Gemini or OpenRouter API key in **Connections**. The key stays i
 - For an edit, select the desired raw version and choose **Clean** or **Elevate**. **Send transcript to OpenRouter** sends only the selected text and the editing instructions. Clean uses GPT-6.1 Terra. Elevate uses Inkling 2 Small. Requests ask OpenRouter to deny data collection.
 - If the request fails, Cantrip tries the entire input locally. An unsuccessful edit leaves the original and all prior versions available. Cancellation or relaunch never replays an upload. Note titles are generated locally.
 
-### Pair with a Mac
+### Connect your devices
 
-The [private account beta](cantrip-account.md) lets you scan a Mac code from **Connections → Cantrip account**. Compare the codes before approving. Share either provider key on the Mac, or turn on completed note uploads separately on each device. Both are off initially. Mac dictations appear in the main notes list with a **Mac** label. Find a note by its title or any transcript, choose a version and tap **Copy**. Audio downloads only when you request it.
+Open **Connections → Cantrip account** to join the [private account beta](cantrip-account.md). Scan a code from another connected device or paste it privately. Compare both fingerprints before approving. Any connected device can share a provider key, send completed notes or remove another device.
 
 <p align="center">
   <img src="images/iphone-library.png" width="260" alt="The iPhone notes list includes a dictation from a paired Mac">

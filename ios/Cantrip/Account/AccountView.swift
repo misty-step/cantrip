@@ -1,61 +1,50 @@
 import SwiftUI
 
 struct AccountView: View {
-    @ObservedObject var account: Account
-    @State private var sharing: String?
-    @State private var sendAll = false
-    @State private var remove = false
-    @State private var destroy = false
+    let account: Account
+    @State private var joinCode = ""
+    @State private var invite = ""
     @State private var scanning = false
     @State private var selected: SharedNote?
-    #if os(iOS)
-        private let other = "Mac"
-        private let deleteTitle = "Forget this account on iPhone?"
-    #else
-        private let other = "iPhone"
-        private let deleteTitle = "Delete account and all shared copies?"
-    #endif
+    @State private var confirmation: Confirmation?
+
+    private struct Confirmation {
+        let title, message, action, op, arg: String
+        var destructive = false
+    }
 
     var body: some View {
         Form {
             Section {
-                if account.linked {
-                    status
+                if account.pairing {
+                    pairing
                 } else if account.enrolled {
-                    Label("Reconnect to your account", systemImage: "lock.icloud")
-                } else if account.scan == nil {
+                    status
+                } else if !account.device.isEmpty {
+                    Button("Reconnect to your account") { account.start() }
+                } else {
                     intro
                 }
-                if let scan = account.scan { pairing(scan) }
                 if let message = account.busy, !message.isEmpty {
-                    HStack {
-                        ProgressView().controlSize(.small)
-                        Text(message)
-                        Spacer()
-                        if message == "Sending notes…" || message == "Downloading WAV…" {
-                            Button(message == "Sending notes…" ? "Stop sharing" : "Cancel") { account.pause() }
-                        }
-                    }
+                    HStack { ProgressView().controlSize(.small); Text(message) }
                 }
                 if let issue = account.problem {
-                    Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                        .accessibilityLabel(issue)
-                }
-                if account.enrolled && account.scan == nil {
-                    Button(account.linked ? "Sync now" : "Try again", systemImage: "arrow.triangle.2.circlepath") {
-                        account.refresh()
-                    }.disabled(account.busy != nil)
+                    Label(issue, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange).accessibilityLabel(issue)
                 }
             }
             #if os(iOS)
             .listRowBackground(Color.surface)
             #endif
-            if account.paired && account.linked {
-                credentials
-                library
+            if (account.enrolled || !account.device.isEmpty) && !account.pairing {
+                if account.enrolled {
+                    devices
+                    credentials
+                    library
+                    if !account.notes.isEmpty { incoming }
+                }
+                removal
             }
-            if !account.notes.isEmpty { incoming }
-            if account.enrolled { removal }
         }
         .formStyle(.grouped)
         .navigationTitle("Cantrip account")
@@ -81,203 +70,202 @@ struct AccountView: View {
         }
         .onChange(of: account.notes.isEmpty) { _, empty in if empty { selected = nil } }
         .confirmationDialog(
-            "Share your \(sharing ?? "") key?",
-            isPresented: Binding(
-                get: { sharing != nil }, set: { if !$0 { sharing = nil } }),
-            titleVisibility: .visible, presenting: sharing
-        ) { name in
-            Button("Share with paired iPhone") { account.share(name, enabled: true) }
-        } message: { _ in
-            Text(
-                "Your phone can use this key and spend its provider balance. Cantrip encrypts it here. Cloud requests still require your choice on the phone."
-            )
-        }
-        .confirmationDialog("Send existing and future notes?", isPresented: $sendAll, titleVisibility: .visible) {
-            Button("Include all completed notes") { account.upload(since: .distantPast) }
-        } message: {
-            Text("This includes original audio and text. Removing a local note won’t delete its account copy.")
-        }
-        .confirmationDialog("Disconnect iPhone?", isPresented: $remove, titleVisibility: .visible) {
-            Button("Disconnect iPhone", role: .destructive) { account.disconnect(.removePhone) }
-        } message: {
-            Text(
-                "Stops future access and removes shared keys. Account notes and downloaded copies remain. Rotate exposed keys with your providers."
-            )
-        }
-        .confirmationDialog(deleteTitle, isPresented: $destroy, titleVisibility: .visible) {
-            #if os(macOS)
-                Button("Delete account", role: .destructive) { account.disconnect(.destroy) }
-            #else
-                Button("Forget on this phone", role: .destructive) { account.disconnect(.forget) }
-            #endif
-        } message: {
-            #if os(macOS)
-                Text(
-                    "This removes notes and keys from the sync service. Local recordings and downloaded copies remain. This can’t be undone."
-                )
-            #else
-                Text(
-                    "Removes access on this iPhone. Disconnect it on your Mac to revoke access there. Your recordings stay on this phone."
-                )
-            #endif
+            confirmation?.title ?? "",
+            isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
+            titleVisibility: .visible, presenting: confirmation
+        ) { choice in
+            Button(choice.action, role: choice.destructive ? .destructive : nil) {
+                account.perform(choice.op, choice.arg, message: "Updating account…")
+            }
+        } message: { choice in
+            Text(choice.message)
         }
         .onAppear { account.start() }
     }
 
-    private var pairingSignal: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "laptopcomputer").font(.title)
-            #if os(iOS)
-                AmbientSignal().frame(height: 60)
-            #else
-                ParticleSignal(time: nil, level: 0, silent: false).frame(height: 60)
-            #endif
-            Image(systemName: "iphone").font(.title)
-        }.accessibilityHidden(true)
-    }
-
     private var intro: some View {
         VStack(alignment: .leading, spacing: 12) {
-            #if os(macOS)
-                pairingSignal
-                Text("Pair your iPhone").font(.system(.largeTitle, design: .serif))
-                Text("Choose which API keys and notes to share. Cantrip encrypts them before they leave this Mac.")
-                .fixedSize(horizontal: false, vertical: true)
-                Button("Create Cantrip account") { account.create() }.buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                Text("Private beta · 1 GB · No email or password")
-                    .font(.headline)
-                Text("Keep this Mac. It holds your account key and there’s no password reset.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            #if os(iOS)
+                AmbientSignal().frame(height: 60).accessibilityHidden(true)
+                Text("Connect your devices").font(.heading)
             #else
-                VStack(spacing: 16) {
-                    pairingSignal
-                    Text("Pair with your Mac").font(.heading)
-                    Text("Use the same API keys on both devices and read your Mac dictations here.")
-                        .font(.copy).multilineTextAlignment(.center)
-                    Divider()
-                    VStack(alignment: .leading, spacing: 12) {
-                        Label("Open General → Account on your Mac. Choose Pair iPhone.", systemImage: "1.circle")
-                        Label("Scan the code, then check that both screens match.", systemImage: "2.circle")
-                    }.font(.copy)
-                    Button("Scan Mac code", systemImage: "qrcode.viewfinder") { scanning = true }
-                        .buttonStyle(CantripButton(primary: true))
-                    Text("End-to-end encrypted. You choose what to share after pairing.")
-                        .font(.detail).foregroundStyle(Color.muted).multilineTextAlignment(.center)
-                }.foregroundStyle(Color.ink).padding(.vertical, 8)
+                ParticleSignal(time: nil, level: 0, silent: false).frame(height: 60).accessibilityHidden(true)
+                Text("Connect your devices").font(.system(.largeTitle, design: .serif))
             #endif
+            Text("Choose Add device in Cantrip on a connected device. Then use its code here.")
+                .fixedSize(horizontal: false, vertical: true)
+            #if os(iOS)
+                Button("Scan pairing code", systemImage: "qrcode.viewfinder") { scanning = true }
+                    .buttonStyle(CantripButton(primary: true))
+            #endif
+            HStack {
+                SecureField("Paste pairing code", text: $joinCode)
+                    .autocorrectionDisabled()
+                Button("Join") {
+                    account.join(joinCode)
+                    joinCode = ""
+                }
+                #if os(macOS)
+                .buttonStyle(.borderedProminent)
+                #else
+                .buttonStyle(.bordered)
+                #endif
+                .disabled(joinCode.isEmpty)
+            }
+            Divider()
+            Text("New to Cantrip accounts?").font(.headline)
+            Text("Your notes and API keys stay local until you share them. Every connected device can manage the account.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            SecureField("Private beta invitation", text: $invite).autocorrectionDisabled()
+            Button("Create Cantrip account") {
+                account.perform("create", invite.trimmingCharacters(in: .whitespacesAndNewlines), message: "Creating account…")
+                invite = ""
+            }.buttonStyle(.bordered)
         }.padding(.vertical, 8).disabled(account.busy != nil)
     }
 
-    @ViewBuilder private func pairing(_ scan: Scan) -> some View {
+    private var pairing: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let waiting = account.waiting {
+            if let fingerprint = account.fingerprint {
                 Text("Check both screens").font(.headline)
-                Text(scan.fingerprint(waiting)).font(.system(.largeTitle, design: .monospaced)).textSelection(
-                    .disabled)
-                #if os(macOS)
-                    Text(
-                        "Approve only if your iPhone shows this code. It will have access to any notes already in this account."
-                    )
-                    Button("Codes match. Pair iPhone") { account.approve(waiting) }
-                        .buttonStyle(.borderedProminent).disabled(account.busy != nil)
-                #else
-                    Text("If the codes match, approve this iPhone on the Mac.")
-                #endif
+                Text(fingerprint).font(.system(.largeTitle, design: .monospaced))
+                    .textSelection(.disabled).privacySensitive()
+                if account.joining {
+                    Text("Approve on the other device only if both codes match.")
+                } else {
+                    Text("Approve only if both codes match. This device will be able to read shared notes, use shared keys and remove any device.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Codes match. Approve device") {
+                        account.perform("approve", fingerprint, message: "Approving device…")
+                    }.buttonStyle(.borderedProminent)
+                }
+            } else if let code = account.code, !account.joining {
+                Text("On the new device").font(.headline)
+                Text("Open Cantrip account and scan or paste this code within five minutes.")
+                    .fixedSize(horizontal: false, vertical: true)
+                if let image = Scan(code: code).qrImage() {
+                    Image(decorative: image, scale: 1).interpolation(.none).resizable().scaledToFit()
+                        .frame(width: 224, height: 224).padding(20).background(.white)
+                        .frame(maxWidth: .infinity).privacySensitive()
+                }
+                Button("Copy pairing code", systemImage: "doc.on.doc") {
+                    #if os(iOS)
+                        UIPasteboard.general.setItems([["public.utf8-plain-text": code]],
+                            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
+                    #else
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(code, forType: .string)
+                    #endif
+                }.buttonStyle(.bordered)
             } else {
-                #if os(macOS)
-                    Text("Open Connections on iPhone").font(.headline)
-                    Text("Choose Cantrip account, then Scan Mac code. This code expires in five minutes.")
-                    if let image = scan.qrImage() {
-                        Image(decorative: image, scale: 1).interpolation(.none).resizable().scaledToFit()
-                            .frame(width: 224, height: 224).padding(12).background(.white)
-                            .frame(maxWidth: .infinity).privacySensitive()
-                    }
-                #endif
+                Text("Waiting for the other device…")
             }
-            Button("Cancel pairing") { account.resetScan() }
-        }.padding(.vertical, 8)
+            Button("Cancel pairing") { account.perform("cancel", message: "Canceling…") }.buttonStyle(.bordered)
+        }.padding(.vertical, 8).disabled(account.busy != nil)
     }
 
-
     @ViewBuilder private var status: some View {
-        Label(account.paired ? "\(other) paired" : "Account ready", systemImage: "lock.shield").font(.headline)
-        if account.scan == nil {
-            #if os(macOS)
-                if !account.paired {
-                    Button("Pair iPhone", systemImage: "qrcode") { account.pair() }
-                        .buttonStyle(.borderedProminent).disabled(account.busy != nil)
-                }
-            #endif
-            VStack(alignment: .leading, spacing: 6) {
-                ProgressView(value: Double(account.used), total: 1_000_000_000)
-                HStack {
-                    Text("\(account.used.formatted(.byteCount(style:.decimal))) of 1 GB")
-                    Spacer()
-                    if let date = account.lastSync { Text("Synced \(date,style:.time)") }
-                }.font(.caption).foregroundStyle(.secondary)
-            }
+        Label("End-to-end encrypted", systemImage: "lock.shield").font(.headline)
+        VStack(alignment: .leading, spacing: 6) {
+            ProgressView(value: Double(account.used), total: 1_000_000_000)
+            HStack {
+                Text("\(account.used.formatted(.byteCount(style: .decimal))) of 1 GB")
+                Spacer()
+                if let date = account.lastSync { Text("Synced \(date, style: .time)") }
+            }.font(.caption).foregroundStyle(.secondary)
         }
+        HStack {
+            Button("Add device", systemImage: "qrcode") {
+                account.perform("pair", message: "Preparing code…")
+            }.buttonStyle(.borderedProminent)
+            Button("Sync now", systemImage: "arrow.triangle.2.circlepath") {
+                account.perform("sync", message: "Syncing…")
+            }.buttonStyle(.bordered)
+        }.disabled(account.busy != nil)
+    }
+
+    private var devices: some View {
+        Section {
+            ForEach(account.devices, id: \.self) { id in
+                let label = account.labels[id] ?? String(id.prefix(12))
+                HStack {
+                    Text(label).monospaced()
+                    Spacer()
+                    if id == account.device {
+                        Text("This device").foregroundStyle(.secondary)
+                    } else {
+                        Button("Remove", role: .destructive) {
+                            confirmation = Confirmation(
+                                title: "Remove device \(label)?",
+                                message: "Stops future access. Downloaded copies remain. Rotate exposed API keys with your providers.",
+                                action: "Remove device", op: "revoke", arg: id, destructive: true)
+                        }.accessibilityLabel("Remove device \(label)")
+                    }
+                }
+            }
+        } header: {
+            Text("Devices")
+        } footer: {
+            Text("Every device can manage this account. Match the name shown on each device before removing one.")
+        }.disabled(account.busy != nil)
     }
 
     private var credentials: some View {
         Section {
             ForEach(["Gemini", "OpenRouter"], id: \.self) { name in
                 let active = account.keys.contains(name)
-                HStack {
-                    Text(name)
-                    Spacer()
-                    #if os(macOS)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(active ? "\(name) · Shared" : name)
+                    HStack {
+                        Button(active ? "Update" : "Share key") {
+                            confirmation = Confirmation(
+                                title: "Share your \(name) key?",
+                                message: "Every connected device can use the key saved here and spend its provider balance.",
+                                action: "Share key", op: "share", arg: name)
+                        }.buttonStyle(.bordered)
                         if active {
-                            Button("Update") { sharing = name }
-                            Button("Stop sharing") { account.share(name, enabled: false) }
-                        } else {
-                            Button("Share key") { sharing = name }
+                            Button("Stop sharing", role: .destructive) {
+                                confirmation = Confirmation(
+                                    title: "Stop sharing \(name)?",
+                                    message: "This stops new downloads. Rotate the key with your provider to invalidate copies.",
+                                    action: "Stop sharing", op: "unshare", arg: name, destructive: true)
+                            }.buttonStyle(.bordered)
                         }
-                    #else
-                        Text(active ? "Shared" : "Not shared").foregroundStyle(.secondary)
-                    #endif
+                    }
                 }
             }
         } header: {
             Text("API keys")
         } footer: {
-            #if os(macOS)
-                Text(
-                    "Share each saved key once. Choose Update after changing a key. Stopping sharing prevents future retrieval. Rotate a key with its provider to invalidate copies."
-                )
-            #else
-                Text("A key saved on this iPhone takes priority. Choose a cloud model in a note to use it.")
-            #endif
+            Text("Keys saved on this device take priority. Sharing doesn’t turn on cloud processing.")
         }.disabled(account.busy != nil)
     }
 
     private var library: some View {
         Section {
-            if let date = account.since {
-                if date != .distantPast {
-                    Text("Sharing notes made since \(date.formatted())")
-                } else {
-                    Text("Sharing all completed notes")
-                }
-                Button("Stop sending notes") { account.upload(since: nil) }
+            if account.send != "off" {
+                Text(account.send == "all" ? "Sharing all completed notes" : "Sharing new notes")
+                Button("Stop sending notes") { account.perform("send", "off", message: "Stopping…") }
             } else {
-                Button("Send new notes only") { account.upload(since: Date()) }
+                Button("Send new notes only") { account.perform("send", "new", message: "Updating sharing…") }
             }
-            if account.since != .distantPast {
-                Button("Include existing notes…") { sendAll = true }
+            if account.send != "all" {
+                Button("Include existing notes…") {
+                    confirmation = Confirmation(
+                        title: "Send existing and future notes?",
+                        message: "This includes original audio and text. Removing a local note won’t delete its account copy.",
+                        action: "Include all completed notes", op: "send", arg: "all")
+                }
             }
         } header: {
             Text("From this device")
         } footer: {
-            Text(
-                "Sends completed dictation audio and text. Meetings stay local. Stopping or deleting a note leaves shared copies in your account."
-            )
+            Text("Sends completed dictation audio and text. Meetings stay local. Stopping leaves shared copies in your account.")
         }.disabled(account.busy != nil)
     }
 
     private var incoming: some View {
-        Section("From \(other)") {
+        Section("From other devices") {
             ForEach(account.notes) { note in
                 Button {
                     selected = note
@@ -290,24 +278,37 @@ struct AccountView: View {
             }
         }
     }
+
     private var removal: some View {
         Section {
             if account.paired {
-                Button("Disconnect iPhone", role: .destructive) { remove = true }
-            }
-            #if os(macOS)
-                if account.linked {
-                    Button("Delete account", role: .destructive) { destroy = true }
+                Button("Remove this device", role: .destructive) {
+                    confirmation = Confirmation(
+                        title: "Remove this device?",
+                        message: "Stops account access here. Your local recordings stay on this device.",
+                        action: "Remove device", op: "revoke", arg: account.device, destructive: true)
                 }
-            #else
-                Button("Forget on this phone", role: .destructive) { destroy = true }
-            #endif
+            }
+            Button("Forget account here", role: .destructive) {
+                confirmation = Confirmation(
+                    title: "Forget this account?",
+                    message: "Forgets local access only. You’ll need another connected device to rejoin. If this is the last one, you’ll lose access permanently.",
+                    action: "Forget account", op: "leave", arg: "", destructive: true)
+            }
+            if account.enrolled {
+                Button("Delete account", role: .destructive) {
+                    confirmation = Confirmation(
+                        title: "Delete the account for everyone?",
+                        message: "All shared notes and keys will be deleted from the service. Local recordings and downloads remain. This can’t be undone.",
+                        action: "Delete account", op: "destroy", arg: "", destructive: true)
+                }
+            }
         }.disabled(account.busy != nil)
     }
 }
 
 struct SharedNoteView: View {
-    @ObservedObject var account: Account
+    let account: Account
     let note: SharedNote
     @Environment(\.dismiss) private var dismiss
     @State private var selected: String?

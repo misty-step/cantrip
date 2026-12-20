@@ -1,109 +1,161 @@
-//! Narrow ABI for the shared Apple account client. No arbitrary destination,
-//! redirect, shell, trace payload or inference capability.
-use std::ffi::{CStr, c_char};
-use std::time::Duration;
-
+//! Desktop host for the shared account library. No provider values are included
+//! in command output or passed to History.
+#[cfg(target_os = "macos")]
+mod mac;
 pub(crate) mod phone;
-type Inbox = unsafe extern "C" fn(*const u8, usize);
+#[cfg(target_os = "macos")]
+pub(crate) use mac::{open_note, start};
+#[cfg(unix)]
+mod cli;
+#[cfg(unix)]
+pub(crate) use cli::cli;
+#[cfg(unix)]
+use serde_json::{Value, json};
 
-const ENDPOINT: &str = "https://cantrip-sync.mistystep.io/v1";
-type Post = unsafe extern "C" fn(*const c_char, *const u8, usize, *mut u8, usize) -> isize;
-type SavedKey = unsafe extern "C" fn(i32, *mut u8, usize) -> usize;
-unsafe extern "C" {
-    fn cantrip_account(base: *const c_char, show: bool, post: Post, saved: SavedKey, inbox: Inbox);
-}
-
-pub(crate) fn start(show: bool) {
-    if let Ok(base) = crate::app_paths::support_dir()
-        && let Ok(path) = std::ffi::CString::new(base.as_os_str().as_encoded_bytes())
-    {
-        // Swift copies the string synchronously before scheduling the UI.
-        unsafe {
-            cantrip_account(
-                path.as_ptr(),
-                show,
-                cantrip_vault_post,
-                cantrip_vault_key,
-                phone::replace,
-            )
-        };
+#[cfg(unix)]
+fn post(token: &str, data: &[u8]) -> (u16, Vec<u8>) {
+    if super::offline::forced() {
+        return (0, vec![]);
     }
-}
-
-unsafe extern "C" fn cantrip_vault_post(
-    token: *const c_char,
-    data: *const u8,
-    size: usize,
-    output: *mut u8,
-    capacity: usize,
-) -> isize {
-    if super::offline::forced() || size > 900_000 {
-        return 0;
-    }
-    // The bridge lends live disjoint buffers for the duration of this call.
-    let Ok(token) = unsafe { CStr::from_ptr(token) }.to_str() else {
-        return 0;
-    };
-    if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return 0;
-    }
-    let agent = crate::net::agent(ENDPOINT, |cfg| {
+    let configure = |cfg: crate::net::Config| {
         cfg.max_redirects(0)
             .http_status_as_error(false)
-            .timeout_global(Some(Duration::from_secs(45)))
-    });
-    let Ok(mut reply) = agent
-        .post(ENDPOINT)
+            .timeout_global(Some(std::time::Duration::from_secs(45)))
+    };
+    // An isolated test profile can use a loopback-only disposable service.
+    let port = crate::app_paths::support_override()
+        .and_then(|_| std::env::var_os("CANTRIP_TEST_PORT"))
+        .and_then(|v| v.to_str()?.parse::<u16>().ok());
+    let (agent, url) = if let Some(port) = port {
+        (
+            crate::net::loopback_agent(configure),
+            format!("http://127.0.0.1:{port}/v2"),
+        )
+    } else {
+        let url = "https://cantrip-sync.mistystep.io/v2";
+        (crate::net::agent(url, configure), url.to_owned())
+    };
+    let Ok(mut response) = agent
+        .post(url)
         .header("Authorization", format!("Bearer {token}"))
         .header("Content-Type", "application/json")
-        .send(unsafe { std::slice::from_raw_parts(data, size) })
+        .send(data)
     else {
-        return 0;
+        return (0, vec![]);
     };
-    if reply.status().as_u16() != 200 {
-        return -isize::try_from(reply.status().as_u16()).unwrap_or_default();
-    }
-    let Ok(bytes) = reply
+    let status = response.status().as_u16();
+    let bytes = response
         .body_mut()
         .with_config()
-        .limit(capacity as u64)
+        .limit(900000)
         .read_to_vec()
-    else {
-        return 0;
-    };
-    if bytes.len() > capacity {
-        return 0;
-    }
-    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), output, bytes.len()) };
-    bytes.len() as isize
+        .unwrap_or_default();
+    (status, bytes)
 }
 
-// Called only by a confirmed single-provider share on the owner's Mac.
-unsafe extern "C" fn cantrip_vault_key(provider: i32, output: *mut u8, capacity: usize) -> usize {
-    if super::offline::forced() {
-        return 0;
-    }
-    let provider = match provider {
-        1 => super::catalog::Provider::Gemini,
-        2 => super::catalog::Provider::OpenRouter,
-        _ => return 0,
+#[cfg(unix)]
+pub(crate) fn run(op: &str, arg: &str) -> Result<Value, String> {
+    let key = if op == "share" {
+        let provider = match arg {
+            "Gemini" => super::catalog::Provider::Gemini,
+            "OpenRouter" => super::catalog::Provider::OpenRouter,
+            _ => return Err("Choose Gemini or OpenRouter.".into()),
+        };
+        super::secrets::setup::stored(provider).map_err(|_| "Could not read the saved key.")?
+    } else {
+        None
     };
-    // Never export environment variables, helpers or legacy account credentials.
-    let Ok(Some(key)) = super::secrets::setup::stored(provider) else {
-        return 0;
+    execute(op, arg, key.as_ref().map(|k| k.as_str()))
+}
+#[cfg(unix)]
+fn execute(op: &str, arg: &str, key: Option<&str>) -> Result<Value, String> {
+    let base = crate::app_paths::support_dir().map_err(|_| "Cannot open the Cantrip folder.")?;
+    let mut result = match cantrip_account::run(&base, op, arg, key, &post) {
+        Ok(result) => result,
+        Err(e) => {
+            if !base.join("Account/vault").exists() {
+                phone::publish(&[])
+            }
+            return Err(e.into());
+        }
     };
-    if key.len() > capacity {
-        return 0;
+    if let Some(obj) = result.as_object_mut() {
+        obj.remove("credentials");
     }
-    unsafe { std::ptr::copy_nonoverlapping(key.as_ptr(), output, key.len()) };
-    key.len()
+    let notes = result["notes"].take();
+    let projected = project(&notes);
+    phone::publish(&serde_json::to_vec(&projected).unwrap_or_default());
+    result["received"] = json!(projected.len());
+    if op == "local" {
+        result["library"] = Value::Array(projected)
+    }
+    Ok(result)
+}
+#[cfg(unix)]
+fn project(notes: &Value) -> Vec<Value> {
+    let mut output = Vec::new();
+    for note in notes.as_array().into_iter().flatten() {
+        let Some(texts) = note["texts"].as_object() else {
+            continue;
+        };
+        let mut versions = vec![];
+        for (name, label) in [
+            ("raw", "Raw"),
+            ("processed", "Edited"),
+            ("final", "Final"),
+            ("clean", "Clean"),
+            ("elevate", "Elevate"),
+        ] {
+            for (file, value) in texts.iter().rev() {
+                if file == &format!("{name}.txt") || file.starts_with(&format!("{name}-")) {
+                    versions.push(json!({"label": label, "text": value}));
+                }
+            }
+        }
+        let title = texts
+            .get("title.txt")
+            .or_else(|| texts.get("final.txt"))
+            .and_then(Value::as_str)
+            .or_else(|| versions.first()?["text"].as_str())
+            .unwrap_or("Voice note")
+            .split_whitespace()
+            .take(10)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let timestamp = ((note["date"].as_f64().unwrap_or_default() + 978307200.) * 1000.) as u64;
+        output.push(
+            json!({"id":note["id"], "title":title, "versions":versions, "timestamp":timestamp}),
+        );
+    }
+    output
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn start(_: bool) {
+    let _ = std::thread::Builder::new()
+        .name("account-sync".into())
+        .spawn(|| {
+            let _ = run("local", "");
+            loop {
+                let _ = run("sync", "");
+                std::thread::sleep(std::time::Duration::from_secs(15));
+            }
+        });
+}
+#[cfg(target_os = "linux")]
 pub(crate) fn open_note(id: &str) {
-    unsafe extern "C" {
-        fn cantrip_open_note(id: *const c_char);
-    }
-    if let Ok(value) = std::ffi::CString::new(id) {
-        unsafe { cantrip_open_note(value.as_ptr()) }
-    }
+    let id = id.to_owned();
+    let _ = std::thread::Builder::new()
+        .name("account-audio".into())
+        .spawn(move || {
+            if let Ok(result) = run("audio", &id)
+                && let Some(path) = result["path"].as_str()
+            {
+                let _ = crate::desktop::background_process::command("xdg-open")
+                    .arg(path)
+                    .status();
+            }
+        });
 }
+#[cfg(windows)]
+pub(crate) fn open_note(_: &str) {}

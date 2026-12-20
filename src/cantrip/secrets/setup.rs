@@ -108,7 +108,7 @@ fn persist(provider: Provider, key: &str) -> Result<(), ImportError> {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(super) fn stored(provider: Provider) -> Result<Option<Zeroizing<String>>> {
+pub(in crate::cantrip) fn stored(provider: Provider) -> Result<Option<Zeroizing<String>>> {
     let path = path(provider)?;
     if path.is_symlink() || path.parent().is_some_and(std::path::Path::is_symlink) {
         return Err(eyre!("Invalid API key location"));

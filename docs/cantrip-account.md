@@ -1,53 +1,50 @@
-# Pair your Mac and iPhone
+# Connect Cantrip on Linux, Mac and iPhone
 
-Cantrip works without an account. The private beta connects **one Mac and one iPhone** with 1 GB of shared storage. Your Mac holds the account key. There’s no password reset, so keep your originals and keep access to this Mac.
+You can keep using Cantrip without an account. In the private beta, **every connected device can add or remove any other device, manage keys and delete the account**. Connect only devices you control. No email, password reset or primary computer is involved. Keep a second device connected and keep your originals.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/mac-account-dark.png">
-  <img src="images/mac-account-light.png" alt="The Cantrip account window on Mac before pairing" width="480">
-</picture>
+## Join an existing account
 
-## Connect
+1. On a connected device, open **General → Account** on desktop or **Connections → Cantrip account** on iPhone. Choose **Add device**.
+2. Within five minutes, open Account on the new device. Scan the QR code on iPhone or transfer the pairing code privately and paste it into Cantrip. Don’t put it in a message, screenshot or shell command.
+3. Compare all 12 characters on both screens. If they match, approve on the first device. Otherwise cancel and start again. Check the names shown in Devices to identify each one.
+4. Choose **Sync now** for an immediate refresh. Open History on desktop or the notes list on iPhone. Search for shared text, copy a version or choose Recording to retrieve the WAV. Incoming notes are read-only and are never automatically transcribed or uploaded again.
 
-1. On an invited Mac, open **General → Account → Create Cantrip account**. Choose **Pair iPhone**.
-2. Open Cantrip on the iPhone. From the notes list, tap the person icon at the top left, then **Cantrip account → Scan Mac code**. Allow the camera and scan the QR code in Cantrip. It expires after five minutes.
-3. Check all eight characters on both screens. Approve on the Mac only if they match. If you see a different code, cancel and start over.
+For a new account, choose **Create account** and use your private beta invitation. Accounts start empty. Connecting a new device grants access to **previously shared** content, but doesn’t turn on cloud processing, export local keys or upload local recordings.
 
-<img src="images/iphone-account.png" alt="Pair with your Mac in Connections on iPhone" width="260">
+## Choose what to share
 
-A new account shares nothing. A replacement phone can read notes already stored in the account. To pair a different phone, disconnect the old one on your Mac first.
+- **API keys.** Save Gemini or OpenRouter in Cantrip, then choose **Share key** in Account. All connected devices can spend from that provider balance. A local key takes priority. Choose **Update** after replacing the saved key. Cantrip won’t automatically export environment variables or helper credentials. **Stop sharing** prevents future retrieval. To invalidate copies, rotate the key with the provider.
+- **Notes.** Each device chooses separately: off, new recordings from now on, or all completed recordings. Sending includes the original WAV, available transcripts, titles and edits. It excludes meetings, prompts, app context, diagnostics and settings. Desktop uploads require the local archive. Removing a local note doesn’t delete the shared copy.
+- **Availability.** Keep the app open. It normally checks about every 15 seconds when idle. A large recording can take minutes. The 1 GB limit includes upload overhead. Storage limits and network outages don’t remove local originals. Previously retrieved notes can be read offline.
 
-## Use a key on both devices
+## Lost device or new computer?
 
-Open **General → API keys** to save a key on the Mac. In **Account**, choose **Share key** beside Gemini or OpenRouter and confirm. On the phone, **Connections** will show **From Mac** after the next sync. You can use **Sync now** on both devices to refresh immediately.
+Check its name against the Devices list. Choose **Remove** on a remaining device. This cuts off future requests and changes the encryption key. It cannot erase prior downloads or credentials. Replace any exposed keys at the provider, then share the replacements.
 
-Only keys saved in Cantrip’s own Mac Keychain entry can be shared. Shell variables, credential helpers and older services are excluded. A phone key saved separately takes priority. Removing that local key makes a shared key available again. Choose **Update** on the Mac to send a replacement.
+Leaving or forgetting the account locally works offline and only clears access here. It doesn’t revoke a lost device. **Delete account** removes the active service data for everyone, not local originals or exports. The hosting provider may retain recovery snapshots. Without a connected device there’s no key recovery.
 
-Sharing a key lets this phone spend against the same provider balance. It does not turn on automatic cloud transcription or editing. Use the action in a note to send audio or text. The phone keeps the shared key in memory and clears it on backgrounding. **Stop sharing** prevents future retrieval. To invalidate any copies, rotate the key with the provider.
+## From the terminal
 
-## Choose your notes
+Run `cantrip account --help` on Linux or Mac. Use `--json` for structured output. Never log the result of `pair`.
 
-Choose **Send new notes only** on either device to send completed recordings made there from now on. To send older ones too, choose **Include existing notes** and confirm. Repeat on the other device if you want both directions. Leave both off for keys alone.
+| Task | After `cantrip account` |
+| --- | --- |
+| Start with a private invitation | `create --stdin` (pipe from a protected source), or `create` with Account/invite |
+| Invite another device | `pair` or `pair --qr` |
+| Join | `pair --join` (pipe the pairing code through standard input) |
+| Check the displayed codes, approve on the inviter | `status`, then `approve FINGERPRINT` |
+| Check access or cancel a code | `devices`, `cancel` |
+| Manage keys | `keys`, `keys share Gemini`, `keys revoke OpenRouter` |
+| Upload completed notes | `send new`, `send all` or `send off`, then `sync` |
+| Search shared notes or download audio | `library QUERY`, `audio NOTE_ID` |
+| Remove access | `revoke DEVICE_ID` with the full ID from devices, or `leave` locally |
 
-- On Mac, open **History** and search for a phone note. Copy the version you want. **Recording** opens the shared note with its WAV download. Hold **Paste Last** to select a phone transcript directly. Tapping still uses your last local result.
-- On iPhone, open the notes list. Mac dictations appear by date with a **Mac** label. Search a title or any text version, then choose **Copy**, **Share** or **Download WAV**. The original stays with the device that recorded it. Shared entries are read-only.
-- While paired, Cantrip checks about every 15 seconds when idle and active. Keep the phone app open. A large recording may take several minutes to upload before it appears. **Sync now** checks immediately. If an upload is running when an edit finishes, Cantrip checks again afterward.
-- Cantrip sends the original WAV and named text versions, including available phone titles. Mac dictations need the local archive enabled. Meetings, unfinished recordings, prompts, app context, receipts, logs, shortcuts and settings stay out. **Copies in Files** remains a separate, readable export.
-- The beta limits the account to 1 GB of encrypted note storage including per-object overhead. Text and the list of audio chunks must fit a 610 KB manifest per note. A full account or connection failure leaves local originals intact. Completed chunks count toward the limit and can be reused on retry. Keep a separate backup.
+To replace a shared provider key directly, pipe it from a protected source to `keys share OpenRouter --stdin` or `keys share Gemini --stdin`. No provider key is printed.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../tests/golden/rune-cantrip-history-phone-dark.png">
-  <img src="../tests/golden/rune-cantrip-history-phone-light.png" alt="Mac History showing the raw and cleaned versions of an iPhone voice note" width="760">
-</picture>
+## Storage and upgrades
 
-## Disconnect or delete
+Apple devices use Keychain. Linux uses Secret Service where available. On a minimal desktop without it, Cantrip protects its encrypted vault and separate local key with owner-only permissions. Anyone who can read both files can unlock it. Use disk encryption and protect your login and backups. Shared recordings downloaded on request are readable WAV files.
 
-**Stop sending notes** stops uploads from that device. Local deletion leaves shared copies in place. **Disconnect iPhone** revokes access and removes the shared credentials. It hides shared notes on the Mac. Account copies remain available for the next approved phone. **Forget on this phone** removes local account access only. If the phone is lost, disconnect it on the Mac and rotate provider keys.
+Update **all** devices before connecting to an older Mac–iPhone account. The first upgraded device moves the account to the new protocol. Older builds can’t sync afterward. Existing shared keys and notes remain. Update the second device or remove it if lost before removing anyone else. Local sending starts off again. Choose new notes to avoid publishing old takes twice.
 
-**Delete account** on the Mac removes active service data for both devices. Local originals and copies already downloaded or exported remain. The hosting provider may retain recovery snapshots for [up to 30 days](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#point-in-time-recovery).
-
-## What the service can see
-
-Content is encrypted on the sending device and authenticated when opened. The service receives encrypted notes, encrypted provider credentials and a wrapped account key. It can see a pseudonymous account identifier, device roles, which providers are shared, sizes, timing and network metadata. It does not need your email, transcript, provider key or encryption key in plaintext.
-
-If pairing stalls, reopen the account screen. If the Mac shows a paired phone but the iPhone didn’t finish, disconnect it on the Mac and scan a fresh code. If you lose access to your Mac Keychain, there is no server-side recovery of the encryption key.
+The service sees pseudonymous identifiers, device public keys, encrypted copies, sizes and timing. Older accounts retain previous provider labels. See the [service guide](../sync/README.md) for private beta setup and local tests. The packaged v3.8.2 apps predate this feature.

@@ -906,6 +906,8 @@ mod tests {
         include_str!("../rune_ui/general/chinese.rs"),
         include_str!("../rune_ui/general/extra_shortcuts.rs"),
         include_str!("../rune_ui/general/page.rs"),
+        include_str!("../rune_ui/account.rs"),
+        include_str!("../rune_ui/history/shared.rs"),
         include_str!("../rune_ui/general/cantrip.rs"),
         include_str!("../rune_ui/general/cantrip/deck.rs"),
         include_str!("../rune_ui/history/cantrip.rs"),

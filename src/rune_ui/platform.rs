@@ -116,7 +116,7 @@ impl Capabilities {
         meeting_import: false,
         airpods_direct_capture: true,
         cli_link: false,
-        account_sync: false,
+        account_sync: true,
     };
 
     pub(super) const MACOS: Self = Self {
@@ -1031,9 +1031,7 @@ const DIFFERENCES: &[(&str, Difference)] = &[
     ),
     (
         "account_sync",
-        Difference::Pending(
-            "Private sync currently uses the Apple Keychain and a native QR pairing window",
-        ),
+        Difference::Pending("Windows has no Cantrip account credential vault yet"),
     ),
     (
         "cli_link",

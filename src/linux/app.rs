@@ -473,6 +473,7 @@ pub(crate) fn run(
     // Ctrl+V to the person, and Settings and `hex status` repeat this warning.
     crate::linux::paste::missing_wayland_helper().inspect(|warning| tracing::warn!("{warning}"));
     crate::audio::hex_microphone::host_service();
+    crate::cantrip::account::start(false);
     let launch = AppSettings::load_for_launch();
     crate::linux::dictation::initialize_feedback(&launch.settings);
     // Before any thread can load a model or the window can create its GPU.

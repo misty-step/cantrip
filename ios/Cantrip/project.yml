@@ -36,9 +36,17 @@ targets:
     dependencies:
       - target: CantripWidgets
         embed: true
+    preBuildScripts:
+      - name: Build Cantrip account
+        script: 'bash "$SRCROOT/build-account.sh"'
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(DERIVED_FILE_DIR)/libcantrip_account.a
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(CANTRIP_BUNDLE_ID)
+        SWIFT_OBJC_BRIDGING_HEADER: $(SRCROOT)/../../crates/account/account.h
+        OTHER_LDFLAGS: '$(inherited) "$(DERIVED_FILE_DIR)/libcantrip_account.a" -framework Security'
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: build/Cantrip-Info.plist
@@ -47,7 +55,7 @@ targets:
         CantripRevision: $(CANTRIP_REVISION)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        NSCameraUsageDescription: Scan a pairing code from Cantrip on your Mac.
+        NSCameraUsageDescription: Scan a pairing code from Cantrip on your other device.
         NSMicrophoneUsageDescription: Record voice notes and keep the audio on this iPhone.
         NSSpeechRecognitionUsageDescription: Transcribe your saved recordings on this iPhone.
         NSSupportsLiveActivities: true

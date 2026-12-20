@@ -1,48 +1,35 @@
-import AVFAudio
 import Foundation
-import Vision
+#if canImport(Vision)
+    import Vision
+#endif
 
 @main enum AccountTests {
-    // Round-trip the Mac's real symbol through an optical decoder. Use a
-    // white margin like the account view. Never print an invitation.
-    static func checkQR(_ id: String) throws {
-        let original = Scan(id: id)
-        guard let qr = original.qrImage(),
-              let screen = CGContext(data: nil, width: 496, height: 496, bitsPerComponent: 8, bytesPerRow: 0,
-                                     space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
-        else { fatalError("Could not render QR") }
-        screen.setFillColor(gray: 1, alpha: 1)
-        screen.fill(CGRect(x: 0, y: 0, width: 496, height: 496))
-        screen.interpolationQuality = .none
-        screen.draw(qr, in: CGRect(x: 24, y: 24, width: 448, height: 448))
-        guard let image = screen.makeImage() else { fatalError("Missing QR") }
-        let reader = VNDetectBarcodesRequest()
-        reader.symbologies = [.qr]
-        try VNImageRequestHandler(cgImage: image).perform([reader])
-        let unrelated = ["https://example.invalid", String(original.code.dropLast()), ""]
+    static func checkQR(_ code: String) throws {
+        let unrelated = ["https://example.invalid", String(code.dropLast()), ""]
         precondition(Scan.candidate(in: unrelated) == nil)
-        let values = reader.results?.compactMap(\.payloadStringValue) ?? []
-        guard let code = Scan.candidate(in: unrelated + values) else { fatalError("QR unreadable") }
-        let decoded = try Scan(code: code)
-        precondition(decoded.code == original.code && decoded.challenge == original.challenge)
-        precondition(decoded.fingerprint(id) == original.fingerprint(id))
-        print("PASS Mac QR image decoded, unrelated codes ignored, claim and fingerprint match")
+        precondition(Scan.candidate(in: unrelated + [code]) == code)
+        #if canImport(Vision)
+            // Use the real symbol with a white margin like the account view.
+            guard let qr = Scan(code: code).qrImage(),
+                let screen = CGContext(data: nil, width: 496, height: 496, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+            else { fatalError("Could not render QR") }
+            screen.setFillColor(gray: 1, alpha: 1)
+            screen.fill(CGRect(x: 0, y: 0, width: 496, height: 496))
+            screen.interpolationQuality = .none
+            screen.draw(qr, in: CGRect(x: 24, y: 24, width: 448, height: 448))
+            guard let image = screen.makeImage() else { fatalError("Missing QR") }
+            let reader = VNDetectBarcodesRequest()
+            reader.symbologies = [.qr]
+            try VNImageRequestHandler(cgImage: image).perform([reader])
+            let values = reader.results?.compactMap(\.payloadStringValue) ?? []
+            precondition(Scan.candidate(in: unrelated + values) == code)
+            print("PASS QR optical round trip")
+        #endif
     }
 
-    static func main() async throws {
-        let seed = Seal.random()
-        let id = Seal.random().hexString
-        try checkQR(id)
-        let a = Seal(id: id, secret: seed)
-        let box = try a.encrypt(seed, "key/Gemini")
-        let plain = try a.decrypt(box, "key/Gemini")
-        precondition(plain == seed)
-        precondition((try? a.decrypt(box, "key/OpenRouter")) == nil)
-        precondition((try? Seal(id: Seal.random().hexString, secret: seed).decrypt(box, "key/Gemini")) == nil)
-        precondition((try? a.decrypt(Data(box.dropLast()), "key/Gemini")) == nil)
-        precondition((try? Scan(code: "https://example.invalid")) == nil)
-        print("PASS authenticated encryption, account and provider binding, damaged ciphertext, invalid scan")
-        let sample = SharedNote(id: id, date: Date(), audio: [], size: 45, texts: [
+    @MainActor static func main() async throws {
+        let sample = SharedNote(id: "sample", date: Date(), audio: [], size: 45, texts: [
             "raw-00000002.txt": "New source", "subject-raw-00000002.txt": "New note",
             "raw-00000001.txt": "First source", "elevate-00000001-00000001.txt": "Old edit",
             "clean-00000002-00000001.txt": "Clean", "clean-00000002-00000002.txt": "New edit",
@@ -51,133 +38,107 @@ import Vision
         precondition(sample.versions == ["raw-00000002.txt", "clean-00000002-00000002.txt",
                                        "clean-00000002-00000001.txt", "raw-00000001.txt", "elevate-00000001-00000001.txt"])
         precondition(sample.label(sample.versions[1]) == "Clean · 2")
-        print("PASS latest raw transcript, revision order, title and earlier edit search")
+        print("PASS transcript order, title and earlier edit search")
         guard CommandLine.arguments.count == 2 else { return }
-        let fixture = URL(fileURLWithPath: CommandLine.arguments[1])
-        let invite = try String(contentsOf: fixture, encoding: .utf8)
-        let owner = Login(id: Seal.digest(invite))
-        _ = try await Wire.call(Request(id: owner.id, op: "create", tokenHash: owner.device), token: invite)
-        do {
-            try await exercise(owner, fixture.deletingLastPathComponent())
-            _ = try await owner.send("destroy")
-        } catch {
-            _ = try? await owner.send("destroy")
-            throw error
-        }
-        do {
-            _ = try await owner.send("state")
-            fatalError()
-        } catch LinkFailure.denied {}
-        print("PASS deleted synthetic account, existing device denied")
-    }
+        let scratch = URL(fileURLWithPath: CommandLine.arguments[1])
+        let first = PeerClient(base: scratch.appending(path: "a"))
+        let second = PeerClient(base: scratch.appending(path: "b"))
+        let third = PeerClient(base: scratch.appending(path: "c"))
+        let start = try first.request("create")
+        precondition(start.enrolled && start.send == "off")
+        try pair(first, second)
+        try pair(second, third)
+        print("PASS Swift to Rust: either device pairs another, one-time codes, confirmation required")
 
-    static func exercise(_ owner: Login, _ scratch: URL) async throws {
-        let qr = Scan(id: owner.id)
-        let scan = try Scan(code: qr.code)
-        let phone = Login(id: scan.id, owner: false)
-        _ = try await owner.send("pair", hash: Seal.digest(qr.challenge))
-        let claim = Request(id: phone.id, op: "join", tokenHash: phone.device)
-        _ = try await Wire.call(claim, token: scan.challenge)
-        do {
-            _ = try await Wire.call(claim, token: scan.challenge)
-            fatalError()
-        } catch LinkFailure.denied {}
-        do {
-            _ = try await phone.send("state")
-            fatalError()
-        } catch LinkFailure.denied {}
-        let status = try await owner.send("state")
-        guard let waiting = status.waiting else { throw LinkFailure.denied }
-        precondition(scan.fingerprint(phone.device) == qr.fingerprint(waiting))
-        _ = try await owner.send("approve", hash: waiting, value: qr.seal.encrypt(owner.root, "join/" + waiting))
-        let state = try await phone.send("state")
-        let root = try scan.seal.decrypt(state.envelope, "join/" + phone.device)
-        precondition(state.credentials?.isEmpty == true && state.peer == phone.device)
-        let other = Login(id: phone.id, token: phone.token, root: root, owner: false)
-        print("PASS approval, QR reuse denied, identical comparison codes, initial sharing off")
         for name in ["OpenRouter", "Gemini"] {
-            let fake = Seal.random()
-            _ = try await owner.send(
-                "share", hash: phone.device, name: name, value: owner.seal.encrypt(fake, "key/" + name))
-            let cloud = try await other.send("state")
-            let bytes = try other.seal.decrypt(cloud.credentials?[name], "key/" + name)
-            precondition(bytes == fake)
-            _ = try await owner.send("share", hash: phone.device, name: name)
+            let placeholder = UUID().uuidString
+            _ = try second.request("share", name, key: placeholder)
+            let remote = try first.request("sync")
+            precondition(remote.credentials[name] == placeholder)
+            _ = try third.request("unshare", name)
+            let cleared = try second.request("sync")
+            precondition(cleared.credentials.isEmpty)
         }
-        print("PASS encrypted synthetic key retrieval and removal for both providers")
-        let base = scratch.appending(path: UUID().uuidString)
-        let fm = FileManager.default
-        try fm.createDirectory(at: base, withIntermediateDirectories: false)
-        defer { try? fm.removeItem(at: base) }
-        for login in [owner, other] {
-            let dir = base.appending(path: login.owner ? "archive/1797445513059-1-0" : "Takes/" + UUID().uuidString)
-            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-            let audio = dir.appending(path: "audio.wav")
-            let format = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!
-            let samples = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 160000)!
-            samples.frameLength = samples.frameCapacity
-            samples.floatChannelData![0].initialize(repeating: 0, count: Int(samples.frameLength))
-            let file = try AVAudioFile(forWriting: audio, settings: format.settings)
-            try file.write(from: samples)
-            file.close()
-            let text = dir.appending(path: login.owner ? "raw.txt" : "raw-00000001.txt")
-            try Data("Example text".utf8).write(to: text)
-            try Data("Excluded".utf8).write(to: dir.appending(path: "processing.json"))
-            let source = LibrarySync(login: login, base: base)
-            let sink = LibrarySync(login: login.owner ? other : owner, base: base)
-            try await source.publish(since: .distantPast, peer: phone.device)
-            let incomplete = try await sink.inbox()
-            precondition(incomplete.isEmpty)
-            try Data().write(to: dir.appending(path: "captured"))
-            try await source.publish(since: .distantFuture, peer: phone.device)
-            let excluded = try await sink.inbox()
-            precondition(excluded.isEmpty)
-            try await source.publish(since: .distantPast, peer: phone.device)
-            let before = try await login.send("state")
-            try await source.publish(since: .distantPast, peer: phone.device)
-            let after = try await login.send("state")
-            precondition(after.used == before.used)
-            let notes = try await sink.inbox()
-            precondition(notes.count == 1 && notes[0].title == "Example text" && notes[0].texts.count == 1)
-            let downloaded = try await sink.download(notes[0])
-            let a = try Data(contentsOf: downloaded)
-            let b = try Data(contentsOf: audio)
-            precondition(a == b && notes[0].audio.count > 1)
-            try Data("Updated".utf8).write(to: text)
-            try await source.publish(since: .distantPast, peer: phone.device)
-            let updated = try await sink.inbox()
-            precondition(updated.count == 1 && updated.first?.title == "Updated")
-            print(
-                "PASS completed-only, opt-in date, retry, transcript update and byte-identical WAV",
-                login.owner ? "Mac to phone" : "phone to Mac")
-        }
-        #if ACCOUNT_TEST
-            try await checkUnlink(owner, base)
-        #else
-            _ = try await owner.send("unlink")
-        #endif
-        do {
-            _ = try await phone.send("state")
-            fatalError()
-        } catch LinkFailure.denied {}
-        print("PASS unlinked device denied")
+        print("PASS Swift to Rust: encrypted synthetic key retrieval and removal by another device")
+        try exerciseLibrary(first, second)
+
+        let model = Account(base: first.base)
+        model.start()
+        await model.waitForWork()
+        precondition(model.enrolled && model.paired && model.problem == nil)
+        let remaining = try second.request("revoke", start.device)
+        precondition(remaining.devices.count == 2 && !remaining.devices.contains(start.device))
+        model.start()
+        await model.waitForWork()
+        precondition(!model.enrolled && !model.paired && model.problem != nil)
+        precondition(model.notes.isEmpty && model.keys.isEmpty && model.downloads.isEmpty)
+        print("PASS Swift presentation clears the removed device")
+        _ = try third.request("share", "Gemini", key: UUID().uuidString)
+        let rotated = try second.request("sync")
+        precondition(rotated.keys == ["Gemini"])
+        _ = try third.request("destroy")
+        precondition((try? second.request("sync")) == nil)
+        print("PASS Swift to Rust: original device revoked, remaining peers sync, deletion ends access")
     }
 
-    #if ACCOUNT_TEST
-        @MainActor static func checkUnlink(_ owner: Login, _ base: URL) async throws {
-            let mac = Account(base: base)
-            let secondView = Account(base: base)
-            try await mac.loadFixture(owner)
-            try await secondView.loadFixture(owner)
-            precondition(mac.paired && !mac.notes.isEmpty && !secondView.notes.isEmpty)
-            mac.disconnect(.removePhone)
-            await mac.waitForWork()
-            precondition(!mac.paired && mac.notes.isEmpty && mac.problem == nil)
-            try await secondView.loadFixture(owner)
-            precondition(!secondView.paired && secondView.notes.isEmpty)
-            try await mac.loadFixture(owner)
-            precondition(mac.notes.isEmpty && mac.keys.isEmpty && mac.downloads.isEmpty)
-            print("PASS unlink clears both active views and the next refresh keeps them empty")
+    static func pair(_ inviter: PeerClient, _ joining: PeerClient) throws {
+        guard let code = try inviter.request("pair").code else { fatalError("Missing pairing code") }
+        try checkQR(code)
+        let join = try joining.request("pair", code)
+        let other = PeerClient(base: joining.base.appending(path: "other"))
+        precondition((try? other.request("pair", code)) == nil)
+        let pending = try joining.request("status")
+        precondition(pending.joining && !pending.enrolled)
+        guard let fingerprint = try inviter.request("status").fingerprint else { fatalError("Missing fingerprint") }
+        precondition(join.fingerprint == fingerprint && pending.fingerprint == fingerprint)
+        precondition((try? inviter.request("approve", "mismatch")) == nil)
+        _ = try inviter.request("approve", fingerprint)
+        let active = try joining.request("sync")
+        precondition(active.enrolled && !active.joining && active.send == "off")
+    }
+
+    static func exerciseLibrary(_ sender: PeerClient, _ receiver: PeerClient) throws {
+        let folder = sender.base.appending(path: "archive/1697445513059-1-0")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var wav = Data("RIFF".utf8)
+        func append<T: FixedWidthInteger>(_ number: T) {
+            var n = number.littleEndian
+            withUnsafeBytes(of: &n) { wav.append(contentsOf: $0) }
         }
-    #endif
+        append(UInt32(640036))
+        wav.append(Data("WAVEfmt ".utf8))
+        append(UInt32(16)); append(UInt16(1)); append(UInt16(1))
+        append(UInt32(16000)); append(UInt32(32000)); append(UInt16(2)); append(UInt16(16))
+        wav.append(Data("data".utf8))
+        append(UInt32(640000))
+        wav.append(Data(count: 640000))
+        try wav.write(to: folder.appending(path: "audio.wav"))
+        try Data("Raw words".utf8).write(to: folder.appending(path: "raw.txt"))
+        try Data("Excluded".utf8).write(to: folder.appending(path: "processing.json"))
+        _ = try sender.request("send", "all")
+        _ = try sender.request("sync")
+        let incomplete = try receiver.request("sync")
+        precondition(incomplete.notes.isEmpty)
+        try Data().write(to: folder.appending(path: "captured"))
+        _ = try sender.request("send", "new")
+        _ = try sender.request("sync")
+        let excluded = try receiver.request("sync")
+        precondition(excluded.notes.isEmpty)
+        _ = try sender.request("send", "all")
+        _ = try sender.request("sync")
+        let before = try sender.request("status")
+        _ = try sender.request("sync")
+        let after = try sender.request("status")
+        precondition(before.used == after.used)
+        let notes = try receiver.request("sync").notes
+        precondition(notes.count == 1 && notes[0].title == "Raw words" && notes[0].texts.count == 1)
+        guard let path = try receiver.request("audio", notes[0].id).path else { fatalError("Missing WAV") }
+        let audio = try Data(contentsOf: URL(fileURLWithPath: path))
+        precondition(audio == wav && notes[0].audio.count > 1)
+        try Data("Edited words".utf8).write(to: folder.appending(path: "final.txt"))
+        _ = try sender.request("sync")
+        let updated = try receiver.request("sync").notes
+        precondition(updated.count == 1 && updated.first?.title == "Edited words")
+        print("PASS Swift to Rust: completed-only, opt-in date, retry, transcript update and byte-identical WAV")
+    }
 }

@@ -18,6 +18,8 @@ pub(crate) struct Note {
     pub key: Key,
     pub id: String,
     pub title: String,
+    #[serde(default)]
+    pub source: Option<String>,
     pub timestamp: u64,
     pub versions: Vec<Version>,
 }
@@ -30,13 +32,17 @@ impl Note {
         let title = self.title.to_lowercase();
         terms.iter().all(|term| {
             title.contains(term)
-                || "iphone".contains(term)
+                || self
+                    .source
+                    .as_deref()
+                    .is_some_and(|s| s.to_lowercase().contains(term))
                 || self
                     .versions
                     .iter()
                     .any(|v| v.text.to_lowercase().contains(term))
         })
     }
+    #[cfg(all(target_os = "macos", hex_capture))]
     pub(crate) fn raw(&self) -> Option<&str> {
         self.versions
             .first()
@@ -70,23 +76,23 @@ fn decode(data: &[u8]) -> Option<Vec<Note>> {
     Some(notes)
 }
 
-/// Swift lends a JSON array only for this synchronous call. Empty or invalid
-/// input clears the projection, including on account revocation.
-pub(crate) unsafe extern "C" fn replace(data: *const u8, len: usize) {
-    let next = if len == 0 || data.is_null() {
-        None
-    } else {
-        decode(unsafe { std::slice::from_raw_parts(data, len) })
-    };
-    *INBOX.write().unwrap_or_else(|e| e.into_inner()) = next.unwrap_or_default().into();
-    #[cfg(hex_capture)]
+/// Swap the entire view atomically, including on account revocation.
+pub(crate) fn publish(data: &[u8]) {
+    let next = decode(data).unwrap_or_default();
+    let mut notes = INBOX.write().unwrap_or_else(|e| e.into_inner());
+    if notes.iter().map(|n| n.key).eq(next.iter().map(|n| n.key)) {
+        return;
+    }
+    *notes = next.into();
+    drop(notes);
+    #[cfg(all(target_os = "macos", hex_capture))]
     crate::paste::browse::phone_changed();
 }
 
 pub(crate) fn demo() -> Arc<[Note]> {
     let data = serde_json::json!([{
         "id": "b".repeat(64), "timestamp": crate::history::now_ms() - 30000,
-        "title": "The lighthouse on Sunday", "versions": [
+        "source": "iPhone", "title": "The lighthouse on Sunday", "versions": [
             {"label":"Raw", "text":"So, um, let’s meet at the lighthouse on Sunday."},
             {"label":"Clean", "text":"Let’s meet at the lighthouse on Sunday."}
         ]

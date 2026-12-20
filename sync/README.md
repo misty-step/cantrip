@@ -1,24 +1,25 @@
 # Cantrip sync service
 
-This Cloudflare Worker has its own deployment and storage. It serves the private Apple client beta. It is independent of the marketing site and has no public signup.
+The private beta uses one SQLite Durable Object per account, separate from the marketing site. Production requires the existing namespace and the approved invitation allowlist. Keep observability, workers.dev and preview URLs disabled.
 
-Run `node --test sync/api.test.mjs` with Node 22.13+ and `ios/Cantrip/check.sh` on a Mac. Build the Worker with `wrangler deploy --dry-run` from this directory. Production needs the existing Durable Object namespace and an approved invitation allowlist. Keep observability, workers.dev and preview URLs disabled.
+## Local verification
+
+From this directory with Node 22.13+:
+
+- `node --test api.test.mjs` checks both protocols, migration and HTTP dispatch with disposable SQLite storage.
+- `npm ci && npm test` also runs Tear against the real handler with 100 generated peer histories. Replay a reported failure with `node tear.mjs <tpbt1_token>`.
+- `node local.mjs 8799` starts the same HTTP handlers on loopback with **no allowlist** and in-memory storage. Use synthetic data only. Pass port 0 to print an ephemeral port. Do not expose this service publicly.
+- `wrangler deploy --dry-run` bundles the Worker without deploying it. On Mac, also run `ios/Cantrip/check.sh` from the repository root.
 
 ## Provisioning
 
-Generate 32 random bytes per invitation on the owner's trusted machine. Store the lowercase 64-character hex representation without a newline in the Cantrip support folder under `Account/invite` (private directory, owner-only file). Keep this file off shared storage. The SHA-256 hex digest of its UTF-8 text identifies the account. The Worker secret `ACCOUNTS` contains only approved digests separated by commas. Preserve existing approved digests when changing that secret. Never put raw invitations, bearer tokens or pairing codes in URLs, source, logs or command-line arguments.
+Generate 32 random bytes per invitation on a trusted device. Store the lowercase 64-character hex representation without a newline in the Cantrip support folder under `Account/invite` (private directory, owner-only file). Keep this file off shared storage. The SHA-256 hex digest of its UTF-8 text identifies the account. The Worker secret `ACCOUNTS` contains only approved digests separated by commas. Preserve existing approved digests when changing that secret. Never put raw invitations, bearer tokens or pairing codes in URLs, source, logs or command-line arguments.
 
-For a live check use a fresh disposable invitation that is never used by a real client. The test creates and deletes its own account. It cannot attach to an existing owner. Remove its allowlist entry after the run and verify the change once it propagates.
+## Upgrade and boundaries
 
-```sh
-xcrun swiftc -swift-version 6 -D ACCOUNT_TEST ios/Cantrip/Account/{Vault,LibrarySync,Account}.swift \
-  ios/Cantrip/Tests/AccountTests.swift -o "$scratch/AccountTests"
-"$scratch/AccountTests" "$scratch/disposable-invite"
-```
+Deploy the Worker before updating clients. Existing accounts continue on `/v1` until **either** enrolled device migrates. The first migration atomically disables v1 for that account, invalidates pending pairings, and preserves both legacy identities, encrypted credentials and original library objects. Update the other device before rotating keys or remove it if lost. An unmigrated legacy identity can register its public key only using its original bearer, and only before rotation. Older clients cannot reconnect after migration.
 
-## Boundaries
-
-- The service authenticates a device by hashing its independently generated bearer token. Mac creation requires the corresponding invitation. A new token cannot replace a registered owner.
-- A one-use QR carries an account ID and fresh random seed. HKDF separates the claim token, fingerprint and encryption keys. After scanning, both devices display a fingerprint of the requesting device token hash keyed with the QR secret. Mac approval binds the encrypted root to that exact device. The service never receives the QR seed. Phone authorization is checked on every operation. A stale peer cannot finish a write after unlink.
-- AES-GCM authenticates ciphertext against the account and purpose, including provider name or origin, object and revision. Audio is chunked. HMAC object identifiers hide the contents but reveal repeated chunks within an account. Provider changes are explicit. Notes use separate namespaces per source. One writer per namespace publishes the manifest last. Transfers preflight free space and charge actual stored objects. Incomplete chunks can persist until retry or account deletion.
-- This is a private beta. There is no external security assessment, rollback protection against a hostile storage operator, multi-owner merge, lost-device key recovery or remote wipe of previously downloaded data. Revoking a phone prevents further authenticated retrieval. It cannot erase keys already obtained by a compromised phone. See [user controls](../docs/cantrip-account.md).
+- On `/v2`, the service hashes each independently generated device token. Every enrolled device can invite, approve, share, revoke and delete. The invitation used to create an account cannot replace a registered peer. A pairing challenge is single-use, expires after five minutes and binds approval to the issuing device and the requested identity and public key. Compare fingerprints before approving.
+- Each device receives only its own wrapped account keys. Revoking a peer replaces all remaining grants and encrypted provider credentials together, advances the key generation and cancels outstanding invitations and reservations. Writes from an old generation are rejected. Revoking cannot erase prior downloads: rotate exposed credentials at the provider.
+- The service stores encrypted objects and sees pseudonymous identifiers, public keys, sizes and timing. New accounts use opaque provider slots. Migrated accounts retain v1 provider labels and legacy source namespaces for compatibility. Only clients authenticate and decrypt content; the server validates framing and authorization. The private beta has no independent security assessment, rollback protection against a hostile storage operator, or lost-key recovery.
+- Each source publishes its own completed manifests after encrypted audio chunks. List pages omit the requesting device’s originals. Reservations account for other ongoing transfers; unreferenced chunks can persist until retry or deletion. See [user controls](../docs/cantrip-account.md).

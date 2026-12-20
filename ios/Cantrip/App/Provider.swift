@@ -48,7 +48,7 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
         shared.withLock { $0 = values }
     }
 
-    private func key(localOnly: Bool = false) throws -> String {
+    func key(localOnly: Bool = false) throws -> String {
         var query = query
         query[kSecReturnData as String] = true
         var result: CFTypeRef?

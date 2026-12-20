@@ -28,7 +28,7 @@ import UIKit
 
 private struct NotesView: View {
     @Environment(\.scenePhase) private var phase
-    @ObservedObject private var account = Account.shared
+    private let account = Account.shared
     @State private var selectedShared: String?
     @ObservedObject private var recorder = Recorder.shared
     @ObservedObject private var queue = TranscriptionQueue.shared
@@ -171,7 +171,7 @@ private struct NotesView: View {
             seconds: recorder.recording ? recorder.seconds : nil,
             level: 0, source: recorder.recording ? recorder.source : "",
             noSound: recorder.noSound, asking: recorder.asking, message: recorder.message, linked: folder.enabled,
-            syncing: account.paired && account.since != nil, paired: account.paired || !account.notes.isEmpty,
+            syncing: account.enrolled && account.send != "off", paired: account.paired || !account.notes.isEmpty,
             meter: recorder.meter, saving: recorder.asking && recorder.activeID != nil,
             resting: showConnections || recorder.open != nil || selectedShared != nil
         ) {
@@ -229,7 +229,7 @@ private struct NotesView: View {
                                     length: book.entries[note.id]?.length, interrupted: !note.complete,
                                     status: status(note), busy: queue.isBusy(note) || book.edit[note.id]?.running == true)
                         case .shared(let note):
-                            NoteRow(title: note.title, date: note.date, length: "Mac", interrupted: false,
+                            NoteRow(title: note.title, date: note.date, length: "Shared", interrupted: false,
                                     status: nil, busy: false)
                         }
                     }

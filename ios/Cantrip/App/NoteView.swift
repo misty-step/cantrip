@@ -7,7 +7,7 @@ struct NoteView: View {
     @ObservedObject var book: Notebook
     @ObservedObject private var recorder = Recorder.shared
     @ObservedObject private var queue = TranscriptionQueue.shared
-    @ObservedObject private var account = Account.shared
+    private let account = Account.shared
     @State private var providers = Provider.connected
     @State private var upload: Provider?
     @State private var source: URL?
