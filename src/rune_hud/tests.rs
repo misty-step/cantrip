@@ -1255,7 +1255,7 @@ fn a_start_clears_placement_on_every_os() {
     let mut hud = hud(true);
     #[cfg(target_os = "macos")]
     {
-        hud.set_placed(place_on(&studio_display(), Tuning::default()));
+        hud.set_placed(place_on(&studio_display()));
         assert!(hud.placed().is_some());
     }
     #[cfg(not(target_os = "macos"))]
