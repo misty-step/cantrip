@@ -28,12 +28,13 @@ fn matrix_fragment(in: Varyings) -> @location(0) vec4f {
         let x = cell.x / 23.0;
         let y = cell.y;
         let taper = 1.0 - x*x;
-        // Mirrored banks rise with the voice. A cool scan takes over at release.
-        let ridge = 0.48 + 0.27*sin(10.0*x - 3.2*t) + 0.22*cos(17.0*x + 2.3*t) + 0.1*sin(33.0*x - 4.0*t);
-        let height = 0.35 + voice * taper * (1.0 + 4.6*ridge);
-        let recording = sstep(-0.5, 0.45, height - abs(y)) * (0.50 + 0.5*voice);
-        let scan = 0.5 + 0.5*cos(6.28*x - t*3.4);
-        let processing = sstep(-0.5, 0.5, 0.5 + 3.5*scan*scan - abs(y)) * (0.5 + 0.5*scan);
+        // Pulse outward from a central seed; gather back toward it at release.
+        let radius = length(vec2f(cell.x*0.68, y));
+        let wave = 0.5 + 0.5*cos(1.36*radius - t*4.4);
+        let seed = sstep(1.8,0.0,radius);
+        let recording = max(seed, (0.15 + 0.85*wave*wave) * sstep(2.5 + 16.0*voice, 0.0, radius) * 1.6);
+        let gather = 0.5 + 0.5*cos(1.1*radius + t*3.6);
+        let processing = max(seed, (0.08 + 0.92*gather*gather)*sstep(18.0,9.0,radius));
         let live = recording * select(1.0, 0.42 + 0.58*level, still);
         var power = mix(live, processing, u.work);
         let red = select(vec3f(0.733, 0.220, 0.106), FIRE, dark);
