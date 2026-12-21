@@ -107,6 +107,10 @@ test("error text is redacted the same way in the browser and the Worker", () => 
   expect(clean).toStartWith("Failed for <email> with Authorization <redacted>")
   expect(clean).toContain("<path>")
   expect(cleanMessage(raw)).toBe(clean)
+  for (const ip of ["192.0.2.1", "10.0.0.255", "2001:db8::8a2e:370:7334", "fe80::1", "::1", "::ffff:192.0.2.1"]) {
+    expect(redact(`Connection failed from client IP ${ip}.`)).toBe("Connection failed from client IP <ip>.")
+  }
+  expect(redact("Failed at 0:00 of 0:06 (TypeError: x)")).toBe("Failed at 0:00 of 0:06 (TypeError: x)")
   expect(redact("Cannot read properties of undefined (reading 'play')")).toBe("Cannot read properties of undefined (reading 'play')")
 })
 
