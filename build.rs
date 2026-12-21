@@ -485,5 +485,10 @@ fn compile_swift_bridge(
         .status()
         .expect("xcrun swiftc is required to compile Swift bridges");
     assert!(status.success(), "{module} compilation failed");
-    println!("cargo:rustc-link-arg={}", object.display());
+    if name == "cantrip_account" {
+        // Only the desktop binaries provide the Rust peer callbacks Swift calls.
+        println!("cargo:rustc-link-arg-bins={}", object.display());
+    } else {
+        println!("cargo:rustc-link-arg={}", object.display());
+    }
 }
