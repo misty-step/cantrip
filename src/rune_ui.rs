@@ -38,15 +38,14 @@ mod history;
 mod host;
 #[cfg(target_os = "macos")]
 mod hotkey_keys;
-mod hud_lab;
 mod icons;
 mod labs;
 mod list_detail;
 mod lists;
-pub(crate) mod live_text;
 mod manaburn_fonts;
 pub(crate) mod meeting_capsules;
 mod meetings;
+pub(crate) mod notices;
 pub(crate) use self::meetings::meeting_import_failed;
 #[cfg(hex_capture)]
 mod captures;
@@ -147,7 +146,7 @@ pub(crate) fn run_app(
         app = app.float_on_open();
     }
     crate::linux::rune_hud::install(&mut app);
-    live_text::install(&mut app, crate::rune_hud::live_text_place);
+    notices::install(&mut app, crate::rune_hud::notice_place);
     // The capture capsule, picker, and ink.
     let _capture_overlays =
         crate::rune_ui::capture_capsule::feed::CaptureOverlays::install(&mut app);
@@ -319,12 +318,6 @@ fn on_close(ui: &mut Ui, tx: &mut Tx) {
     ui.open = None;
     models::close(ui);
     ui.close_dialogs();
-    // HUD Lab's demo would otherwise stay on screen; reopening starts at
-    // General, and coming back to HUD Lab starts the demo again.
-    if ui.pane == Pane::HudLab {
-        ui.ask(platform::PlatformRequest::EndHudDemo);
-        ui.pane = Pane::General;
-    }
     if let Service::Live(backend) = &mut ui.service {
         backend.closed();
     }
@@ -615,10 +608,6 @@ pub(crate) struct Ui {
     host: platform::PlatformHost,
     meetings: meetings::MeetingsPane,
     activity: activity::ActivityPane,
-    /// HUD Lab's preset was copied since it last changed.
-    hud_copied: bool,
-    /// HUD Lab saved Dot scope's tuning, until the next change.
-    hud_saved: bool,
     /// Settings saves and Quit Hex a fixture recorded.
     saved: usize,
     quit_requested: bool,
@@ -686,7 +675,6 @@ impl Ui {
         ui.history = history::HistoryPane::shared(store);
         ui.output = output::OutputPane::shuffled();
         ui.modes.load_personal_commands();
-        ui.platform.hud.tuning = crate::rune_hud::dot_scope::lab();
         ui.tour = onboarding::Tour::start(&ui.settings, &ui.platform);
         onboarding_kit::live::open(&mut ui);
         ui.platform.set_login_item(host::launch_at_login());
@@ -769,8 +757,6 @@ impl Ui {
             host: platform::PlatformHost::Local(Default::default()),
             meetings,
             activity: activity::ActivityPane::default(),
-            hud_copied: false,
-            hud_saved: false,
             saved: 0,
             quit_requested: false,
             update_asked: false,
@@ -1226,13 +1212,9 @@ impl Ui {
         self.output.prompt_copied = false;
         // General › History's Clear all stops asking once the pane moves on.
         self.history.clear_armed = false;
-        if self.pane == Pane::HudLab {
-            self.ask(platform::PlatformRequest::EndHudDemo);
-        }
         self.pane = pane;
         match pane {
             Pane::History => self.history.reload(self.settings.labs.history_stats),
-            Pane::HudLab => self.ask(platform::PlatformRequest::ConfigureHud(self.platform.hud)),
             #[cfg(hex_capture)]
             Pane::Annotate => {
                 self.ask(platform::PlatformRequest::Scrawl(
@@ -1587,7 +1569,6 @@ fn view(ui: &Ui, cx: &mut Cx<Ui>) -> El {
             scrawl::pane(ui, p, &mut layer),
         ),
         Pane::VoiceFilter => (Vec::new(), fun::pane(ui, p)),
-        Pane::HudLab => hud_lab::pane(ui, p),
         Pane::Activity => activity::pane(ui, p),
         Pane::WhatsNew => (Vec::new(), whats_new::feed(ui, p)),
     };

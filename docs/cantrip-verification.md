@@ -14,7 +14,7 @@ Compare [setup](../tests/golden/rune-cantrip-onboarding-light.png), [permissions
 
 Check [General](../tests/golden/rune-cantrip-settings-dark.png), [History](../tests/golden/rune-cantrip-history-fallback-light.png) and [Meetings](../tests/golden/rune-cantrip-meetings-dark.png) with keyboard navigation and reduced motion. The selected editing style keeps its label still. Switching pages should stop the background waveform clock. Compare the two inks with the [iPhone states](../ios/Cantrip/Tests/CapturePanel.png) and the website’s interactive field.
 
-Run `scripts/check rune_ui::accessibility_tests rune_ui::cantrip_theme rune_ui::manaburn_fonts rune_ui::live_text rune_ui::onboarding_kit rune_hud::` for control behavior, font selection, shared colors, animation and transitions. See [the site guide](../site/README.md) for browser checks and [DESIGN.md](../DESIGN.md) for asset generation.
+Run `scripts/check rune_ui::accessibility_tests rune_ui::cantrip_theme rune_ui::manaburn_fonts rune_ui::notices rune_ui::onboarding_kit rune_hud::` for control behavior, font selection, shared colors, animation and transitions. See [the site guide](../site/README.md) for browser checks and [DESIGN.md](../DESIGN.md) for asset generation.
 
 ## Meeting controls
 
@@ -27,22 +27,9 @@ HEX_CAPSULE_SNAPS="$frames" scripts/check meeting_capsules::tests::capsule_
 
 Compare the [recording offer](../tests/golden/rune-cantrip-call-offer-light.png) and [end of call](../tests/golden/rune-cantrip-call-ended-dark.png) with the full surfaces. Check the framed [live signal](../tests/golden/rune-cantrip-call-recording-rest-dark.png), [controls](../tests/golden/rune-cantrip-call-recording-open-dark.png), [discard confirmation](../tests/golden/rune-cantrip-call-recording-discard-dark.png) and [finished meeting](../tests/golden/rune-cantrip-call-ready-dark.png). The recording panel stays dark over both backgrounds. Verify that the dots and fixed-width clock stay clear of the controls and that Record has sufficient contrast in both appearances.
 
-## Progress on long recordings
+## Desktop dictation overlay
 
-The Stipple indicator pairs an italic Instrument Serif label with Plex Mono figures. Check that the stage sits 21 points below the left tip and the space above the right tip stays clear. After five seconds the timer appears 21 points below the right tip. The stream must keep its width and position.
-
-Compare [Transcribing in dark mode](../tests/golden/rune-cantrip-parts-transcribing-dark.png) and [light mode](../tests/golden/rune-cantrip-parts-transcribing-light.png), then [Editing in dark mode](../tests/golden/rune-cantrip-parts-editing-dark.png) and [light mode](../tests/golden/rune-cantrip-parts-editing-light.png). Neither stage should show request numbers.
-
-Run `scripts/check rune_hud:: dictation::indicator::` to cover concurrent jobs, completion, output changes and reduced motion. Render the synthetic frames on a Mac with the cargo-test fallback to `scripts/check`. With nextest, replace `--ignored` with `--run-ignored only`.
-
-```sh
-frames=$(mktemp -d)
-CANTRIP_HUD_CLOCKS=1 HEX_HUD_FRAMES="$frames/dark" scripts/check --ignored rune_hud_frames
-CANTRIP_HUD_CLOCKS=1 HEX_HUD_FRAMES="$frames/light" HEX_HUD_THEME=light \
-  HEX_HUD_REDUCE_MOTION=1 HEX_HUD_BUFFERS=1 scripts/check --ignored rune_hud_frames
-```
-
-Check the [mode selector in dark](../tests/golden/rune-cantrip-hud-mode-dark.png) and [light](../tests/golden/rune-cantrip-hud-mode-light.png) at frame 0006. The clock should reach 59:59 without shifting the mode. Use frame 0012 for transcription and 0013 for editing with the clock. Frame 0014 must clear the labels. At frame 0018 inspect [failure in dark](../tests/golden/rune-cantrip-hud-error-dark.png) and [light](../tests/golden/rune-cantrip-hud-error-light.png). Confirm the grains stay clear of the cross and text. Compare the central 24-point strip in frames 0006 and 0019, then 0013 and 0020. Removing the captions must leave those pixels unchanged. Repeat with `HEX_HUD_EARS=1` to check the entire signal below the Mac camera. The notch setting changes Wisp’s placement. Classic and Liquid Glass show only the stage in their progress notice.
+Run `scripts/check rune_hud:: dictation::indicator:: overlay_style` for job overlap, output changes, delivery, style persistence and reduced motion. Render `cantrip-advanced` and `cantrip-matrix` at 980 × 760 and 860 × 560. Select both styles. Only the preview and selected control should change. Confirm the whole overlay stays click-through on long recordings and the separate failure popover stays legible.
 
 ## Prompts and reasoning
 
@@ -61,15 +48,6 @@ Both extracted CLIs reported 3.8.1 and passed the isolated access and archive te
 The full Mac check passed with 5,025 tests passing and 44 ignored. The hardware encoder test now uses a scrolling page with a changing column because motion compensation kept the old fixture below its required uncapped load. The original H.264 and HEVC ceilings and assertions both remain in force.
 
 The signed bundle passed the identity checks. The installer verified idle state and retained the prior application for rollback. The installed executable matched the tested build byte for byte, the CLI resolved to the new executable and the listener reported Enabled with no pending capture jobs.
-
-The default indicator reports [no audio](../tests/golden/rune-cantrip-no-audio-dark.png) after two seconds of missing input. After sound has arrived, six seconds of quiet produce the same warning. A [light, reduced-motion render](../tests/golden/rune-cantrip-no-audio-light.png) keeps the timer and text visible. The Mac GPU rendered three 804-frame sequences using synthetic levels, including loss and return of signal. Run a separate sequence for each directory.
-
-```sh
-frames=$(mktemp -d)
-CANTRIP_HUD_SILENCE=1 HEX_HUD_FRAMES="$frames" scripts/check rune_hud_frames --ignored
-```
-
-That invocation uses the cargo-test fallback. With nextest use `scripts/check --run-ignored only rune_hud_frames`. Inspect frame 153 for the warning and frame 291 for resumed signal. For the alternate theme set `HEX_HUD_THEME=light HEX_HUD_REDUCE_MOTION=1`. Omit `CANTRIP_HUD_SILENCE` for the ordinary recording clip.
 
 General was exercised at 860 × 560 and 980 × 760 with [local processing](../tests/golden/rune-cantrip-local-dark.png), [both permissions](../tests/golden/rune-cantrip-settings-light.png) and [missing credentials](../tests/golden/rune-cantrip-setup-required-dark.png). These renders use the debug binary because the packaged version omits Rune tooling. The signed binary exercised permissions, scoped model changes, vocabulary, a 45-minute offline archive replay and meeting transcript queries with isolated profiles.
 
@@ -113,27 +91,13 @@ Use the [native render command](design-system.md#verification) to reproduce the 
 
 Compare frame 110 with [recording](../tests/golden/rune-cantrip-recording-dark.png), 401 with [transcription](../tests/golden/rune-cantrip-transcribing-dark.png), 492 with [cleanup](../tests/golden/rune-cantrip-processing-dark.png), 542 with [success](../tests/golden/rune-cantrip-success-dark.png) and 727 with [WAV delivery](../tests/golden/rune-cantrip-saving-dark.png).
 
-The first take switches from Audio to Clean at 2.5 seconds. Check that amber and red give way to fine pearl and blue threads. A simulated hover from 4.6 to 5.4 seconds reveals the mode and chevron below the left tip and the elapsed time below the right. Watch both ends through each reveal and fade. Neither end should move to make room for text.
+The first take switches from Audio to Clean at 2.5 seconds. Check that amber and red give way to fine pearl and blue threads. No duration, mode or text should appear.
 
 At frame 444, cool transcription strands give way to faster, warm editing highlights. Saving a WAV sends an amber wave along the same path. Grains travel left to right through each change. Watch the final glint pass through the strands and dissipate after both deliveries. Check that no symbol interrupts the stream.
 
 Repeat with `HEX_HUD_THEME=light HEX_HUD_REDUCE_MOTION=1` and default placement. Compare frame 534 with the [stationary gold finish](../tests/golden/rune-cantrip-success-light.png). It must appear immediately even though the animation clock is stopped. Use `CANTRIP_HUD_SCALE=1` to check the same sequence at one pixel per point.
 
-A second run rendered 21 samples over a light editor with Reduce Motion and the alternate buffer path. At 45 minutes the caption was hidden. On simulated hover the next frame showed Raw and 45:01. Transcribing, Editing and Saving appeared immediately at their respective stages. After six seconds the WAV showed Saving with 00:06. The final failed job showed a cross and Error between broken trails.
-
-Run `swift scripts/generate-readout.swift` on macOS after changing the fixed captions. Commit the updated coverage map in `assets/icons/`. Render notice samples with `HEX_LIVE_TEXT_SNAPS=/tmp/cantrip-notices scripts/check --ignored live_text::tests::snapshots` after creating that directory. Compare the [meter](../tests/golden/rune-cantrip-notice-progress-dark.png), [copy notice](../tests/golden/rune-cantrip-notice-info-dark.png) and [warning](../tests/golden/rune-cantrip-notice-failure-light.png) with their counterparts in the other theme.
-
-Check hover, click-through outside the hands-free mode label, elapsed time, duplicate output events, overlapping jobs and completion without reverting to a previous shape. A held recording should reveal its clock without a chevron. Check that silence removes the mode control and leaves the warning and timer visible. The native Settings renderer also exercised [recording](../tests/golden/rune-cantrip-settings-recording-light.png) and [processing](../tests/golden/rune-cantrip-settings-transcribing-dark.png). These checks used fixtures. Physical pointer movement, a live microphone and the Windows and Linux compositors still need a visual check.
-
-During the local upgrade, macOS returned launch error −600 on the first attempt. The installer restored the earlier app and its listener. The second attempt succeeded. The installed executable matched the signed build, the listener was enabled, and existing audio, original text, final text and archive checksums were unchanged.
-
-```sh
-./scripts/check rune_hud dictation::indicator rune_ui::onboarding_kit rune_ui::accessibility_tests::cantrip cantrip::offline
-frames=$(mktemp -d)
-HEX_HUD_TUNING='{"placement":"notch"}' HEX_HUD_FRAMES="$frames/notch" ./scripts/check --ignored rune_hud_frames
-HEX_HUD_SCREEN=studio HEX_HUD_THEME=light HEX_HUD_BACKGROUND=editor HEX_HUD_BUFFERS=1 \
-  CANTRIP_HUD_CLOCKS=1 HEX_HUD_REDUCE_MOTION=1 HEX_HUD_FRAMES="$frames/editor" ./scripts/check --ignored rune_hud_frames
-```
+Repeat the fixture with `HEX_HUD_STYLE=matrix`, switching `HEX_HUD_THEME` between `dark` and `light`. Set `HEX_HUD_BACKGROUND=editor` to test contrast and `HEX_HUD_BUFFERS=1` for the alternate GPU path. Use `CANTRIP_HUD_SILENCE=1` for a quiet start. To composite over additional backgrounds use `HEX_HUD_RGBA=1` for raw premultiplied RGBA frames.
 
 ## Repeat the checks
 

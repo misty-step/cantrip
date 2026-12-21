@@ -390,7 +390,7 @@ fn result(
             .children(capsule.waveform.is_some().then(|| {
                 waveform::slot(field).absolute(
                     -(field + METER_GAP),
-                    (REST_HEIGHT - crate::rune_hud::dot_scope::PLATE_HEIGHT) / 2.,
+                    (REST_HEIGHT - crate::rune_hud::signal::PLATE_HEIGHT) / 2.,
                 )
             }))
             // Keep the recording's clock node so its time stays put.

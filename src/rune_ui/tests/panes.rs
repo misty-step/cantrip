@@ -2862,9 +2862,6 @@ fn hud_lab_and_activity_stay_out_of_the_window_sidebar() {
         rt.find("nav-voice-filter").is_some(),
         "Hex Microphone is on"
     );
-    let rt = runtime("mac-hud-lab", true, PANE_SIZE);
-    assert!(rt.find("nav-hud-lab").is_none());
-    assert!(rt.find("nav-activity").is_none());
 }
 
 #[test]
@@ -2881,60 +2878,6 @@ fn voice_filter_shows_only_while_its_labs_toggle_is_on() {
         rt.find("nav-voice-filter").is_some(),
         "a top-level sidebar item"
     );
-}
-
-#[test]
-fn hud_lab_tunes_dot_scope() {
-    let mut rt = runtime("mac-hud-lab", true, PANE_SIZE);
-    assert!(rt.find("dot-glow").is_some());
-    rt.state.platform.hud.tuning = crate::rune_hud::dot_scope::Tuning {
-        glow: 2.0,
-        ..Default::default()
-    };
-    refresh(&mut rt);
-    tap(&mut rt, "hud-demo/segment2");
-    let Some(PlatformRequest::ConfigureHud(lab)) = asked(&rt).last().cloned() else {
-        panic!("{:?}", asked(&rt));
-    };
-    assert_eq!(lab.tuning.glow, 2.0);
-    assert_eq!(lab.demo, platform::HudDemo::Processing);
-    tap(&mut rt, "dot-scope-copy");
-    assert!(
-        rt.copy_request
-            .as_deref()
-            .is_some_and(|json| json.contains("\"glow\": 2.0"))
-    );
-    assert!(rt.state.hud_copied);
-    tap(&mut rt, "dot-scope-save");
-    assert!(matches!(
-        asked(&rt).last(),
-        Some(PlatformRequest::SaveDotScope(tuning)) if tuning.glow == 2.0
-    ));
-    assert!(rt.state.hud_saved);
-    tap(&mut rt, "dot-scope-reset");
-    assert_eq!(
-        rt.state.platform.hud.tuning,
-        crate::rune_hud::dot_scope::Tuning::default()
-    );
-    assert!(!rt.state.hud_saved);
-}
-
-#[test]
-fn hud_lab_picks_dot_scope_processing_placement_and_level() {
-    use crate::rune_hud::dot_scope::{Placement, Processing};
-    let mut rt = runtime("mac-hud-lab", true, PANE_SIZE);
-    tap(&mut rt, "dot-processing/segments/segment2");
-    tap(&mut rt, "dot-placement/segments/segment2");
-    tap(&mut rt, "dot-auto-level");
-    tap(&mut rt, "dot-pretend-notch");
-    let Some(PlatformRequest::TuneHud(lab)) = asked(&rt).last().cloned() else {
-        panic!("{:?}", asked(&rt));
-    };
-    let tuning = lab.tuning;
-    assert_eq!(tuning.processing, Processing::Pulse);
-    assert_eq!(tuning.placement, Placement::Notch);
-    assert!(!tuning.auto_level && tuning.pretend_notch);
-    assert!(rt.find("dot-noise-floor").is_some());
 }
 
 #[test]
@@ -2975,7 +2918,10 @@ fn labs_lists_every_toggle_off_by_default() {
     let settings = &rt.state.settings;
     for (row, on) in [
         ("lab-voice-filter", settings.experimental.hex_microphone),
-        ("lab-live-text", settings.labs.live_text),
+        (
+            "lab-rise-and-fall-sounds",
+            settings.labs.rise_and_fall_sounds,
+        ),
         ("lab-meeting-shortcut", settings.labs.meeting_shortcut),
         ("lab-vocabulary-files", settings.labs.vocabulary_files),
         ("lab-cursor-context", settings.labs.cursor_context),
@@ -2991,8 +2937,8 @@ fn labs_lists_every_toggle_off_by_default() {
     }
     assert!(rt.find("lab-terminal-paste").is_none(), "Windows only");
 
-    tap_lab(&mut rt, "lab-live-text");
-    assert!(rt.state.settings.labs.live_text);
+    tap_lab(&mut rt, "lab-rise-and-fall-sounds");
+    assert!(rt.state.settings.labs.rise_and_fall_sounds);
     tap_lab(&mut rt, "lab-vocabulary-files");
     assert!(rt.state.settings.labs.vocabulary_files);
     tap_lab(&mut rt, "lab-cursor-context");
@@ -3588,7 +3534,7 @@ fn the_main_window_paints_the_forced_appearance_not_the_os() {
 #[test]
 fn the_labs_store_filters_by_tab_chip_and_search() {
     let mut rt = runtime("mac-labs-on", true, (980.0, 2000.0));
-    assert!(rt.find("lab-card-live-text").is_some());
+    assert!(rt.find("lab-card-rise-and-fall-sounds").is_some());
     assert!(
         rt.find("lab-card-vocabulary-biasing").is_none(),
         "Turned on lists only what's on"
@@ -3602,21 +3548,21 @@ fn the_labs_store_filters_by_tab_chip_and_search() {
     tap(&mut rt, "chip-shortcuts");
     assert!(rt.find("featured").is_none());
     assert!(rt.find("lab-card-mouse-shortcuts").is_some());
-    assert!(rt.find("lab-card-live-text").is_none());
+    assert!(rt.find("lab-card-rise-and-fall-sounds").is_none());
     tap(&mut rt, "chip-all");
     rt.update(|ui, _| ui.lab_store.search = rune::TextEdit::new("no such words".to_string()));
     settle(&mut rt);
     assert!(rt.find("empty-copy").is_some());
-    assert!(rt.find("lab-card-live-text").is_none());
+    assert!(rt.find("lab-card-rise-and-fall-sounds").is_none());
 }
 
 #[test]
 fn the_labs_search_clear_button_empties_the_field_and_brings_every_card_back() {
     let mut rt = runtime("mac-labs", true, (980.0, 4000.0));
     unfold_labs(&mut rt);
-    rt.update(|ui, _| ui.lab_store.search = rune::TextEdit::new("live text".to_string()));
+    rt.update(|ui, _| ui.lab_store.search = rune::TextEdit::new("rise and fall".to_string()));
     settle(&mut rt);
-    assert!(rt.find("lab-card-live-text").is_some());
+    assert!(rt.find("lab-card-rise-and-fall-sounds").is_some());
     assert!(
         rt.find("lab-card-mouse-shortcuts").is_none(),
         "the search filters"
@@ -3712,8 +3658,8 @@ fn new_in_labs_isnt_repeated_in_the_grid() {
 fn labs_groups_fold_and_remember_it() {
     let mut rt = runtime("mac-labs", true, (980.0, 4000.0));
     assert!(
-        rt.find("lab-card-live-text").is_some(),
-        "Dictation holds Live text, on"
+        rt.find("lab-card-rise-and-fall-sounds").is_some(),
+        "Dictation holds Rise and fall sounds, on"
     );
     assert!(
         rt.find("lab-card-unload-idle").is_none(),
@@ -3723,17 +3669,20 @@ fn labs_groups_fold_and_remember_it() {
     assert!(rt.find("lab-card-unload-idle").is_some());
     assert_eq!(rt.state.settings.labs.groups.get("models"), Some(&true));
     tap(&mut rt, "group-dictation");
-    assert!(rt.find("lab-card-live-text").is_none());
+    assert!(rt.find("lab-card-rise-and-fall-sounds").is_none());
     assert_eq!(rt.state.settings.labs.groups.get("dictation"), Some(&false));
     tap(&mut rt, "nav-general");
     tap(&mut rt, "nav-labs");
     assert!(rt.find("lab-card-unload-idle").is_some(), "remembered");
-    assert!(rt.find("lab-card-live-text").is_none(), "remembered");
+    assert!(
+        rt.find("lab-card-rise-and-fall-sounds").is_none(),
+        "remembered"
+    );
 
-    rt.update(|ui, _| ui.lab_store.search = rune::TextEdit::new("live text".to_string()));
+    rt.update(|ui, _| ui.lab_store.search = rune::TextEdit::new("rise and fall".to_string()));
     settle(&mut rt);
     assert!(
-        rt.find("lab-card-live-text").is_some(),
+        rt.find("lab-card-rise-and-fall-sounds").is_some(),
         "a search shows folded matches"
     );
     assert!(
@@ -4115,7 +4064,6 @@ fn experiment_goldens() {
     let _goldens = Goldens::collect();
     for dark in [true, false] {
         check_golden("mac-voice-filter", dark, PANE_SIZE);
-        check_golden("mac-hud-lab", dark, PANE_SIZE);
     }
     check_golden("voice-filter-unavailable", true, PANE_SIZE);
     check_golden("voice-filter", false, PANE_SIZE);
@@ -4445,7 +4393,7 @@ fn a_stable_build_has_no_dev_only_labs() {
     refresh(&mut rt);
     open_labs(&mut rt);
     unfold_labs(&mut rt);
-    assert!(rt.find("lab-live-text").is_some());
+    assert!(rt.find("lab-rise-and-fall-sounds").is_some());
     assert!(rt.find("lab-voice-remote").is_none());
     assert!(rt.find("lab-voice-filter").is_none());
 }

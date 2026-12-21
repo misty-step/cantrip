@@ -464,37 +464,6 @@ fn airpods_stereo_lab_switch_is_off_by_default_and_flips_through_accessibility()
     assert!(states(&node(&rt, "lab-airpods-stereo")).contains(&"checked"));
 }
 
-#[test]
-fn classic_indicator_lab_switch_is_off_by_default_and_flips_through_accessibility() {
-    let mut rt = runtime("mac-labs");
-    assert!(!rt.state.settings.labs.classic_indicator);
-    let row = node(&rt, "lab-classic-indicator");
-    assert_eq!(row["role"], "switch");
-    assert_eq!(name(&row), "Classic indicator");
-    assert!(!states(&row).contains(&"checked"));
-
-    assert!(rt.accessibility_action("lab-classic-indicator", Action::Click, None));
-    settle(&mut rt);
-    assert!(rt.state.settings.labs.classic_indicator);
-    assert!(states(&node(&rt, "lab-classic-indicator")).contains(&"checked"));
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn liquid_glass_hud_lab_switch_is_off_by_default_and_flips_through_accessibility() {
-    let mut rt = runtime("mac-labs");
-    assert!(!rt.state.settings.labs.liquid_glass_hud);
-    let row = node(&rt, "lab-liquid-glass-hud");
-    assert_eq!(row["role"], "switch");
-    assert_eq!(name(&row), "Liquid Glass HUD");
-    assert!(!states(&row).contains(&"checked"));
-
-    assert!(rt.accessibility_action("lab-liquid-glass-hud", Action::Click, None));
-    settle(&mut rt);
-    assert!(rt.state.settings.labs.liquid_glass_hud);
-    assert!(states(&node(&rt, "lab-liquid-glass-hud")).contains(&"checked"));
-}
-
 #[cfg(target_os = "macos")]
 #[test]
 fn voice_remote_lab_switch_is_off_by_default_and_flips_through_accessibility() {

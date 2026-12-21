@@ -372,19 +372,17 @@ fn store_all(settings: &LabsSettings) {
     }
 }
 
-/// Whether the main window draws dark: the OS's appearance, unless Labs ›
-/// Appearance is on and names one. Resolved for each view, so System keeps
-/// following the OS live. Overlay windows (the HUD, capsules, live text) keep
-/// following the OS themselves.
+/// The main window and dictation indicator share one appearance choice.
+pub(crate) fn window_theme(labs: &LabsSettings) -> AppearanceTheme {
+    if Feature::Appearance.shipped() && labs.appearance {
+        labs.appearance_theme
+    } else {
+        AppearanceTheme::System
+    }
+}
+
 pub fn window_dark(labs: &LabsSettings, system_dark: bool) -> bool {
-    if !Feature::Appearance.shipped() || !labs.appearance {
-        return system_dark;
-    }
-    match labs.appearance_theme {
-        AppearanceTheme::System => system_dark,
-        AppearanceTheme::Light => false,
-        AppearanceTheme::Dark => true,
-    }
+    window_theme(labs).dark(system_dark)
 }
 
 /// Records the switches the loaded or saved settings hold.
@@ -441,7 +439,6 @@ pub fn active_names(settings: &AppSettings) -> Vec<String> {
 /// Logs the switches to process.log; call once logging is up in a long-lived Hex.
 pub fn log_launch() {
     tracing::info!(
-        live_text = live_text(),
         live_typing = live_typing(),
         live_chapters = crate::app_settings::meeting_live_chapters(),
         speaker_names = crate::app_settings::meeting_speaker_names(),
@@ -605,25 +602,29 @@ mod tests {
 
     /// Stands in for a Dev feature in a stable build.
     fn stable(feature: Feature) -> bool {
-        feature != Feature::LiveText
+        feature != Feature::RiseAndFallSounds
     }
 
     #[test]
     fn a_dev_feature_in_a_stable_build_is_unlisted_refused_and_off() {
-        assert!(Feature::available_where(stable).all(|feature| feature != Feature::LiveText));
-        assert!(Feature::available_where(|_| true).any(|feature| feature == Feature::LiveText));
-        assert!(resolve("live-text", stable).is_err());
+        assert!(
+            Feature::available_where(stable).all(|feature| feature != Feature::RiseAndFallSounds)
+        );
+        assert!(
+            Feature::available_where(|_| true).any(|feature| feature == Feature::RiseAndFallSounds)
+        );
+        assert!(resolve("rise-and-fall-sounds", stable).is_err());
         assert!(resolve("filler-words", stable).is_ok());
         let labs = LabsSettings {
-            live_text: true,
+            rise_and_fall_sounds: true,
             filler_words: true,
             ..LabsSettings::default()
         };
         let bank = encode_where(&labs, stable);
-        assert!(!bank.is_on(Feature::LiveText));
+        assert!(!bank.is_on(Feature::RiseAndFallSounds));
         assert!(bank.is_on(Feature::FillerWords));
-        assert!(encode_where(&labs, |_| true).is_on(Feature::LiveText));
-        assert!(labs.live_text, "the saved setting is kept");
+        assert!(encode_where(&labs, |_| true).is_on(Feature::RiseAndFallSounds));
+        assert!(labs.rise_and_fall_sounds, "the saved setting is kept");
     }
 
     #[test]
@@ -782,21 +783,6 @@ mod tests {
         assert!(!feature.on(&AppSettings::default()));
         assert_eq!(feature.on_this_os(), cfg!(target_os = "macos"));
         assert_eq!(Feature::from_name("dictation-menu"), Some(feature));
-    }
-
-    #[test]
-    fn the_liquid_glass_hud_lab_is_a_macos_dictation_lab_off_by_default() {
-        let feature = Feature::LiquidGlassHud;
-        assert_eq!(feature.name(), "liquid-glass-hud");
-        assert_eq!(feature.settings_key(), "labs.liquid_glass_hud");
-        assert_eq!(feature.title(), "Liquid Glass HUD");
-        assert_eq!(feature.group(), Group::Dictation);
-        assert_eq!(feature.audience(), Audience::Everyone);
-        assert_eq!(feature.oses(), &[Os::Macos]);
-        assert_eq!(feature.added(), 20261130);
-        assert!(!feature.on(&AppSettings::default()));
-        assert_eq!(feature.on_this_os(), cfg!(target_os = "macos"));
-        assert_eq!(Feature::from_name("liquid-glass-hud"), Some(feature));
     }
 
     #[test]
@@ -1039,25 +1025,6 @@ mod tests {
     }
 
     #[test]
-    fn the_classic_indicator_lab_ships_on_every_os_and_is_off_by_default() {
-        let feature = Feature::ClassicIndicator;
-        assert_eq!(feature.settings_key(), "labs.classic_indicator");
-        assert_eq!(feature.name(), "classic-indicator");
-        assert_eq!(feature.title(), "Classic indicator");
-        assert_eq!(feature.group(), Group::Dictation);
-        assert_eq!(feature.audience(), Audience::Everyone);
-        assert_eq!(feature.oses(), &[Os::Macos, Os::Windows, Os::Linux]);
-        assert_eq!(feature.added(), 20261202);
-        assert!(!feature.on(&AppSettings::default()));
-        assert!(feature.on_this_os());
-        assert_eq!(Feature::from_name("classic-indicator"), Some(feature));
-        assert_eq!(
-            Feature::for_settings_key("labs.classic_indicator"),
-            Some(feature)
-        );
-    }
-
-    #[test]
     fn the_meeting_shortcut_lab_ships_on_every_os_and_owns_meetings_hotkey() {
         let feature = Feature::MeetingShortcut;
         assert_eq!(feature.settings_key(), "labs.meeting_shortcut");
@@ -1119,11 +1086,11 @@ mod tests {
             notch_indicator: true,
             opencode_in_wsl: true,
             typed_text: true,
-            live_text: true,
+            rise_and_fall_sounds: true,
             ..LabsSettings::default()
         };
         let bank = encode(&labs);
-        assert!(bank.is_on(Feature::LiveText));
+        assert!(bank.is_on(Feature::RiseAndFallSounds));
         assert_eq!(
             bank.is_on(Feature::NotchIndicator),
             cfg!(target_os = "macos")

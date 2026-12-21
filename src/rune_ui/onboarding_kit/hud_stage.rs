@@ -1,4 +1,4 @@
-//! Hex's real recording indicator (`Dot scope` phosphor HUD) inside onboarding:
+//! Cantrip’s recording indicator inside onboarding:
 //!
 //! Steps [`crate::dictation::indicator::IndicatorModel`] with the real listener
 //! events (`Started`, `Meter`, `Submitted` + `Transcribing`, `JobCompleted`),
@@ -15,7 +15,7 @@ use super::fixture::Take;
 use super::gpu_stage::{hud_mark, update_hud};
 use crate::dictation::indicator::{DictationIndicatorEvent as Event, DotFrame, IndicatorModel};
 use crate::rune_hud::WINDOW;
-use crate::rune_hud::dot_scope::{Tuning, demo_level};
+use crate::rune_hud::signal::{Tuning, demo_level};
 
 const STEP: f32 = 1.0 / 60.0;
 /// Integrate all the way to the presentation clock, including between 60 Hz
@@ -34,7 +34,7 @@ fn steps(duration: f32) -> (u32, f32) {
 }
 const JOB: u64 = 1;
 /// Seconds after shortcut release (`Submitted` + `Transcribing`) when the final
-/// streamed word lands and `JobCompleted` triggers Dot scope's Done wipe.
+/// streamed word lands and `JobCompleted` triggers the completion glint.
 pub(crate) const DONE_DELAY: f64 = 0.14;
 
 /// The download plate advances from the last presentation time. Rebuilding
@@ -265,7 +265,7 @@ impl LiveHud {
         };
         if held && !self.held {
             // The waiting plate is already recording a quiet meter. Started
-            // resets Dot scope's scanner, so only restart after a previous take.
+            // resets the animation, so only restart after a previous take.
             if !self.waiting {
                 model.handle(Event::Started, now, reduce);
             }
@@ -332,7 +332,7 @@ pub(crate) fn frame_slot(key: &str, centre: [f32; 2], scale: f32, frame: &DotFra
     slot_el(key, centre, scale)
 }
 
-/// Mounts the real `Dot scope` `Processing::Flow` phosphor HUD centred in a
+/// Mounts the real processing indicator centred in a
 /// layout box of `(w, h)` for `"Setting up Hex"` and `"Almost ready"`.
 pub(crate) fn flow_box(key: &str, scale: f32, s: &super::stories::Onboard) -> El {
     update_hud(hud_mark(key), s.flow_hud.frame(s.now, s.reduced.get()));
@@ -344,7 +344,7 @@ pub(crate) fn flow_box(key: &str, scale: f32, s: &super::stories::Onboard) -> El
         .child(slot_el(key, [w * 0.5, h * 0.5], scale))
 }
 
-/// Mounts the real `Dot scope` phosphor HUD for `"With Hex"` or `"Your turn"`,
+/// Mounts the real indicator for `"With Hex"` or `"Your turn"`,
 /// returning `(hud_element, hud_heat, voice_energy)`. The plate rests while
 /// `waiting`, then records `take` from `take_from`, on one model that started
 /// when the plate first showed (`Onboard::hud_from`).
@@ -400,9 +400,7 @@ mod tests {
         hud.step(1.0, true, Some(0.3), false, false);
         let pressed = hud.frame().unwrap().pose;
         assert!(
-            pressed.opacity >= before.opacity - 0.01
-                && pressed.scale >= before.scale - 0.01
-                && pressed.width >= before.width - 0.1,
+            pressed.opacity >= before.opacity - 0.01 && pressed.scale >= before.scale - 0.01,
             "pressing must keep the waiting plate, not unfold a new one"
         );
         hud.step(1.1, false, None, false, false);
@@ -432,7 +430,10 @@ mod tests {
     fn dot_hud_appears_listens_wipes_done_and_leaves() {
         assert!(frame_at(&ANSWER_JAY, -0.1, false).is_none());
         let open = frame_at(&ANSWER_JAY, 0.25, false).expect("HUD open while speaking");
-        assert!(open.pose.opacity > 0.5 && open.pose.live > 0.2);
+        assert!(
+            open.pose.opacity > 0.5
+                && open.readout == crate::dictation::indicator::Readout::Recording
+        );
 
         let wiping = frame_at(&ANSWER_JAY, ANSWER_JAY.release + DONE_DELAY + 0.08, false)
             .expect("HUD wiping Done right after completion");

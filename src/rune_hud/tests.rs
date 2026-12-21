@@ -4,93 +4,32 @@ use std::time::{Duration, Instant};
 
 use super::watch::{FIRST_FRAME, FIRST_SURFACE, FirstFrame, HUD_BACKOFF, HUD_BACKOFF_MAX};
 use super::*;
-use crate::rune_hud::dot_scope::Tuning;
+use crate::rune_hud::signal::Tuning;
 
 #[test]
-fn dot_uniform_layout_matches_wgsl() {
-    assert_eq!(std::mem::offset_of!(DotUniforms, dark), 60);
-    assert_eq!(std::mem::offset_of!(DotUniforms, base), 64);
-    assert_eq!(std::mem::offset_of!(DotUniforms, shadow), 128);
-    assert_eq!(std::mem::offset_of!(DotUniforms, plate_layout), 144);
-    assert_eq!(std::mem::offset_of!(DotUniforms, island), 160);
-    assert_eq!(std::mem::offset_of!(DotUniforms, field), 176);
-    assert_eq!(std::mem::offset_of!(DotUniforms, ears), 192);
-    assert_eq!(std::mem::offset_of!(DotUniforms, glass), 208);
-    assert_eq!(std::mem::offset_of!(DotUniforms, wing), 224);
-    assert_eq!(std::mem::size_of::<DotUniforms>() % 16, 0);
-}
-
-#[test]
-fn dot_scope_window_fits_the_largest_plate() {
-    let largest = |key| {
-        dot_scope::KNOBS
-            .iter()
-            .find(|knob| knob.key == key)
-            .map(|knob| knob.max)
-            .unwrap()
-    };
-    let widest = largest("dot-width").max(largest("dot-processing-width"));
-    assert!(widest + 24.0 <= WINDOW.0);
-    // The plate's middle sits in the window's; its shadow reaches about
-    // 16 pt below it.
-    assert!(largest("dot-height") / 2.0 + 19.0 <= WINDOW.1 / 2.0);
-}
-
-/// A pose at `reveal`, the rest settled.
-fn revealed(reveal: f32) -> dot_scope::Pose {
-    dot_scope::Pose {
-        width: 112.0,
-        height: 26.0,
-        opacity: 1.0,
-        scale: 1.0,
-        softness: 0.0,
-        cool: 0.0,
-        fail: 0.0,
-        glow: 0.0,
-        grid: 1.0,
-        live: 0.0,
-        reveal,
-        level: 0.0,
-        clock: 0.0,
-        done: 0.0,
-        shift: 0.0,
+fn the_two_styles_share_the_same_signal_in_both_appearances() {
+    let now = Instant::now();
+    let mut model = IndicatorModel::new(Tuning::default(), now);
+    model.handle(HudEvent::Started, now, false);
+    let frame = model.step(now, 0.016, false);
+    let target = Target::whole((640, 256), 2.);
+    for dark in [true, false] {
+        let data = |style| DotUniforms::new(&frame, Layout::default(), target, style, dark);
+        let mut a = data(IndicatorStyle::Stipple);
+        let b = data(IndicatorStyle::Matrix);
+        assert_eq!(a.dark, f32::from(dark));
+        assert_eq!((a.matrix, b.matrix), (0., 1.));
+        a.matrix = b.matrix;
+        assert_eq!(bytes(&a), bytes(&b));
     }
-}
-
-/// Labs' ears grow from the housing's height to the menu bar's as they open,
-/// so folded back (a window shown for the frame before it grows, or ordered
-/// out after it folded) they are the notch itself, with no black lip under
-/// the camera, and open they end on the bar's bottom edge.
-#[test]
-fn the_ears_grow_from_the_housing_to_the_menu_bar() {
-    let ears = Island {
-        notch: [185.0, 32.0],
-        bar: 34.0,
-        width: 253.0,
-        top: -64.0,
-        ears: true,
-    };
-    let shape = |reveal| island_shape(ears, &revealed(reveal));
-    assert_eq!(shape(0.0)[1], 32.0, "folded, it is the housing");
-    assert_eq!(shape(0.0)[3], NOTCH_RADIUS, "with the notch's corners");
-    assert_eq!(shape(1.0)[1], 34.0, "open, it reaches the menu bar's edge");
-    assert_eq!(shape(1.0)[3], EARS_RADIUS);
-    assert_eq!(shape(1.4)[1], 34.0, "a bounce past full stops there");
-    assert!(
-        (shape(0.5)[1] - 33.0).abs() < 1e-6,
-        "and halfway is halfway"
-    );
-    // Without a menu bar to open to, it keeps the housing's height.
-    let unmeasured = Island { bar: 0.0, ..ears };
-    assert_eq!(island_shape(unmeasured, &revealed(1.0))[1], 32.0);
 }
 
 /// The macOS HUD's window, which the captures use on every OS so they line
 /// up with the Metal reference frames.
 const CAPTURE_DOT_WINDOW: (f32, f32) = (320.0, 128.0);
 
-/// A dictation, as the listener reports it, at 60 fps: HUD Lab's synthetic
-/// voice switching outputs, a passive hover, recognition, cleanup, then a WAV.
+/// A dictation, as the listener reports it, at 60 fps: a synthetic
+/// voice switching outputs, recognition, cleanup, then a WAV.
 fn schedule(model: &mut IndicatorModel, start: Instant, reduce: bool) -> Vec<DotFrame> {
     use crate::dictation::DictationFlavour;
     let mut events = vec![
@@ -105,65 +44,6 @@ fn schedule(model: &mut IndicatorModel, start: Instant, reduce: bool) -> Vec<Dot
         (11.6, HudEvent::AudioSubmitted { job_id: 2 }),
         (12.7, HudEvent::JobCompleted { job_id: 2 }),
     ];
-    if std::env::var_os("CANTRIP_HUD_CLOCKS").is_some() {
-        let mut frames = Vec::new();
-        for (seconds, event) in [
-            (0, HudEvent::Started),
-            (4, HudEvent::ListeningOutput(DictationFlavour::Audio)),
-            (147, HudEvent::ListeningOutput(DictationFlavour::Raw)),
-            (2700, HudEvent::Holding(false)),
-            (2701, HudEvent::Holding(false)),
-            (2707, HudEvent::ListeningOutput(DictationFlavour::Clean)),
-            (3599, HudEvent::ListeningOutput(DictationFlavour::Elevate)),
-            (3600, HudEvent::ListeningOutput(DictationFlavour::Clean)),
-            (6202, HudEvent::ListeningOutput(DictationFlavour::Elevate)),
-            (45296, HudEvent::ListeningOutput(DictationFlavour::Audio)),
-            (360000, HudEvent::ListeningOutput(DictationFlavour::Raw)),
-            (360001, HudEvent::Submitted { job_id: 1 }),
-            (360005, HudEvent::Transcribing { job_id: 1 }),
-            (360008, HudEvent::Processing { job_id: 1 }),
-            (360009, HudEvent::JobCompleted { job_id: 1 }),
-            (360010, HudEvent::Started),
-            (360011, HudEvent::AudioSubmitted { job_id: 2 }),
-            (360017, HudEvent::Holding(false)),
-            (
-                360018,
-                HudEvent::JobFailed {
-                    job_id: 2,
-                    message: None,
-                },
-            ),
-        ] {
-            let now = start + Duration::from_secs(seconds);
-            // Change mode just before the sampled second. Repeating a
-            // frozen timestamp would leave the previous mode's ink visible.
-            let event_at = if matches!(event, HudEvent::ListeningOutput(_)) {
-                now - Duration::from_millis(300)
-            } else {
-                now
-            };
-            model.handle(event, event_at, reduce);
-            // Each jump samples an active mic. Otherwise the missing
-            // callbacks trigger “No audio” and hide the selected mode.
-            if model.recording() {
-                model.handle(HudEvent::meter(&[0.04, -0.04]).unwrap(), now, reduce);
-            }
-            model.set_readout_hovered(seconds == 2701);
-            for _ in 0..45 {
-                model.step(now, 1.0 / 60.0, reduce);
-            }
-            let frame = model.frame();
-            frames.push(frame);
-        }
-        // Matched pairs for verifying caption-independent geometry. The
-        // particles in 19 and 20 must match 6 and 13 respectively.
-        for i in [6, 13] {
-            let mut bare = frames[i].clone();
-            bare.caption_alpha = 0.;
-            frames.push(bare);
-        }
-        return frames;
-    }
     let muted_start = std::env::var_os("CANTRIP_HUD_SILENCE").is_some();
     events.reverse();
     (0..804)
@@ -173,13 +53,12 @@ fn schedule(model: &mut IndicatorModel, start: Instant, reduce: bool) -> Vec<Dot
             while events.last().is_some_and(|(at, _)| *at <= t) {
                 model.handle(events.pop().unwrap().1, now, reduce);
             }
-            model.set_readout_hovered((4.6..5.4).contains(&t));
             if t < 6.0 || (9.7..11.6).contains(&t) {
                 // A microphone's RMS for the demo voice's loudness.
                 let rms = if muted_start && t < 3.8 {
                     0.0
                 } else {
-                    10_f32.powf(dot_scope::demo_loudness(t) / 20.0)
+                    10_f32.powf(signal::demo_loudness(t) / 20.0)
                 };
                 let meter = HudEvent::Meter {
                     average: rms,
@@ -236,26 +115,25 @@ fn studio_display() -> crate::rune_hud::hud_placement::Screen {
     }
 }
 
-/// Where `screen` puts the capture window for `tuning`'s placement.
+/// Where `screen` puts the capture window on the default edge.
 fn place_on(
     screen: &crate::rune_hud::hud_placement::Screen,
-    tuning: Tuning,
 ) -> crate::rune_hud::hud_placement::Placed {
     let (width, height) = CAPTURE_DOT_WINDOW;
     let content = crate::rune_hud::hud_placement::Content {
         window: (f64::from(width), f64::from(height)),
-        plate: (f64::from(width) - 24.0, f64::from(wisp::HEIGHT)),
-        island_spread: f64::from(tuning.island_spread),
+        plate: (f64::from(width) - 24.0, f64::from(plate_height())),
+        island_spread: 0.,
     };
     // `HEX_HUD_EARS=1` places Labs' notch indicator instead.
     if std::env::var("HEX_HUD_EARS").as_deref() == Ok("1")
         && let Some(placed) =
-            hud_placement::notch_placement(true, false, IndicatorPosition::Top, screen, content)
+            hud_placement::notch_placement(true, IndicatorPosition::Top, screen, content)
     {
         return placed;
     }
     crate::rune_hud::hud_placement::place(
-        tuning.placement,
+        Default::default(),
         screen,
         content,
         false,
@@ -268,36 +146,36 @@ fn cantrip_indicator_is_visible_below_the_camera_with_the_notch_lab_enabled() {
     let screen = macbook();
     let content = hud_placement::Content {
         window: (320., 128.),
-        plate: (wisp::WIDTH.into(), wisp::HEIGHT.into()),
+        plate: (288., plate_height().into()),
         island_spread: 28.,
     };
     let placed =
-        hud_placement::notch_placement(true, false, IndicatorPosition::Top, &screen, content)
-            .unwrap();
+        hud_placement::notch_placement(true, IndicatorPosition::Top, &screen, content).unwrap();
     let island = placed.layout.island.unwrap();
-    assert!(!island.ears);
-    let top = placed.layout.center[1] + 64. - wisp::HEIGHT / 2.;
+    let top = placed.layout.center[1] + 64. - plate_height() / 2.;
     assert!(top >= island.notch[1]);
-    assert!(top + wisp::HEIGHT <= 128.);
+    assert!(top + plate_height() <= 128.);
     let start = Instant::now();
     let mut model = IndicatorModel::new(Tuning::default(), start);
     model.handle(HudEvent::Started, start, false);
     let frame = model.step(start + Duration::from_secs(2710), 0.016, false);
-    let u = DotUniforms::new(&frame, placed.layout, Target::whole((640, 256), 2.0));
+    let u = DotUniforms::new(
+        &frame,
+        placed.layout,
+        Target::whole((640, 256), 2.0),
+        IndicatorStyle::Matrix,
+        true,
+    );
     assert!(frame.no_audio);
-    assert_eq!(u.field[1], -10.);
-    assert_eq!(u.ears[3], 2710.);
+    assert_eq!(u.level, 0.);
 }
 
 #[test]
-fn cantrip_indicator_responds_to_samples_and_keeps_time_with_motion_reduced() {
+fn cantrip_indicator_responds_to_samples_and_holds_still_with_motion_reduced() {
     use crate::dictation::indicator::Readout;
     for reduce in [false, true] {
         let mut now = Instant::now();
-        let tuning = Tuning {
-            auto_level: false,
-            ..Tuning::default()
-        };
+        let tuning = Tuning::default();
         let mut model = IndicatorModel::new(tuning, now);
         model.handle(HudEvent::Started, now, reduce);
         let mut second = |amplitude: f32| {
@@ -312,51 +190,26 @@ fn cantrip_indicator_responds_to_samples_and_keeps_time_with_motion_reduced() {
         let rest = second(0.);
         let speech = second(0.25);
         let quiet = second(0.);
-        let uniforms =
-            |frame| DotUniforms::new(frame, Layout::default(), Target::whole((640, 256), 2.0));
-        assert!(uniforms(&speech).field[2] > uniforms(&rest).field[2] + 0.25);
-        assert!(uniforms(&quiet).field[2] < 0.01);
-        assert_eq!(quiet.readout, Readout::Recording(3));
-        assert_eq!(uniforms(&quiet).ears[3], 3.);
+        let uniforms = |frame| {
+            DotUniforms::new(
+                frame,
+                Layout::default(),
+                Target::whole((640, 256), 2.0),
+                IndicatorStyle::Matrix,
+                true,
+            )
+        };
+        assert!(uniforms(&speech).level > uniforms(&rest).level + 0.25);
+        assert!(uniforms(&quiet).level < 0.01);
+        assert_eq!(quiet.readout, Readout::Recording);
         if reduce {
-            assert!(uniforms(&quiet).field[0] < 0.);
+            assert!(uniforms(&quiet).time < 0.);
             assert_eq!(quiet.pose.clock, 0.);
             assert_eq!(speech.pose.clock, 0.);
         } else {
-            assert!(uniforms(&quiet).field[0] > uniforms(&speech).field[0]);
+            assert!(uniforms(&quiet).time > uniforms(&speech).time);
             assert!(quiet.pose.clock > speech.pose.clock);
         }
-    }
-}
-
-#[test]
-fn cantrip_output_changes_in_place_and_expires_with_the_recording() {
-    use crate::dictation::DictationFlavour::*;
-    for reduce in [true, false] {
-        let start = Instant::now();
-        let mut model = IndicatorModel::new(Tuning::default(), start);
-        let mut read = |seconds, event| {
-            let now = start + Duration::from_secs(seconds);
-            model.handle(event, now, reduce);
-            // Keep the microphone live through the jumps between output choices.
-            model.handle(HudEvent::meter(&[0.25, -0.25]).unwrap(), now, reduce);
-            let frame = model.step(now, 0.016, reduce);
-            let uniforms =
-                DotUniforms::new(&frame, Layout::default(), Target::whole((640, 256), 2.));
-            (uniforms.field[1], uniforms.ears[3])
-        };
-        assert_eq!(read(0, HudEvent::Started), (-1., 0.));
-        assert_eq!(read(0, HudEvent::ListeningOutput(Audio)), (-5., 0.));
-        assert_eq!(read(147, HudEvent::ListeningOutput(Raw)), (-6., 147.));
-        assert_eq!(read(3599, HudEvent::ListeningOutput(Clean)), (-7., 3599.));
-        assert_eq!(read(3600, HudEvent::ListeningOutput(Elevate)), (-8., 3600.));
-        assert_eq!(read(3601, HudEvent::Submitted { job_id: 1 }), (-1., -1.));
-        assert_eq!(read(3602, HudEvent::ListeningOutput(Audio)), (-1., -1.));
-        assert_eq!(read(3603, HudEvent::Started), (-1., 0.));
-        assert_eq!(read(3604, HudEvent::ListeningOutput(Clean)), (-7., 1.));
-        assert_eq!(read(3605, HudEvent::JobCompleted { job_id: 1 }), (-7., 2.));
-        read(3606, HudEvent::Cancelled);
-        assert_eq!(read(3607, HudEvent::Started), (-1., 0.));
     }
 }
 
@@ -375,20 +228,22 @@ fn cantrip_indicator_tracks_work_during_overlapping_jobs_and_ignores_late_events
     send(2, HudEvent::Processing { job_id: 1 });
     send(3, HudEvent::Started);
     let take = send(5, HudEvent::JobCompleted { job_id: 1 });
-    assert_eq!(take.readout, Readout::Recording(2));
+    assert_eq!(take.readout, Readout::Recording);
     send(6, HudEvent::Submitted { job_id: 2 });
     let speech = send(12, HudEvent::Processing { job_id: 1 });
     assert_eq!(speech.readout, Readout::Transcribing);
-    assert_eq!(speech.work_seconds, 6);
     let edit = send(15, HudEvent::Processing { job_id: 2 });
     assert_eq!(edit.readout, Readout::Editing);
-    assert_eq!(edit.work_seconds, 9);
     assert_eq!(speech.edit_mix, 0.);
     assert_eq!(edit.edit_mix, 1.);
-    let uniforms = DotUniforms::new(&edit, Layout::default(), Target::whole((640, 256), 2.));
-    assert_eq!(uniforms.field[3], 9.);
-    assert_eq!(uniforms.glow, 1.);
-    assert_ne!(wisp::readout(&speech), wisp::readout(&edit));
+    let uniforms = DotUniforms::new(
+        &edit,
+        Layout::default(),
+        Target::whole((640, 256), 2.),
+        IndicatorStyle::Matrix,
+        true,
+    );
+    assert_eq!(uniforms.edit, 1.);
     assert_eq!(
         send(16, HudEvent::JobCompleted { job_id: 2 }).readout,
         Readout::Done
@@ -405,7 +260,14 @@ fn delivery_light_advances_only_on_success_and_settles_immediately_with_reduced_
             if let Some(event) = event {
                 model.handle(event, now, reduce);
             }
-            wisp::motion(&model.step(now, 0.016, reduce))[2]
+            DotUniforms::new(
+                &model.step(now, 0.016, reduce),
+                Layout::default(),
+                Target::whole((640, 256), 2.),
+                IndicatorStyle::Matrix,
+                true,
+            )
+            .delivery
         };
         assert_eq!(advance(Some(HudEvent::Started)), 0.);
         assert_eq!(advance(Some(HudEvent::Submitted { job_id: 1 })), 0.);
@@ -457,15 +319,13 @@ fn backdrop(
 /// HEX_HUD_FRAMES=/tmp/frames scripts/check --run-ignored only rune_hud_frames
 /// ```
 ///
-/// `HEX_HUD_TUNING` overrides Dot scope's tuning as JSON, such as
-/// `{"processing": "pulse", "placement": "notch"}`, placed on a 14-inch
+/// Use HEX_HUD_STYLE=matrix for the pixel field on a 14-inch
 /// MacBook Pro, or with `HEX_HUD_SCREEN=studio` on a Studio Display (no
 /// notch). `HEX_HUD_EARS=1` enables the notch indicator. `HEX_HUD_THEME=light`
 /// draws over a light desktop. `HEX_HUD_BACKGROUND=editor` adds synthetic code
 /// in either theme. `HEX_HUD_REDUCE_MOTION=1` renders the same timeline with
 /// reduced motion. `CANTRIP_HUD_SCALE=1` renders at one pixel per point.
-/// `CANTRIP_HUD_CLOCKS=1` samples output changes and
-/// multi-hour durations. `HEX_HUD_DUMP=<file>` also writes
+/// `HEX_HUD_DUMP=<file>` writes
 /// every frame's shader inputs, for rendering the same frames elsewhere.
 /// `CANTRIP_STREAM_STUDY=a|b|c` uses the design study's shader and 27 s
 /// schedule. Add `CANTRIP_STREAM_STILLS=1` to sample it at original frame IDs.
@@ -475,21 +335,19 @@ fn rune_hud_frames() {
     let out = std::path::PathBuf::from(std::env::var("HEX_HUD_FRAMES").expect("HEX_HUD_FRAMES"));
     std::fs::create_dir_all(&out).unwrap();
     let dark = std::env::var("HEX_HUD_THEME").as_deref() != Ok("light");
-    let mut fields = serde_json::to_value(Tuning::default()).unwrap();
-    if let Ok(json) = std::env::var("HEX_HUD_TUNING") {
-        let overrides: serde_json::Value = serde_json::from_str(&json).unwrap();
-        for (key, value) in overrides.as_object().unwrap() {
-            fields[key] = value.clone();
-        }
-    }
-    let tuning: Tuning = serde_json::from_value(fields).unwrap();
+    let style = if std::env::var("HEX_HUD_STYLE").as_deref() == Ok("matrix") {
+        IndicatorStyle::Matrix
+    } else {
+        IndicatorStyle::Stipple
+    };
+    let tuning = Tuning::default();
     let start = Instant::now();
     let screen = if std::env::var("HEX_HUD_SCREEN").as_deref() == Ok("studio") {
         studio_display()
     } else {
         macbook()
     };
-    let placed = place_on(&screen, tuning);
+    let placed = place_on(&screen);
     let study = std::env::var("CANTRIP_STREAM_STUDY").ok();
     let stills = study.is_some() && std::env::var("CANTRIP_STREAM_STILLS").as_deref() == Ok("1");
     let (layout, backdrop) = if study.is_some() {
@@ -505,7 +363,6 @@ fn rune_hud_frames() {
         (placed.layout, backdrop(&screen, &placed))
     };
     let mut model = IndicatorModel::new(tuning, start);
-    model.set_island(layout.island);
     let reduce = std::env::var("HEX_HUD_REDUCE_MOTION").as_deref() == Ok("1");
     let frames = if study.is_some() {
         streams::timeline(&mut model, start, reduce)
@@ -582,15 +439,11 @@ fn rune_hud_frames() {
         if stills && !streams::still(n) {
             continue;
         }
-        let uniforms = DotUniforms::new(frame, layout, target);
-        dump.extend(bytes(&uniforms));
-        let mut packed = packed_dots(frame);
-        packed.resize(DOT_BYTES as usize, 0);
-        dump.extend(packed);
-        let mut encoder = device.create_command_encoder(&Default::default());
-        gpu.upload(frame, &uniforms, |buffer, data| {
+        let uniforms = gpu.write_preview(frame, layout, target, style, dark, |buffer, data| {
             queue.write_buffer(buffer, 0, data)
         });
+        dump.extend(bytes(&uniforms));
+        let mut encoder = device.create_command_encoder(&Default::default());
         gpu.draw(&mut encoder, &view, &uniforms);
         encoder.copy_texture_to_buffer(
             texture.as_image_copy(),
@@ -616,6 +469,10 @@ fn rune_hud_frames() {
         }
         drop(mapped);
         readback.unmap();
+        if std::env::var_os("HEX_HUD_RGBA").is_some() {
+            std::fs::write(out.join(format!("{n:04}.rgba")), &rgba).unwrap();
+            continue;
+        }
         write_over_desktop(
             &out.join(format!("{n:04}.png")),
             size,
@@ -1285,11 +1142,8 @@ pub(super) fn hud(shown: bool) -> Hud {
         HudPresence::Hidden
     };
     Hud {
-        model: IndicatorModel::new(dot_scope::lab(), Instant::now()),
-        classic: classic::ClassicModel::new(Instant::now()),
-        in_classic: false,
-        #[cfg(target_os = "macos")]
-        was_classic: false,
+        model: IndicatorModel::new(Default::default(), Instant::now()),
+
         drawn: None,
         layout: Layout::default(),
         position: IndicatorPosition::Top,
@@ -1297,7 +1151,6 @@ pub(super) fn hud(shown: bool) -> Hud {
         presence,
         #[cfg(target_os = "macos")]
         shown: Arc::new(AtomicBool::new(shown)),
-        hover: hover_lock::HoverState::default(),
         reduce: false,
         animating: Arc::new(AtomicBool::new(false)),
         #[cfg(not(target_os = "macos"))]
@@ -1334,7 +1187,7 @@ fn an_armed_timer_draws_for_meters_and_a_stopped_one_lets_a_meter_draw() {
         },
     );
     assert!(!draws, "the armed timer's frame shows the level");
-    assert!((hud.model.loudness() - dot_scope::loudness(0.5)).abs() < f32::EPSILON);
+    assert!((hud.model.loudness() - signal::loudness(0.5)).abs() < f32::EPSILON);
 
     hud.armed = false;
     let draws = windows_pacing::meter_update(
@@ -1345,7 +1198,7 @@ fn an_armed_timer_draws_for_meters_and_a_stopped_one_lets_a_meter_draw() {
         },
     );
     assert!(draws, "nothing else draws the level, so this meter does");
-    assert!((hud.model.loudness() - dot_scope::loudness(0.1)).abs() < f32::EPSILON);
+    assert!((hud.model.loudness() - signal::loudness(0.1)).abs() < f32::EPSILON);
 }
 
 /// The timer arms from a start's own time, before any frame it draws, so the
@@ -1536,248 +1389,6 @@ fn a_frame_drawn_since_the_last_poll_keeps_the_timer_armed() {
     assert!(!hud.armed, "no frame since the last poll, and a stale one");
 }
 
-struct ResetLiquidGlassLab;
-
-impl Drop for ResetLiquidGlassLab {
-    fn drop(&mut self) {
-        crate::labs::apply(&crate::app_settings::LabsSettings::default());
-        hover_lock::set_pointer_over_hud(false);
-    }
-}
-
-#[test]
-fn default_off_uniforms_wake_and_hover_gate_match_stock_hud() {
-    let _reset = ResetLiquidGlassLab;
-    crate::labs::apply(&crate::app_settings::LabsSettings::default());
-    assert!(!crate::labs::liquid_glass_hud());
-
-    let start = Instant::now();
-    let mut hud = hud(true);
-    hud.model = IndicatorModel::new(Tuning::default(), start);
-    hud.model.handle(HudEvent::Started, start, false);
-    hud.model.handle(HudEvent::Holding(true), start, false);
-    let frame = hud
-        .model
-        .step(start + Duration::from_millis(100), 0.1, false);
-    hud.drawn = Some(frame.clone());
-
-    assert!(hud.model.is_holding());
-    assert!(
-        !hud.can_hover_lock(),
-        "hover lock stays off while lab is off"
-    );
-    hud.set_hovered(true);
-    assert!(!hud.hover.hovered);
-    assert!(!pointer_over_hud());
-    assert_eq!(hud.hover.input_mode, rune::OverlayInput::None);
-
-    let target = Target::whole((640, 256), 2.0);
-    let stock = DotUniforms::new(&frame, Layout::default(), target);
-    let off = DotUniforms::new_with_hud(&frame, Layout::default(), target, false, 0.0);
-    assert_eq!(bytes(&stock), bytes(&off));
-    assert_eq!(off.field[1], -1.0);
-    assert_eq!(off.field[3], frame.work_seconds as f32);
-    assert_eq!(off.glass, [0.0; 4]);
-    assert_eq!(off.wing, [0.0; 4]);
-}
-
-#[test]
-fn liquid_glass_starts_crisp_and_keeps_processing_and_island_stock() {
-    let start = Instant::now();
-    let tuning = Tuning::default();
-    // A tuning saved by a build that had wake and bevel choices still loads.
-    let saved: Tuning =
-        serde_json::from_str(r#"{"juice":"Coalesce","glass_bevel":0.9,"columns":40.0}"#).unwrap();
-    assert_eq!(
-        saved,
-        Tuning {
-            columns: 40.0,
-            ..tuning
-        }
-    );
-
-    // 1. A crisp start lands the capsule sharp within a few frames with its
-    //    whole field live, where stock is still fading in behind a sweep.
-    let mut stock = IndicatorModel::new(tuning, start);
-    let mut crisp = IndicatorModel::new(tuning, start);
-    stock.handle(HudEvent::Started, start, false);
-    crisp.handle(HudEvent::Started, start, false);
-    let t1 = start + Duration::from_millis(60);
-    let f_stock = stock.step_with_start(t1, 0.06, false, false);
-    let f_crisp = crisp.step_with_start(t1, 0.06, false, true);
-    assert!(f_crisp.pose.opacity > 0.9 && f_stock.pose.opacity < 0.7);
-    assert!(f_crisp.pose.softness < 0.3 && f_stock.pose.softness > 1.0);
-    assert!(f_crisp.pose.scale > 0.99);
-    assert_eq!(f_crisp.pose.grid, 1.0, "the whole field shows at once");
-    assert!(f_stock.pose.grid < 1.0, "stock sweeps it in");
-    assert_eq!(
-        f_crisp.pose.width, f_stock.pose.width,
-        "and widens as stock"
-    );
-
-    // Entering Processing directly from rest is bit-for-bit identical whether
-    // the start is crisp or not, and so is processing after a recording.
-    let mut proc_stock = IndicatorModel::new(tuning, start);
-    let mut proc_crisp = IndicatorModel::new(tuning, start);
-    proc_stock.handle(HudEvent::Submitted { job_id: 1 }, start, false);
-    proc_crisp.handle(HudEvent::Submitted { job_id: 1 }, start, false);
-    for n in 1..=30 {
-        let now = start + Duration::from_secs_f32(n as f32 / 60.0);
-        let ps = proc_stock.step_with_start(now, 1.0 / 60.0, false, false);
-        let pc = proc_crisp.step_with_start(now, 1.0 / 60.0, false, true);
-        assert_eq!(ps.dots, pc.dots, "Processing stays 100% stock monochrome");
-        assert_eq!(ps.pose, pc.pose);
-    }
-    let mut now = t1;
-    for _ in 0..360 {
-        now += Duration::from_secs_f32(1.0 / 60.0);
-        stock.step_with_start(now, 1.0 / 60.0, false, false);
-        crisp.step_with_start(now, 1.0 / 60.0, false, true);
-    }
-    stock.handle(HudEvent::Submitted { job_id: 1 }, now, false);
-    crisp.handle(HudEvent::Submitted { job_id: 1 }, now, false);
-    let ps = stock.step_with_start(now + Duration::from_millis(200), 0.2, false, false);
-    let pc = crisp.step_with_start(now + Duration::from_millis(200), 0.2, false, true);
-    // The capsule settled by a different road, so to a float's last bits.
-    let settled = |pose: dot_scope::Pose| dot_scope::Pose {
-        opacity: (pose.opacity * 1e4).round(),
-        scale: (pose.scale * 1e4).round(),
-        softness: (pose.softness * 1e4).round(),
-        reveal: (pose.reveal * 1e4).round(),
-        ..pose
-    };
-    assert_eq!(settled(ps.pose), settled(pc.pose));
-    for (a, b) in ps.dots.iter().zip(pc.dots.iter()) {
-        assert!(a[0].abs_diff(b[0]) <= 32, "{a:?} vs {b:?}");
-    }
-
-    // A cancelled crisp recording still eases out as stock: landing is how
-    // it arrives, never a floor under its opacity.
-    let mut gone_stock = IndicatorModel::new(tuning, start);
-    let mut gone_crisp = IndicatorModel::new(tuning, start);
-    for model in [&mut gone_stock, &mut gone_crisp] {
-        model.handle(HudEvent::Started, start, false);
-    }
-    let mut now = start;
-    for _ in 0..60 {
-        now += Duration::from_secs_f32(1.0 / 60.0);
-        gone_stock.step_with_start(now, 1.0 / 60.0, false, false);
-        gone_crisp.step_with_start(now, 1.0 / 60.0, false, true);
-    }
-    gone_stock.handle(HudEvent::Cancelled, now, false);
-    gone_crisp.handle(HudEvent::Cancelled, now, false);
-    let mut faded = (1.0_f32, 1.0_f32);
-    for _ in 0..6 {
-        now += Duration::from_secs_f32(1.0 / 60.0);
-        faded = (
-            gone_stock
-                .step_with_start(now, 1.0 / 60.0, false, false)
-                .pose
-                .opacity,
-            gone_crisp
-                .step_with_start(now, 1.0 / 60.0, false, true)
-                .pose
-                .opacity,
-        );
-    }
-    assert!(faded.1 < 0.95, "a crisp recording fades out: {faded:?}");
-    assert!((faded.0 - faded.1).abs() < 0.02, "as stock does: {faded:?}");
-
-    // 2. The glass uniforms carry the smoked body, the hairline's knobs, no
-    //    glow, and the right wing, while a notch island keeps its transparent
-    //    plate and stock uniforms.
-    let target = Target::whole((640, 256), 2.0);
-    let glass = DotUniforms::new_with_hud(
-        &f_crisp,
-        Layout::default(),
-        target,
-        true,
-        hover_lock::SINGLE_WING,
-    );
-    assert_eq!(glass.field[3], 1.0);
-    assert_eq!(glass.glass, [0.5, 0.5, 0.0, 0.5]);
-    assert_eq!(glass.glow, 0.0, "glass keeps its body one calm colour");
-    assert_eq!(glass.plate[3], tuning.glass_tint);
-    assert!((glass.width - (f_crisp.pose.width + hover_lock::SINGLE_WING)).abs() < 1e-4);
-    assert!((glass.wing[0] + hover_lock::SINGLE_WING * 0.5).abs() < 1e-4);
-    assert!((glass.wing[1] - f_crisp.pose.width * 0.5).abs() < 1e-4);
-
-    let island_layout = place_on(
-        &macbook(),
-        Tuning {
-            placement: dot_scope::Placement::Notch,
-            ..tuning
-        },
-    )
-    .layout;
-    let island_glass = DotUniforms::new_with_hud(&f_crisp, island_layout, target, true, 28.0);
-    assert_eq!(island_glass.plate[3], 0.0, "island plate stays transparent");
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn macos_hover_lock_transitions_to_submit_and_guards_double_click() {
-    let _reset = ResetLiquidGlassLab;
-    crate::labs::apply(&crate::app_settings::LabsSettings {
-        liquid_glass_hud: true,
-        ..Default::default()
-    });
-    assert!(crate::labs::liquid_glass_hud());
-
-    let start = Instant::now();
-    let mut hud = hud(true);
-    let placed = place_on(&studio_display(), Tuning::default());
-    hud.layout = placed.layout;
-    hud.set_placed(placed);
-    hud.model = IndicatorModel::new(Tuning::default(), start);
-    hud.model.handle(HudEvent::Started, start, false);
-    hud.model.handle(HudEvent::DemoVoice, start, false);
-    hud.model.handle(HudEvent::Holding(true), start, false);
-    for n in 1..=20 {
-        let now = start + Duration::from_millis(n * 16);
-        hud.drawn = Some(hud.model.step_with_start(now, 0.016, false, true));
-    }
-    assert!(hud.can_hover_lock());
-    assert!(hud.model.is_holding());
-
-    // Pointer far from the pill keeps OverlayInput::None.
-    let far = (placed.top_left.0 + 10.0, placed.top_left.1 - 120.0);
-    assert!(!hud.sync_pointer_hover(Some(far)));
-    assert_eq!(hud.hover.input_mode, rune::OverlayInput::None);
-    assert!(!pointer_over_hud());
-
-    // Pointer entering the pill arms OverlayInput::Regions and hover.
-    let over_pill = (
-        placed.top_left.0 + f64::from(WINDOW.0) * 0.5,
-        placed.top_left.1 - f64::from(WINDOW.1) * 0.5 - f64::from(placed.layout.center[1]),
-    );
-    assert!(hud.sync_pointer_hover(Some(over_pill)));
-    assert_eq!(hud.hover.input_mode, rune::OverlayInput::Regions);
-    assert!(hud.hover.hovered);
-    assert!(pointer_over_hud());
-
-    // Clicking Lock flips holding -> hands-free and keeps hover open for Submit.
-    hud.lock_active();
-    assert!(!hud.model.is_holding());
-    assert!(hud.model.is_hands_free());
-    assert!(hud.can_hover_lock());
-
-    // Immediate second click inside SUBMIT_GUARD is ignored so double-click never submits early.
-    hud.submit_active();
-    assert!(
-        hud.model.is_hands_free(),
-        "SUBMIT_GUARD ignores immediate second click"
-    );
-
-    // Once SUBMIT_GUARD elapses, Submit finishes the hands-free demo and disarms hover.
-    hud.hover.locked_at =
-        Some(Instant::now() - hover_lock::SUBMIT_GUARD - Duration::from_millis(10));
-    hud.submit_active();
-    assert!(!hud.hover.hovered);
-    assert_eq!(hud.hover.input_mode, rune::OverlayInput::None);
-    assert!(!pointer_over_hud());
-}
-
 #[test]
 fn dismiss_clears_animating_and_hidden_hud_never_requests_frames() {
     let mut h = hud(false);
@@ -1795,261 +1406,4 @@ fn dismiss_clears_animating_and_hidden_hud_never_requests_frames() {
         "dismiss must clear animating so an off/hidden HUD never pins the 16 ms pump"
     );
     assert!(!wants_frame(true, false));
-}
-
-struct ResetClassicLab;
-
-impl Drop for ResetClassicLab {
-    fn drop(&mut self) {
-        crate::labs::apply(&crate::app_settings::LabsSettings::default());
-        hover_lock::set_pointer_over_hud(false);
-    }
-}
-
-#[test]
-fn classic_indicator_lab_gates_plate_height_and_hover_lock_cleanly() {
-    let _reset = ResetClassicLab;
-    crate::labs::apply(&crate::app_settings::LabsSettings::default());
-    assert!(!crate::labs::classic_indicator());
-    assert_eq!(plate_height(), wisp::HEIGHT);
-
-    crate::labs::apply(&crate::app_settings::LabsSettings {
-        classic_indicator: true,
-        liquid_glass_hud: true,
-        ..Default::default()
-    });
-    assert!(crate::labs::classic_indicator());
-    assert_eq!(plate_height(), classic::CAPSULE_HEIGHT);
-
-    let start = Instant::now();
-    let mut hud = hud(true);
-    hud.handle(HudEvent::Started);
-    hud.handle(HudEvent::Holding(true));
-    hud.drawn = Some(
-        hud.model
-            .step(start + Duration::from_millis(100), 0.1, false),
-    );
-    assert!(
-        !hud.can_hover_lock(),
-        "classic slim capsule stays click-through even when Liquid Glass HUD is also on"
-    );
-}
-
-#[test]
-fn classic_indicator_renders_red_bar_white_beam_and_blue_violet_orb_on_gpu() {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let Some(adapter) = block_on(instance.request_adapter(&Default::default())).ok() else {
-        eprintln!("skipping classic GPU render test: no GPU adapter");
-        return;
-    };
-
-    let render_with = |use_immediates: bool| -> Vec<Vec<[u8; 4]>> {
-        let features = if use_immediates {
-            adapter.features() & Painter::FEATURES
-        } else {
-            wgpu::Features::empty()
-        };
-        let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            required_features: features,
-            required_limits: wgpu::Limits {
-                max_immediate_size: if features.is_empty() {
-                    0
-                } else {
-                    adapter.limits().max_immediate_size
-                },
-                ..Default::default()
-            },
-            ..Default::default()
-        }))
-        .unwrap();
-        let format = wgpu::TextureFormat::Rgba8Unorm;
-        let painter = Painter::new(&device, format);
-        let scale = 2.0_f32;
-        let size = (
-            (CAPTURE_DOT_WINDOW.0 * scale) as u32,
-            (CAPTURE_DOT_WINDOW.1 * scale) as u32,
-        );
-        let extent = wgpu::Extent3d {
-            width: size.0,
-            height: size.1,
-            depth_or_array_layers: 1,
-        };
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: extent,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&Default::default());
-        let row = (size.0 * 4).div_ceil(256) * 256;
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: u64::from(row * size.1),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let target = Target::whole(size, scale);
-
-        let start = Instant::now();
-        let mut model = classic::ClassicModel::new(start);
-        model.handle(&HudEvent::Started, start, false);
-        let mut quiet = model.step(start, 1.0 / 60.0, false);
-        for n in 1..=45 {
-            quiet = model.step(start + Duration::from_millis(n * 16), 1.0 / 60.0, false);
-        }
-
-        let mut loud = quiet;
-        for n in 46..=75 {
-            let now = start + Duration::from_millis(n * 16);
-            model.handle(
-                &HudEvent::Meter {
-                    average: 0.18,
-                    peak: 0.65,
-                },
-                now,
-                false,
-            );
-            loud = model.step(now, 1.0 / 60.0, false);
-        }
-
-        let sub_at = start + Duration::from_millis(1300);
-        model.handle(&HudEvent::Submitted { job_id: 1 }, sub_at, false);
-        model.handle(&HudEvent::Transcribing { job_id: 1 }, sub_at, false);
-        let mut transcribing = loud;
-        for n in 1..=25 {
-            transcribing = model.step(sub_at + Duration::from_millis(n * 16), 1.0 / 60.0, false);
-        }
-
-        let proc_at = sub_at + Duration::from_millis(500);
-        model.handle(&HudEvent::Processing { job_id: 1 }, proc_at, false);
-        let mut processing = transcribing;
-        for n in 1..=25 {
-            processing = model.step(proc_at + Duration::from_millis(n * 16), 1.0 / 60.0, false);
-        }
-
-        let island_layout = place_on(
-            &macbook(),
-            Tuning {
-                placement: dot_scope::Placement::Notch,
-                ..Tuning::default()
-            },
-        )
-        .layout;
-
-        let cases = [
-            (quiet, Layout::default()),
-            (loud, Layout::default()),
-            (transcribing, Layout::default()),
-            (processing, Layout::default()),
-            (loud, island_layout),
-        ];
-
-        cases
-            .into_iter()
-            .map(|(frame, layout)| {
-                let mut encoder = device.create_command_encoder(&Default::default());
-                let uniforms = painter.write_classic(&frame, layout, target, |buffer, data| {
-                    queue.write_buffer(buffer, 0, data)
-                });
-                painter.draw_classic(&mut encoder, &view, &uniforms);
-                encoder.copy_texture_to_buffer(
-                    texture.as_image_copy(),
-                    wgpu::TexelCopyBufferInfo {
-                        buffer: &readback,
-                        layout: wgpu::TexelCopyBufferLayout {
-                            offset: 0,
-                            bytes_per_row: Some(row),
-                            rows_per_image: None,
-                        },
-                    },
-                    extent,
-                );
-                queue.submit([encoder.finish()]);
-                readback
-                    .slice(..)
-                    .map_async(wgpu::MapMode::Read, |result| result.unwrap());
-                device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-                let mapped = readback.slice(..).get_mapped_range().unwrap();
-                let cx = size.0 / 2;
-                let cy = size.1 / 2;
-                let px = |x: u32, y: u32| -> [u8; 4] {
-                    let off = (y * row + x * 4) as usize;
-                    [
-                        mapped[off],
-                        mapped[off + 1],
-                        mapped[off + 2],
-                        mapped[off + 3],
-                    ]
-                };
-                let samples = vec![
-                    px(0, 0),
-                    px(cx, cy),
-                    px(cx, cy - 1),
-                    px(cx + 40, cy), // +20 pt (inside 56 pt bar, outside 16 pt orb)
-                    px(cx, 4),       // inside top notch island when placed in notch
-                ];
-                drop(mapped);
-                readback.unmap();
-                samples
-            })
-            .collect()
-    };
-
-    let imm = render_with(true);
-    let buf = render_with(false);
-    for (a, b) in imm.iter().flatten().zip(buf.iter().flatten()) {
-        for ch in 0..4 {
-            assert!(
-                a[ch].abs_diff(b[ch]) <= 1,
-                "immediates vs buffer mismatch: {a:?} vs {b:?}"
-            );
-        }
-    }
-
-    // 0: Quiet recording bar -> warm red capsule across 56 pt width, transparent corner.
-    assert_eq!(imm[0][0][3], 0, "window corner stays transparent");
-    assert!(
-        imm[0][1][0] > 110 && imm[0][1][1] < 40 && imm[0][1][3] > 245,
-        "warm red center: {:?}",
-        imm[0][1]
-    );
-    assert!(
-        imm[0][3][0] > 110 && imm[0][3][3] > 245,
-        "+20 pt is inside the 56 pt bar: {:?}",
-        imm[0][3]
-    );
-
-    // 1: Loud speech -> white core beam lifts G and B channels along the beam line.
-    assert!(
-        imm[1][2][0] > 220 && imm[1][2][1] > 100 && imm[1][2][2] > 100,
-        "white beam lights up on speech: {:?}",
-        imm[1][2]
-    );
-
-    // 2: Transcribing -> 16 × 16 pt blue orb; +20 pt is now outside the orb!
-    assert!(
-        imm[2][1][2] > imm[2][1][0] * 2 && imm[2][1][3] > 245,
-        "blue transcribing orb: {:?}",
-        imm[2][1]
-    );
-    assert!(
-        imm[2][3][3] < 15,
-        "+20 pt is outside the 16 pt orb: {:?}",
-        imm[2][3]
-    );
-
-    // 3: Post-processing -> violet orb (strong blue + red, low green).
-    assert!(
-        imm[3][1][2] > 70 && imm[3][1][0] > 30 && imm[3][1][0] > imm[3][1][1] * 2,
-        "violet post-processing orb: {:?}",
-        imm[3][1]
-    );
-
-    // 4: Notch island -> solid black at top of notch (`a == 255`, `rgb == 0`).
-    assert_eq!(imm[4][4], [0, 0, 0, 255], "notch island top is solid black");
 }

@@ -348,7 +348,7 @@ pub struct TranscriptionEngine {
     /// newer request yields to it.
     requests: Arc<AtomicU64>,
     /// Whether dictation streams publish their text as they go, asked as
-    /// each stream begins: Labs › Live text, or a
+    /// each stream begins: Stop phrase or a
     /// [`crate::dictation::live_text::Demand`].
     live_text: fn() -> bool,
     /// Whether a dictation's start warms an idle model; tests that read the
@@ -508,11 +508,7 @@ impl TranscriptionEngine {
             running,
             stalled,
             requests,
-            live_text: || {
-                crate::labs::live_text()
-                    || crate::labs::stop_phrase()
-                    || crate::dictation::live_text::demanded()
-            },
+            live_text: || crate::labs::stop_phrase() || crate::dictation::live_text::demanded(),
             prewarms: true,
             held,
             dictating,
@@ -592,7 +588,7 @@ impl TranscriptionEngine {
         self
     }
 
-    /// Turns live text on, as Labs does.
+    /// Requests provisional words for testing.
     #[cfg(test)]
     pub(crate) fn with_live_text(mut self) -> Self {
         self.live_text = || true;
@@ -1332,7 +1328,7 @@ impl Worker {
         self.publish_slot();
     }
 
-    /// Adopts a changed Labs › Faster live text or env geometry while
+    /// Adopts changed stream geometry from the environment while
     /// nothing records. A loaded model re-probes; an unloaded one takes the
     /// change when it next loads, and one the gated probe never cleared
     /// stays off.

@@ -100,15 +100,6 @@ impl DictationHotkey {
         true
     }
 
-    /// Lock a held recording so releasing the key keeps recording.
-    pub fn lock_active(&mut self) -> bool {
-        if !self.is_holding() {
-            return false;
-        }
-        self.enter_lock();
-        true
-    }
-
     fn enter_lock(&mut self) {
         self.state = State::Locked;
         self.stale_keys_neutral_since = None;

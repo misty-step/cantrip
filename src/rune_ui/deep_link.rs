@@ -171,8 +171,11 @@ mod tests {
         let store = Target::Labs(LabsLink::default());
         assert_eq!(read("hex://labs"), Some(Ok(store.clone())));
         assert_eq!(read("hex://labs/"), Some(Ok(store)));
-        assert_eq!(read("hex://labs/live-text"), Some(Ok(lab("live-text"))));
-        assert_eq!(read("hex://labs/Live-Text/"), Some(Ok(lab("live-text"))));
+        assert_eq!(read("hex://labs/stop-phrase"), Some(Ok(lab("stop-phrase"))));
+        assert_eq!(
+            read("hex://labs/Stop-Phrase/"),
+            Some(Ok(lab("stop-phrase")))
+        );
         assert_eq!(
             parse("hex-test://labs/meetings", "hex-test"),
             Some(Ok(lab("meetings")))
@@ -206,11 +209,11 @@ mod tests {
             })
         );
         assert_eq!(
-            read("hex://labs/live-text?category=dictation&search=live+text"),
+            read("hex://labs/stop-phrase?category=dictation&search=stop+phrase"),
             labs(LabsLink {
-                lab: Some("live-text".into()),
+                lab: Some("stop-phrase".into()),
                 category: Some("dictation".into()),
-                search: Some("live text".into()),
+                search: Some("stop phrase".into()),
                 ..LabsLink::default()
             })
         );
@@ -234,8 +237,8 @@ mod tests {
     fn leaves_other_links_alone() {
         for other in [
             "hex://story/hud/processing",
-            "hex-test://labs/live-text",
-            "https://labs/live-text",
+            "hex-test://labs/stop-phrase",
+            "https://labs/stop-phrase",
             "hex://elsewhere",
             "not a link",
             "",

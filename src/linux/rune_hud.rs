@@ -1,5 +1,5 @@
 //! The Linux recording HUD: the shared Rune HUD (`rune_hud`), the capsule or
-//! Dot scope drawn on the GPU, as an overlay in the Hex process.
+//! Stipple or Matrix drawn on the GPU, as an overlay in the Cantrip process.
 //! Rune makes it a layer-shell surface on Wayland (overlay layer, no
 //! keyboard, empty input region) and an override-redirect window with an
 //! empty input shape on X11, so it never takes focus or a click. On a

@@ -478,6 +478,11 @@ pub(super) const SCENES: &[Scene] = &[
         cantrip_fixture(ui);
         ui.advanced.push(Pane::General);
     }),
+    ("cantrip-matrix", |ui| {
+        cantrip_fixture(ui);
+        ui.advanced.push(Pane::General);
+        ui.settings.indicator_style = crate::app_settings::IndicatorStyle::Matrix;
+    }),
     ("cantrip-cloud-picker", |ui| {
         cantrip_fixture(ui);
         picker::open(ui);
@@ -1072,16 +1077,12 @@ pub(super) const SCENES: &[Scene] = &[
         ui.settings.experimental.hex_microphone = true;
         ui.pane = Pane::VoiceFilter;
     }),
-    ("mac-hud-lab", |ui| {
-        *ui = mac_fixture();
-        ui.pane = Pane::HudLab;
-    }),
     ("mac-labs", labs_with_some_on),
-    // Where hex://labs/live-text lands: its group's chip.
+    // Where hex://labs/rise-and-fall-sounds lands: its group's chip.
     ("mac-labs-link", |ui| {
         *ui = mac_fixture();
         ui.labs_open = true;
-        ui.lab_store.group = Some(crate::labs::Feature::LiveText.group());
+        ui.lab_store.group = Some(crate::labs::Feature::RiseAndFallSounds.group());
     }),
     ("mac-labs-on", |ui| {
         labs_with_some_on(ui);
@@ -1472,7 +1473,7 @@ fn backup_microphone_lab(ui: &mut Ui) {
 fn labs_with_some_on(ui: &mut Ui) {
     *ui = mac_fixture();
     for feature in [
-        crate::labs::Feature::LiveText,
+        crate::labs::Feature::RiseAndFallSounds,
         crate::labs::Feature::SmartSpacing,
         crate::labs::Feature::TapOrHold,
     ] {

@@ -1284,7 +1284,7 @@ impl Parakeet {
         self.session.streams_buffered_parakeet()
     }
 
-    /// Re-probes the live stream when Labs › Faster live text or an env
+    /// Re-probes the live stream when an environment
     /// override changed, so a later capture streams with it. Streams decode
     /// with [`Self::stream_run_options`], as the load-time probe does.
     pub(crate) fn refresh_stream(&mut self) {
@@ -2064,7 +2064,7 @@ mod tests {
             let mut stream = engine.begin().expect("the model streams");
             let held = samples.len().saturating_sub(3_200);
             let feeding = Instant::now();
-            // Live text as a HUD would read it: (audio fed in ms, stable
+            // Provisional text as a client would read it: (audio fed in ms, stable
             // words, tentative words), and how often the stable text was
             // rewritten instead of extended.
             let mut timeline = Vec::new();

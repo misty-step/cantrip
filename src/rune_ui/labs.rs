@@ -32,7 +32,7 @@ use super::icons::{
 };
 use super::sidebar::{NAV_ROW_GAP, NAV_ROW_HEIGHT, VOICE_FILTER_ICON};
 use super::{Pane, Ui};
-use crate::desktop::i18n::{tr, tr_fill, tr_named};
+use crate::desktop::i18n::{tr, tr_fill};
 use crate::labs::{Feature, Group};
 use keys::row_key;
 
@@ -580,8 +580,7 @@ struct Row {
     /// filled with this build's audio formats.
     about: Cow<'static, str>,
     /// A line computed from this computer's state, shown in addition to
-    /// `about` (the Live text card naming the models that stream, or the Live
-    /// typing card explaining this desktop has no input method it can use).
+    /// `about` (the Live typing card explaining this desktop has no input method it can use).
     note: Option<String>,
     on: bool,
     /// Can't be switched: on while an installed Hex Microphone driver or
@@ -683,12 +682,6 @@ fn rows(ui: &Ui) -> Vec<Row> {
             ..voice_filter
         });
     }
-    let live_text = row(Feature::LiveText, Some(&WAVE));
-    rows.push(Row {
-        note: live_text_note(ui),
-        ..live_text
-    });
-    rows.push(row(Feature::FasterLiveText, None));
     rows.push(row(Feature::StopPhrase, None));
     if caps.os == super::platform::Os::Linux && ui.platform.wayland {
         let live_typing = row(Feature::LiveTyping, Some(&KEYBOARD));
@@ -710,7 +703,6 @@ fn rows(ui: &Ui) -> Vec<Row> {
         }
     }
     rows.push(row(Feature::Appearance, Some(&PANEL)));
-    rows.push(row(Feature::ClassicIndicator, Some(&WAVE)));
     rows.push(row(Feature::RiseAndFallSounds, Some(&VOLUME)));
     if caps.meetings {
         rows.push(row(Feature::MeetingShortcut, Some(&KEYBOARD)));
@@ -822,9 +814,6 @@ fn rows(ui: &Ui) -> Vec<Row> {
             rows.push(row(Feature::HudHeight, Some(&PANEL)));
             // macOS's HUD reads the pointer from NSEvent as it places itself.
             rows.push(row(Feature::IndicatorFollowsMouse, Some(&WAVE)));
-            // macOS's HUD and floating surfaces draw the glass shell, and
-            // the HUD reveals Lock -> Submit on hover while recording.
-            rows.push(row(Feature::LiquidGlassHud, Some(&SPARKLES)));
             // macOS's AppKit URL opener and CoreGraphics pixel scroll wheel
             // drive silent navigation with a companion HUD echo.
             rows.push(row(Feature::VoiceRemote, Some(&WAVE)));
@@ -1066,55 +1055,6 @@ fn rows(ui: &Ui) -> Vec<Row> {
         });
     }
     rows
-}
-
-/// The Live text card's line when it can't show words: the selected model's
-/// own catalog flag, or a Linux speech engine explicitly set to the CPU
-/// (which never streams). `None` when nothing known would stop it, and for an
-/// imported model, whose streaming is only known once it loads.
-fn live_text_note(ui: &Ui) -> Option<String> {
-    let cpu_engine = ui.platform.caps.os == super::platform::Os::Linux
-        && ui.settings.transcription_device == crate::app_settings::TranscriptionDevice::Cpu;
-    live_text_note_for(
-        ui.settings.transcription.model,
-        &ui.settings.transcription.language,
-        cpu_engine,
-    )
-}
-
-/// [`live_text_note`] over the model, language, and engine choice, so its
-/// copy is tested without a window.
-fn live_text_note_for(
-    model: crate::transcription::models::TranscriptionModelId,
-    language: &str,
-    cpu_engine: bool,
-) -> Option<String> {
-    use crate::transcription::models::{MODELS, TranscriptionModelId, definition};
-    // An imported model's catalog entry says it can't stream, but its GGUF is
-    // only checked when it loads.
-    if matches!(model, TranscriptionModelId::Custom(_)) {
-        return None;
-    }
-    if definition(model).streams {
-        return cpu_engine
-            .then(|| tr("Live words need the GPU, and Speech engine is set to CPU").to_owned());
-    }
-    let streaming: Vec<&str> = MODELS
-        .iter()
-        .filter(|model| model.streams && model.available() && model.supports_language(language))
-        .map(|model| model.name.as_ref())
-        .collect();
-    match streaming.as_slice() {
-        [first, second, ..] => Some(tr_named(
-            "This speech model doesn't show live words. Pick {first} or {second}.",
-            &[("first", first), ("second", second)],
-        )),
-        [only] => Some(tr_fill(
-            "This speech model doesn't show live words. Pick {}.",
-            only,
-        )),
-        [] => Some(tr("The selected speech model doesn't show live words").to_owned()),
-    }
 }
 
 fn flip(ui: &mut Ui, lab: Lab) {
@@ -1407,14 +1347,6 @@ fn keep_microphone_open_for(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transcription::models::{CustomModelId, TranscriptionModelId};
-
-    fn custom_model() -> TranscriptionModelId {
-        TranscriptionModelId::Custom(
-            CustomModelId::parse("custom-0123456789abcdef").expect("a custom id"),
-        )
-    }
-
     /// Typing in a lab's field saves after a short pause; the save leaves the
     /// field focused with what was typed, trailing space and all.
     #[test]
@@ -1451,53 +1383,5 @@ mod tests {
                 assert!(edit.focused, "{typed:?}: the save keeps focus");
             }
         }
-    }
-
-    /// The Live text card names the catalog's streaming models instead of
-    /// hardcoding them, filtered to the selected language.
-    #[test]
-    fn live_text_says_which_models_show_live_words() {
-        let note = live_text_note_for(TranscriptionModelId::ParakeetV3, "en", false).unwrap();
-        let streaming: Vec<&str> = crate::transcription::models::MODELS
-            .iter()
-            .filter(|model| model.streams && model.available() && model.supports_language("en"))
-            .map(|model| model.name.as_ref())
-            .collect();
-        for name in streaming.iter().take(2) {
-            assert!(note.contains(*name), "{note:?} names {name}");
-        }
-        assert_eq!(
-            live_text_note_for(TranscriptionModelId::ParakeetUnifiedEnglish, "en", false),
-            None
-        );
-    }
-
-    /// With no streaming model for the saved language, the card says so
-    /// without suggesting one that can't run it.
-    #[test]
-    fn live_text_suggests_no_model_for_another_language() {
-        let note = live_text_note_for(TranscriptionModelId::ParakeetV3, "he", false).unwrap();
-        assert_eq!(
-            note,
-            tr("The selected speech model doesn't show live words")
-        );
-    }
-
-    /// An imported model's catalog entry says it can't stream, but its file is
-    /// only checked when it loads, so its card claims nothing.
-    #[test]
-    fn live_text_never_judges_an_imported_model() {
-        assert_eq!(live_text_note_for(custom_model(), "en", false), None);
-        assert_eq!(live_text_note_for(custom_model(), "en", true), None);
-    }
-
-    /// A streaming model on a CPU engine still shows no live words, and the
-    /// card says which setting to change.
-    #[test]
-    fn live_text_says_when_the_cpu_engine_stops_the_words() {
-        let note = live_text_note_for(TranscriptionModelId::ParakeetUnifiedEnglish, "en", true)
-            .expect("a note");
-        assert!(note.contains(tr("Speech engine")), "{note:?}");
-        assert!(note.to_lowercase().contains("gpu"), "{note:?}");
     }
 }

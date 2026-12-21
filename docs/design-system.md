@@ -34,16 +34,7 @@ list is the one exception: its scroll bar rests in view when the list
 overflows, so its length reads while ⌥⇧V is held. Hex keeps its own information, sections, and
 copy; the look comes from the kit.
 
-The [dictation HUD](../src/rune_hud.rs) uses the Rune compositor on every desktop.
-The [shared shader](../src/rune_hud.wgsl) and [Cantrip indicator](../src/rune_hud/wisp.wgsl)
-compile together. Use the three open filaments from [study A](../design/stream-studies/README.md).
-Run the grains left to right at full signal and leave the space between strands transparent.
-Center the italic serif label and tabular clock 21 points below the stream’s centerline,
-under the left and right tips respectively. Keep chunk counts out of the readout. Keep the stream’s width and position fixed throughout.
-
-A final gold glint travels along the strands and the grains disperse. Leave delivery
-free of symbols. With Reduce Motion, show a still gold stream. Keep the cross and
-broken red trails for failures. Check all stages below the Mac camera cutout.
+The [desktop indicator](../src/rune_hud.rs) uses one Rune compositor. It draws [Stipple](../src/rune_hud/stipple.wgsl) particles or a [Matrix](../src/rune_hud/matrix.wgsl) field with an adaptive plate. Use the same painter for Settings previews. Keep text out of both shaders. See [Dictation in motion](../DESIGN.md#dictation-in-motion).
 
 ## Rules
 
@@ -240,7 +231,7 @@ missing capability omits the row instead of imitating it.
 - Every translated string (`tr`, `tr_fill`, `tr_named`) needs every
   language in [`desktop/i18n.rs`](../src/desktop/i18n.rs);
   `every_translated_string_has_every_language` scans each UI source.
-  Developer-only panes (Activity, HUD Lab) stay English.
+  Developer-only panes (Activity) stay English.
 - Exception: native macOS menus (`macos_rune/status_item.rs` and the app menu in
   `macos_rune.rs`) follow the macOS title-case convention ("Check for
   Updates…", "Paste Last Dictation", "Stop & Transcribe").

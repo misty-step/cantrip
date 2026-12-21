@@ -22,6 +22,7 @@ mod dictation_defaults;
 mod dictation_processing;
 mod extra_shortcuts;
 mod hotkeys;
+mod indicator;
 mod labs;
 mod meeting_folder;
 mod meetings;
@@ -47,6 +48,7 @@ pub use dictation_processing::{
 };
 pub use extra_shortcuts::*;
 pub use hotkeys::*;
+pub use indicator::*;
 pub use labs::*;
 pub use meeting_folder::default_meeting_output_folder;
 pub use meetings::*;
@@ -104,7 +106,6 @@ static MEETING_DEFAULT_POLICY: AtomicU8 = AtomicU8::new(MeetingPolicy::Ask as u8
 static CALENDAR_SETTINGS: OnceLock<RwLock<CalendarSettings>> = OnceLock::new();
 static MICROPHONE_POLICY: AtomicU8 = AtomicU8::new(0);
 static CUSTOM_TRANSFORMATIONS_SELECTED: AtomicBool = AtomicBool::new(false);
-static INDICATOR_POSITION: AtomicU8 = AtomicU8::new(0);
 static HOTKEYS: OnceLock<RwLock<AppliedHotkeys>> = OnceLock::new();
 static HOTKEY_CAPTURE_ACTIVE: AtomicBool = AtomicBool::new(false);
 #[cfg(test)]
@@ -180,22 +181,6 @@ pub enum TranscriptionDevice {
 #[cfg(test)]
 impl TranscriptionDevice {
     pub const ALL: [Self; 3] = [Self::Auto, Self::Gpu, Self::Cpu];
-}
-
-/// Where the recording HUD appears while dictating.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-#[repr(u8)]
-pub enum IndicatorPosition {
-    #[default]
-    Top = 0,
-    Bottom = 1,
-    Hidden = 2,
-}
-
-#[cfg(test)]
-impl IndicatorPosition {
-    pub const ALL: [Self; 3] = [Self::Top, Self::Bottom, Self::Hidden];
 }
 
 /// Which release-service channel a direct install updates from
@@ -413,6 +398,7 @@ pub struct AppSettings {
     pub mouse_shortcut_notice: bool,
     /// The interface language code; `None` follows the system language.
     pub ui_language: Option<String>,
+    pub indicator_style: IndicatorStyle,
     pub indicator_position: IndicatorPosition,
     pub updates: UpdateSettings,
     /// The shared vocabulary (`crate::dictation::vocabulary`). Left out of the file
@@ -550,6 +536,7 @@ impl Default for AppSettings {
             share_dictation_shortcut: false,
             mouse_shortcut_notice: false,
             ui_language: None,
+            indicator_style: IndicatorStyle::default(),
             indicator_position: IndicatorPosition::default(),
             updates: UpdateSettings::default(),
             vocabulary: Vec::new(),
@@ -867,7 +854,7 @@ impl AppSettings {
         crate::feedback::set_volume(self.sound_effect_volume.clamp(0.0, 1.0));
         crate::feedback::set_sound_set(self.sound_theme);
         crate::desktop::i18n::apply(self.ui_language.as_deref());
-        INDICATOR_POSITION.store(self.indicator_position as u8, Ordering::Relaxed);
+        indicator::apply(self);
         #[cfg(not(target_os = "macos"))]
         crate::transcription::local_transcriber::set_device(self.transcription_device);
         RECORDING_DUCK_VOLUME.store(self.recording_duck_volume.to_bits(), Ordering::Relaxed);
@@ -1315,16 +1302,6 @@ pub fn microphone_policy() -> MicrophonePolicy {
     let policy = MICROPHONE_POLICY.load(Ordering::Acquire);
     MicrophonePolicy {
         release_while_idle: policy != 0,
-    }
-}
-
-/// Where the recording HUD appears, as last saved.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub fn indicator_position() -> IndicatorPosition {
-    match INDICATOR_POSITION.load(Ordering::Relaxed) {
-        1 => IndicatorPosition::Bottom,
-        2 => IndicatorPosition::Hidden,
-        _ => IndicatorPosition::Top,
     }
 }
 

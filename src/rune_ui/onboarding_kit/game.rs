@@ -593,7 +593,7 @@ type Action<S> = Rc<dyn Fn(&mut S)>;
 /// What the game shows around [`Play`], and what its buttons do.
 struct Look<'a, S> {
     caps: &'a [String],
-    /// Hex's Dot scope, the words' launch pad.
+    /// Hex's Stipple, the words' launch pad.
     hud: Option<&'a DotFrame>,
     /// When the scope last came or went, on the game's clock.
     hud_changed: f64,
@@ -1278,7 +1278,7 @@ fn header<S: 'static>(
         .children(done)
 }
 
-/// Hex's Dot scope, which the words fly out of, while a take records and
+/// Hex's Stipple, which the words fly out of, while a take records and
 /// lands; between takes, a pill that says nothing is recording and asks for
 /// the shortcut. Both step aside for the score card.
 fn hud<S>(p: Paint, g: &Play, t: f64, reduced: bool, look: &Look<S>) -> Vec<El> {
@@ -1392,7 +1392,7 @@ fn idle_pill(p: Paint, caps: &[String], toggle: bool, t: f64, reduced: bool) -> 
         .child(pill)
 }
 
-/// The game's Dot scope, as the desktop HUD runs: away while the game
+/// The game's Stipple, as the desktop HUD runs: away while the game
 /// waits, it appears when the shortcut goes down, records on the
 /// microphone's level while it is held, shows Done when the answer lands,
 /// and leaves again.

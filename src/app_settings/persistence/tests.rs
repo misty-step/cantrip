@@ -526,7 +526,8 @@ fn invalid_enum_resets_only_that_field_and_leaves_disk_alone() {
 
 #[test]
 fn an_invalid_appearance_theme_resets_only_that_field() {
-    let original = br#"{"labs":{"appearance":true,"appearance_theme":"sepia","live_text":true}}"#;
+    let original =
+        br#"{"labs":{"appearance":true,"appearance_theme":"sepia","rise_and_fall_sounds":true}}"#;
     let file = SettingsFile::new(original);
     let settings = AppSettings::load_from(&file.path).unwrap();
     assert!(settings.labs.appearance);
@@ -534,7 +535,7 @@ fn an_invalid_appearance_theme_resets_only_that_field() {
         settings.labs.appearance_theme,
         crate::app_settings::AppearanceTheme::default()
     );
-    assert!(settings.labs.live_text);
+    assert!(settings.labs.rise_and_fall_sounds);
     assert_eq!(fs::read(&file.path).unwrap(), original);
     assert!(file.backups().is_empty());
 }
@@ -542,7 +543,7 @@ fn an_invalid_appearance_theme_resets_only_that_field() {
 #[test]
 fn an_invalid_dictation_style_choice_resets_only_that_field() {
     let original =
-        br#"{"labs":{"dictation_style":true,"dictation_style_choice":"song","live_text":true}}"#;
+        br#"{"labs":{"dictation_style":true,"dictation_style_choice":"song","rise_and_fall_sounds":true}}"#;
     let file = SettingsFile::new(original);
     let settings = AppSettings::load_from(&file.path).unwrap();
     assert!(settings.labs.dictation_style);
@@ -550,7 +551,7 @@ fn an_invalid_dictation_style_choice_resets_only_that_field() {
         settings.labs.dictation_style_choice,
         crate::app_settings::DictationStyle::Polished
     );
-    assert!(settings.labs.live_text);
+    assert!(settings.labs.rise_and_fall_sounds);
     assert_eq!(fs::read(&file.path).unwrap(), original);
     assert!(file.backups().is_empty());
 }
@@ -560,7 +561,7 @@ fn an_invalid_dictation_style_choice_resets_only_that_field() {
 /// audio instead of refusing the file.
 #[test]
 fn an_invalid_meeting_audio_source_choice_loads_all_computer_audio() {
-    let original = br#"{"labs":{"meeting_audio_source":true,"meeting_audio_source_choice":{"app":{"id":7}},"live_text":true}}"#;
+    let original = br#"{"labs":{"meeting_audio_source":true,"meeting_audio_source_choice":{"app":{"id":7}},"rise_and_fall_sounds":true}}"#;
     let file = SettingsFile::new(original);
     let settings = AppSettings::load_from(&file.path).unwrap();
     assert!(settings.labs.meeting_audio_source);
@@ -568,7 +569,7 @@ fn an_invalid_meeting_audio_source_choice_loads_all_computer_audio() {
         settings.labs.meeting_audio_source_choice,
         crate::meeting::audio_source::SourceChoice::All
     );
-    assert!(settings.labs.live_text);
+    assert!(settings.labs.rise_and_fall_sounds);
     assert_eq!(fs::read(&file.path).unwrap(), original);
     assert!(file.backups().is_empty());
 }
@@ -596,7 +597,7 @@ fn a_meeting_audio_source_choice_round_trips_through_settings() {
 
 #[test]
 fn a_microphone_linger_window_outside_the_choices_loads_the_default() {
-    let original = br#"{"labs":{"keep_microphone_open":true,"keep_microphone_open_seconds":45,"live_text":true}}"#;
+    let original = br#"{"labs":{"keep_microphone_open":true,"keep_microphone_open_seconds":45,"rise_and_fall_sounds":true}}"#;
     let file = SettingsFile::new(original);
     let settings = AppSettings::load_from(&file.path).unwrap();
     assert!(
@@ -611,7 +612,7 @@ fn a_microphone_linger_window_outside_the_choices_loads_the_default() {
         settings.labs.keep_microphone_open_for(),
         Some(std::time::Duration::from_secs(60))
     );
-    assert!(settings.labs.live_text);
+    assert!(settings.labs.rise_and_fall_sounds);
     assert_eq!(fs::read(&file.path).unwrap(), original);
     assert!(file.backups().is_empty());
 }
@@ -630,7 +631,7 @@ fn a_microphone_linger_window_from_the_choices_keeps_its_seconds() {
 #[test]
 fn an_invalid_voice_prompt_phrase_loads_the_default_and_keeps_its_switch() {
     let original =
-        br#"{"labs":{"voice_prompt":true,"voice_prompt_phrase":"nope","live_text":true}}"#;
+        br#"{"labs":{"voice_prompt":true,"voice_prompt_phrase":"nope","rise_and_fall_sounds":true}}"#;
     let file = SettingsFile::new(original);
     let settings = AppSettings::load_from(&file.path).unwrap();
     assert!(
@@ -641,14 +642,15 @@ fn an_invalid_voice_prompt_phrase_loads_the_default_and_keeps_its_switch() {
         settings.labs.voice_prompt_phrase,
         crate::dictation::voice_prompt::DEFAULT_PHRASE
     );
-    assert!(settings.labs.live_text);
+    assert!(settings.labs.rise_and_fall_sounds);
     assert_eq!(fs::read(&file.path).unwrap(), original);
     assert!(file.backups().is_empty());
 }
 
 #[test]
 fn an_invalid_stop_phrase_loads_the_default_and_keeps_its_switch() {
-    let original = br#"{"labs":{"stop_phrase":true,"stop_phrase_text":"nope","live_text":true}}"#;
+    let original =
+        br#"{"labs":{"stop_phrase":true,"stop_phrase_text":"nope","rise_and_fall_sounds":true}}"#;
     let file = SettingsFile::new(original);
     let settings = AppSettings::load_from(&file.path).unwrap();
     assert!(
@@ -659,7 +661,7 @@ fn an_invalid_stop_phrase_loads_the_default_and_keeps_its_switch() {
         settings.labs.stop_phrase_text,
         crate::dictation::stop_phrase::DEFAULT_PHRASE
     );
-    assert!(settings.labs.live_text);
+    assert!(settings.labs.rise_and_fall_sounds);
     assert_eq!(fs::read(&file.path).unwrap(), original);
     assert!(file.backups().is_empty());
 }
@@ -667,7 +669,7 @@ fn an_invalid_stop_phrase_loads_the_default_and_keeps_its_switch() {
 #[test]
 fn an_invalid_clipboard_phrase_loads_the_default_and_keeps_its_switch() {
     let original =
-        br#"{"labs":{"clipboard_phrase":true,"clipboard_phrase_text":"clip","live_text":true}}"#;
+        br#"{"labs":{"clipboard_phrase":true,"clipboard_phrase_text":"clip","rise_and_fall_sounds":true}}"#;
     let file = SettingsFile::new(original);
     let settings = AppSettings::load_from(&file.path).unwrap();
     assert!(
@@ -678,14 +680,15 @@ fn an_invalid_clipboard_phrase_loads_the_default_and_keeps_its_switch() {
         settings.labs.clipboard_phrase_text,
         crate::dictation::clipboard_phrase::DEFAULT_PHRASE
     );
-    assert!(settings.labs.live_text);
+    assert!(settings.labs.rise_and_fall_sounds);
     assert_eq!(fs::read(&file.path).unwrap(), original);
     assert!(file.backups().is_empty());
 }
 
 #[test]
 fn an_invalid_signature_loads_the_default_and_keeps_its_switch() {
-    let original = br#"{"labs":{"signature":true,"signature_text":"two\nlines","live_text":true}}"#;
+    let original =
+        br#"{"labs":{"signature":true,"signature_text":"two\nlines","rise_and_fall_sounds":true}}"#;
     let file = SettingsFile::new(original);
     let settings = AppSettings::load_from(&file.path).unwrap();
     assert!(
@@ -696,14 +699,15 @@ fn an_invalid_signature_loads_the_default_and_keeps_its_switch() {
         settings.labs.signature_text,
         crate::dictation::signature::DEFAULT_TEXT
     );
-    assert!(settings.labs.live_text);
+    assert!(settings.labs.rise_and_fall_sounds);
     assert_eq!(fs::read(&file.path).unwrap(), original);
     assert!(file.backups().is_empty());
 }
 
 #[test]
 fn an_empty_signature_stays_empty_and_appends_nothing() {
-    let original = br#"{"labs":{"signature":true,"signature_text":"","live_text":true}}"#;
+    let original =
+        br#"{"labs":{"signature":true,"signature_text":"","rise_and_fall_sounds":true}}"#;
     let file = SettingsFile::new(original);
     let settings = AppSettings::load_from(&file.path).unwrap();
     assert!(settings.labs.signature);
@@ -1260,7 +1264,7 @@ fn unreadable_file_does_not_block_load_or_get_overwritten() {
 fn a_managed_lock_reads_off_and_never_rewrites_the_saved_switch() {
     use crate::policy::{Lock, Policy};
     let file = SettingsFile::new(
-        br#"{"meetings":{"enabled":true,"summarize_with_apple_intelligence":false,"summarize_with_opencode":true},"labs":{"live_text":true}}"#,
+        br#"{"meetings":{"enabled":true,"summarize_with_apple_intelligence":false,"summarize_with_opencode":true},"labs":{"rise_and_fall_sounds":true}}"#,
     );
     let policy = Policy::default()
         .with(Lock::Meetings)
@@ -1269,7 +1273,7 @@ fn a_managed_lock_reads_off_and_never_rewrites_the_saved_switch() {
     let (mut settings, _) = AppSettings::read_managed_from(&file.path, policy).unwrap();
     assert!(!settings.meetings.enabled);
     assert_eq!(settings.meetings.summaries, MeetingSummaries::Off);
-    assert!(!settings.labs.live_text);
+    assert!(!settings.labs.rise_and_fall_sounds);
 
     // Saving another change, or the locked switch itself, keeps the file's.
     settings.sound_effects = false;
@@ -1278,13 +1282,13 @@ fn a_managed_lock_reads_off_and_never_rewrites_the_saved_switch() {
     let saved: serde_json::Value = serde_json::from_slice(&fs::read(&file.path).unwrap()).unwrap();
     assert_eq!(saved["meetings"]["enabled"], json!(true));
     assert_eq!(saved["meetings"]["summaries"], json!("opencode"));
-    assert_eq!(saved["labs"]["live_text"], json!(true));
+    assert_eq!(saved["labs"]["rise_and_fall_sounds"], json!(true));
     assert_eq!(saved["sound_effects"], json!(false));
 
     // Without the policy the user's own choices come back.
     let (unmanaged, _) = AppSettings::read_managed_from(&file.path, Policy::default()).unwrap();
     assert!(unmanaged.meetings.enabled);
-    assert!(unmanaged.labs.live_text);
+    assert!(unmanaged.labs.rise_and_fall_sounds);
 }
 
 /// A file whose Yearly stats switch predates the merge keeps that choice
@@ -1344,4 +1348,17 @@ fn a_model_switch_swap_saves_both_selections() {
     let reloaded = AppSettings::load_from(&file.path).unwrap();
     assert_eq!(reloaded.transcription, saved.transcription);
     assert_eq!(reloaded.model_switch_other, saved.model_switch_other);
+}
+
+#[test]
+fn old_live_word_preferences_have_no_effect_on_other_settings() {
+    let file = SettingsFile::new(
+        br#"{"labs":{"live_text":true,"faster_live_text":true,"rise_and_fall_sounds":true}}"#,
+    );
+    let settings = AppSettings::load_from(&file.path).unwrap();
+    assert!(settings.labs.rise_and_fall_sounds);
+    let saved = serde_json::to_value(&settings.labs).unwrap();
+    for retired in ["live_text", "faster_live_text"] {
+        assert!(saved.get(retired).is_none());
+    }
 }

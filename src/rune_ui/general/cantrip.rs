@@ -34,6 +34,7 @@ pub(super) fn pane(ui: &Ui, p: Paint, sheet: Sheet, layer: &mut Vec<El>) -> El {
         .pb(if sheet.compact { 8. } else { 32. })
         .child(hero(ui, p, sheet, &problems))
         .child(rule(p, "horizon-rule"))
+        .children(super::advanced_open(ui, Pane::General).then(|| indicator(ui, p, sheet)))
         .children(os::permissions_section(ui, p))
         .children(os::error_section(ui, p))
         .children(setup_notice(ui, p, &problems))
@@ -261,6 +262,65 @@ fn hero(ui: &Ui, p: Paint, sheet: Sheet, problems: &SetupProblems) -> El {
                 .py(if sheet.compact { 4. } else { 12. })
                 .children(action),
         )
+}
+
+/// The preview uses the same GPU field as the overlay but only synthetic audio.
+fn indicator(ui: &Ui, p: Paint, sheet: Sheet) -> El {
+    use crate::app_settings::IndicatorStyle;
+    use crate::rune_hud::WINDOW;
+    use crate::rune_ui::onboarding_kit::gpu_stage::INDICATOR_PREVIEW;
+
+    let label = tr("Dictation overlay");
+    let switch = deck::style_switch(
+        p,
+        "indicator-style",
+        label,
+        ui.settings.indicator_style,
+        [
+            (IndicatorStyle::Stipple, "segment0", "Stipple"),
+            (IndicatorStyle::Matrix, "segment1", "Matrix"),
+        ],
+        |ui, style| {
+            ui.update(|settings| settings.indicator_style = style);
+        },
+    )
+    .w(200.);
+    let picker = row()
+        .key("indicator-choice")
+        .gap(16.)
+        .center_y()
+        .child(
+            text(label)
+                .key("title")
+                .font(p.k.ty.body_medium)
+                .color(p.text())
+                .grow(1.)
+                .wrap(),
+        )
+        .child(switch);
+    let preview = rune::effect(INDICATOR_PREVIEW)
+        .key("indicator-preview")
+        .effect_data([
+            ui.settings.indicator_style as u8 as f32,
+            f32::from(p.k.dark),
+            0.,
+            0.,
+        ])
+        .size(WINDOW.0, if sheet.compact { 104. } else { 80. })
+        .a11y_hidden();
+    let body = if sheet.width < 700 {
+        col().pt(12.).child(picker).child(preview.self_center())
+    } else {
+        row()
+            .center_y()
+            .gap(32.)
+            .child(picker.grow(1.))
+            .child(preview)
+    };
+    col()
+        .key("dictation-overlay")
+        .child(body)
+        .child(rule(p, "overlay-rule"))
 }
 
 fn shortcut_hint(ui: &Ui, p: Paint) -> El {

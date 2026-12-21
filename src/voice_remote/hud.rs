@@ -15,7 +15,7 @@ use rune::{
 
 use super::grammar::ScrollDirection;
 use crate::desktop::i18n::{tr, tr_fill};
-use crate::rune_ui::live_text::{Place, Spot};
+use crate::rune_ui::notices::{Place, Spot};
 
 /// Overlay bounds: wide enough for a compact session echo on one line.
 /// Tall enough that the glass shell's shadow fades out inside the window.

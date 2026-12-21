@@ -1,5 +1,5 @@
 //! Design variants only run in the offscreen frame fixture. Reuse the real
-//! caption atlas, particle seeds, microphone envelope and stage transitions.
+//! particle seeds, microphone envelope and stage transitions.
 use super::*;
 use crate::dictation::DictationFlavour::{Audio, Clean, Elevate, Raw};
 
@@ -55,7 +55,7 @@ pub(super) fn timeline(model: &mut IndicatorModel, start: Instant, reduce: bool)
                 model.handle(event, now, reduce);
             }
             if n < 720 || (1260..1380).contains(&n) {
-                let rms = 10_f32.powf(dot_scope::demo_loudness((n % 180) as f32 / 60.) / 20.);
+                let rms = 10_f32.powf(signal::demo_loudness((n % 180) as f32 / 60.) / 20.);
                 model.handle(
                     HudEvent::Meter {
                         average: rms,
@@ -80,8 +80,7 @@ fn comparison_chapters_match_the_indicator() {
         assert_eq!(frames.len(), 27 * 60);
         for (at, output) in MODES.into_iter().zip([Audio, Raw, Clean, Elevate, Audio]) {
             let mode = crate::dictation::indicator::ListeningOutput::resolve(output);
-            assert!(matches!(frames[at].readout, Readout::HandsFree(_, m) if m == mode));
-            assert_eq!(frames[at + 17].caption_alpha, 1.);
+            assert!(matches!(frames[at].readout, Readout::HandsFree(m) if m == mode));
         }
         for (at, expected) in ENDS.into_iter().zip([
             Readout::Transcribing,
@@ -92,6 +91,5 @@ fn comparison_chapters_match_the_indicator() {
         ]) {
             assert_eq!(frames[at].readout, expected);
         }
-        assert_eq!(frames[1020].work_seconds, 5);
     }
 }

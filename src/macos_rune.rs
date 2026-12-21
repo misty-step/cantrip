@@ -136,7 +136,6 @@ pub(crate) struct RuntimeHandle {
     meeting_requests: SyncSender<MeetingRequest>,
     recognition_controls: SyncSender<RecognitionControl>,
     history: Option<crate::history::History>,
-    indicator: crate::dictation::indicator::DictationIndicatorSender,
 }
 
 impl RuntimeHandle {
@@ -147,11 +146,6 @@ impl RuntimeHandle {
 
     pub(crate) fn history(&self) -> Option<crate::history::History> {
         self.history.clone()
-    }
-
-    /// The dictation HUD, for HUD Lab.
-    pub(crate) fn indicator(&self, event: DictationIndicatorEvent) {
-        self.indicator.send(event);
     }
 
     pub(crate) fn send(&self, request: Request) -> Result<()> {
@@ -470,7 +464,6 @@ pub fn run(shutdown: &'static AtomicBool, listener: ListenerConfig, hidden: bool
         meeting_requests: meeting_requests.clone(),
         recognition_controls: recognition_controls.clone(),
         history: history.clone(),
-        indicator: indicator.clone(),
     };
     RUNTIME
         .set(handle.clone())
@@ -557,8 +550,8 @@ pub fn run(shutdown: &'static AtomicBool, listener: ListenerConfig, hidden: bool
         )
     };
     let hud = crate::rune_hud::install(&mut app);
-    crate::rune_ui::live_text::install(&mut app, crate::rune_hud::live_text_place);
-    crate::voice_remote::hud::install(&mut app, crate::rune_hud::live_text_place);
+    crate::rune_ui::notices::install(&mut app, crate::rune_hud::notice_place);
+    crate::voice_remote::hud::install(&mut app, crate::rune_hud::notice_place);
     #[cfg(hex_capture)]
     crate::rune_ui::paste_picker::install(&mut app);
     // The capture capsule, picker, and ink.

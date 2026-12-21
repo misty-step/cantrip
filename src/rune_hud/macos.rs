@@ -21,13 +21,10 @@ use objc2_app_kit::{
 use objc2_foundation::{NSNumber, NSRect, NSString};
 use rune::{DisplayTarget, NativeDisplayId, OverlayHandle, OverlayPlacement};
 
-use super::{Hud, HudEvent, HudSender, LIVE_TEXT_GAP, WINDOW, rehome, set_live_text};
+use super::{Hud, HudEvent, HudSender, NOTICE_GAP, WINDOW, rehome, set_notice};
 use crate::app_settings::IndicatorPosition;
 use crate::rune_hud::hud_placement;
-use crate::rune_ui::live_text::Spot;
-
-#[cfg(test)]
-mod tests;
+use crate::rune_ui::notices::Spot;
 
 /// `NSStatusWindowLevel`: over other apps' windows, under the menu bar.
 const STATUS_LEVEL: isize = 25;
@@ -112,15 +109,15 @@ fn content(island_spread: f32) -> hud_placement::Content {
     }
 }
 
-/// The live text's spot just past `placed`'s plate, in Rune's global space.
-fn live_text_beside(
+/// The notice's spot just past `placed`'s plate, in Rune's global space.
+fn notice_beside(
     placed: &hud_placement::Placed,
     screen: &hud_placement::Screen,
     content: hud_placement::Content,
     primary_top: f64,
 ) -> Spot {
     let (bottom, margin) =
-        hud_placement::beside_plate(placed, screen, content, f64::from(LIVE_TEXT_GAP));
+        hud_placement::beside_plate(placed, screen, content, f64::from(NOTICE_GAP));
     let y = if bottom {
         screen.frame.y + margin
     } else {
@@ -267,14 +264,9 @@ impl DictationIndicatorUi {
         if !animating {
             return;
         }
-        let recording = self.hud.recording.load(Ordering::Acquire);
-        let pointer = (recording && !crate::labs::classic_indicator()).then(|| {
-            let p = NSEvent::mouseLocation();
-            (p.x, p.y)
-        });
         self.hud.overlay.update_if(move |hud, _| {
             hud.sync_placement();
-            hud.sync_pointer_hover(pointer)
+            false
         });
     }
 
@@ -428,47 +420,6 @@ impl DictationIndicatorUi {
     }
 }
 
-/// Share the shader's placement and scale between hover and click targets.
-fn wisp_transform(placed: hud_placement::Placed, pose_scale: f32) -> Option<(f32, f32, f32)> {
-    let layout = placed.layout;
-    if layout.island.is_some_and(|island| island.ears) {
-        return None;
-    }
-    let mut center = layout.center;
-    if layout.anchor_left {
-        center[0] += super::wisp::WIDTH * layout.fit / 2.0;
-    }
-    let scale = pose_scale.max(0.001) * layout.fit.max(0.01);
-    Some((
-        WINDOW.0 / 2.0 + center[0],
-        WINDOW.1 / 2.0 + center[1],
-        scale,
-    ))
-}
-
-// The caption and chevron share the lower 20 pt under the left tip.
-// Match the caption at (-112, 21) in wisp.wgsl, before applying the pose.
-const MODE_WIDTH: f32 = 64.0;
-const MODE_HEIGHT: f32 = 20.0;
-
-fn wisp_contains(placed: hud_placement::Placed, pose_scale: f32, pointer: (f64, f64)) -> bool {
-    let Some((cx, cy, scale)) = wisp_transform(placed, pose_scale) else {
-        return false;
-    };
-    let (wx, wy) = super::hover_lock::screen_to_window(placed.top_left, pointer);
-    let x = (wx - cx) / scale;
-    let y = (wy - cy) / scale;
-    // Keep the passive sensor continuous from the wave down to either
-    // caption. Only the mode button below becomes a Rune hit region.
-    let half = super::wisp::WIDTH * 0.5;
-    let top = if x.abs() <= half - MODE_WIDTH {
-        -26.0
-    } else {
-        -16.0
-    };
-    x.abs() <= half && (top..=super::wisp::HEIGHT * 0.5).contains(&y)
-}
-
 impl Hud {
     pub(super) fn placed(&self) -> Option<hud_placement::Placed> {
         match self.presence {
@@ -483,89 +434,9 @@ impl Hud {
         }
     }
 
-    /// Only the visible mode at the left of a hands-free field takes clicks.
-    /// Silence replaces that mode with a warning. The wave and timer stay transparent.
-    pub(super) fn mode_button(&self) -> Option<[f32; 4]> {
-        use crate::dictation::indicator::Readout;
-        let frame = self.drawn.as_ref()?;
-        if !self.model.is_hands_free()
-            || self.model.is_demo()
-            || frame.no_audio
-            || frame.caption_alpha < 0.5
-            || !matches!(frame.readout, Readout::HandsFree(..))
-        {
-            return None;
-        }
-        let (cx, cy, scale) = wisp_transform(self.placed()?, frame.pose.scale)?;
-        Some([
-            cx - super::wisp::WIDTH * 0.5 * scale,
-            cy + (super::wisp::HEIGHT * 0.5 - MODE_HEIGHT) * scale,
-            MODE_WIDTH * scale,
-            MODE_HEIGHT * scale,
-        ])
-    }
-
-    pub(super) fn sync_pointer_hover(&mut self, pointer: Option<(f64, f64)>) -> bool {
-        let over_wisp = !crate::labs::liquid_glass_hud()
-            && !crate::labs::classic_indicator()
-            && pointer.is_some_and(|point| {
-                let (Some(placed), Some(drawn)) = (self.placed(), self.drawn.as_ref()) else {
-                    return false;
-                };
-                drawn.pose.opacity > 0.15 && wisp_contains(placed, drawn.pose.scale, point)
-            });
-        let readout_changed = self.model.set_readout_hovered(over_wisp);
-        let Some(pointer) = pointer.filter(|_| self.can_hover_lock()) else {
-            let on_mode = over_wisp && self.mode_button().is_some();
-            let want_input = if on_mode {
-                rune::OverlayInput::Regions
-            } else {
-                rune::OverlayInput::None
-            };
-            let input_changed = self.hover.set_input(want_input, self.this.as_ref());
-            let changed = readout_changed || self.hover.hovered || input_changed;
-            self.hover.hovered = false;
-            super::hover_lock::set_pointer_over_hud(false);
-            if changed {
-                self.animating.store(true, Ordering::Release);
-            }
-            return changed;
-        };
-        let inside = self.pointer_in_hover_halo(pointer);
-        let was_hovered = self.hover.hovered;
-        let want_input = if inside {
-            rune::OverlayInput::Regions
-        } else {
-            rune::OverlayInput::None
-        };
-        let input_changed = self.hover.set_input(want_input, self.this.as_ref());
-        self.hover.hovered = inside;
-        super::hover_lock::set_pointer_over_hud(inside);
-        if readout_changed || inside != was_hovered || input_changed {
-            self.animating.store(true, Ordering::Release);
-            return true;
-        }
-        false
-    }
-
-    fn pointer_in_hover_halo(&self, pointer: (f64, f64)) -> bool {
-        let (Some(placed), Some(drawn)) = (self.placed(), self.drawn.as_ref()) else {
-            return false;
-        };
-        let (wx, wy) = super::hover_lock::screen_to_window(placed.top_left, pointer);
-        let geom = super::hover_lock::WingGeom::compute(
-            drawn,
-            self.layout,
-            true,
-            self.hover.progress(),
-            self.hover.hovered,
-        );
-        super::hover_lock::rect_contains(geom.hover_sensor, wx, wy)
-    }
-
-    /// With the HUD hidden, the live text starts where its plate would sit
+    /// With the HUD hidden, the notice starts where its plate would sit
     /// under the menu bar.
-    pub(super) fn place_live_text_without_hud(&self) {
+    pub(super) fn place_notice_without_hud(&self) {
         let Some((screen, primary_top, _, _)) = MainThreadMarker::new().and_then(pointer_screen)
         else {
             return;
@@ -579,7 +450,7 @@ impl Hud {
             hud_placement::BOTTOM_OFFSET,
         );
         let (top, _) = hud_placement::plate_span(&placed, content);
-        set_live_text(Spot::Global {
+        set_notice(Spot::Global {
             x: (screen.frame.x + screen.frame.width / 2.0) as f32,
             y: (primary_top - top) as f32,
             below: true,
@@ -587,27 +458,15 @@ impl Hud {
     }
 
     pub(super) fn place_on_pointer_screen(&mut self, overlay: &OverlayHandle<Hud>) {
-        let Some((mut metrics, primary_top, _, display)) =
+        let Some((metrics, primary_top, _, display)) =
             MainThreadMarker::new().and_then(pointer_screen)
         else {
             return;
         };
-        let classic = crate::labs::classic_indicator();
-        if self.was_classic != classic {
-            self.was_classic = classic;
-            self.clear_placement();
-        }
-        let tuning = self.model.tuning();
-        if tuning.pretend_notch {
-            metrics = metrics.pretending_notch();
-        }
         let (width, height) = WINDOW;
-        let content = content(tuning.island_spread);
-        // Labs' notch indicator takes any shown position on a notched screen;
-        // Classic indicator draws its own slim bar below the notch instead.
+        let content = content(0.);
         let notch = hud_placement::notch_placement(
-            !classic && crate::labs::notch_indicator(),
-            crate::labs::liquid_glass_hud(),
+            crate::labs::notch_indicator(),
             self.position,
             &metrics,
             content,
@@ -630,7 +489,7 @@ impl Hud {
             }
             None => super::dock::clear(
                 notch.unwrap_or_else(|| {
-                    hud_placement::place(tuning.placement, &metrics, content, bottom, gap)
+                    hud_placement::place(Default::default(), &metrics, content, bottom, gap)
                 }),
                 &metrics,
                 content,
@@ -638,7 +497,7 @@ impl Hud {
                 || hud_placement::place(Default::default(), &metrics, content, bottom, gap),
             ),
         };
-        set_live_text(live_text_beside(&placed, &metrics, content, primary_top));
+        set_notice(notice_beside(&placed, &metrics, content, primary_top));
         // `placed` carries the display's absolute coordinates, so moving the
         // pointer to another display changes it (a mirrored set is one
         // NSScreen); the pinned display is re-sent with the new rect.
@@ -651,7 +510,6 @@ impl Hud {
         }
         self.set_placed(placed);
         self.layout = placed.layout;
-        self.model.set_island(placed.layout.island);
         let (x, top) = placed.top_left;
         match display {
             // Pin the overlay to the screen the placement was measured on,

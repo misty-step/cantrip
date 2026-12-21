@@ -5,7 +5,7 @@
 //! `NSScreen` and applies the result.
 
 use crate::app_settings::IndicatorPosition;
-use crate::rune_hud::dot_scope::Placement;
+use crate::rune_hud::signal::Placement;
 
 /// The plate's gap under the menu bar: as close as it sits and still
 /// reads as its own thing.
@@ -22,9 +22,6 @@ pub const ISLAND_PAD: f64 = 7.0;
 /// The island's room either side of the plate: the same as above and
 /// below it, so the field sits evenly in the island.
 pub const ISLAND_INSET: f64 = ISLAND_PAD;
-/// How far Labs' notch indicator widens the notch on each side: room for
-/// one glyph beside the camera, as the menu bar is tall.
-pub const EAR_WIDTH: f64 = 34.0;
 /// "Pretend notch" on a flat screen: a 14-inch MacBook Pro's notch width.
 const PRETEND_NOTCH_WIDTH: f64 = 185.0;
 
@@ -139,18 +136,11 @@ impl Default for Layout {
 
 /// A black island grown out of the notch: the notch's size, the island's
 /// open width, and the screen's top edge, from the window's middle, y down.
-/// `ears` widens it sideways and grows it from the housing's height to
-/// `bar`'s, with a glyph either side of the camera instead of Dot scope
-/// (Labs' notch indicator).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Island {
     pub notch: [f32; 2],
-    /// The height the ears open to: the menu bar's. Zero, and unused,
-    /// outside the ears.
-    pub bar: f32,
     pub width: f32,
     pub top: f32,
-    pub ears: bool,
 }
 
 impl Island {
@@ -286,11 +276,9 @@ pub fn place(
                 Layout {
                     island: Some(Island {
                         notch: [notch.width as f32, notch.height as f32],
-                        bar: 0.0,
                         width: (notch.width + 2.0 * content.island_spread.max(0.0))
                             .min(window_width - 2.0) as f32,
                         top: -(window_height / 2.0) as f32,
-                        ears: false,
                     }),
                     ..Layout::default()
                 },
@@ -299,38 +287,9 @@ pub fn place(
     }
 }
 
-/// Labs' notch indicator on `screen`: the notch widened by [`EAR_WIDTH`]
-/// on each side and grown to the menu bar's height, or `None` on a screen
-/// without a notch.
-pub fn ears(screen: &Screen, content: Content) -> Option<Placed> {
-    let notch = screen.notch()?;
-    let (window_width, window_height) = content.window;
-    // The ears take the menu bar's height (the frame's top minus the visible
-    // frame's) so they end on the bar's edge, while the housing keeps its
-    // own until they open.
-    let bar = screen.bar_height();
-    Some(Placed {
-        top_left: (notch.x - window_width / 2.0, screen.frame.top()),
-        layout: Layout {
-            center: [0.0, (bar / 2.0 - window_height / 2.0) as f32],
-            island: Some(Island {
-                notch: [notch.width as f32, notch.height as f32],
-                bar: bar as f32,
-                width: (notch.width + 2.0 * EAR_WIDTH).min(window_width - 2.0) as f32,
-                top: -(window_height / 2.0) as f32,
-                ears: true,
-            }),
-            ..Layout::default()
-        },
-        over_menu_bar: true,
-    })
-}
-
-/// Place the wisps directly under the camera so neither the trails nor
-/// the readout can hide behind it. Glass retains its compact menu bar ears.
+/// Keep both styles directly below the camera, out of the cutout.
 pub fn notch_placement(
     lab: bool,
-    glass: bool,
     position: IndicatorPosition,
     screen: &Screen,
     content: Content,
@@ -339,17 +298,13 @@ pub fn notch_placement(
         return None;
     }
     screen.notch()?;
-    if glass {
-        ears(screen, content)
-    } else {
-        Some(place(
-            Placement::Notch,
-            screen,
-            content,
-            false,
-            BOTTOM_OFFSET,
-        ))
-    }
+    Some(place(
+        Placement::Notch,
+        screen,
+        content,
+        false,
+        BOTTOM_OFFSET,
+    ))
 }
 
 /// Labs › Indicator follows mouse: the gap from the pointer's hotspot down to
@@ -552,62 +507,24 @@ mod tests {
     }
 
     #[test]
-    fn ears_widen_the_notch_sideways_only() {
-        assert_eq!(ears(&flat(), CONTENT), None);
-        let placed = ears(&notched(), CONTENT).expect("a notch");
-        let island = placed.layout.island.expect("an island");
-        assert!(island.ears);
-        // The island keeps the housing's size, and opens to the menu bar's
-        // height, which here is the housing's too: this fixture's visible
-        // frame reaches above the screen's top.
-        assert_eq!(island.notch, [185.0, 32.0]);
-        assert_eq!(island.bar, 32.0);
-        assert_eq!(island.width, 185.0 + 2.0 * EAR_WIDTH as f32);
-        assert!(placed.over_menu_bar);
-        // Centred on the notch, hanging from the screen's top edge, the
-        // glyphs' middle halfway down the height the ears open to.
-        assert_eq!(placed.top_left, (756.0 - 160.0, 982.0));
-        assert_eq!(island.top, -64.0);
-        assert_eq!(plate(&placed).1, 982.0 - 16.0);
-        // A pretend notch counts as one.
-        assert!(ears(&flat().pretending_notch(), CONTENT).is_some());
-    }
-
-    #[test]
-    fn the_ears_reach_the_menu_bars_bottom_edge() {
-        // A 14-inch MacBook Pro whose menu bar is drawn 34 pt tall around its
-        // 32 pt housing. Opening to the housing alone ends the ears 2 pt above
-        // the bar's bottom edge.
-        let screen = Screen {
-            visible: Rect {
-                y: 0.0,
-                height: 948.0,
-                ..notched().visible
-            },
-            ..notched()
-        };
-        assert_eq!(screen.bar_height(), 34.0);
-        let placed = ears(&screen, CONTENT).expect("a notch");
-        let island = placed.layout.island.expect("an island");
-        assert_eq!(island.notch, [185.0, 32.0], "the housing stays the housing");
-        assert_eq!(island.bar, 34.0, "the height it opens to");
-        assert_eq!(island.top, -64.0, "still hanging from the top edge");
-        assert_eq!(plate(&placed).1, 982.0 - 34.0 / 2.0);
-    }
-
-    #[test]
     fn the_notch_indicator_wins_at_top_or_bottom_but_still_needs_a_notch() {
         let placed =
-            |lab, position, screen: &Screen| notch_placement(lab, true, position, screen, CONTENT);
-        let ears = ears(&notched(), CONTENT);
+            |lab, position, screen: &Screen| notch_placement(lab, position, screen, CONTENT);
+        let expected = Some(place(
+            Placement::Notch,
+            &notched(),
+            CONTENT,
+            false,
+            BOTTOM_OFFSET,
+        ));
         assert_eq!(
             placed(true, IndicatorPosition::Top, &notched()),
-            ears,
+            expected,
             "the top setting keeps the island"
         );
         assert_eq!(
             placed(true, IndicatorPosition::Bottom, &notched()),
-            ears,
+            expected,
             "the bottom setting gets the island too"
         );
         assert_eq!(

@@ -213,10 +213,6 @@ fn join_windows(
     let mut models = Vec::new();
     let mut provider = None;
     let mut skip_cloud = false;
-    #[cfg(not(test))]
-    if windows.len() > 1 {
-        cloud::progress("Transcribing");
-    }
     for batch in windows.chunks(cloud::BATCH) {
         let request = || {
             cloud::in_order(batch, |offset, window| {

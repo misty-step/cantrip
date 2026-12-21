@@ -10,7 +10,7 @@ Regenerate the app tile and menu templates from [the master mark](site/cantrip/m
 
 ## Shared assets
 
-[Manaburn roles](site/cantrip/manaburn/roles.json) specify color, font faces, fallback families, timing and easing for the revision in [the site guide](site/README.md). When advancing the kit, copy its corresponding native faces from `src/native` into `assets/fonts`. Rune supplies Plex Mono and the Inter fallback on desktop. The iPhone app bundles its own mono face. Keep the accompanying OFL notices. Rebuild the HUD glyph strip with `swift scripts/generate-readout.swift`. Check both appearances with `scripts/check manaburn_palette manaburn_fonts`.
+[Manaburn roles](site/cantrip/manaburn/roles.json) specify color, font faces, fallback families, timing and easing for the revision in [the site guide](site/README.md). When advancing the kit, copy its corresponding native faces from `src/native` into `assets/fonts`. Rune supplies Plex Mono and the Inter fallback on desktop. The iPhone app bundles its own mono face. Keep the accompanying OFL notices. Check both appearances with `scripts/check manaburn_palette manaburn_fonts`.
 
 ## Composition
 
@@ -38,19 +38,15 @@ Use Manaburn’s tokens. Paper pairs #ECE7DB and #F3EFE5 with #1B1A16 ink, #5E5A
 
 ## One Stipple signal
 
-The listening print on iPhone, in desktop settings, in the desktop indicator and on the site comes from [one particle definition](scripts/stipple.py). Regenerate with `python3 scripts/stipple.py` and check drift with `python3 scripts/stipple.py --check`. Scale the 288 × 46 composition to the surface. Use scattered round grains of three inks, with the same seeds, trajectories and taper. A static cover is full signal. Live input controls the crests. Silence collapses to a dotted rule and a readable warning. Reduce Motion fixes the positions while intensity carries the level. No solid ribbons or centerpiece.
+The listening print on iPhone, in desktop settings, in the desktop indicator and on the site comes from [one particle definition](scripts/stipple.py). Regenerate with `python3 scripts/stipple.py` and check drift with `python3 scripts/stipple.py --check`. Scale the 288 × 46 composition to the surface. Use scattered round grains of three inks, with the same seeds, trajectories and taper. A static cover is full signal. Live input controls the crests. Silence quiets the signal. Reduce Motion fixes the positions while intensity carries the level. No solid ribbons or centerpiece.
 
 On iPhone keep Record one tap away. Put cloud choices behind a single settings button. Show the destination beside each explicit transfer, separate storage from inference and keep local defaults visible. Use ordinary platform controls with the Cantrip paper and slate palettes.
 
 ## Dictation in motion
 
-Set the selected mode or current stage in Instrument Serif italic at the leading edge of the signal. Keep the clock on the opposite side, in tabular Plex Mono. Place both captions beneath the tapered ends. Leave room for hours on the clock. Keep labels clear of moving grains, with contrasting edges over paper and ink. A complete backup edit can end with the ordinary delivery gesture. Keep the provider switch in History. Reserve interrupting notices for results that need attention.
+On desktop, show exactly Stipple and Matrix in General → More settings, with the selected style playing beside the choice. Keep the native overlay click-through and below the Mac camera. No titles, timers, word counts or captions, including on hover. Surface actionable problems in a separate notice. Preserve assistive status announcements.
 
-The [native indicator](design/cantrip-gallery/cantrip-hud.mp4) floats over the current document. Three uneven filaments of vermilion, gold and slate blue cross freely. A syllable lifts the crests and leaves a short trail of light. Round dots scatter along each crest and taper off at the edges. Keep the space between strands transparent. There is no plate, background grid, border or recording lamp. Dark edges follow individual dots and characters on light surfaces.
-
-Reserve 288 × 62 points, with the full height clear of the camera when applicable. Use the full dynamic range of the shared listening field. Leave the signal alone during speech. Fade the mode and elapsed time into the open space under the ends after hands-free start or a change of mode. Keep the stream at a fixed width and position whether the captions are visible or hidden. On Mac, hovering the field reveals the readout again. Held dictation stays copy-free until hover. Hosts without hover support keep the long-take clock after five seconds. Without microphone input, flatten the signal and keep “No audio” and the live clock visible.
-
-Keep a continuous stippled stream through listening, transcription, editing and WAV delivery. Grains travel from a point at the left to a point at the right, passing above and below one another. Preserve the loose rhythm of live speech and the cooler transcription ink. Change the spacing, motion and color of the traveling light for editing and saving. Avoid orbits, closed loops and infinity shapes. Use [study A](design/stream-studies/README.md) for its three loose filaments and interwoven editing highlights. Audio glows amber and red. Raw scatters red through blue. Clean gathers pearl and blue into fine threads. Elevate uses all three signature inks. Always keep the explicit mode label available. On success send a final warm glint down the same filaments and let the grains disperse without drawing a symbol. Reserve the cross and broken vermilion trails for failure. Continue the same particle movement through stage changes. Keep short jobs pictorial. For longer jobs identify the stage after two seconds and show elapsed wait after five. Keep internal chunk counts and ranges out of every indicator style. With Reduce Motion show the processing label immediately, hold each stream still and use a stationary gold finish. Explicit Glass and Classic preferences retain their own shapes.
+Stipple uses the open filaments from [study A](design/stream-studies/README.md), with dark keylines for contrast and transparent space between grains. Matrix uses fixed square lights in a paper or slate capsule with a thin edge and soft shadow. Voice lifts the signal, processing moves to cooler ink and a distinct rhythm, and a final warm glint fades away. Reserve broken red trails or a cross for failure. With Reduce Motion, hold positions still and vary intensity.
 
 ## Meetings
 
@@ -60,7 +56,7 @@ Use the same Stipple and Manaburn typography from the first recording offer thro
 
 ## Output shortcuts
 
-Group Audio file, Raw transcript, Clean and Elevate in More settings. Use the same shortcut recorder and conflict feedback as the ordinary dictation key. Distinguish them from Paste last. Beneath the Mac bindings, explain how to start, switch and finish. If the main key is either Option, explain that tapping both Option keys together opens the picker at idle and cycles during a hands-free take. Offer one native menu with Audio file, Raw transcript, Clean and Elevate, in that order. Show a check beside the selected mode and separate Finish. Make the mode label beside the Mac particles clickable when revealed. Keep the clock, signal and surrounding area click-through and leave focus in the destination app. Explain that Audio file bypasses transcription and requires a destination that accepts WAV attachments. Keep unassigned shortcuts quiet and optional.
+Group Audio file, Raw transcript, Clean and Elevate in More settings. Use the same shortcut recorder and conflict feedback as the ordinary dictation key. Distinguish them from Paste last. Beneath the Mac bindings, explain how to start, switch and finish. If the main key is either Option, explain that tapping both Option keys together opens the picker at idle and cycles during a hands-free take. Offer one native menu with Audio file, Raw transcript, Clean and Elevate, in that order. Show a check beside the selected mode and separate Finish. Leave focus in the destination app. Explain that Audio file bypasses transcription and requires a destination that accepts WAV attachments. Keep unassigned shortcuts quiet and optional.
 
 ## Acceptance
 
@@ -84,7 +80,7 @@ On Privacy and Terms, pair a short answer and a still Stipple print with a narro
 
 Pair the playable synthetic voice and its waveform with the paste result. Make the four modes the controls for one example. Show the native indicator separately in the guide. Lead each section with its own heading, free of category labels, numbers and decorative preambles. Put the current desktop downloads in reach from the hero and footer. Lead the comparison with Hex. Use two short paragraphs per tool, in our own voice. Use a list of tools next to one readable comparison, with a direct link per choice and sources beside the claims. Keep the reading order when stacked on a narrow screen. Put package versions first on the release page.
 
-Reserve the separate progress strip and segmented meter for Classic and Liquid Glass. Keep notices in the same typography. Give a failure a vermilion warning symbol and neutral, readable text.
+Keep notices in the same typography. Give a failure a vermilion warning symbol and neutral, readable text.
 
 Offer Account beside API keys on Mac and first in Connections on iPhone. Lead with one action appropriate to the current device. Pair with a temporary QR and a matching fingerprint. Separate provider access, note sharing and the other device’s library. Show pending, retry, storage and disconnect consequences in place.
 

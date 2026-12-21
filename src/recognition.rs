@@ -109,9 +109,6 @@ pub enum RecognitionControl {
     },
     /// What is recording, for `hex status`.
     CaptureStatus { reply: SyncSender<CaptureSnapshot> },
-    /// Transitions an actively held hold-to-talk dictation into hands-free
-    /// locked mode (Labs › Liquid Glass HUD, macOS).
-    LockActive,
     /// A scoped choice from the hands-free output menu.
     Output(output_menu::Selection),
     /// `hex capture` (the `capture` experiment; see `capture_host`).
@@ -299,11 +296,6 @@ pub fn listen(
 
     #[cfg(hex_capture)]
     let mut capture_was_recording = false;
-    let mut was_holding = crate::labs::liquid_glass_hud() && hotkeys.any_holding();
-    if was_holding {
-        indicator.send(DictationIndicatorEvent::Holding(true));
-    }
-
     while !shutdown.load(Ordering::Relaxed) {
         release = warm_release.reconcile(&input, release);
         #[cfg(hex_capture)]
@@ -422,16 +414,6 @@ pub fn listen(
                                 #[cfg(hex_capture)]
                                 &mut paste_lab,
                             )?;
-                        }
-                    }
-                    RecognitionControl::LockActive => {
-                        if crate::labs::liquid_glass_hud() && hotkeys.lock_active() {
-                            context.intend();
-                            capture_actions::make_control_capture_intentional(
-                                &input,
-                                release.capture,
-                            )?;
-                            tracing::info!("locked active hold-to-talk dictation from HUD");
                         }
                     }
                     RecognitionControl::Capture {
@@ -996,11 +978,6 @@ pub fn listen(
         if !hotkey_capture_suspended && input_monitor.pending_events().oldest().is_none() {
             hotkeys.break_chords(CaptureInstant::now());
         }
-        let now_holding = crate::labs::liquid_glass_hud() && hotkeys.any_holding();
-        if now_holding != was_holding {
-            was_holding = now_holding;
-            indicator.send(DictationIndicatorEvent::Holding(now_holding));
-        }
         #[cfg(hex_capture)]
         if let Err(error) = paste_lab.picker().tick(
             paste_picker_paused(
@@ -1157,7 +1134,7 @@ pub fn listen(
                     } else if let Some((saved, backup)) = stand_in {
                         // Labs › Backup microphone: the saved microphone was
                         // silent, so the backup records this dictation.
-                        crate::rune_ui::live_text::show_notice(
+                        crate::rune_ui::notices::show_notice(
                             crate::desktop::i18n::tr_named(
                                 "{saved} is silent. Using {backup} for this dictation.",
                                 &[("saved", &saved), ("backup", &backup)],

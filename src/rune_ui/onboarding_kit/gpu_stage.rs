@@ -1,4 +1,4 @@
-//! Dot scope drawn in Rune's effect slots, including a departing page's slot,
+//! Cantrip’s indicator drawn in Rune's effect slots, including a departing page's slot,
 //! and `"With Hex"`'s fireworks ([`super::fireworks`]).
 
 use std::collections::HashMap;
@@ -12,10 +12,13 @@ use rune::compose::Frame;
 use rune::render::EffectSite;
 
 use super::fireworks::{self, is_fireworks_mark};
+use super::hud_stage::LiveHud;
+use crate::app_settings::IndicatorStyle;
 
 pub(crate) const KEY_COUNT: usize = 64;
 const FIRST_MARK: u32 = 0x4800_0008;
 const HUD_COUNT: u32 = 5;
+pub(crate) const INDICATOR_PREVIEW: u32 = FIRST_MARK + HUD_COUNT;
 
 pub(crate) fn hud_mark(key: &str) -> u32 {
     FIRST_MARK
@@ -56,6 +59,8 @@ pub(crate) struct OnboardingGpu {
     format: wgpu::TextureFormat,
     huds: HashMap<u32, Hud>,
     fireworks: Option<fireworks::Painter>,
+    preview: LiveHud,
+    preview_time: f64,
 }
 
 /// Builds, once per process and on a thread, the pipelines the first run
@@ -92,6 +97,8 @@ impl OnboardingGpu {
             format,
             huds: HashMap::new(),
             fireworks: None,
+            preview: LiveHud::default(),
+            preview_time: 0.,
         }
     }
 
@@ -108,8 +115,32 @@ impl OnboardingGpu {
         slot.as_mut().expect("created above")
     }
 
+    /// Pre-roll the same meter as onboarding so even a still frame shows a
+    /// representative syllable. No device, recording or service is started.
+    fn preview(&mut self, delta: f64, reduced: bool) {
+        use crate::rune_hud::signal::demo_level;
+        let steps = if self.preview.frame().is_none() {
+            48
+        } else {
+            1
+        };
+        for _ in 0..steps {
+            self.preview_time += if steps > 1 { 1. / 60. } else { delta.min(0.05) };
+            let peak = demo_level(self.preview_time as f32);
+            self.preview
+                .step(self.preview_time, true, Some(peak), false, reduced);
+        }
+        let frame = self.preview.frame().expect("held recording").clone();
+        self.update(INDICATOR_PREVIEW, frame);
+    }
+
     pub(crate) fn render(&mut self, f: &mut Frame<'_, Ui>) {
-        self.begin(f.device, f.queue);
+        if f.rt.marks.contains(&INDICATOR_PREVIEW) {
+            self.preview(f.dt, f.rt.reduced_motion);
+        }
+        if f.rt.marks.iter().any(|&mark| is_onboard_mark(mark)) {
+            self.begin(f.device, f.queue);
+        }
         let clear = f.rt.clear_color();
         f.ui.prepare(
             f.device,
@@ -134,18 +165,22 @@ impl OnboardingGpu {
             hud.seen = false;
         }
         for (mark, frame) in UPDATES.lock().expect("HUD handoff").drain(..) {
-            match self.huds.get_mut(&mark) {
-                Some(hud) => hud.frame = frame,
-                None => {
-                    self.huds.insert(
-                        mark,
-                        Hud {
-                            frame,
-                            painters: HashMap::new(),
-                            seen: false,
-                        },
-                    );
-                }
+            self.update(mark, frame);
+        }
+    }
+
+    fn update(&mut self, mark: u32, frame: DotFrame) {
+        match self.huds.get_mut(&mark) {
+            Some(hud) => hud.frame = frame,
+            None => {
+                self.huds.insert(
+                    mark,
+                    Hud {
+                        frame,
+                        painters: HashMap::new(),
+                        seen: false,
+                    },
+                );
             }
         }
     }
@@ -194,9 +229,20 @@ impl OnboardingGpu {
             .painters
             .entry(site.format)
             .or_insert_with(|| Painter::with_color_space(device, site.format, !site.srgb_blend));
-        let uniforms = painter.write(&hud.frame, Layout::default(), target, |buffer, bytes| {
-            queue.write_buffer(buffer, 0, bytes)
-        });
+        let write = |buffer: &wgpu::Buffer, bytes: &[u8]| queue.write_buffer(buffer, 0, bytes);
+        let uniforms = if site.mark == INDICATOR_PREVIEW {
+            let style = IndicatorStyle::ALL[site.data[0] as usize];
+            painter.write_preview(
+                &hud.frame,
+                Layout::default(),
+                target,
+                style,
+                site.data[1] > 0.,
+                write,
+            )
+        } else {
+            painter.write(&hud.frame, Layout::default(), target, write)
+        };
         painter.draw_slot(pass, target, &uniforms);
     }
 

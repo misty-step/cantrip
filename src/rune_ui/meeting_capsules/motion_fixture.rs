@@ -41,7 +41,7 @@ fn recording_motion_frames() {
         let target = offscreen::target(&gpu.device, w, h);
         use crate::{
             dictation::indicator::{DictationIndicatorEvent as Event, IndicatorModel},
-            rune_hud::{Painter, Target, dot_scope::Tuning, hud_placement::Layout},
+            rune_hud::{Painter, Target, signal::Tuning, hud_placement::Layout},
         };
         let start = Instant::now();
         let mut hud = IndicatorModel::new(Tuning::default(), start);

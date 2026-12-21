@@ -8,7 +8,7 @@
 //!    Silence, then `"Read"`. Every fix makes it worse until Jay removes you
 //!    from the group mid-word ([`typing::Scene`]).
 //! 3. `"With Hex"` in two beats: the disaster rewinds back to Jay's question,
-//!    then the keyboard melts away to `⌥`, Hex's real `Dot scope` HUD
+//!    then the keyboard melts away to `⌥`, Hex's real `Stipple` HUD
 //!    (`rune_hud.wgsl`) rises, and the answer lands in about 1.5 seconds.
 //!    Jay is delighted.
 //! 4. The score: what answering by hand cost against Hex's time.
@@ -714,7 +714,7 @@ pub(super) fn stage(p: Paint, s: &Onboard) -> El {
     }
     .child(kb_el.motion_intent(MotionIntent::STEP | MotionIntent::BOUNCE));
 
-    // Real `Dot scope` phosphor HUD (`rune_hud.wgsl`) during `With Hex`: it
+    // Real `Stipple` phosphor HUD (`rune_hud.wgsl`) during `With Hex`: it
     // unfolds as it rises into the space the keys melted out of, above `⌥`.
     let hud_el = since
         .filter(|&since| reduced || since >= HUD_RISES)

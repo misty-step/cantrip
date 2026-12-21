@@ -303,7 +303,7 @@ fn activity_at(now: u64, level_at: u64, level: f32, sound_at: u64) -> TrackActiv
     }
 }
 
-/// Latest microphone and system RMS, in that order, in the same units Dot scope takes.
+/// Latest microphone and system RMS, in that order, in the same units Stipple takes.
 pub fn track_levels() -> [f32; 2] {
     let now = level_epoch().elapsed().as_millis() as u64;
     std::array::from_fn(|slot| {

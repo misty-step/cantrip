@@ -187,7 +187,7 @@ fn command_and_already_streaming_takes_do_not_become_audio() {
     let mut l = Listener::new();
     l.settings.audio_dictation = None;
     l.chord(CTRL, 8);
-    // Simulate a take already streaming to Live text. Eligibility is
+    // Simulate a take already streaming for Stop phrase. Eligibility is
     // frozen at the press and a menu or later binding cannot change it.
     l.keys
         .active

@@ -1,5 +1,4 @@
-//! Frame-rate independent spring physics for Dot scope's simulation and
-//! other animations.
+//! Frame-rate independent springs for indicator and capsule motion.
 
 const CRITICAL_DAMPING_TOLERANCE: f32 = 1e-4;
 
@@ -13,14 +12,6 @@ pub struct Spec {
 impl Spec {
     pub const fn new(duration: f32, bounce: f32) -> Self {
         Self { duration, bounce }
-    }
-
-    /// Constructs a critically damped spring (`bounce = 0`) from its angular frequency `ω` (rad/s).
-    pub fn from_omega(omega: f32) -> Self {
-        Self {
-            duration: std::f32::consts::TAU / omega.max(0.1),
-            bounce: 0.0,
-        }
     }
 
     pub fn omega(self) -> f32 {

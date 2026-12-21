@@ -99,7 +99,7 @@ fn notice_for(kept: bool) -> &'static str {
 /// [`CONFIRM_WINDOW`].
 fn ask() {
     tracing::info!("dictation cancel asked for a second press");
-    crate::rune_ui::live_text::show_notice(
+    crate::rune_ui::notices::show_notice(
         crate::desktop::i18n::tr(notice()).to_owned(),
         CONFIRM_WINDOW,
     );
@@ -107,7 +107,7 @@ fn ask() {
 
 /// Takes the notice down once the second press cancels.
 fn confirmed() {
-    crate::rune_ui::live_text::dismiss_failure();
+    crate::rune_ui::notices::dismiss_failure();
 }
 
 #[cfg(test)]

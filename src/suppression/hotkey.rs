@@ -1154,9 +1154,7 @@ impl DictationHotkey {
                 if !(matches!(event, InputEvent::PhysicalKeyDown { .. }) && now < started_at)
                     && ((now.duration_since(started_at) < MINIMUM_HOLD_DURATION
                         && (chord_key_down
-                            || (matches!(event, InputEvent::MouseDown)
-                                && !(crate::labs::liquid_glass_hud()
-                                    && crate::rune_hud::pointer_over_hud()))
+                            || matches!(event, InputEvent::MouseDown)
                             || extra_modifiers))
                         // A held modifier-only shortcut plus any key is a
                         // chord at any time (Spaceman's Option-1 hides its

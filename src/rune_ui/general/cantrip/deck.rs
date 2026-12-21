@@ -392,11 +392,33 @@ fn cleanup_model(p: Paint, pp: &PostProcessingConfig, mode: PostProcMode, allowe
 }
 
 fn styles(p: Paint, mode: PostProcMode) -> El {
+    style_switch(
+        p,
+        "cantrip-postproc-mode-row",
+        tr("Editing style"),
+        mode,
+        [
+            (PostProcMode::Raw, "style-raw", tr("Raw")),
+            (PostProcMode::Clean, "style-clean", tr("Clean")),
+            (PostProcMode::Elevate, "style-elevate", tr("Elevate")),
+        ],
+        choose_style,
+    )
+}
+
+pub(super) fn style_switch<T: Copy + Eq + 'static>(
+    p: Paint,
+    key: &str,
+    name: &str,
+    mode: T,
+    choices: impl IntoIterator<Item = (T, &'static str, &'static str)>,
+    choose: fn(&mut Ui, T),
+) -> El {
     let c = &p.k.c;
     let mut switches = row()
-        .key("cantrip-postproc-mode-row")
+        .key(key)
         .role("radiogroup")
-        .label(tr("Editing style"))
+        .label(name)
         .focus_group()
         .focus_follows()
         .radius(999.)
@@ -404,11 +426,7 @@ fn styles(p: Paint, mode: PostProcMode) -> El {
         .gap(4.)
         .fill(c.layer_01)
         .border(1., c.border_base);
-    for (next, key, label) in [
-        (PostProcMode::Raw, "style-raw", tr("Raw")),
-        (PostProcMode::Clean, "style-clean", tr("Clean")),
-        (PostProcMode::Elevate, "style-elevate", tr("Elevate")),
-    ] {
+    for (next, key, label) in choices {
         let on = mode == next;
         let choice = paper::action()
             .key(key)
@@ -428,7 +446,7 @@ fn styles(p: Paint, mode: PostProcMode) -> El {
             .press(c.pressed)
             .on_press(move |ui: &mut Ui| {
                 if !on {
-                    choose_style(ui, next)
+                    choose(ui, next)
                 }
             });
         // A constant footprint keeps labels stationary during a change.

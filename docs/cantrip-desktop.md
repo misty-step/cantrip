@@ -70,12 +70,12 @@ On Mac, Elevate can use an installed Parakeet v3 model while it waits for cloud 
 On macOS, double-tap Option to start in your usual mode. To choose a different mode before you speak, tap **both Option keys together** and release. In the menu, press **A** for Audio, **R** for Raw, **C** for Clean or **E** for Elevate. You can also click a row or use the arrow keys and Return. Escape dismisses the menu. The gesture uses the standard **Option** binding with either side enabled and **Hold or double-tap** selected.
 
 - **Start with the mouse** from the Cantrip menu bar icon → **Dictation**.
-- **Change output** for the entire hands-free take by tapping both Option keys together to cycle. Or hover the signal and click the mode at its left. The original recording keeps running.
+- **Change output** for the entire hands-free take by tapping both Option keys together to cycle. The original recording keeps running.
 - **Finish** by tapping Option once or choosing **Stop Dictation** from either menu. Outside the menu, Escape stays with your editor.
 
 No extra global shortcuts are required. If another app needs a shortcut, clear its binding under **General → More settings → Recording shortcuts**. Optional keyed output shortcuts still start hands-free on one press, switch to a different output or finish on a second press of the selected shortcut. Modifier-only shortcuts retain their activation behavior. Choosing an output for one take leaves your default alone.
 
-When Audio is available during a take, Cantrip waits until you finish before starting recognition. If Live text or a spoken stop phrase needs streaming and you haven't assigned an Audio key, Audio is unavailable once text recording starts. Choose Audio at the start to keep that recording out of recognition. Ordinary holds keep their normal behavior.
+When Audio is available during a take, Cantrip waits until you finish before starting recognition. If a spoken stop phrase needs streaming and you haven't assigned an Audio key, Audio is unavailable once text recording starts. Choose Audio at the start to keep that recording out of recognition. Ordinary holds keep their normal behavior.
 
 | Output | Settings key | Result |
 | --- | --- | --- |
@@ -124,17 +124,11 @@ The selector uses [OpenRouter reasoning levels](https://openrouter.ai/docs/guide
 
 ## Follow a dictation
 
-While you record, [three trails of light](../design/cantrip-gallery/cantrip-hud.mp4) rise with your voice and settle during pauses. In the current source build, Audio glows amber and red. Raw scatters red dots through blue. Clean draws fine white and blue threads. Elevate combines red, gold and blue.
+Open **General → More settings → Dictation overlay**. Choose **Stipple** for [three loose trails of light](../design/cantrip-gallery/cantrip-hud.mp4) or **Matrix** for a field of pixels on a shaded capsule. The preview uses a sample rhythm, not your microphone. Changing the style leaves the position alone.
 
-On Mac, the mode and timer appear below the ends of the stream for about a second and a half when you start hands-free from the keyboard or change output. Hover over the stream to see them again. For a held shortcut, hovering shows just the time. On a hands-free take, click the mode to choose a different output. The rest of the indicator lets clicks through. Typing stays with your app when the menu is closed. On a Mac with the notch indicator enabled, look just below the camera.
+Start a take in your destination app. The indicator lets clicks through. A quiet signal means Cantrip is listening; the pattern grows with your voice. If it stays quiet while you speak, check your mute switch and microphone selection. On release the pattern changes rhythm and shifts toward blue as Cantrip works. A gold finish confirms delivery. With Reduce Motion on, brightness replaces movement.
 
-A crossed-out microphone and **No audio** appear after two seconds without an initial signal or if audio callbacks stop. After sound has been detected, a quiet pause gets six seconds. Recording continues. Check your mute switch, microphone choice and input level. The warning clears as soon as the signal returns. Background noise can count as sound.
-
-When you stop recording, the dots keep flowing from left to right. The stream turns blue while Cantrip transcribes. Warm highlights weave through it during editing. An amber wave means Cantrip is saving a WAV. A final glint of gold confirms delivery. In v3.8.2 a spark marks success. A red cross means something went wrong.
-
-After two seconds, **Transcribing**, **Editing** or **Saving** appears below the left tip. After five seconds, the clock below the right tip shows how long you’ve been waiting.
-
-With Reduce Motion on, the dots stay in place and their brightness follows your voice. Each stage label appears immediately. A still gold stream confirms delivery.
+If something goes wrong, look for a separate notice. Check History for recoverable recordings. Neither style displays words or timers, even on long takes.
 
 ## Offline backup
 

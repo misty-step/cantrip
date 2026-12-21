@@ -832,7 +832,7 @@ fn shortcut_capsule(p: Paint, caps: &[String], down: bool, cycles: bool) -> El {
     pill
 }
 
-/// Live interactive `"Your turn"` stage: real `Dot scope` HUD above a focused
+/// Live interactive `"Your turn"` stage: real `Stipple` HUD above a focused
 /// [`TextArea`] that receives real dictated pastes from the running Hex app (or
 /// direct typing).
 fn interactive_try_stage(p: Paint, s: &Onboard) -> El {

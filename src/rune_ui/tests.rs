@@ -28,6 +28,8 @@ fn runtime_for(state: Ui, dark: bool, size: (f32, f32)) -> Runtime<Ui> {
     };
     let text = manaburn_fonts::fixture(&state);
     let mut rt = crate::rune_ui::offscreen::runtime(state, view, size, env, text);
+    // Match the native window's custom compositor, including the preview slot.
+    rt.track_marks = true;
     rt.poll = Some(poll);
     rt.on_key = Some(on_key);
     // Fixtures show the state at rest, so sequences that play on mount
@@ -344,6 +346,32 @@ fn a_refused_note_sits_with_the_shortcut_the_desktop_kept() {
     open_advanced(&mut rt, Pane::General);
     assert!(rt.find("output/card/refused").is_some());
     assert!(rt.find("basics/refused").is_none());
+}
+
+#[test]
+fn overlay_style_switches_in_settings_and_preserves_placement() {
+    use crate::app_settings::{IndicatorPosition, IndicatorStyle};
+    for dark in [true, false] {
+        let mut rt = runtime("cantrip-settings", dark, PANE_SIZE);
+        assert!(rt.find("indicator-preview").is_none());
+        assert_eq!(rt.state.settings.indicator_style, IndicatorStyle::Stipple);
+        rt.state.settings.indicator_position = IndicatorPosition::Bottom;
+        tap(&mut rt, "advanced-toggle");
+        assert!(rt.find("indicator-preview").is_some());
+        assert!(
+            rt.marks
+                .contains(&onboarding_kit::gpu_stage::INDICATOR_PREVIEW)
+        );
+        tap(&mut rt, "indicator-style/segment1");
+        assert_eq!(rt.state.settings.indicator_style, IndicatorStyle::Matrix);
+        tap(&mut rt, "indicator-style/segment0");
+        assert_eq!(rt.state.settings.indicator_style, IndicatorStyle::Stipple);
+        assert_eq!(
+            rt.state.settings.indicator_position,
+            IndicatorPosition::Bottom
+        );
+        assert_eq!(saved(&rt), 2);
+    }
 }
 
 #[test]
@@ -4587,6 +4615,7 @@ fn goldens() {
             "cantrip-permissions",
             "cantrip-ready",
             "cantrip-settings",
+            "cantrip-matrix",
             "cantrip-local",
             "cantrip-settings-recording",
             "cantrip-settings-recovery",

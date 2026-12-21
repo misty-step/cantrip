@@ -9,8 +9,6 @@ impl Feature {
     pub const fn title(self) -> &'static str {
         match self {
             Self::VoiceFilter => "Voice Filter",
-            Self::LiveText => "Live text",
-            Self::FasterLiveText => "Faster live text",
             Self::LiveTyping => "Live typing",
             Self::CompositorShortcuts => "Compositor shortcuts",
             Self::TerminalPaste => "Terminal paste",
@@ -106,12 +104,10 @@ impl Feature {
             Self::ScreenshotAutoClose => "Auto-close screenshot cards",
             Self::HideMeetingMenuBarTimer => "Hide meeting timer in menu bar",
             Self::DictationMenu => "Dictate from menu bar",
-            Self::LiquidGlassHud => "Liquid Glass HUD",
             Self::VoiceRemote => "Voice remote",
             Self::MeetingRadar => "Meeting radar",
             Self::MeetingShortcut => "Meeting shortcut",
             Self::UnifiedCapture => "Unified capture",
-            Self::ClassicIndicator => "Classic indicator",
             Self::RiseAndFallSounds => "Rise and fall sounds",
             Self::MeetAppSpeakerNames => "Google Meet speaker names",
             Self::KeepBluetoothMicWarm => "Keep Bluetooth microphone warm",
@@ -135,12 +131,6 @@ impl Feature {
     pub const fn summary(self) -> &'static str {
         match self {
             Self::VoiceFilter => "A Hex Microphone other apps can pick, with live voice filters",
-            Self::LiveText => {
-                "Show your words next to the small recording indicator (Dictation HUD) as you speak, before the text is pasted"
-            }
-            Self::FasterLiveText => {
-                "Show live words sooner, and paste text from the same shorter lookahead, at a little more GPU work"
-            }
             Self::CompositorShortcuts => {
                 "On Wayland desktops that offer it, such as Hyprland, the desktop binds the exact keys you record, without a config edit"
             }
@@ -423,9 +413,6 @@ impl Feature {
             Self::DictationMenu => {
                 "Add Start Dictation to the menu bar, for when the shortcut doesn't reach Hex"
             }
-            Self::LiquidGlassHud => {
-                "Give the dictation HUD and Hex's floating panels a smoked Liquid Glass shell, and a hover button to lock or finish dictation"
-            }
             Self::VoiceRemote => {
                 "Scroll windows and switch OpenCode sessions silently by voice, with a brief HUD echo and no spoken reply"
             }
@@ -435,9 +422,6 @@ impl Feature {
             Self::MeetingShortcut => "Start or stop recording a meeting with a keyboard shortcut",
             Self::UnifiedCapture => {
                 "One capture bar for screenshots and recordings, a finer crosshair, Shift to annotate, and a Trash target for cards"
-            }
-            Self::ClassicIndicator => {
-                "Show Hex's classic slim red recording bar instead of the dot indicator"
             }
             Self::RiseAndFallSounds => {
                 "Add Rise and fall to Sounds: a rising start and a lower, falling stop"

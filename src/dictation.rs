@@ -719,14 +719,12 @@ struct Recording {
     prewarm_sent: bool,
     pub(super) limit_reached: bool,
     limit_notified: bool,
-    /// Whether this recording's stream should show the live text plate,
-    /// decided once when the stream opens so toggling Labs › Live text
-    /// mid-capture changes nothing.
-    show_live_text: bool,
+    /// Publish for first-run practice only when requested at stream start.
+    practice_requested: bool,
     voice: VoiceTrack,
-    /// This recording's hold on the HUDs' live text, from its first text;
+    /// This recording's hold on practice text, from its first text;
     /// dropping the recording clears it.
-    live_text: Option<crate::dictation::live_text::Publisher>,
+    practice: Option<crate::dictation::live_text::Publisher>,
     #[cfg(target_os = "macos")]
     environment: RecordingEnvironmentState,
     /// Moments "While dictating" actually changed the environment, from its
@@ -795,9 +793,9 @@ impl Recording {
             prewarm_sent: false,
             limit_reached: false,
             limit_notified: false,
-            show_live_text: false,
+            practice_requested: false,
             voice: VoiceTrack::default(),
-            live_text: None,
+            practice: None,
             #[cfg(target_os = "macos")]
             environment: RecordingEnvironmentState::Disabled,
             #[cfg(target_os = "macos")]
@@ -1339,21 +1337,15 @@ impl DictationCapture {
 
     /// The active recording's text so far when its live stream published a
     /// change since the last call: only while something asks the engine for
-    /// partials (Labs › Live text, Live typing, a `/dictations` client, the
+    /// partials (Live typing, a `/dictations` client, the
     /// first run's practice, or Stop phrase), and only for display or Stop
     /// phrase's matching. The finished clip's transcript replaces it.
     pub fn take_partial(&mut self) -> Option<Partial> {
         self.recording.as_mut()?.stream.as_mut()?.take_partial()
     }
 
-    /// Shows the live text on the HUDs when it changed and Labs › Live text
-    /// (or the first run's practice) wants it, and logs at debug how far it
-    /// has got: word counts against the audio fed, never the words (the
-    /// engine logs each stream's count of changes). Every OS's capture loop
-    /// calls it after ingesting audio; it takes nothing without a live stream.
-    /// The change is also returned, so a host can send it to Live typing's
-    /// input method, a `/dictations` client, or Stop phrase's matching, without
-    /// showing the plate.
+    /// Share changes with first-run practice when requested. A host may
+    /// also need them for Live typing, a client or Stop phrase matching.
     pub fn report_live_text(&mut self) -> Option<Partial> {
         let partial = self.take_partial()?;
         let recording = self.recording.as_mut()?;
@@ -1366,9 +1358,9 @@ impl DictationCapture {
             tentative_words = partial.tentative.split_whitespace().count(),
             "live text"
         );
-        if recording.show_live_text {
+        if recording.practice_requested {
             recording
-                .live_text
+                .practice
                 .get_or_insert_with(crate::dictation::live_text::Publisher::new)
                 .show(&partial);
         }
@@ -1403,7 +1395,7 @@ impl DictationCapture {
         // only when it would have shown live words, why there is none.
         if recording.stream.is_none()
             && !recording.stream_refusal_logged
-            && (crate::labs::live_text() || crate::dictation::live_text::demanded())
+            && crate::dictation::live_text::demanded()
         {
             recording.stream_refusal_logged = true;
             tracing::info!(
@@ -1416,8 +1408,8 @@ impl DictationCapture {
         if recording.stream.is_none() {
             recording.pause_chunks = engine.begin_pause_chunks().map(Box::new);
         }
-        recording.show_live_text = recording.stream.is_some()
-            && (crate::labs::live_text() || crate::dictation::live_text::board_demanded());
+        recording.practice_requested =
+            recording.stream.is_some() && crate::dictation::live_text::board_demanded();
         recording.feed_stream();
     }
 
@@ -2840,7 +2832,7 @@ mod tests {
     }
 
     #[test]
-    fn the_plate_follows_the_decision_made_when_the_stream_opened() {
+    fn client_partials_do_not_publish_to_the_practice_field() {
         use crate::transcription::engine::Command;
         let (engine, commands) = TranscriptionEngine::for_test();
         let engine = engine.with_live_text();
@@ -2857,13 +2849,8 @@ mod tests {
             })
             .expect("a stream");
         capture.ingest(&[0.5; 16_000], start + Duration::from_secs(1));
-        // The decision is the recording's, captured when the stream opened;
-        // a later toggle never re-decides it.
-        capture
-            .recording
-            .as_mut()
-            .expect("recording")
-            .show_live_text = false;
+        // A late practice field must not pick up an unrelated recording.
+        let _demand = crate::dictation::live_text::demand();
         partials.publish(Partial {
             stable: "hello".into(),
             tentative: String::new(),
@@ -2877,9 +2864,9 @@ mod tests {
                 .recording
                 .as_ref()
                 .expect("recording")
-                .live_text
+                .practice
                 .is_none(),
-            "the plate needs the decision made when the stream opened"
+            "practice must already be active when the recording opens"
         );
     }
 

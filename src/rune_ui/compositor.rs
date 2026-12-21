@@ -42,6 +42,7 @@ pub(crate) struct WindowCompositor {
     /// Returning `false` from `draws_own` lets Rune skip GPU submissions on
     /// unchanged idle polls.
     drew_own: bool,
+    playing_preview: bool,
 }
 
 impl WindowCompositor {
@@ -58,6 +59,10 @@ impl rune::compose::Compositor<Ui> for WindowCompositor {
     fn features(&self) -> wgpu::Features {
         // One device shared with the HUD overlay.
         crate::rune_hud::Painter::FEATURES
+    }
+
+    fn animating(&self) -> bool {
+        self.playing_preview
     }
 
     fn draws_own(&self) -> bool {
@@ -85,6 +90,13 @@ impl rune::compose::Compositor<Ui> for WindowCompositor {
             f.rt.marks
                 .iter()
                 .any(|&m| onboarding_kit::gpu_stage::is_onboard_mark(m));
+        let preview =
+            f.rt.marks
+                .contains(&onboarding_kit::gpu_stage::INDICATOR_PREVIEW);
+        self.playing_preview = preview
+            && !f.rt.reduced_motion
+            && f.rt.state.is_on_screen()
+            && f.rt.state.modal.is_none();
         if has_game {
             // The game's HUD is onboarding's: its draw hook paints both.
             let CompositorResources { onboarding, game } = &mut *resources;
@@ -92,9 +104,11 @@ impl rune::compose::Compositor<Ui> for WindowCompositor {
             game.get_or_insert_with(|| onboarding_kit::game::fx::GameFx::new(f.device))
                 .render(f, hud);
             self.drew_own = true;
-        } else if has_onboard {
+        } else if has_onboard || preview {
             resources.game = None;
-            onboarding_kit::gpu_stage::warm_later_pipelines(f.device, f.format);
+            if has_onboard {
+                onboarding_kit::gpu_stage::warm_later_pipelines(f.device, f.format);
+            }
             onboarding_kit::gpu_stage::OnboardingGpu::for_frame(&mut resources.onboarding, f)
                 .render(f);
             self.drew_own = true;

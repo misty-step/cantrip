@@ -249,7 +249,7 @@ pub fn open(event_path: PathBuf, shutdown: &'static AtomicBool, start_hidden: bo
             .spawn(move || create_tray(window))
     };
     let hud = crate::rune_hud::install(&mut app);
-    crate::rune_ui::live_text::install(&mut app, crate::rune_hud::live_text_place);
+    crate::rune_ui::notices::install(&mut app, crate::rune_hud::notice_place);
     // The capture capsule, picker, and ink; the runtime thread keeps them to
     // follow Show in screen recordings.
     let capture_overlays =

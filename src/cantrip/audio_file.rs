@@ -66,7 +66,7 @@ impl AudioJob {
         }
         #[cfg(not(test))]
         if matches!(result, Ok(AudioDelivery::Copied)) {
-            crate::rune_ui::live_text::show_notice(
+            crate::rune_ui::notices::show_notice(
                 "Audio file copied. Paste it into an app that accepts WAV files.".into(),
                 Duration::from_millis(4000),
             );

@@ -20,7 +20,6 @@ mod bluetooth_warm;
 mod calls;
 mod cantrip;
 mod chinese_output;
-mod classic_indicator;
 mod cleanup;
 mod clipboard_phrase;
 mod clock;
@@ -581,7 +580,6 @@ pub(super) fn all_translations() -> impl Iterator<Item = &'static (&'static str,
         .chain(routing::TRANSLATIONS)
         .chain(chinese_output::TRANSLATIONS)
         .chain(cohere_v2::TRANSLATIONS)
-        .chain(classic_indicator::TRANSLATIONS)
         .chain(meet_app::TRANSLATIONS)
         .chain(bluetooth_warm::TRANSLATIONS)
         .chain(dictation_mic::TRANSLATIONS)
@@ -917,7 +915,6 @@ mod tests {
         include_str!("../rune_ui/history/heatmap.rs"),
         include_str!("../rune_ui/history/stats.rs"),
         include_str!("../rune_ui/history/selection.rs"),
-        include_str!("../rune_ui/hud_lab.rs"),
         include_str!("../rune_ui/labs.rs"),
         include_str!("../rune_ui/labs/group.rs"),
         include_str!("../rune_ui/labs/clipboard_phrase.rs"),
@@ -1036,7 +1033,6 @@ mod tests {
         include_str!("../windows/app.rs"),
         include_str!("../windows/rune.rs"),
         include_str!("../rune_hud.rs"),
-        include_str!("../rune_hud/hover_lock.rs"),
         include_str!("../voice_remote/hud.rs"),
     ];
 

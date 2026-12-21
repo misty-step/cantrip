@@ -669,10 +669,10 @@ mod tests {
         use super::labs::LabsCommand;
 
         assert!(matches!(
-            Cli::try_parse_from(["hex", "labs", "on", "live-text"]).map(|cli| cli.command),
+            Cli::try_parse_from(["hex", "labs", "on", "stop-phrase"]).map(|cli| cli.command),
             Ok(Some(Command::Control(ControlCli::Labs {
                 command: Some(LabsCommand::On { feature })
-            }))) if feature == "live-text"
+            }))) if feature == "stop-phrase"
         ));
         assert!(matches!(
             Cli::try_parse_from(["hex", "labs"]).map(|cli| cli.command),
@@ -681,13 +681,13 @@ mod tests {
         assert!(Cli::try_parse_from(["hex", "labs", "off"]).is_err());
         #[cfg(target_os = "macos")]
         assert!(matches!(
-            Cli::try_parse_from(["hex", "labs", "link", "live-text"]).map(|cli| cli.command),
+            Cli::try_parse_from(["hex", "labs", "link", "stop-phrase"]).map(|cli| cli.command),
             Ok(Some(Command::Control(ControlCli::Labs {
                 command: Some(LabsCommand::Link { feature })
-            }))) if feature == "live-text"
+            }))) if feature == "stop-phrase"
         ));
         assert!(matches!(
-            Cli::try_parse_from(["hex", "experiments", "enable", "live-text"])
+            Cli::try_parse_from(["hex", "experiments", "enable", "stop-phrase"])
                 .map(|cli| cli.command),
             Ok(Some(Command::Control(ControlCli::Experiments { .. })))
         ));

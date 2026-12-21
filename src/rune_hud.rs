@@ -1,6 +1,6 @@
 //! The dictation HUD on every OS: a click-through Rune overlay whose
 //! compositor steps `dictation_indicator`'s model on Rune's frame clock (the
-//! display's refresh on macOS) and draws Dot scope on the GPU with
+//! display's refresh on macOS) and draws the signal on the GPU with
 //! `rune_hud.wgsl`. The overlay never takes
 //! focus or a click: a nonactivating panel on macOS, a layer-shell surface on
 //! Wayland, an override-redirect window on X11, and a topmost tool window
@@ -11,18 +11,13 @@
 //!
 //! The Sounds sheet draws its preview of the HUD with the same [`Painter`].
 
-pub(crate) mod classic;
 /// Where the HUD sits beside the meeting capsules and Annotate's surfaces.
 mod dock;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(crate) mod dot_scope;
-mod hover_lock;
-#[cfg(any(target_os = "macos", test))]
-pub(crate) use hover_lock::pointer_over_hud;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) mod hud_placement;
 mod painter;
-mod wisp;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) mod signal;
 pub(crate) use painter::Painter;
 use painter::clear_pass;
 #[cfg(target_os = "macos")]
@@ -46,10 +41,10 @@ use rune::compose::{Compositor, Frame};
 use rune::{OverlayHandle, OverlayOptions, OverlaySpec, ScreenEdge};
 
 use crate::app_settings::IndicatorPosition;
+use crate::app_settings::IndicatorStyle;
 use crate::dictation::indicator::{DictationIndicatorEvent, DotFrame, IndicatorModel};
-use crate::rune_hud::dot_scope::MAX_DOTS;
-use crate::rune_hud::hud_placement::{ISLAND_INSET, ISLAND_PAD, Island, Layout};
-use crate::rune_ui::live_text::Spot;
+use crate::rune_hud::hud_placement::Layout;
+use crate::rune_ui::notices::Spot;
 #[cfg(target_os = "windows")]
 use watch::{FirstFrameCheck, Watch};
 
@@ -63,44 +58,32 @@ pub(crate) type HudEvent = DictationIndicatorEvent;
 pub(crate) const TOP_OFFSET: f32 = 12.0;
 #[cfg(not(target_os = "macos"))]
 pub(crate) const BOTTOM_OFFSET: f32 = 24.0;
-/// The HUD window: room for Dot scope's widest plate and drop shadow, and
+/// The HUD window: room for the signal's widest plate and drop shadow, and
 /// on macOS for an island grown out of the widest notch.
 #[cfg(target_os = "macos")]
 pub(crate) const WINDOW: (f32, f32) = (320.0, 128.0);
 #[cfg(not(target_os = "macos"))]
 pub(crate) const WINDOW: (f32, f32) = (304.0, 80.0);
-/// The notch's own bottom corner radius, which the island starts from.
-const NOTCH_RADIUS: f32 = 8.0;
-/// The open island's bottom corner radius.
-const ISLAND_RADIUS: f32 = 18.0;
-/// The notch indicator's bottom corner radius once its ears are out.
-const EARS_RADIUS: f32 = 14.0;
 
-/// The live text's gap from the HUD's plate.
-const LIVE_TEXT_GAP: f32 = 6.0;
+/// The notice's gap from the HUD's plate.
+const NOTICE_GAP: f32 = 6.0;
 
-/// Where the live text starts, as of the HUD's last show.
-static LIVE_TEXT: Mutex<Option<Spot>> = Mutex::new(None);
+/// Where the notice starts, as of the HUD's last show.
+static NOTICE: Mutex<Option<Spot>> = Mutex::new(None);
 
-/// Where the live text plate starts: just past the HUD's plate, on its
+/// Where the notice plate starts: just past the HUD's plate, on its
 /// screen; with the HUD hidden, where its plate would be.
-pub(crate) fn live_text_place() -> Spot {
-    let spot = *LIVE_TEXT.lock().unwrap_or_else(|error| error.into_inner());
+pub(crate) fn notice_place() -> Spot {
+    let spot = *NOTICE.lock().unwrap_or_else(|error| error.into_inner());
     spot.unwrap_or(Spot::Edge(ScreenEdge::Top, 40.0))
 }
 
-fn set_live_text(spot: Spot) {
-    *LIVE_TEXT.lock().unwrap_or_else(|error| error.into_inner()) = Some(spot);
+fn set_notice(spot: Spot) {
+    *NOTICE.lock().unwrap_or_else(|error| error.into_inner()) = Some(spot);
 }
 
 pub(super) fn plate_height() -> f32 {
-    if crate::labs::classic_indicator() {
-        classic::CAPSULE_HEIGHT
-    } else if crate::labs::liquid_glass_hud() {
-        dot_scope::PLATE_HEIGHT
-    } else {
-        wisp::HEIGHT
-    }
+    62.0
 }
 
 /// How a listener reports to the HUD; sending never waits.
@@ -138,16 +121,16 @@ impl HudSender {
         }
         match &event {
             HudEvent::Started => {
-                crate::rune_ui::live_text::capture_started();
+                crate::rune_ui::notices::capture_started();
             }
             HudEvent::Failed {
                 message: Some(message),
-            } => crate::rune_ui::live_text::show_failure(message),
+            } => crate::rune_ui::notices::show_failure(message),
             HudEvent::JobFailed {
                 message: Some(message),
                 ..
             } if !self.recording.load(Ordering::Acquire) => {
-                crate::rune_ui::live_text::show_failure(message)
+                crate::rune_ui::notices::show_failure(message)
             }
             _ => {}
         }
@@ -164,39 +147,6 @@ impl HudSender {
             self.overlay
                 .update_if(move |hud, _| windows_pacing::meter_update(hud, event));
             return;
-        }
-        // With Labs › Liquid Glass HUD on (macOS), 100 Hz audio meters and
-        // hold-state flips drive the 120 Hz Metal compositor directly without
-        // dirtying `view()`. With the lab off, run the exact stock path.
-        #[cfg(target_os = "macos")]
-        if crate::labs::liquid_glass_hud() {
-            if matches!(&event, HudEvent::Meter { .. }) {
-                self.overlay.update_if(move |hud, _| {
-                    let was_animating = hud.animating.load(Ordering::Acquire);
-                    hud.handle(event);
-                    !was_animating
-                });
-                return;
-            }
-            if matches!(&event, HudEvent::Holding(_)) {
-                self.overlay.update_if(move |hud, _| {
-                    let had_hover =
-                        hud.hover.hovered || hud.hover.input_mode != rune::OverlayInput::None;
-                    hud.handle(event);
-                    if !had_hover {
-                        false
-                    } else {
-                        // Locked hands-free, the hover stays and Lock becomes
-                        // Submit; a released hold drops it.
-                        if !hud.can_hover_lock() {
-                            hud.hover.disarm(hud.this.as_ref());
-                        }
-                        hud.animating.store(true, Ordering::Release);
-                        true
-                    }
-                });
-                return;
-            }
         }
         self.overlay.update(move |hud, _| hud.handle(event));
     }
@@ -351,10 +301,6 @@ impl HudPresence {
 /// The overlay's state: the model and what it last drew.
 pub(crate) struct Hud {
     model: IndicatorModel,
-    classic: classic::ClassicModel,
-    in_classic: bool,
-    #[cfg(target_os = "macos")]
-    was_classic: bool,
     drawn: Option<DotFrame>,
     /// Where the plate sits in the window (macOS placements).
     layout: Layout,
@@ -367,8 +313,6 @@ pub(crate) struct Hud {
     /// `panel.isVisible()` for the gap before Rune applies a queued show/hide.
     #[cfg(target_os = "macos")]
     shown: Arc<AtomicBool>,
-    /// Hover Lock -> Submit spring, hover flag, and overlay input mode.
-    hover: hover_lock::HoverState,
     /// Rune's Reduce Motion, as of the last frame.
     reduce: bool,
     /// Whether the HUD still moves. The compositor reads it everywhere but
@@ -446,33 +390,6 @@ impl Hud {
         matches!(self.presence, HudPresence::Shown { .. })
     }
 
-    /// Hover controls show only while Labs › Liquid Glass HUD is on and the
-    /// HUD is recording on a non-island pill: Lock while holding, Submit once
-    /// hands-free (never while transcribing, processing, or hidden).
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    pub(super) fn can_hover_lock(&self) -> bool {
-        crate::labs::liquid_glass_hud()
-            && !crate::labs::classic_indicator()
-            && self.is_shown()
-            && (self.model.is_holding() || self.model.is_hands_free())
-            && self.layout.island.is_none()
-            && self.drawn.as_ref().is_some_and(|d| d.pose.opacity > 0.15)
-    }
-
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    pub(super) fn set_hovered(&mut self, inside: bool) {
-        let next = inside && self.can_hover_lock();
-        if self.hover.hovered != next {
-            self.hover.hovered = next;
-            hover_lock::set_pointer_over_hud(next);
-            if !next {
-                self.hover
-                    .set_input(rune::OverlayInput::None, self.this.as_ref());
-            }
-            self.animating.store(true, Ordering::Release);
-        }
-    }
-
     fn set_presence(&mut self, presence: HudPresence) {
         #[cfg(target_os = "macos")]
         self.shown.store(
@@ -488,7 +405,7 @@ impl Hud {
         }
     }
 
-    /// While shown, every `FOLLOW_EVERY`: the HUD and the live text move to
+    /// While shown, every `FOLLOW_EVERY`: the HUD and the notice move to
     /// the display under the pointer when it moved to another, at once and
     /// without focus. Windows and X11; a layer-shell surface stays on the
     /// compositor's focused output, and GNOME's XWayland HUD on the primary.
@@ -503,20 +420,12 @@ impl Hud {
         }
         // The dock's surfaces may have moved, shown, or hidden since.
         self.sync_placement();
-        crate::rune_ui::live_text::refollow_pointer();
+        crate::rune_ui::notices::refollow_pointer();
     }
 
     fn handle(&mut self, event: HudEvent) {
         let starts = matches!(&event, HudEvent::Started);
         let meter = matches!(&event, HudEvent::Meter { .. });
-        // A capture's start (or dot-scope change) sends the display and
-        // placement to Rune again, so a placement Rune resolved wrong on
-        // another screen (#873) doesn't stick.
-        #[cfg(target_os = "macos")]
-        if matches!(&event, HudEvent::ConfigureDotScope(_) | HudEvent::Started) {
-            self.clear_placement();
-        }
-        #[cfg(not(target_os = "macos"))]
         if starts {
             self.clear_placement();
         }
@@ -558,22 +467,8 @@ impl Hud {
             }
         }
         let now = Instant::now();
-        let classic_on = crate::labs::classic_indicator();
-        if classic_on {
-            self.classic.handle(&event, now, self.reduce);
-        } else if self.in_classic || self.classic.active() {
-            self.in_classic = false;
-            self.classic.reset();
-        }
         self.model.handle(event, now, self.reduce);
-        let active = if classic_on {
-            self.classic.active()
-        } else {
-            self.model.active()
-        };
-        if (!crate::labs::liquid_glass_hud() && !classic_on) || active || self.hover.animating() {
-            self.animating.store(true, Ordering::Release);
-        }
+        self.animating.store(true, Ordering::Release);
         // A recording's own events are meters (the listener sends `Started`
         // once, then one per chunk), so a HUD lost after its start has nothing
         // left that would ask for it again. Ask once, after its frames stop:
@@ -581,11 +476,7 @@ impl Hud {
         // can't rebuild the window and surface on every meter for a HUD that
         // can never show (#1793).
         #[cfg(target_os = "windows")]
-        let recording = if classic_on {
-            self.classic.recording()
-        } else {
-            self.model.recording()
-        };
+        let recording = self.model.recording();
         #[cfg(target_os = "windows")]
         if meter
             && recording
@@ -623,7 +514,7 @@ impl Hud {
     }
 
     /// Resolves where the HUD should sit, or `None` when Hidden (after placing
-    /// live text where the plate would be).
+    /// notice where the plate would be).
     fn visible_position(&mut self) -> Option<IndicatorPosition> {
         #[cfg(target_os = "macos")]
         {
@@ -634,11 +525,11 @@ impl Hud {
         let position = self.position;
         if position == IndicatorPosition::Hidden {
             #[cfg(target_os = "macos")]
-            self.place_live_text_without_hud();
+            self.place_notice_without_hud();
             #[cfg(not(target_os = "macos"))]
             {
                 let plate_start = TOP_OFFSET + (WINDOW.1 - plate_height()) / 2.0;
-                set_live_text(Spot::Edge(ScreenEdge::Top, plate_start));
+                set_notice(Spot::Edge(ScreenEdge::Top, plate_start));
             }
             return None;
         }
@@ -668,8 +559,8 @@ impl Hud {
                 *edge_placed = Some((position, margin));
             }
             // The plate sits in the middle of the window.
-            let past_plate = margin + (WINDOW.1 + plate_height()) / 2.0 + LIVE_TEXT_GAP;
-            set_live_text(Spot::Edge(edge, past_plate));
+            let past_plate = margin + (WINDOW.1 + plate_height()) / 2.0 + NOTICE_GAP;
+            set_notice(Spot::Edge(edge, past_plate));
         }
     }
 
@@ -743,7 +634,6 @@ impl Hud {
             self.polled_at = None;
             self.stepped_at = None;
         }
-        self.hover.reset(self.this.as_ref());
         let was_shown = self.is_shown();
         self.set_presence(HudPresence::Hidden);
         self.animating.store(false, Ordering::Release);
@@ -841,7 +731,7 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>) -> HudSender {
     #[cfg(target_os = "macos")]
     let shown = Arc::new(AtomicBool::new(false));
     let now = Instant::now();
-    let model = IndicatorModel::new(dot_scope::lab(), now);
+    let model = IndicatorModel::new(Default::default(), now);
     // The painter the compositor draws with and the HUD lets go of when it
     // hides.
     #[cfg(not(target_os = "macos"))]
@@ -858,7 +748,17 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>) -> HudSender {
         align: rune::Align::Center,
         inset: 0.0,
         interactive: false,
-        view: hover_lock::view,
+        view: |hud: &Hud, _| {
+            use crate::desktop::i18n::tr;
+            rune::el()
+                .key("hud")
+                .w_full()
+                .h_full()
+                .role("status")
+                .label(hud.model.status().map_or("", tr))
+                .description(tr("Dictation"))
+                .live_region(rune::LiveRegion::Polite)
+        },
     }
     .options(OverlayOptions {
         // The first press never waits on the window: macOS keeps the
@@ -889,10 +789,6 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>) -> HudSender {
         }),
         Hud {
             model,
-            classic: classic::ClassicModel::new(now),
-            in_classic: false,
-            #[cfg(target_os = "macos")]
-            was_classic: false,
             drawn: None,
             layout: Layout::default(),
             position: IndicatorPosition::Top,
@@ -900,7 +796,6 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>) -> HudSender {
             presence: HudPresence::Hidden,
             #[cfg(target_os = "macos")]
             shown: shown.clone(),
-            hover: hover_lock::HoverState::default(),
             reduce: false,
             animating: animating.clone(),
             #[cfg(not(target_os = "macos"))]
@@ -935,7 +830,7 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>) -> HudSender {
     }
 }
 
-/// The display the HUD and live text appear on, picked at each capture's
+/// The display the HUD and notice appear on, picked at each capture's
 /// start: the one under the pointer, as on macOS (#486). Windows and X11 read
 /// the pointer and pick its monitor. Every Wayland session asks for the
 /// primary display: on layer-shell that pins no output, so the compositor
@@ -958,260 +853,61 @@ pub(crate) fn display() -> rune::DisplayTarget {
 pub(crate) struct DotUniforms {
     resolution: [f32; 2],
     backing_scale: f32,
-    width: f32,
-    height: f32,
     opacity: f32,
+    center: [f32; 2],
     scale: f32,
-    softness: f32,
-    pitch: f32,
-    columns: f32,
-    rows: f32,
-    glow: f32,
-    grid: f32,
-    live: f32,
-    cool: f32,
     dark: f32,
-    base: [f32; 4],
-    core: [f32; 4],
-    plate: [f32; 4],
-    rim: [f32; 4],
-    shadow: [f32; 4],
-    plate_layout: [f32; 4],
-    island: [f32; 4],
-    field: [f32; 4],
-    /// The notch indicator's done and failed, 0 to 1, then how far right
-    /// of the plate's middle the dots' middle sits, pt. The last slot is the recording clock or stage.
-    ears: [f32; 4],
-    /// The Liquid Glass capsule's rim, top glint, a spare, and shadow, 0–1
-    /// (Labs › Liquid Glass HUD).
-    glass: [f32; 4],
-    /// A plate widened by hover Lock -> Submit: where the dots' own plate
-    /// sits from the pill's middle (pt) and its half width; zero otherwise.
-    wing: [f32; 4],
+    output_mix: [f32; 4],
+    time: f32,
+    level: f32,
+    work: f32,
+    edit: f32,
+    saving: f32,
+    delivery: f32,
+    failed: f32,
+    matrix: f32,
 }
 
-// A whole number of 16-byte rows, as WGSL lays the struct out.
-const _: () = assert!(std::mem::size_of::<DotUniforms>() == 240);
+const _: () = assert!(std::mem::size_of::<DotUniforms>() == 80);
 pub(super) const DOT_UNIFORM_BYTES: u32 = std::mem::size_of::<DotUniforms>() as u32;
-pub(super) const DOT_BYTES: u64 = (MAX_DOTS * 4) as u64;
 /// How `rune_hud.wgsl` declares `u` as a uniform buffer; with immediates it
 /// is declared `var<immediate>` instead.
 pub(super) const DOT_UNIFORM_BINDING: &str = "@group(0) @binding(0) var<uniform> u: DotUniforms;";
 
 impl DotUniforms {
-    #[cfg(test)]
-    fn new(frame: &DotFrame, layout: Layout, target: Target) -> Self {
-        Self::new_with_hud(frame, layout, target, false, 0.0)
-    }
-
-    #[cfg(test)]
-    fn new_with_hud(
+    fn new(
         frame: &DotFrame,
         layout: Layout,
         target: Target,
-        glass_hud: bool,
-        right_ext: f32,
+        style: IndicatorStyle,
+        dark: bool,
     ) -> Self {
-        Self::new_for_surface(
-            frame,
-            layout,
-            target,
-            glass_hud,
-            right_ext,
-            painter::Surface::Hud,
-        )
-    }
-
-    fn new_for_surface(
-        frame: &DotFrame,
-        layout: Layout,
-        target: Target,
-        glass_hud: bool,
-        right_ext: f32,
-        surface: painter::Surface,
-    ) -> Self {
-        let pose = &frame.pose;
-        let tuning = &frame.tuning;
-        // The HUD is always a dark surface, including inside a light preview.
-        let mut colors = dot_scope::palette(true, pose, tuning.saturation);
-        if layout.island.is_some() {
-            for color in [&mut colors.plate, &mut colors.rim, &mut colors.shadow] {
-                color[3] = 0.0;
-            }
-        } else if glass_hud {
-            // The floating surfaces' smoked body (`rune_ui::glass::GLASS`).
-            let [r, g, b] = crate::rune_ui::glass::GLASS.tint;
-            colors.plate = [r, g, b, tuning.glass_tint.clamp(0.0, 1.0)];
-        }
-        let widened = glass_hud && right_ext > 1e-3;
-        let pill_dx = if widened { right_ext * 0.5 } else { 0.0 };
-        let scale = pose.scale.max(0.001) * layout.fit.max(0.01);
+        use crate::dictation::indicator::Readout;
         let mut center = layout.center;
         if layout.anchor_left {
-            let width = if glass_hud { pose.width } else { wisp::WIDTH };
-            center[0] += width * layout.fit / 2.0;
+            center[0] += 144.0 * layout.fit;
         }
-        if widened {
-            center[0] += pill_dx * scale;
-        }
-        let rgba = |c: [f32; 3]| [c[0], c[1], c[2], 1.0];
         Self {
             resolution: [target.viewport[2], target.viewport[3]],
             backing_scale: target.scale,
-            width: if widened {
-                pose.width + right_ext
-            } else {
-                pose.width
+            opacity: frame.pose.opacity,
+            center,
+            scale: frame.pose.scale * layout.fit,
+            dark: f32::from(dark),
+            output_mix: frame.output_mix,
+            time: frame.flow_seconds,
+            level: if frame.no_audio { 0. } else { frame.pose.level },
+            work: frame.work_mix,
+            edit: frame.edit_mix,
+            saving: f32::from(frame.saving),
+            delivery: match frame.readout {
+                Readout::Done if frame.flow_seconds < 0. => 1.,
+                Readout::Done => (frame.pose.clock / 0.245).clamp(0.001, 1.),
+                _ => 0.,
             },
-            height: pose.height,
-            opacity: pose.opacity,
-            scale: pose.scale,
-            softness: pose.softness,
-            pitch: tuning.spacing,
-            columns: frame.columns as f32,
-            rows: frame.rows as f32,
-            // The default overlay uses the old glow slot for the editing
-            // transition. Dots-only ignores it, Glass requires zero.
-            glow: if glass_hud { 0.0 } else { frame.edit_mix },
-            grid: pose.grid,
-            live: pose.live,
-            cool: pose.cool,
-            dark: 1.0,
-            // Only the freeform dictation overlay can reuse its plate ink.
-            base: if surface == painter::Surface::Hud
-                && !glass_hud
-                && !layout.island.is_some_and(|island| island.ears)
-            {
-                frame.output_mix
-            } else {
-                rgba(colors.base)
-            },
-            core: rgba(colors.core),
-            plate: colors.plate,
-            rim: colors.rim,
-            shadow: colors.shadow,
-            plate_layout: [
-                center[0],
-                center[1],
-                layout.fit,
-                if layout.island.is_some() { 1.0 } else { 0.0 },
-            ],
-            island: layout
-                .island
-                .map_or([0.0; 4], |island| island_shape(island, pose)),
-            // The ears draw glyphs, not the field: the notch's half width,
-            // the mode, the voice, and the stage's clock. Otherwise carry
-            // the glass gate in `w`. The wisps use time, caption, voice level and work seconds.
-            field: match layout.island {
-                Some(island) if island.ears => [island.notch[0] / 2.0, 1.0, pose.level, pose.clock],
-                _ if glass_hud => [field_radius(layout, pose), 0.0, pose.level, 1.0],
-                _ => [
-                    frame.flow_seconds,
-                    wisp::field_marker(frame),
-                    pose.level,
-                    frame.work_seconds as f32,
-                ],
-            },
-            ears: [
-                pose.done,
-                pose.fail,
-                pose.shift - pill_dx,
-                wisp::readout(frame),
-            ],
-            glass: if glass_hud {
-                [
-                    tuning.glass_rim,
-                    tuning.glass_glint,
-                    0.0,
-                    tuning.glass_shadow,
-                ]
-            } else {
-                wisp::motion(frame)
-            },
-            wing: if widened {
-                [-pill_dx, pose.width * 0.5, 0.0, 0.0]
-            } else {
-                [0.0; 4]
-            },
+            failed: f32::from(frame.readout == Readout::Failed),
+            matrix: f32::from(style == IndicatorStyle::Matrix),
         }
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn only_the_freeform_overlay_reuses_plate_ink_for_the_output_mix() {
-    use painter::Surface;
-    let now = Instant::now();
-    let mut model = IndicatorModel::new(Default::default(), now);
-    model.handle(HudEvent::Started, now, true);
-    model.handle(
-        HudEvent::ListeningOutput(crate::dictation::DictationFlavour::Audio),
-        now,
-        true,
-    );
-    let frame = model.step(now, 0.016, true);
-    let target = Target::whole((640, 256), 2.);
-    let base = |surface, glass| {
-        DotUniforms::new_for_surface(&frame, Layout::default(), target, glass, 0., surface).base
-    };
-    assert_eq!(base(Surface::Hud, false), [1., 0., 0., 0.]);
-    let plate = base(Surface::Hud, true);
-    assert_ne!(plate, frame.output_mix);
-    assert_eq!(base(Surface::Meeting, false), plate);
-    assert_eq!(base(Surface::Dots, false), plate);
-    let ears = Layout {
-        island: Some(Island {
-            ears: true,
-            ..Island::default()
-        }),
-        ..Layout::default()
-    };
-    assert_eq!(DotUniforms::new(&frame, ears, target).base, plate);
-}
-
-/// The island for this pose: the notch itself while hidden, grown to hold
-/// the plate as it shows, bouncing with it.
-fn island_shape(island: Island, pose: &dot_scope::Pose) -> [f32; 4] {
-    let [notch_width, notch_height] = island.notch;
-    if island.ears {
-        // Grows from the housing's height to the menu bar's, widening to the
-        // island's width; folded back, it is the notch itself again.
-        let half_width = notch_width / 2.0;
-        let grow = pose.reveal;
-        let bar = if island.bar > 0.0 {
-            island.bar
-        } else {
-            notch_height
-        };
-        let height = notch_height + (bar - notch_height) * grow.min(1.0);
-        return [
-            half_width + (island.width / 2.0 - half_width) * grow,
-            height,
-            island.top,
-            (NOTCH_RADIUS + (EARS_RADIUS - NOTCH_RADIUS) * grow.min(1.0)).min(height / 2.0),
-        ];
-    }
-    let pad = ISLAND_PAD as f32;
-    let grow = pose.reveal;
-    let half_width = notch_width / 2.0;
-    let open_half_width = (pose.width / 2.0 + ISLAND_INSET as f32).max(half_width);
-    let open_height = notch_height + 2.0 * pad + pose.height;
-    let height = notch_height + (open_height - notch_height) * grow;
-    [
-        half_width + (open_half_width - half_width) * grow,
-        height,
-        island.top,
-        (NOTCH_RADIUS + (ISLAND_RADIUS - NOTCH_RADIUS) * grow.min(1.0)).min(height / 2.0),
-    ]
-}
-
-/// The field's corner radius: a pill on a plate, and in an island its
-/// corners follow the island's, the same distance in all round.
-fn field_radius(layout: Layout, pose: &dot_scope::Pose) -> f32 {
-    let half_height = pose.height / 2.0;
-    match layout.island {
-        Some(_) => (ISLAND_RADIUS - ISLAND_PAD as f32).min(half_height),
-        None => half_height,
     }
 }
 
@@ -1219,16 +915,6 @@ pub(super) fn bytes<T: Copy>(value: &T) -> &[u8] {
     // SAFETY: `T` is a `repr(C)` struct of `f32`s with no padding, so every
     // byte is initialized.
     unsafe { std::slice::from_raw_parts((value as *const T).cast(), std::mem::size_of::<T>()) }
-}
-
-pub(super) fn packed_dots(frame: &DotFrame) -> Vec<u8> {
-    frame
-        .dots
-        .iter()
-        .take(MAX_DOTS)
-        .flat_map(|[power, fresh]| [power.to_le_bytes(), fresh.to_le_bytes()])
-        .flatten()
-        .collect()
 }
 
 /// What a frame draws into.
@@ -1352,9 +1038,14 @@ fn paint(
     layout: Layout,
     target: Target,
 ) {
-    let uniforms = painter.write(drawn, layout, target, |buffer, data| {
-        f.write_buffer(buffer, 0, data)
-    });
+    let uniforms = painter.write_preview(
+        drawn,
+        layout,
+        target,
+        crate::app_settings::indicator_style(),
+        crate::app_settings::indicator_dark(f.rt.env.system_dark),
+        |buffer, data| f.write_buffer(buffer, 0, data),
+    );
     painter.draw(f.encoder, f.target, &uniforms);
 }
 
@@ -1381,124 +1072,27 @@ impl Compositor<Hud> for HudCompositor {
     fn render(&mut self, f: &mut Frame<'_, Hud>) {
         let reduce = f.rt.reduced_motion;
         let target = Target::whole(f.size, f.rt.env.scale);
-        if crate::labs::classic_indicator() {
-            classic::render(self, f, target);
-            return;
-        }
-        if f.rt.state.in_classic || f.rt.state.classic.active() {
-            f.rt.state.in_classic = false;
-            f.rt.state.classic.reset();
-        }
-
         #[cfg(target_os = "macos")]
         {
-            let glass_hud = crate::labs::liquid_glass_hud();
-            if !glass_hud && !f.rt.state.hover.ui_visible() && !f.rt.state.hover.ui_built() {
-                // The default indicator runs without the optional glass controls.
-                let hud = &mut f.rt.state;
-                hud.reduce = reduce;
-                let now = Instant::now();
-                if hud.model.active() {
-                    hud.drawn = Some(hud.model.step(now, f.dt as f32, reduce));
-                }
-                let active = hud.model.active();
-                hud.animating.store(active, Ordering::Release);
-                if !active {
-                    hud.fade_out();
-                    drop(clear_pass(f.encoder, f.target));
-                    return;
-                }
-                let (Some(drawn), layout) = (hud.drawn.take(), hud.layout) else {
-                    drop(clear_pass(f.encoder, f.target));
-                    return;
-                };
-                paint(painter(&mut self.gpu, f), f, &drawn, layout, target);
-                f.rt.state.drawn = Some(drawn);
-                return;
-            }
-
             let hud = &mut f.rt.state;
             hud.reduce = reduce;
             let now = Instant::now();
-            let dt = f.dt as f32;
             if hud.model.active() {
-                hud.drawn = Some(hud.model.step_with_start(now, dt, reduce, glass_hud));
+                hud.drawn = Some(hud.model.step(now, f.dt as f32, reduce));
             }
-            let can_hover = hud.can_hover_lock();
-            let hover_was_active = hud.hover.ui_visible();
-            let hover_step_changed =
-                hud.hover
-                    .step_spring(can_hover, dt, reduce, hud.this.as_ref());
-            let hover_is_active = hud.hover.ui_visible();
-            let active = hud.model.active() || hud.hover.animating();
+            let active = hud.model.active();
             hud.animating.store(active, Ordering::Release);
             if !active {
-                let stale_ui = hud.hover.ui_built();
                 hud.fade_out();
-                if stale_ui {
-                    f.rt.invalidate();
-                }
                 drop(clear_pass(f.encoder, f.target));
                 return;
             }
-            let (Some(drawn), layout, hover_progress, hovered, ui_built) = (
-                hud.drawn.take(),
-                hud.layout,
-                hud.hover.progress(),
-                hud.hover.hovered,
-                hud.hover.ui_built(),
-            ) else {
+            let (Some(drawn), layout) = (hud.drawn.take(), hud.layout) else {
                 drop(clear_pass(f.encoder, f.target));
                 return;
             };
-            let submit_stale = hud.hover.view_submit_stale(hud.model.is_hands_free());
-            let geom =
-                hover_lock::WingGeom::compute(&drawn, layout, glass_hud, hover_progress, hovered);
-            let uniforms = {
-                let p = painter(&mut self.gpu, f);
-                p.write_with_hud(
-                    &drawn,
-                    layout,
-                    target,
-                    glass_hud,
-                    geom.right_ext,
-                    |buffer, data| f.write_buffer(buffer, 0, data),
-                )
-            };
-            // Draw the pill (dots and the Liquid Glass capsule, widened for
-            // hover) directly into the drawable, then composite Lock / Submit
-            // over it when present.
-            if let Some((_, p)) = &self.gpu {
-                p.draw(f.encoder, f.target, &uniforms);
-            }
-            if ui_built {
-                f.ui.set_fade_stops(f.rt.fade_stops());
-                f.ui.prepare(
-                    f.device,
-                    f.queue,
-                    &mut f.rt.text.atlas,
-                    &f.rt.instances,
-                    f.size,
-                );
-                f.ui.encode_layers(f.encoder);
-                let count = f.rt.instances.len() as u32;
-                f.ui.draw_target_range_with(
-                    f.encoder,
-                    f.target,
-                    f.format,
-                    wgpu::LoadOp::Load,
-                    0..count,
-                    &mut |_, _| {},
-                );
-            }
-            let view_dirty = hover_step_changed
-                || hover_was_active != hover_is_active
-                || submit_stale
-                || (!glass_hud && ui_built);
+            paint(painter(&mut self.gpu, f), f, &drawn, layout, target);
             f.rt.state.drawn = Some(drawn);
-            if view_dirty {
-                f.rt.invalidate();
-            }
         }
 
         #[cfg(not(target_os = "macos"))]

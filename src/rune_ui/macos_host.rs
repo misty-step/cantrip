@@ -27,8 +27,8 @@ use super::hotkey_keys::hotkey_key;
 use super::meetings::Meeting;
 use super::meetings_host::MeetingFeed;
 use super::platform::{
-    CalendarRequest, CalendarView, HudDemo, HudLab, MeetingRequest, NativeHost, NotesAvailability,
-    PlatformRequest, PlatformState, UpcomingMeeting, poll_voice_filter, voice_filter_request,
+    CalendarRequest, CalendarView, MeetingRequest, NativeHost, NotesAvailability, PlatformRequest,
+    PlatformState, UpcomingMeeting, poll_voice_filter, voice_filter_request,
 };
 use super::practice::PracticeFeed;
 use super::settings::Chord;
@@ -769,14 +769,6 @@ impl NativeHost for MacHost {
                 }
                 crate::macos_rune::quit();
             }
-            PlatformRequest::ConfigureHud(lab) => configure_hud(&self.runtime()?, lab),
-            PlatformRequest::TuneHud(lab) => tune_hud(&self.runtime()?, lab),
-            PlatformRequest::EndHudDemo => self
-                .runtime()?
-                .indicator(crate::dictation::indicator::DictationIndicatorEvent::Reset),
-            PlatformRequest::SaveDotScope(tuning) => {
-                tuning.save().map_err(|error| format!("{error:#}"))?;
-            }
             #[cfg(hex_capture)]
             PlatformRequest::Scrawl(request) => self.scrawl.send(request),
         }
@@ -793,12 +785,6 @@ impl NativeHost for MacHost {
         while let Ok(kind) = self.reset_rx.try_recv() {
             self.finish_permission_reset(kind);
             state.clear_stale(kind);
-            changed = true;
-        }
-        // The playground's HUD stories change the tuning HUD Lab shows.
-        let shared = crate::rune_hud::dot_scope::lab();
-        if shared != state.hud.tuning {
-            state.hud.tuning = shared;
             changed = true;
         }
         if let Some(login) = &mut self.login {
@@ -1406,34 +1392,6 @@ fn save_meetings_folder(folder: PathBuf) -> Result<(), String> {
             .map_err(|error| format!("{error:#}"))?;
     }
     Ok(())
-}
-
-/// Shows HUD Lab's tuning and demonstrated state on the dictation HUD.
-fn configure_hud(runtime: &RuntimeHandle, lab: HudLab) {
-    use crate::dictation::indicator::DictationIndicatorEvent as Event;
-    tune_hud(runtime, lab);
-    runtime.indicator(Event::Reset);
-    match lab.demo {
-        HudDemo::Recording => {
-            runtime.indicator(Event::Started);
-            runtime.indicator(Event::DemoVoice);
-            runtime.indicator(Event::Holding(lab.hold));
-        }
-        HudDemo::Transcribing | HudDemo::Processing => {
-            runtime.indicator(Event::Submitted { job_id: 0 });
-            runtime.indicator(if lab.demo == HudDemo::Transcribing {
-                Event::Transcribing { job_id: 0 }
-            } else {
-                Event::Processing { job_id: 0 }
-            });
-        }
-    }
-}
-
-/// Applies HUD Lab's tuning to whatever the HUD shows.
-fn tune_hud(runtime: &RuntimeHandle, lab: HudLab) {
-    use crate::dictation::indicator::DictationIndicatorEvent as Event;
-    runtime.indicator(Event::ConfigureDotScope(lab.tuning));
 }
 
 fn update<T: PartialEq>(slot: &mut T, value: T) -> bool {

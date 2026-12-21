@@ -4,17 +4,6 @@
 
 use super::*;
 
-/// Live text: provisional words beside the HUD (read as each dictation starts).
-pub fn live_text() -> bool {
-    feature_on(Feature::LiveText)
-}
-
-/// A shorter lookahead for live text, so its words appear sooner (Parakeet
-/// buffered streaming; read as each live stream opens).
-pub fn faster_live_text() -> bool {
-    feature_on(Feature::FasterLiveText)
-}
-
 /// Live typing: provisional words in the focused text field as an
 /// input-method preedit on Wayland, and the final text typed there instead of
 /// pasted (Linux; read as each hotkey capture starts).
@@ -461,22 +450,6 @@ pub fn indicator_follows_mouse() -> bool {
     feature_on(Feature::IndicatorFollowsMouse)
 }
 
-/// Labs › Liquid Glass HUD: the smoked glass shell on the dictation HUD and
-/// every floating surface (`rune_ui::glass`), a crisp recording start, and
-/// hover Lock -> Submit on the dictation HUD (macOS; read at the listener,
-/// pointer sync, compositor, and each surface's view).
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub fn liquid_glass_hud() -> bool {
-    feature_on(Feature::LiquidGlassHud)
-}
-
-/// Labs › Classic indicator: the dictation HUD draws Hex's classic slim red
-/// recording bar and processing orb instead of Dot scope (every OS; read at
-/// HUD placement, hover-lock gating, event handling, and frame rendering).
-pub fn classic_indicator() -> bool {
-    feature_on(Feature::ClassicIndicator)
-}
-
 /// Labs › Rise and fall sounds: dictation plays a saved Rise and fall sound
 /// set instead of Classic keys (every OS; read as each sound plays).
 pub fn rise_and_fall_sounds() -> bool {
@@ -712,8 +685,7 @@ pub fn voice_prompt_phrase() -> String {
 
 /// Labs › Stop phrase: a spoken phrase at the end of a hands-free dictation
 /// finishes it as if the shortcut were pressed again (read as each hands-free
-/// capture starts). The partials it matches are produced while this or Live
-/// text is on; the HUD's live-text line still needs [`live_text`].
+/// capture starts). This enables partials for phrase matching only.
 pub fn stop_phrase() -> bool {
     feature_on(Feature::StopPhrase)
 }

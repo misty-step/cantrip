@@ -375,13 +375,11 @@ struct Shot {
     /// How strongly the whole surface and its title were drawn.
     surface: f32,
     title_shown: f32,
-    /// The time as it reads, and the field's brightest dot as it is painted.
+    /// The time as it reads, and the signal's own opacity.
     clock: Option<String>,
     light: f32,
-    /// The field's place, its columns, how far their middle sits from its
-    /// own, and each column's light from the left.
+    /// Viewport for the entire signal.
     field_at: Option<[f32; 4]>,
-    columns: (usize, f32, Vec<f32>),
     /// The header's notice: the place it shows through, and its words'
     /// place and strength.
     notice: Option<([f32; 4], [f32; 4], f32)>,
@@ -617,8 +615,6 @@ fn play(
         // As the overlay polls: the surface steps, then the field samples.
         FEED.set(Some((at(frame), replay_levels(replay, frame))));
         rt.frame(1. / 60.);
-        // As the compositor does before it paints.
-        waveform::fit(&mut rt.state);
         // A press is carried out in its own frame; nothing waits for motion.
         match pressed.take() {
             Some(Cue::Record) => {
@@ -730,10 +726,6 @@ fn play(
                     .unwrap();
                 (lane, words.rect, shown)
             }),
-            columns: c
-                .waveform
-                .as_ref()
-                .map_or((0, 0., Vec::new()), |wave| wave.columns()),
             hidden: hides.load(Ordering::SeqCst),
         };
         each(frame, &mut rt, &shot);
@@ -749,18 +741,6 @@ impl Capsule {
             State::Ready { manifest: m, .. } => m.duration_ms,
             _ => Some(5_000),
         }
-    }
-}
-
-impl Shot {
-    /// Where the field's leftmost dot is centred.
-    fn first_dot(&self) -> Option<f32> {
-        let [x, _, w, _] = self.field_at?;
-        (self.columns.0 > 0).then(|| {
-            x + w / 2. + self.columns.1
-                - (self.columns.0 - 1) as f32 * crate::rune_hud::dot_scope::Tuning::default().spacing
-                    / 2.
-        })
     }
 }
 
@@ -1024,7 +1004,7 @@ fn hud_replay_frames() {
             rune::render::write_png(&dir.join(format!("{frame:03}.png")), w, h, &pixels).unwrap();
         });
         let mut trace = String::from(
-            "frame,phase,x,y,w,h,vw,vh,veil_x,veil_y,offer,pending,meter,stop,copy_prompt,copy_all,pending_x,elapsed_x,elapsed_y,label_x,title,field,elapsed_opacity,field_opacity,stop_opacity,pointer_x,pointer_y,surface,title_opacity,clock,light,field_x,field_w,columns,shift,first_dot_x,light_resting_columns,light_new_columns,title_x,notice_right,notice_opacity\n",
+            "frame,phase,x,y,w,h,vw,vh,veil_x,veil_y,offer,pending,meter,stop,copy_prompt,copy_all,pending_x,elapsed_x,elapsed_y,label_x,title,field,elapsed_opacity,field_opacity,stop_opacity,pointer_x,pointer_y,surface,title_opacity,clock,light,field_x,field_w,title_x,notice_right,notice_opacity\n",
         );
         for (frame, s) in shots.iter().enumerate() {
             let [x, y, pw, ph] = s.pill.unwrap_or_default();
@@ -1032,7 +1012,7 @@ fn hud_replay_frames() {
             let at = |r: Option<[f32; 4]>, i: usize| r.map_or(String::new(), |r| r[i].to_string());
             writeln!(
                 trace,
-                "{frame},{},{x},{y},{pw},{ph},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                "{frame},{},{x},{y},{pw},{ph},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
                 s.phase,
                 s.velocity.0,
                 s.velocity.1,
@@ -1061,11 +1041,6 @@ fn hud_replay_frames() {
                 s.light,
                 at(s.field_at, 0),
                 at(s.field_at, 2),
-                s.columns.0,
-                s.columns.1,
-                s.first_dot().map_or(String::new(), |x| x.to_string()),
-                s.columns.2.iter().rev().take(31).sum::<f32>(),
-                s.columns.2.iter().rev().skip(31).sum::<f32>(),
                 at(s.title_at, 0),
                 s.notice
                     .map_or(String::new(), |(lane, _, _)| (lane[0] + lane[2]).to_string()),

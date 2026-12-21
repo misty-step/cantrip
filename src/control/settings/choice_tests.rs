@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::{Kind, ShortcutRules, apply, get, keys};
 use crate::app_settings::{
     AppSettings, AppearanceTheme, CALENDAR_LEAD_MINUTES, CapsLockLight, ChineseScript,
-    DictationStyle, ExportSize, HotkeyKey, HotkeySlot, IndicatorPosition,
+    DictationStyle, ExportSize, HotkeyKey, HotkeySlot, IndicatorPosition, IndicatorStyle,
     KEEP_MICROPHONE_OPEN_SECONDS, MaxResolution, MeetingIndicatorCorner, MeetingPolicy,
     MeetingRetention, MeetingSummaries, RecordingAudioBehavior, RecordingCodec, RecordingQuality,
     SCREENSHOT_FRAME_RATES, TranscriptionDevice, UNLOAD_IDLE_MINUTES, UpdateChannel,
@@ -141,6 +141,7 @@ fn every_choice_key_matches_its_enum_serde_names() {
                 .collect(),
             "chinese_script" => serde_names(&ChineseScript::ALL),
             "transcription_device" => serde_names(&TranscriptionDevice::ALL),
+            "indicator_style" => serde_names(&IndicatorStyle::ALL),
             "indicator_position" => serde_names(&IndicatorPosition::ALL),
             "updates.channel" => serde_names(&UpdateChannel::ALL),
             #[cfg(hex_capture)]

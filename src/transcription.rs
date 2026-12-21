@@ -152,9 +152,7 @@ impl CloudTranscriber {
         if let Some(reason) = &outcome.fallback_reason {
             let short_model = crate::cantrip::health::short_model_name(&outcome.model);
             let title = format!("Transcribed with {short_model}");
-            crate::cantrip::health::record_fallback("Transcription", title.clone(), reason.clone());
-            #[cfg(not(test))]
-            crate::rune_ui::live_text::show_notice(title, std::time::Duration::from_millis(3500));
+            crate::cantrip::health::record_fallback("Transcription", title, reason.clone());
         }
         crate::cantrip::health::set_last_stt_run(crate::cantrip::health::SttRunMeta {
             provider_label: format!("{:?}", outcome.provider),
@@ -446,7 +444,7 @@ impl WarmTranscriber {
         }
     }
 
-    /// Re-probes the live stream when Labs › Faster live text or an env
+    /// Re-probes the live stream when an environment
     /// override changed, so the next capture streams with it.
     pub(crate) fn refresh_stream(&mut self) {
         if let Some(Transcriber::Gguf(model)) = &mut self.active {

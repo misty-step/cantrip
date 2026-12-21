@@ -1,10 +1,4 @@
-//! Smoked obsidian Liquid Glass: the one shell every floating surface wears
-//! while Labs › Liquid Glass HUD is on (the meeting capsules, the capture
-//! capsule and its session list, the Paste Last picker, the screenshot card,
-//! and the voice remote echo). The dictation HUD draws the same recipe in
-//! `rune_hud.wgsl`; the numbers here are that shader's, so a capsule beside
-//! the HUD reads as the same piece of glass.
-//!
+//! Optional floating surface material retained for non-dictation fixtures.
 //! One shell is one element: a smoked body that is one calm colour, half a
 //! point of light inside the edge with nearly all of it on top, a dark
 //! hairline outside that seals the edge on a white page, and a tight contact
@@ -23,18 +17,16 @@ use super::controls::Paint;
 /// Whether the floating surfaces wear the glass shell.
 #[cfg(not(test))]
 pub(crate) fn on() -> bool {
-    crate::labs::liquid_glass_hud()
+    false
 }
 
-/// A test draws glass only inside [`tests::worn`]: the lab itself loads from
-/// the machine's saved settings, which must not decide what a golden draws.
+/// A test draws glass only inside [`tests::worn`].
 #[cfg(test)]
 pub(crate) fn on() -> bool {
     tests::WORN.get()
 }
 
-/// The paint a floating surface draws with: the glass kit while the lab is
-/// on, since glass is dark over a light desktop too.
+/// The glass fixture stays dark even over a light desktop.
 pub(crate) fn paint(dark: bool, scale: f32) -> Paint {
     if on() {
         Paint {
@@ -75,14 +67,13 @@ pub(crate) enum Lift {
     Card,
 }
 
-/// The shell's numbers, shared with `rune_hud.wgsl`'s razor hairline edge.
+/// The floating panel shell's material.
 pub(crate) struct Glass {
     /// The smoked body, sRGB.
     pub(crate) tint: [f32; 3],
     /// Its opacity on a Rune shell. Rune blends in linear light, where a few
     /// percent of a white page shows the page's text through a shell's own
-    /// labels, so a shell is opaque; the HUD's shader, with only dots to
-    /// read, lets a little through (`Tuning::glass_tint`).
+    /// labels, so a shell is opaque.
     pub(crate) tint_alpha: f32,
     /// The hairline of light inside the edge: its width, pt, and white's
     /// opacity at the top edge and at the bottom.
@@ -189,7 +180,7 @@ pub(crate) fn shell(shell: El, lift: Lift) -> El {
     shell
 }
 
-/// A surface's shell as shipped (`plain`), or as glass while the lab is on.
+/// A surface’s shell as shipped (`plain`), or as glass in a fixture.
 pub(crate) fn dress(shell: El, lift: Lift, plain: impl FnOnce(El) -> El) -> El {
     if on() {
         self::shell(shell, lift)

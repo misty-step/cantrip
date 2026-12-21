@@ -401,9 +401,6 @@ pub(super) struct PlatformState {
     /// until the host has one. Refresh it every frame while it records or
     /// plays (`DemoSnapshot::is_recording`, `playing`).
     pub(super) demo: Option<DemoSnapshot>,
-    /// What HUD Lab shows on the dictation indicator. The pane edits it and
-    /// sends `PlatformRequest::ConfigureHud`; the host need not write it.
-    pub(super) hud: HudLab,
     /// The dictation event log the Activity pane reads (`live.ndjson`);
     /// `None` where the host keeps none.
     pub(super) activity_log: Option<std::path::PathBuf>,
@@ -411,26 +408,6 @@ pub(super) struct PlatformState {
     /// it.
     #[cfg(hex_capture)]
     pub(super) scrawl: Option<ScrawlView>,
-}
-
-/// The indicator state HUD Lab demonstrates.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum HudDemo {
-    #[default]
-    Recording,
-    Transcribing,
-    Processing,
-}
-
-/// Everything HUD Lab drives: Dot scope's tuning and the demonstrated
-/// state.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(super) struct HudLab {
-    pub(super) tuning: crate::rune_hud::dot_scope::Tuning,
-    pub(super) demo: HudDemo,
-    /// The Recording demo acts as if the shortcut is held, so hovering the
-    /// HUD shows Lock -> Submit while Labs › Liquid Glass HUD is on.
-    pub(super) hold: bool,
 }
 
 /// The Voice Filter pane's demo controls (`hex_microphone`'s demo functions).
@@ -488,7 +465,6 @@ impl PlatformState {
             accessibility_restart_done: false,
             tuning: TunedFilterConfig::default(),
             demo: None,
-            hud: HudLab::default(),
             activity_log: None,
             #[cfg(hex_capture)]
             scrawl: None,
@@ -721,18 +697,6 @@ pub(super) enum PlatformRequest {
     /// the mode, comfort noise, and strength in `settings.json`.
     SetTuning(TunedFilterConfig),
     HexMicrophoneDemo(DemoRequest),
-    /// Show this on the dictation indicator: `DictationIndicatorEvent::
-    /// ConfigureDotScope` with the tuning, then `Reset` and the
-    /// demonstrated state.
-    ConfigureHud(HudLab),
-    /// Only the tuning, live on whatever the indicator shows (a dictation
-    /// or the demo): `ConfigureDotScope`, no `Reset`.
-    TuneHud(HudLab),
-    /// Leaving HUD Lab: `Reset` hides its demo.
-    EndHudDemo,
-    /// Save Dot scope's tuning as `dot-scope.json`, which the HUD loads at
-    /// launch.
-    SaveDotScope(crate::rune_hud::dot_scope::Tuning),
     #[cfg(hex_capture)]
     Scrawl(ScrawlRequest),
 }

@@ -12,8 +12,6 @@ pub(super) fn row_key(lab: super::Lab) -> &'static str {
     };
     match feature {
         Feature::VoiceFilter => "lab-voice-filter",
-        Feature::LiveText => "lab-live-text",
-        Feature::FasterLiveText => "lab-faster-live-text",
         Feature::LiveTyping => "lab-live-typing",
         Feature::CompositorShortcuts => "lab-compositor-shortcuts",
         Feature::TerminalPaste => "lab-terminal-paste",
@@ -111,12 +109,10 @@ pub(super) fn row_key(lab: super::Lab) -> &'static str {
         Feature::ScreenshotAutoClose => "lab-screenshot-auto-close",
         Feature::HideMeetingMenuBarTimer => "lab-hide-meeting-menu-bar-timer",
         Feature::DictationMenu => "lab-dictation-menu",
-        Feature::LiquidGlassHud => "lab-liquid-glass-hud",
         Feature::VoiceRemote => "lab-voice-remote",
         Feature::MeetingRadar => "lab-meeting-radar",
         Feature::MeetingShortcut => "lab-meeting-shortcut",
         Feature::UnifiedCapture => "lab-unified-capture",
-        Feature::ClassicIndicator => "lab-classic-indicator",
         Feature::RiseAndFallSounds => "lab-rise-and-fall-sounds",
         Feature::MeetAppSpeakerNames => "lab-meet-app-speaker-names",
         Feature::KeepBluetoothMicWarm => "lab-keep-bluetooth-mic-warm",

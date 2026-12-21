@@ -11,12 +11,6 @@ impl Feature {
             Self::VoiceFilter => {
                 "A Hex Microphone other apps can pick, with live voice filters (its own pane)"
             }
-            Self::LiveText => {
-                "Show your words next to the small recording indicator (Dictation HUD) as you dictate, before the text is pasted"
-            }
-            Self::FasterLiveText => {
-                "Show live words sooner, and paste the text from the same shorter lookahead, at a little more GPU work"
-            }
             Self::CompositorShortcuts => {
                 "On Wayland, shortcuts bind through the compositor's xx-hotkey-v1 protocol where it offers it (Hyprland 0.57 and newer), else the shortcuts portal"
             }
@@ -262,7 +256,7 @@ impl Feature {
                 "Choose how high the dictation HUD sits above the Dock or the screen's bottom edge when its position is Bottom (labs.hud_bottom_gap, macOS)"
             }
             Self::IndicatorFollowsMouse => {
-                "While a dictation records and processes, the recording indicator follows the mouse pointer: just below it, above it near the screen's bottom, kept inside the screen's visible area, with live text beside it; Hidden still hides it, and turning it off restores the Top or Bottom position (macOS)"
+                "While a dictation records and processes, the recording indicator follows the mouse pointer: just below it, above it near the screen's bottom, kept inside the screen's visible area; Hidden still hides it, and turning it off restores the Top or Bottom position (macOS)"
             }
             Self::VoiceIsolation => {
                 "Open dictation's microphone through Apple's voice processing, so Control Center's Mic Mode can offer Voice Isolation and background noise is reduced (macOS; falls back to normal capture when voice processing won't start, and may lower other audio)"
@@ -297,9 +291,6 @@ impl Feature {
             Self::DictationMenu => {
                 "Add Start Dictation to the menu bar, which reads Stop Dictation while a dictation records. It does what the dictation shortcut and hex dictation toggle do, into the app that was in front, with the same sounds and indicator (macOS)"
             }
-            Self::LiquidGlassHud => {
-                "Give the dictation HUD and Hex's other floating panels (the meeting capsules, Annotate's capsule and session list, the Paste Last picker, the screenshot card, and the voice remote echo) one smoked Liquid Glass shell with a hairline edge. The HUD appears at once when recording starts, and a hover control locks a held dictation hands-free and finishes it once locked; processing stays stock (macOS)"
-            }
             Self::VoiceRemote => {
                 "Run short standalone spoken commands such as \"scroll down\", \"scroll to bottom\", \"go to <session>\", and \"go back\" silently without touching the clipboard or moving the pointer, with a brief HUD echo (macOS, developer builds)"
             }
@@ -317,9 +308,6 @@ impl Feature {
             }
             Self::RiseAndFallSounds => {
                 "General › Sounds lists Rise and fall: Soft tone's rising start, a stop falling from A4 to E4 an octave under Soft tone's, and Classic keys' cancel and error, with no done sound. Turning it on changes no sounds until you choose the set; off, a saved Rise and fall plays Classic keys and stays chosen for when it is back on"
-            }
-            Self::ClassicIndicator => {
-                "Draw the dictation indicator as Hex's classic slim red recording bar, morphing into a small blue or violet orb while transcribing and processing; off, the dot indicator draws as usual"
             }
             Self::KeepBluetoothMicWarm => {
                 "Keep a Bluetooth headset's microphone open between dictations on macOS so recording starts right away without profile switching; headset audio quality stays active while the microphone is open"
@@ -352,10 +340,10 @@ impl Feature {
                 "Compare a dictation with the transcript it started from, and copy an old dictation rewritten by one of your modes, without changing what History stored"
             }
             Self::VocabularySpellings => {
-                "After a whole-clip run of a model that takes no vocabulary (Cohere Transcribe 2 and 2 Nano, GigaAM, SenseVoice, Granite CTC, or Apple Speech on a Mac), replace each Misheard as spelling in your Vocabulary with its term, matching whole words and ignoring case, as Whisper and Qwen3-ASR runs already do. These models take no prompt or term list, so a name without a Misheard as spelling still comes out as the model hears it, live text is left as heard, and Vocabulary boost Off turns the replacement off. Off, these models ignore the vocabulary as before"
+                "After a whole-clip run of a model that takes no vocabulary (Cohere Transcribe 2 and 2 Nano, GigaAM, SenseVoice, Granite CTC, or Apple Speech on a Mac), replace each Misheard as spelling in your Vocabulary with its term, matching whole words and ignoring case, as Whisper and Qwen3-ASR runs already do. These models take no prompt or term list, so a name without a Misheard as spelling still comes out as the model hears it, and Vocabulary boost Off turns the replacement off. Off, these models ignore the vocabulary as before"
             }
             Self::SoundAlikeVocabulary => {
-                "After a whole-clip run of any model, write a Vocabulary term where the transcript spelled it another way: a name the model capitalized mid-sentence that is spelled the same once accents and interchangeable spellings are evened out (Zofie as Žofie, Stacy as Stacey), or in English sounds the same and is at most two letters away (Jeff as Geoff), and a compound such as OpenCode, TypeGPU or kubectl split into two or three words (hive mind as HiveMind, cube cuttle as kubectl). Words in URLs, paths and identifiers, words another term spells, and words two terms fit equally are left as heard. Text can't hear the audio, so a lowercase ordinary word is never changed. Vocabulary boost Off turns it off, and live text is left as heard"
+                "After a whole-clip run of any model, write a Vocabulary term where the transcript spelled it another way: a name the model capitalized mid-sentence that is spelled the same once accents and interchangeable spellings are evened out (Zofie as Žofie, Stacy as Stacey), or in English sounds the same and is at most two letters away (Jeff as Geoff), and a compound such as OpenCode, TypeGPU or kubectl split into two or three words (hive mind as HiveMind, cube cuttle as kubectl). Words in URLs, paths and identifiers, words another term spells, and words two terms fit equally are left as heard. Text can't hear the audio, so a lowercase ordinary word is never changed. Vocabulary boost Off turns it off"
             }
             Self::ShortcutPicksMode => {
                 "Give each extra dictation shortcut its own mode, so its dictations use that mode's vocabulary, replacements, and rewrite instead of the ones matching the app in front"

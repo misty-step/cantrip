@@ -215,11 +215,9 @@ pub(crate) struct OfflineGgufSession {
     /// What this model streams with, and the tuning it was probed for. Its
     /// tuning stays unset until a probe ran past this session's gates.
     streaming: StreamCache,
-    /// The Parakeet chunk menus the file carries, read when a tuning or the
-    /// first stream needs them; `None` until then, and when a model has none.
+    /// The Parakeet chunk menus, read lazily on the first stream.
     stream_menus: Option<StreamMenus>,
-    /// Whether `stream_menus` was read, so a lab turned on later reads the
-    /// header lazily instead of on every load.
+    /// Avoid re-reading the header even when no menus were found.
     stream_menus_read: bool,
     /// The model file's path, kept for that lazy read.
     stream_path: Option<std::path::PathBuf>,
@@ -329,8 +327,7 @@ impl OfflineGgufSession {
     /// accurate and least compute-intensive setting. `HEX_STREAMING=0` keeps
     /// the model offline and `HEX_STREAMING=1` streams on any device
     /// (diagnostics and CI); `HEX_STREAM_CHUNK_MS` and `HEX_STREAM_RIGHT_MS`
-    /// override the geometry, and Labs › Faster live text picks a shorter
-    /// tuple from the model's own menus.
+    /// override the geometry.
     ///
     /// Passing these gates is what lets [`Self::refresh_stream`] re-probe
     /// later: a session that fails one never streams at all.
@@ -354,9 +351,6 @@ impl OfflineGgufSession {
         if self.architecture == "parakeet" {
             self.stream_path = Some(model_path.to_path_buf());
         }
-        if tuning.needs_menus() {
-            self.read_menus();
-        }
         let started = std::time::Instant::now();
         let stream = self.probe_best(options, tuning);
         self.streaming.record(tuning, stream);
@@ -364,7 +358,6 @@ impl OfflineGgufSession {
             tracing::info!(
                 ?device_type,
                 ?tuning,
-                menus = self.stream_menus.is_some(),
                 prewarm_ms = started.elapsed().as_millis(),
                 "streaming transcription is available"
             );
@@ -389,8 +382,7 @@ impl OfflineGgufSession {
         StreamTuning::for_model(self.architecture == "parakeet", StreamTuning::current())
     }
 
-    /// Reads the model's stream menus once, when a tuning or the first stream
-    /// needs them: a load with the lab off opens the header only then.
+    /// Read the model's stream menus at most once.
     fn read_menus(&mut self) {
         if self.stream_menus_read {
             return;
@@ -416,16 +408,12 @@ impl OfflineGgufSession {
     }
 
     /// Re-probes while nothing records, when this process's tuning changed
-    /// since the last probe, so Labs › Faster live text applies to a later
-    /// capture without a restart. A session whose gated probe never ran, or
+    /// since the last probe. A session whose gated probe never ran, or
     /// never passed, does nothing here.
     pub(crate) fn refresh_stream(&mut self, options: &transcribe_cpp::RunOptions) {
         let tuning = self.tuning();
         if !self.streaming.wants(tuning) {
             return;
-        }
-        if tuning.needs_menus() {
-            self.read_menus();
         }
         let probed = self.probe_best(options, tuning);
         if !self.streaming.record(tuning, probed) {
@@ -445,7 +433,7 @@ impl OfflineGgufSession {
         options: &transcribe_cpp::RunOptions,
         tuning: StreamTuning,
     ) -> Option<transcribe_cpp::StreamOptions> {
-        let requested = tuning.options(self.stream_menus.as_ref());
+        let requested = tuning.options();
         let mut probe = self.probe_silence(options, &requested);
         let mut geometry = requested;
         if probe.is_err() && geometry.family.is_some() {

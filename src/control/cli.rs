@@ -1476,8 +1476,8 @@ mod tests {
         assert!(text.starts_with("Cantrip 2.3.1 (pid 42, 412 MB)\n"));
         assert!(text.contains("Meeting      recording “Design sync” for 1:02:03\n"));
         assert!(text.ends_with("Labs         none\n"));
-        report.labs = vec!["live-text".into(), "meeting-shortcut".into()];
-        assert!(human_status(&report).ends_with("Labs         live-text, meeting-shortcut\n"));
+        report.labs = vec!["stop-phrase".into(), "meeting-shortcut".into()];
+        assert!(human_status(&report).ends_with("Labs         stop-phrase, meeting-shortcut\n"));
     }
 
     #[test]
@@ -1503,11 +1503,11 @@ mod tests {
     #[test]
     fn status_reports_labs_and_reads_older_replies_without_it() {
         let report = StatusReport {
-            labs: vec!["live-text".into()],
+            labs: vec!["stop-phrase".into()],
             ..Default::default()
         };
         let mut json = serde_json::to_value(&report).unwrap();
-        assert_eq!(json["labs"], serde_json::json!(["live-text"]));
+        assert_eq!(json["labs"], serde_json::json!(["stop-phrase"]));
         json.as_object_mut().unwrap().remove("labs");
         let older: StatusReport = serde_json::from_value(json).unwrap();
         assert!(older.labs.is_empty());

@@ -580,7 +580,7 @@ mod tests {
                     rt.set_native_titlebar_band(28.0);
                     settle(&mut rt);
                     if from_link {
-                        let target = deep_link::parse("hex://labs?search=live%20text", "hex")
+                        let target = deep_link::parse("hex://labs?search=rise%20and%20fall", "hex")
                             .unwrap()
                             .unwrap();
                         rt.update(|ui, tx| deep_link::open(ui, target, tx));
@@ -591,13 +591,13 @@ mod tests {
                     rt.pointer_up(x, y);
                     if !from_link {
                         rt.key(KeyEvent {
-                            key: Key::Text("live text".into()),
+                            key: Key::Text("rise and fall".into()),
                             mods: Mods::default(),
                         });
                     }
                     settle(&mut rt);
-                    assert_eq!(rt.state.lab_store.search.text, "live text");
-                    assert!(rt.find("lab-card-live-text").is_some());
+                    assert_eq!(rt.state.lab_store.search.text, "rise and fall");
+                    assert!(rt.find("lab-card-rise-and-fall-sounds").is_some());
                     assert!(rt.find("lab-card-mouse-shortcuts").is_none());
                     let button = rt
                         .elements()
@@ -629,7 +629,7 @@ mod tests {
                     });
                     settle(&mut rt);
                     assert_eq!(rt.state.lab_store.search.text, "mouse");
-                    assert!(rt.find("lab-card-live-text").is_none());
+                    assert!(rt.find("lab-card-rise-and-fall-sounds").is_none());
                     assert!(rt.find("lab-card-mouse-shortcuts").is_some());
                 }
             }

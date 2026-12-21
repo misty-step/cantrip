@@ -87,6 +87,14 @@ pub enum AppearanceTheme {
 }
 
 impl AppearanceTheme {
+    pub(crate) fn dark(self, system_dark: bool) -> bool {
+        match self {
+            Self::System => system_dark,
+            Self::Light => false,
+            Self::Dark => true,
+        }
+    }
+
     /// Every choice, in the order the window shows them.
     pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
 
@@ -104,11 +112,6 @@ impl AppearanceTheme {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default)]
 pub struct LabsSettings {
-    /// Live text beside the HUD while dictating.
-    pub live_text: bool,
-    /// Live text with a shorter lookahead, so its words appear sooner at a
-    /// little more GPU work (Parakeet buffered streaming).
-    pub faster_live_text: bool,
     /// Provisional words in the focused text field as a Wayland input-method
     /// preedit, with the final text committed there (Linux Wayland).
     pub live_typing: bool,
@@ -293,14 +296,6 @@ pub struct LabsSettings {
     /// and inside its visible frame, instead of at the Top or Bottom position;
     /// Hidden still hides it (macOS, Labs › Indicator follows mouse).
     pub indicator_follows_mouse: bool,
-    /// The dictation HUD draws a subtle smoked Liquid Glass capsule, wakes
-    /// from the middle out as a dictation starts, and reveals a hover Lock
-    /// button while holding to talk that becomes Submit once hands-free;
-    /// processing stays stock (macOS, Labs › Liquid Glass HUD).
-    pub liquid_glass_hud: bool,
-    /// The dictation HUD draws Hex's classic slim red recording bar and
-    /// processing orb instead of Dot scope (Labs › Classic indicator).
-    pub classic_indicator: bool,
     /// General › Sounds lists Rise and fall, and a saved choice of it plays
     /// (Labs › Rise and fall sounds); off, it plays Classic keys.
     pub rise_and_fall_sounds: bool,
@@ -642,8 +637,6 @@ where
 impl Default for LabsSettings {
     fn default() -> Self {
         Self {
-            live_text: false,
-            faster_live_text: false,
             live_typing: false,
             compositor_shortcuts: false,
             cursor_context: false,
@@ -710,8 +703,6 @@ impl Default for LabsSettings {
             hud_height: false,
             hud_bottom_gap: HUD_BOTTOM_GAP_DEFAULT,
             indicator_follows_mouse: false,
-            liquid_glass_hud: false,
-            classic_indicator: false,
             rise_and_fall_sounds: false,
             voice_isolation: false,
             voice_remote: false,

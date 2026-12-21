@@ -215,12 +215,6 @@ pub(super) fn page(key: &str) -> El {
     col().key(key).px(METRICS.edge()).gap(METRICS.section_gap)
 }
 
-/// A page of free-standing content with no cards, on the page's edge as
-/// the title is.
-pub(super) fn bare_page(key: &str) -> El {
-    col().key(key).px(METRICS.edge()).gap(METRICS.section_gap)
-}
-
 /// Everything a control needs to paint itself.
 #[derive(Clone, Copy)]
 pub(crate) struct Paint {

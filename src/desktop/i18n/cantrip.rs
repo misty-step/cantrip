@@ -2,6 +2,7 @@
 /// Polish, Simplified Chinese, Japanese, German, Spanish, Ukrainian.
 #[rustfmt::skip]
 pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
+    ("Dictation overlay", ["Nakładka dyktowania", "听写浮层", "音声入力の表示", "Diktatanzeige", "Indicador de dictado", "Індикатор диктування"]),
     ("Account", ["Konto", "账户", "アカウント", "Konto", "Cuenta", "Обліковий запис"]),
     ("API keys", ["Klucze API", "API 密钥", "API キー", "API-Schlüssel", "Claves de API", "Ключі API"]),
     ("Key found", ["Znaleziono klucz", "已找到密钥", "キーあり", "Schlüssel gefunden", "Clave encontrada", "Ключ знайдено"]),
@@ -134,6 +135,7 @@ pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
 
 #[rustfmt::skip]
 pub(super) const FRENCH: &[(&str, &str)] = &[
+    ("Dictation overlay", "Indicateur de dictée"),
     ("Account", "Compte"),
     ("API keys", "Clés API"),
     ("Key found", "Clé trouvée"),
@@ -266,6 +268,7 @@ pub(super) const FRENCH: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const PORTUGUESE: &[(&str, &str)] = &[
+    ("Dictation overlay", "Indicador de ditado"),
     ("Account", "Conta"),
     ("API keys", "Chaves de API"),
     ("Key found", "Chave encontrada"),
@@ -398,6 +401,7 @@ pub(super) const PORTUGUESE: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const RUSSIAN: &[(&str, &str)] = &[
+    ("Dictation overlay", "Индикатор диктовки"),
     ("Account", "Аккаунт"),
     ("API keys", "Ключи API"),
     ("Key found", "Ключ найден"),
@@ -530,6 +534,7 @@ pub(super) const RUSSIAN: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const HUNGARIAN: &[(&str, &str)] = &[
+    ("Dictation overlay", "Diktálásjelző"),
     ("Account", "Fiók"),
     ("API keys", "API-kulcsok"),
     ("Key found", "Kulcs megtalálva"),
@@ -662,6 +667,7 @@ pub(super) const HUNGARIAN: &[(&str, &str)] = &[
 
 #[rustfmt::skip]
 pub(super) const TURKISH: &[(&str, &str)] = &[
+    ("Dictation overlay", "Dikte göstergesi"),
     ("Account", "Hesap"),
     ("API keys", "API anahtarları"),
     ("Key found", "Anahtar bulundu"),

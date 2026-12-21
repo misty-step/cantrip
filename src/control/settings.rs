@@ -723,13 +723,13 @@ mod tests {
             assert!(error.message.contains("managed by your organization"));
         }
         assert!(unavailable_under("sound_effects", policy).is_none());
-        assert!(unavailable_under("labs.live_text", policy).is_none());
+        assert!(unavailable_under("labs.rise_and_fall_sounds", policy).is_none());
         let labs = Policy::default().with(Lock::Labs);
         assert_eq!(
-            unavailable_under("labs.live_text", labs).map(|error| error.code),
+            unavailable_under("labs.rise_and_fall_sounds", labs).map(|error| error.code),
             Some("managed")
         );
-        assert!(unavailable_under("labs.live_text", Policy::default()).is_none());
+        assert!(unavailable_under("labs.rise_and_fall_sounds", Policy::default()).is_none());
     }
 
     #[test]
@@ -1397,6 +1397,23 @@ mod tests {
             "invalid-value",
             "modifier-only meeting shortcut is refused"
         );
+    }
+
+    #[test]
+    fn overlay_styles_round_trip_and_retired_labs_fall_back_to_stipple() {
+        use crate::app_settings::IndicatorStyle;
+        let old: AppSettings =
+            serde_json::from_str(r#"{"labs":{"classic_indicator":true,"liquid_glass_hud":true}}"#)
+                .unwrap();
+        assert_eq!(old.indicator_style, IndicatorStyle::Stipple);
+        let updated = apply(&old, "indicator_style", "matrix", &rules())
+            .unwrap()
+            .settings;
+        let saved = serde_json::to_value(updated).unwrap();
+        assert_eq!(saved["indicator_style"], "matrix");
+        let reloaded: AppSettings = serde_json::from_value(saved).unwrap();
+        assert_eq!(reloaded.indicator_style, IndicatorStyle::Matrix);
+        assert!(apply(&reloaded, "indicator_style", "classic", &rules()).is_err());
     }
 
     #[test]

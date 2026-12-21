@@ -183,7 +183,7 @@ mod tests {
     #[test]
     fn a_mac_hud_clears_the_capsule_from_under_the_menu_bar_and_the_notch() {
         use super::super::hud_placement::{self, Content, Rect, Screen};
-        use crate::rune_hud::dot_scope::Placement;
+        use crate::rune_hud::signal::Placement;
         let screen = Screen {
             frame: Rect {
                 x: 0.0,

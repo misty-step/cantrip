@@ -5,21 +5,6 @@ use color_eyre::eyre::{Result, bail, eyre};
 
 pub(in crate::cantrip) const BATCH: usize = 3;
 
-/// Wisp uses its own caption. Keep the separate notice for alternate
-/// styles only, and never cover a more important failure there.
-#[cfg(not(test))]
-pub(in crate::cantrip) fn progress(stage: &'static str) {
-    use crate::cantrip::{checkpoints, health};
-    if (crate::labs::classic_indicator() || crate::labs::liquid_glass_hud())
-        && checkpoints::current().is_some()
-        && !health::last_fallback().is_some_and(|event| {
-            crate::history::now_ms().saturating_sub(event.timestamp_ms) < 8_000
-        })
-    {
-        crate::rune_ui::live_text::show_progress(stage);
-    }
-}
-
 /// Keep at most one small batch in flight and join in input order, even
 /// when a provider retries or returns chunks out of order. The caller does
 /// one request itself. If an auxiliary worker cannot start, run it inline.

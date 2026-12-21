@@ -697,7 +697,7 @@ recording", "The window isn't open"). Setting `kind` is one of `bool`,
                   "transcription_model": true},
   "window": {"open": false, "pane": null},
   "update": "current",
-  "labs": ["live-text"]
+  "labs": ["stop-phrase"]
 }
 ```
 

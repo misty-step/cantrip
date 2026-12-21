@@ -398,16 +398,6 @@ pub(super) const KEYS: &[Key] = &[
         "Words a minute you type, which Dictation stats compares against your dictations to show the time saved; 40 by default",
     ),
     key(
-        "labs.live_text",
-        Kind::Bool,
-        "Labs: provisional words beside the HUD while dictating",
-    ),
-    key(
-        "labs.faster_live_text",
-        Kind::Bool,
-        "Labs: live words with a shorter lookahead, so they appear sooner at a little more GPU work",
-    ),
-    key(
         "labs.compositor_shortcuts",
         Kind::Bool,
         "Labs: on Wayland, shortcuts bind through the compositor's xx-hotkey-v1 protocol where it offers it (Hyprland 0.57 and newer), else the shortcuts portal (Linux)",
@@ -779,16 +769,6 @@ pub(super) const KEYS: &[Key] = &[
         "labs.indicator_follows_mouse",
         Kind::Bool,
         "Labs: while a dictation records and processes, the recording indicator sits just below the mouse pointer, or above it near the screen's bottom, and stays inside the screen; Hidden still hides it, and turning it off restores the Top or Bottom position (macOS)",
-    ),
-    key(
-        "labs.liquid_glass_hud",
-        Kind::Bool,
-        "Labs: give the dictation HUD and Cantrip's other floating panels one smoked Liquid Glass shell with a hairline edge, show the HUD at once when recording starts, and add a hover control that locks a held dictation hands-free and submits it once locked; processing stays stock (macOS)",
-    ),
-    key(
-        "labs.classic_indicator",
-        Kind::Bool,
-        "Labs: draw the dictation indicator as Cantrip's classic slim red recording bar, morphing into a small blue or violet orb while transcribing and processing; off, Dot scope draws as usual",
     ),
     key(
         "labs.rise_and_fall_sounds",
@@ -1266,6 +1246,11 @@ pub(super) const KEYS: &[Key] = &[
         "transcription_device",
         Kind::Choice(&["auto", "gpu", "cpu"]),
         "Where the speech model runs: auto (a GPU unless it failed before), gpu, or cpu (Linux and Windows)",
+    ),
+    key(
+        "indicator_style",
+        Kind::Choice(&["stipple", "matrix"]),
+        "Animation shown while dictating: Stipple particles or a Matrix of pixels",
     ),
     key(
         "indicator_position",

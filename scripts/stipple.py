@@ -211,7 +211,7 @@ def main():
         "src/stipple.rs": rust(),
         "design/current-studio/motion.js": section("design/current-studio/motion.js", studio()),
         "site/cantrip/strands.mjs": section("site/cantrip/strands.mjs", web()),
-        "src/rune_hud/wisp.wgsl": section("src/rune_hud/wisp.wgsl", wgsl()),
+        "src/rune_hud/stipple.wgsl": section("src/rune_hud/stipple.wgsl", wgsl()),
     }
     stale = False
     for name, result in generated.items():

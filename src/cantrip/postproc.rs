@@ -108,7 +108,7 @@ pub fn try_dictation_hook(
         let (summary, detail) = super::health::cleanup_message(reason, outcome.basic_windows);
         super::health::record_fallback("Post-processing", summary, detail);
         #[cfg(not(test))]
-        crate::rune_ui::live_text::show_warning(summary.into(), Duration::from_millis(3500));
+        crate::rune_ui::notices::show_warning(summary.into(), Duration::from_millis(3500));
     } else if outcome.used_model {
         super::health::clear_cleanup_warning();
     }

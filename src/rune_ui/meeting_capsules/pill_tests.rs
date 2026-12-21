@@ -144,8 +144,7 @@ fn rows_that_can_both_be_filled_are_one_gap_apart() {
 /// The field jumped to the header's width in the frame the pointer arrived,
 /// past a wall that was still opening, and restarted from its new middle.
 #[test]
-fn the_field_widens_with_the_wall_one_whole_column_at_a_time() {
-    let pitch = crate::rune_hud::dot_scope::Tuning::default().spacing;
+fn the_field_widens_with_the_wall() {
     let wide = PANEL_WIDTH - REST_PL - REST_PX - METER_GAP - TIMER_WIDTH - panel::DISCARD_ROOM;
     // No bare ✕ beside the time leaves the field the whole open header.
     assert_eq!((waveform::WIDTH, wide), (78., 180.));
@@ -178,18 +177,6 @@ fn the_field_widens_with_the_wall_one_whole_column_at_a_time() {
                 w > min_field - 0.01 && w < wide + 0.01,
                 "{name} f{frame}: {w}"
             );
-            let (columns, shift, _) = shot.columns;
-            // Whole columns at the dictation HUD's pitch, as many as fit.
-            assert_eq!(columns, (w / pitch + 1e-3).floor() as usize + 1, "{name} f{frame}: {w}");
-            let first = shot.first_dot().unwrap();
-            let last = first + (columns - 1) as f32 * pitch;
-            assert!(shift >= 0. && shift < pitch / 2. + 1e-3, "{name} f{frame}: {shift}");
-            // The dots keep their places from the time's side, and none is
-            // drawn outside the field's place, let alone the pill.
-            assert!((last - (x + w)).abs() < 0.02, "{name} f{frame}: last dot at {last}");
-            // At rest the field tucks FIELD_TUCK nearer its wall, so its
-            // first column can stand there.
-            assert!(first > x - 0.02 && first > px + REST_PL - 0.02, "{name} f{frame}: {first}");
             let (slack, longer) = if name == "hundred" {
                 (0.25, TIMER_HOUR_WIDTH)
             } else {
@@ -223,20 +210,12 @@ fn the_field_widens_with_the_wall_one_whole_column_at_a_time() {
         }
         assert!(name == "notice" || name == "reduced" || flights > 12, "{name}: {flights}");
     }
-    // Stepping to H:MM:SS costs the open field TIMER_HOUR_WIDTH in columns.
-    let columns = |name, rest: usize, open: usize| {
-        let shots = replayed(name);
-        (shots[rest].columns.0, shots[open].columns.0)
-    };
-    assert_eq!(columns("whole", 171, 250), (31, 70));
-    assert_eq!(columns("hundred", 19, 85), (31, 65));
 }
 
 /// In a left corner the field kept its resting 78 pt in the open header and
 /// left 101 pt empty beside the time.
 #[test]
 fn a_left_corners_field_fills_the_header_and_the_time_rides_the_wall() {
-    let pitch = crate::rune_hud::dot_scope::Tuning::default().spacing;
     let wide = PANEL_WIDTH - REST_PL - REST_PX - METER_GAP - TIMER_WIDTH - panel::DISCARD_ROOM;
     for name in ["left", "left-stop", "left-notice"] {
         let shots = replayed(name);
@@ -278,11 +257,6 @@ fn a_left_corners_field_fills_the_header_and_the_time_rides_the_wall() {
             // The field starts at its tucked inset and ends beside the time.
             assert!((x - px - REST_PL).abs() < 0.02, "{name} f{frame}: {} from the wall", x - px);
             assert!((x + w + CLOCK_LEAD - tx).abs() < 0.02, "{name} f{frame}: {x} + {w}, time {tx}");
-            let (columns, shift, _) = shot.columns;
-            assert_eq!(columns, (w / pitch + 1e-3).floor() as usize + 1, "{name} f{frame}: {w}");
-            assert!(shift <= 0. && shift > -pitch / 2. - 1e-3, "{name} f{frame}: {shift}");
-            // The dots keep their places from the wall's side.
-            assert!((shot.first_dot().unwrap() - x).abs() < 0.02, "{name} f{frame}");
             if let Some((lane, words, shown)) = shot.notice {
                 // What shows of a notice starts where the time ends, and its
                 // words stay where they were, ending at the inset.
@@ -308,38 +282,24 @@ fn a_left_corners_field_fills_the_header_and_the_time_rides_the_wall() {
     assert!(shots.last().unwrap().notice.is_some_and(|n| n.2 == 1.));
 }
 
-/// The field restarted when its columns changed: every dot went dark and
-/// the trace unfolded again from the middle.
+/// The field must not restart or fade when the header widens.
 #[test]
 fn the_field_keeps_its_light_through_the_opening() {
     let shots = replayed("whole");
     // The pointer arrives at 172 over two people talking.
-    let lit = |shot: &Shot| shot.columns.2.iter().sum::<f32>();
-    let resting = |shot: &Shot| shot.columns.2.iter().rev().take(31).sum::<f32>();
-    let before = resting(&shots[171]);
-    assert!(before > 3., "the fixture is talking: {before}");
-    let mut arrived = 0;
+    let width = |shot: &Shot| shot.field_at.unwrap()[2];
+    assert!(shots[171].light > 0.9, "the fixture is talking");
+    let mut widening = 0;
     for frame in 172..232 {
         let (was, shot) = (&shots[frame - 1], &shots[frame]);
-        // The columns it had keep their light: no frame loses more than a
-        // pause would take from them.
-        assert!(
-            resting(shot) > 0.55 * resting(was),
-            "f{frame}: the resting columns fell {} → {}",
-            resting(was),
-            resting(shot)
-        );
-        // A column is lit from the voice's history the frame it arrives.
-        if shot.columns.0 > was.columns.0 + 1 {
-            arrived += 1;
-            let new = shot.columns.0 - was.columns.0;
-            let fresh: f32 = shot.columns.2[..new + 4].iter().sum();
-            assert!(fresh > 0., "f{frame}: {new} columns arrived dark");
+        assert!(shot.light > 0.55 * was.light, "f{frame}: the waveform faded");
+        if width(shot) > width(was) + 1. {
+            widening += 1;
+            assert!(shot.light > 0.8, "f{frame}: the field widened while dark");
         }
-        assert!(lit(shot) > 0.5 * lit(was), "f{frame}");
     }
-    assert!(arrived >= 5, "{arrived}");
-    assert_eq!(shots[231].columns.0, 70);
+    assert!(widening >= 5, "{widening}");
+    assert!((width(&shots[231]) - OPEN_FIELD).abs() < 0.01);
 }
 
 /// With a notice the resting pill is already the panel's width. The field

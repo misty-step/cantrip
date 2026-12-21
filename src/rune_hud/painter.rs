@@ -1,19 +1,15 @@
-//! GPU shader pipeline and render-pass helpers for Dot scope (`rune_hud.wgsl`).
+//! GPU shader pipeline and render-pass helpers for the indicator (`rune_hud.wgsl`).
 
+use crate::app_settings::IndicatorStyle;
 use crate::dictation::indicator::DotFrame;
-use crate::rune_hud::classic::ClassicFrame;
 use crate::rune_hud::hud_placement::Layout;
 
-use super::{
-    DOT_BYTES, DOT_UNIFORM_BINDING, DOT_UNIFORM_BYTES, DotUniforms, Target, bytes, packed_dots,
-};
+use super::{DOT_UNIFORM_BINDING, DOT_UNIFORM_BYTES, DotUniforms, Target, bytes};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Surface {
     Hud,
     Meeting,
-    #[cfg(test)]
-    Dots,
 }
 
 /// The HUD's shaders, ready to draw into targets of one format.
@@ -22,12 +18,9 @@ pub(crate) struct Painter {
     /// `None` when `DotUniforms` travel as immediates, set in the pass with
     /// no buffer write.
     dot_uniforms: Option<wgpu::Buffer>,
-    dots: wgpu::Buffer,
     bind: wgpu::BindGroup,
     pipeline: wgpu::RenderPipeline,
-    surface: Surface,
-    classic_pipeline: Option<wgpu::RenderPipeline>,
-    stipple_pipeline: Option<wgpu::RenderPipeline>,
+    matrix: Option<wgpu::RenderPipeline>,
 }
 
 impl Painter {
@@ -54,11 +47,6 @@ impl Painter {
     }
 
     #[cfg(test)]
-    pub(crate) fn dots_only(device: &wgpu::Device, format: wgpu::TextureFormat) -> Painter {
-        Self::pipeline(device, format, format.is_srgb(), Surface::Dots)
-    }
-
-    #[cfg(test)]
     pub(super) fn study(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
@@ -70,7 +58,9 @@ impl Painter {
     pub(super) const SHADER: &str = concat!(
         include_str!("../rune_hud.wgsl"),
         "\n",
-        include_str!("wisp.wgsl")
+        include_str!("stipple.wgsl"),
+        "\n",
+        include_str!("matrix.wgsl")
     );
 
     fn pipeline(
@@ -89,7 +79,6 @@ impl Painter {
         surface: Surface,
         source: &str,
     ) -> Painter {
-        let dots_only = surface != Surface::Hud;
         let immediates = device.features().contains(wgpu::Features::IMMEDIATES)
             && device.limits().max_immediate_size >= DOT_UNIFORM_BYTES;
         assert!(source.contains(DOT_UNIFORM_BINDING));
@@ -112,14 +101,9 @@ impl Painter {
         };
         let dot_uniforms =
             (!immediates).then(|| buffer("hex hud dot uniforms", u64::from(DOT_UNIFORM_BYTES)));
-        let dots = buffer("hex hud dots", DOT_BYTES);
         let entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
-            visibility: if binding == 0 {
-                wgpu::ShaderStages::VERTEX_FRAGMENT
-            } else {
-                wgpu::ShaderStages::FRAGMENT
-            },
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
             ty: wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Uniform,
                 has_dynamic_offset: false,
@@ -127,26 +111,8 @@ impl Painter {
             },
             count: None,
         };
-        // Static coverage including the outline. The HUD never shapes text
-        // or updates a texture on the recording path.
-        use wgpu::util::DeviceExt;
-        let mask: &[u8; 16384] = include_bytes!("../../assets/icons/cantrip-readout.bin");
-        let captions = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Cantrip readout"),
-            contents: mask,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let mut entries = vec![entry(1), entry(2)];
-        let mut bindings = vec![
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: dots.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: captions.as_entire_binding(),
-            },
-        ];
+        let mut entries = vec![];
+        let mut bindings = vec![];
         if let Some(buffer) = &dot_uniforms {
             entries.push(entry(0));
             bindings.push(wgpu::BindGroupEntry {
@@ -199,34 +165,21 @@ impl Painter {
                 cache: None,
             })
         };
-        let dot_constants = [
-            ("linear_target", f64::from(linear)),
-            ("dots_only", f64::from(dots_only)),
-        ];
-        let classic_constants = [("linear_target", f64::from(linear))];
-        let pipeline = if surface == Surface::Meeting {
-            make_pipeline("meeting_vertex", "stipple_fragment", &classic_constants)
+        let constants = [("linear_target", f64::from(linear))];
+        let vertex = if surface == Surface::Meeting {
+            "meeting_vertex"
         } else {
-            make_pipeline("indicator_vertex", "dot_scope_fragment", &dot_constants)
+            "stipple_vertex"
         };
-        let classic_pipeline = (!dots_only).then(|| {
-            make_pipeline(
-                "indicator_vertex",
-                "classic_indicator_fragment",
-                &classic_constants,
-            )
-        });
-        let stipple_pipeline = (!dots_only)
-            .then(|| make_pipeline("stipple_vertex", "stipple_fragment", &classic_constants));
+        let pipeline = make_pipeline(vertex, "stipple_fragment", &constants);
+        let matrix = (surface == Surface::Hud)
+            .then(|| make_pipeline("indicator_vertex", "matrix_fragment", &constants));
         Painter {
             format,
             dot_uniforms,
-            dots,
             bind,
             pipeline,
-            surface,
-            classic_pipeline,
-            stipple_pipeline,
+            matrix,
         }
     }
 
@@ -239,71 +192,24 @@ impl Painter {
         target: Target,
         write: impl FnMut(&wgpu::Buffer, &[u8]),
     ) -> DotUniforms {
-        self.write_with_hud(frame, layout, target, false, 0.0, write)
+        self.write_preview(frame, layout, target, IndicatorStyle::Stipple, true, write)
     }
 
-    pub(crate) fn write_with_hud(
+    pub(crate) fn write_preview(
         &self,
         frame: &DotFrame,
         layout: Layout,
         target: Target,
-        glass_hud: bool,
-        right_ext: f32,
-        write: impl FnMut(&wgpu::Buffer, &[u8]),
-    ) -> DotUniforms {
-        let uniforms =
-            DotUniforms::new_for_surface(frame, layout, target, glass_hud, right_ext, self.surface);
-        self.upload(frame, &uniforms, write);
-        uniforms
-    }
-
-    pub(super) fn upload(
-        &self,
-        frame: &DotFrame,
-        uniforms: &DotUniforms,
-        mut write: impl FnMut(&wgpu::Buffer, &[u8]),
-    ) {
-        if let Some(buffer) = &self.dot_uniforms {
-            write(buffer, bytes(uniforms));
-        }
-        if self.surface != Surface::Meeting {
-            write(&self.dots, &packed_dots(frame));
-        }
-    }
-
-    /// Writes `frame`'s classic uniforms through `write` and returns them.
-    pub(crate) fn write_classic(
-        &self,
-        frame: &ClassicFrame,
-        layout: Layout,
-        target: Target,
+        style: IndicatorStyle,
+        dark: bool,
         mut write: impl FnMut(&wgpu::Buffer, &[u8]),
     ) -> DotUniforms {
-        let uniforms = DotUniforms::classic(frame, layout, target);
+        let uniforms = DotUniforms::new(frame, layout, target, style, dark);
         if let Some(buffer) = &self.dot_uniforms {
             write(buffer, bytes(&uniforms));
         }
         uniforms
     }
-
-    /// Clears `view` and draws the classic indicator into it.
-    pub(crate) fn draw_classic(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        view: &wgpu::TextureView,
-        uniforms: &DotUniforms,
-    ) {
-        let pipeline = self.classic_pipeline.as_ref().expect("full HUD painter");
-        let mut pass = clear_pass(encoder, view);
-        pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &self.bind, &[]);
-        if self.dot_uniforms.is_none() {
-            pass.set_immediates(0, bytes(uniforms));
-        }
-        pass.draw(0..3, 0..1);
-    }
-
-    /// Clears `view` and draws Dot scope into it.
     pub(crate) fn draw(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -314,29 +220,19 @@ impl Painter {
     }
 
     fn draw_in(&self, pass: &mut wgpu::RenderPass<'_>, uniforms: &DotUniforms) {
-        pass.set_pipeline(&self.pipeline);
+        let (pipeline, instances) = match &self.matrix {
+            Some(matrix) if uniforms.matrix > 0.5 => (matrix, 1),
+            _ => (&self.pipeline, crate::stipple::COUNT),
+        };
+        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &self.bind, &[]);
         if self.dot_uniforms.is_none() {
             pass.set_immediates(0, bytes(uniforms));
         }
-        if self.surface == Surface::Meeting {
-            pass.draw(0..3, 0..crate::stipple::COUNT);
-            return;
-        }
-        // Match the Wisp selector in dot_scope_fragment. Silent input has
-        // only a stationary sign, so skip the particle pass.
-        if uniforms.field[1] < -0.5
-            && uniforms.field[1] != -10.0
-            && let Some(stipple) = &self.stipple_pipeline
-        {
-            pass.set_pipeline(stipple);
-            pass.draw(0..3, 0..crate::stipple::COUNT);
-            pass.set_pipeline(&self.pipeline);
-        }
-        pass.draw(0..3, 0..1);
+        pass.draw(0..3, 0..instances);
     }
 
-    /// Draws Dot scope over what `view` holds, in `target`'s viewport and
+    /// Draws the indicator over what `view` holds, in `target`'s viewport and
     /// clip only.
     pub(crate) fn draw_over(
         &self,

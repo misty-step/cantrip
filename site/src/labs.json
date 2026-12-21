@@ -1,32 +1,6 @@
 {
   "labs": [
     {
-      "added": "2026-10-30",
-      "group": "dictation",
-      "groupTitle": "Dictation",
-      "id": "live-text",
-      "oses": [
-        "macos",
-        "windows",
-        "linux"
-      ],
-      "summary": "Show your words next to the small recording indicator (Dictation HUD) as you speak, before the text is pasted",
-      "title": "Live text"
-    },
-    {
-      "added": "2026-11-20",
-      "group": "dictation",
-      "groupTitle": "Dictation",
-      "id": "faster-live-text",
-      "oses": [
-        "macos",
-        "windows",
-        "linux"
-      ],
-      "summary": "Show live words sooner, and paste text from the same shorter lookahead, at a little more GPU work",
-      "title": "Faster live text"
-    },
-    {
       "added": "2026-11-07",
       "group": "dictation",
       "groupTitle": "Dictation",
@@ -1014,17 +988,6 @@
       "title": "Dictate from menu bar"
     },
     {
-      "added": "2026-11-30",
-      "group": "dictation",
-      "groupTitle": "Dictation",
-      "id": "liquid-glass-hud",
-      "oses": [
-        "macos"
-      ],
-      "summary": "Give the dictation HUD and Hex's floating panels a smoked Liquid Glass shell, and a hover button to lock or finish dictation",
-      "title": "Liquid Glass HUD"
-    },
-    {
       "added": "2026-12-02",
       "group": "meetings",
       "groupTitle": "Meetings",
@@ -1036,19 +999,6 @@
       ],
       "summary": "Start or stop recording a meeting with a keyboard shortcut",
       "title": "Meeting shortcut"
-    },
-    {
-      "added": "2026-12-02",
-      "group": "dictation",
-      "groupTitle": "Dictation",
-      "id": "classic-indicator",
-      "oses": [
-        "macos",
-        "windows",
-        "linux"
-      ],
-      "summary": "Show Hex's classic slim red recording bar instead of the dot indicator",
-      "title": "Classic indicator"
     },
     {
       "added": "2026-12-04",

@@ -491,12 +491,12 @@ mod tests {
     fn the_opencode_lock_turns_only_the_voice_prompt_off_and_keeps_it_saved() {
         let mut saved = AppSettings::default();
         saved.labs.voice_prompt = true;
-        saved.labs.live_text = true;
+        saved.labs.rise_and_fall_sounds = true;
         let policy = Policy::default().with(Lock::OpenCodeProcessing);
         let mut loaded = saved.clone();
         policy.enforce(&mut loaded);
         assert!(!loaded.labs.voice_prompt, "the locked lab reads off");
-        assert!(loaded.labs.live_text, "another lab is untouched");
+        assert!(loaded.labs.rise_and_fall_sounds, "another lab is untouched");
 
         let mut written = loaded.clone();
         policy.keep_saved(&mut written, &saved);
@@ -504,7 +504,7 @@ mod tests {
             written.labs.voice_prompt,
             "the saved switch is written back"
         );
-        assert!(written.labs.live_text);
+        assert!(written.labs.rise_and_fall_sounds);
     }
 
     #[test]
@@ -512,7 +512,7 @@ mod tests {
         let mut saved = AppSettings::default();
         saved.meetings.enabled = true;
         saved.meetings.summaries = MeetingSummaries::OpenCode;
-        saved.labs.live_text = true;
+        saved.labs.rise_and_fall_sounds = true;
         saved.labs.voice_prompt = true;
         saved.pause_browser_media = true;
         let policy = Policy::default()
@@ -523,7 +523,7 @@ mod tests {
         policy.enforce(&mut loaded);
         assert!(!loaded.meetings.enabled);
         assert_eq!(loaded.meetings.summaries, MeetingSummaries::Off);
-        assert!(!loaded.labs.live_text);
+        assert!(!loaded.labs.rise_and_fall_sounds);
         assert!(!loaded.labs.voice_prompt);
         assert!(!loaded.pause_browser_media);
         for feature in crate::labs::Feature::ALL {
@@ -536,7 +536,7 @@ mod tests {
         policy.keep_saved(&mut written, &saved);
         assert!(written.meetings.enabled);
         assert_eq!(written.meetings.summaries, MeetingSummaries::OpenCode);
-        assert!(written.labs.live_text);
+        assert!(written.labs.rise_and_fall_sounds);
         assert!(written.labs.voice_prompt);
         assert!(written.pause_browser_media);
         assert_eq!(written.sound_effects, loaded.sound_effects);
@@ -574,9 +574,12 @@ mod tests {
             meetings.setting_lock("meetings.enabled"),
             Some(Lock::Meetings)
         );
-        assert_eq!(meetings.setting_lock("labs.live_text"), None);
+        assert_eq!(meetings.setting_lock("labs.rise_and_fall_sounds"), None);
         let labs = Policy::default().with(Lock::Labs);
-        assert_eq!(labs.setting_lock("labs.live_text"), Some(Lock::Labs));
+        assert_eq!(
+            labs.setting_lock("labs.rise_and_fall_sounds"),
+            Some(Lock::Labs)
+        );
         assert_eq!(labs.setting_lock("meetings.enabled"), None);
         assert_eq!(
             labs.setting_lock("labs.meeting_audio_source"),

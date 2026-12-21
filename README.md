@@ -37,11 +37,11 @@ These screenshots show the source build. The Stipple indicator and [prompt and r
   <img src="tests/golden/rune-cantrip-settings-light.png" alt="General settings for dictation, cloud access and offline backup">
 </picture>
 
-The dots rise with your voice. On longer takes, the [indicator](docs/cantrip-desktop.md#follow-a-dictation) shows the current stage and elapsed time. A final glint of gold confirms delivery.
+Choose Stipple or Matrix in **General → More settings → Dictation overlay**. The [indicator](docs/cantrip-desktop.md#follow-a-dictation) responds to speech, changes rhythm during transcription and flashes gold on delivery. Your words appear only in the destination, not beside the indicator.
 
 <p align="center">
   <img src="tests/golden/rune-cantrip-recording-dark.png" width="48%" alt="Three waves of dots responding to speech">
-  <img src="tests/golden/rune-cantrip-parts-editing-dark.png" width="48%" alt="Editing after seven seconds">
+  <img src="tests/golden/rune-cantrip-parts-editing-dark.png" width="48%" alt="Warm highlights during editing">
 </p>
 
 <details>
@@ -96,7 +96,7 @@ General checks for a key without contacting the provider. In **More settings**, 
 
 On Mac, double-tap Option to record in your usual mode. For a different output, tap **both Option keys together** and choose Audio, Raw, Clean or Elevate. You can also start from **Dictation** in the menu bar.
 
-During a hands-free take, tap both keys together to cycle or hover the waves and click the mode. The choice applies to the whole take. Tap Option once to finish. Your default stays the same. Dedicated shortcuts in **General → More settings → Recording shortcuts** are optional.
+During a hands-free take, tap both keys together to cycle. The choice applies to the whole take. Tap Option once to finish. Your default stays the same. Dedicated shortcuts in **General → More settings → Recording shortcuts** are optional.
 
 | Output | What lands in the focused app |
 | --- | --- |

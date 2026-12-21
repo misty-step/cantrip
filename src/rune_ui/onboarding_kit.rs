@@ -2,8 +2,8 @@
 //! playground stories (only with Labs; the shipping
 //! tour in [`onboarding`](super::onboarding) doesn't use them yet).
 //!
-//! - [`gpu_stage`] & [`hud_stage`]: flat Rune UI + Hex's real `Dot scope`
-//!   phosphor dot-matrix HUD (`IndicatorModel` + `rune_hud::Painter` on
+//! - [`gpu_stage`] & [`hud_stage`]: flat Rune UI + the desktop
+//!   dictation indicator (`IndicatorModel` + `rune_hud::Painter` on
 //!   `rune_hud.wgsl`).
 //! - [`hex_meter`], [`pill`]: the thin single-hexagon progress ring (`t573`
 //!   Hairline), subtle Ready outline glow, download pill, and language capsule.
