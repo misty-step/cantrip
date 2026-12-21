@@ -97,7 +97,7 @@ At frame 444, cool transcription strands give way to faster, warm editing highli
 
 Repeat with `HEX_HUD_THEME=light HEX_HUD_REDUCE_MOTION=1` and default placement. Compare frame 534 with the [stationary gold finish](../tests/golden/rune-cantrip-success-light.png). It must appear immediately even though the animation clock is stopped. Use `CANTRIP_HUD_SCALE=1` to check the same sequence at one pixel per point.
 
-Repeat the fixture with `HEX_HUD_STYLE=matrix`, switching `HEX_HUD_THEME` between `dark` and `light`. Set `HEX_HUD_BACKGROUND=editor` to test contrast and `HEX_HUD_BUFFERS=1` for the alternate GPU path. Use `CANTRIP_HUD_SILENCE=1` for a quiet start. To composite over additional backgrounds use `HEX_HUD_RGBA=1` for raw premultiplied RGBA frames.
+Repeat the fixture with `HEX_HUD_STYLE=matrix`, switching `HEX_HUD_THEME` between `dark` and `light`. Set `HEX_HUD_BACKGROUND=editor` to test contrast and `HEX_HUD_BUFFERS=1` for the alternate GPU path. Use `CANTRIP_HUD_SILENCE=1` for a quiet start or `HEX_HUD_FAILURE=1` to check the brief microphone failure animation without the separate notice. To composite over additional backgrounds use `HEX_HUD_RGBA=1` for raw premultiplied RGBA frames.
 
 ## Repeat the checks
 

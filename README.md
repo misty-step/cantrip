@@ -30,7 +30,7 @@ Upgrading from v3.8.1 keeps your settings and archive. **Upgrading from v0.1.x?*
 
 ## Inside the app
 
-These screenshots show the source build. The Stipple indicator and [prompt and reasoning editor](docs/cantrip-desktop.md#customize-clean-and-elevate) are newer than v3.8.2.
+These screenshots show the source build. The Stipple and Matrix indicators and [prompt and reasoning editor](docs/cantrip-desktop.md#customize-clean-and-elevate) are newer than v3.8.2.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="tests/golden/rune-cantrip-settings-dark.png">

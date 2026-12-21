@@ -1,5 +1,11 @@
 # Cantrip releases
 
+## v3.10.0 · Desktop source release
+
+Choose **Stipple** or **Matrix** in General → More settings → Dictation overlay. Preview either style without opening the microphone. The signal responds to speech, turns blue while Cantrip transcribes and flashes gold when done. Words, counts and timers stay out of the way. Problems that need attention appear separately.
+
+The desktop GPU renderer replaces the old styles and live captions with two effects. The new `indicator_style` preference defaults to Stipple. No change to platform minimums, recording storage, provider access or mobile apps. For source builds, follow the [desktop guide](cantrip-desktop.md); keep a backup of settings and the previous executable for rollback. The [v3.9.0 account migration limits](#v390--private-account-service-and-source-beta) still apply. Packaged downloads remain v3.8.2.
+
 ## v3.9.0 · Private account service and source beta
 
 Connect Linux, Mac and iPhone in any order. Each connected device can add or remove devices, share a provider key and find completed recordings from another device. Uploading notes and turning on cloud processing remain separate choices. See [Cantrip accounts](cantrip-account.md) before upgrading: older clients cannot sync after migration. Keep a second device connected and rotate exposed keys with the provider.

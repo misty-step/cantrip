@@ -44,16 +44,26 @@ fn schedule(model: &mut IndicatorModel, start: Instant, reduce: bool) -> Vec<Dot
         (11.6, HudEvent::AudioSubmitted { job_id: 2 }),
         (12.7, HudEvent::JobCompleted { job_id: 2 }),
     ];
+    let failure = std::env::var_os("HEX_HUD_FAILURE").is_some();
+    if failure {
+        events.truncate(1);
+        events.push((
+            0.3,
+            HudEvent::Failed {
+                message: Some("No microphone is available.".into()),
+            },
+        ));
+    }
     let muted_start = std::env::var_os("CANTRIP_HUD_SILENCE").is_some();
     events.reverse();
-    (0..804)
+    (0..if failure { 72 } else { 804 })
         .map(|n| {
             let t = n as f32 / 60.0;
             let now = start + Duration::from_secs_f32(t);
             while events.last().is_some_and(|(at, _)| *at <= t) {
                 model.handle(events.pop().unwrap().1, now, reduce);
             }
-            if t < 6.0 || (9.7..11.6).contains(&t) {
+            if !failure && (t < 6.0 || (9.7..11.6).contains(&t)) {
                 // A microphone's RMS for the demo voice's loudness.
                 let rms = if muted_start && t < 3.8 {
                     0.0
@@ -319,6 +329,7 @@ fn backdrop(
 /// HEX_HUD_FRAMES=/tmp/frames scripts/check --run-ignored only rune_hud_frames
 /// ```
 ///
+/// Set `HEX_HUD_FAILURE=1` for the short microphone-loss sequence.
 /// Use HEX_HUD_STYLE=matrix for the pixel field on a 14-inch
 /// MacBook Pro, or with `HEX_HUD_SCREEN=studio` on a Studio Display (no
 /// notch). `HEX_HUD_EARS=1` enables the notch indicator. `HEX_HUD_THEME=light`
