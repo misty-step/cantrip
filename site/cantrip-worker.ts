@@ -4,13 +4,21 @@
 // cookie. Export only the handler: workerd treats named exports as entrypoints.
 import {
   ERROR_TYPES, MAX_BODY, cleanMessage, cleanPath, deliverable, parseBeacon, post, posthogEvent, report, scope,
-  sentryEndpoint, visitor, type Env, type Wait,
+  sentryEndpoint, sentryEvent, visitor, type Env, type Wait,
 } from "./cantrip-telemetry"
 
 const empty = (status: number, outcome?: string) =>
   new Response(null, { status, headers: { "cache-control": "no-store", ...(outcome ? { "x-telemetry": outcome } : {}) } })
 
 const outcome = (status: number) => status >= 200 && status < 300 ? "sent" : "failed"
+
+/**
+ * A suppressed beacon answers with exactly what would have been sent, minus
+ * keys, so previews and QA can check scoping and redaction without delivery.
+ */
+const dryRun = (reason: string, destination: "posthog" | "sentry", payload: unknown) =>
+  Response.json({ delivery: "suppressed", reason, destination, payload },
+    { headers: { "cache-control": "no-store", "x-telemetry": "suppressed" } })
 
 async function beacon(request: Request, env: Env, ctx: Wait) {
   if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } })
@@ -20,17 +28,22 @@ async function beacon(request: Request, env: Env, ctx: Wait) {
   try { body = JSON.parse(text) } catch { return empty(400) }
   const parsed = parseBeacon(body)
   if (!parsed) return empty(400)
-  if (!deliverable(request)) return empty(204, "suppressed")
+  const live = deliverable(request)
   const tags = scope(request)
   if ("failure" in parsed) {
-    if (!sentryEndpoint(env.SENTRY_DSN)) return empty(204, "suppressed")
+    const reason = !live ? "not production" : !sentryEndpoint(env.SENTRY_DSN) ? "SENTRY_DSN not bound" : ""
+    if (reason) return dryRun(reason, "sentry", sentryEvent(parsed.failure, tags))
     return empty(204, outcome(await report(env, ctx, parsed.failure, tags)))
   }
-  if (!env.POSTHOG_API_KEY) return empty(204, "suppressed")
+  const reason = !live ? "not production" : !env.POSTHOG_API_KEY ? "POSTHOG_API_KEY not bound" : ""
+  const id = await visitor(request, env.POSTHOG_API_KEY ?? "")
+  const event = posthogEvent(env.POSTHOG_API_KEY ?? "", parsed.event, id, { ...parsed.props, ...tags })
+  if (reason) {
+    const { api_key: _key, ...payload } = event
+    return dryRun(reason, "posthog", payload)
+  }
   const host = env.POSTHOG_HOST && URL.canParse(env.POSTHOG_HOST) ? env.POSTHOG_HOST : "https://us.i.posthog.com"
-  const id = await visitor(request, env.POSTHOG_API_KEY)
-  const status = await post(ctx, new URL("/i/v0/e/", host).href, JSON.stringify(posthogEvent(env.POSTHOG_API_KEY, parsed.event, id, { ...parsed.props, ...tags })), "application/json")
-  return empty(204, outcome(status))
+  return empty(204, outcome(await post(ctx, new URL("/i/v0/e/", host).href, JSON.stringify(event), "application/json")))
 }
 
 export default {

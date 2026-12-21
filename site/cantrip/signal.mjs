@@ -2,6 +2,8 @@
 // this site's own /api/t, which forwards a closed set of fields. No cookies,
 // storage or third-party scripts. Global Privacy Control and Do Not Track
 // turn it off.
+import { redact } from "./redact.mjs"
+
 const off = navigator.globalPrivacyControl === true || navigator.doNotTrack === "1" || !location.protocol.startsWith("http")
 const path = location.pathname
 
@@ -52,10 +54,10 @@ let reported = 0
 function report(error, file, line, column) {
   if (reported++ >= 5) return
   let name = "Error"
-  try { name = error?.name || name } catch {}
+  try { if (/^\w{1,40}$/.test(error?.name)) name = error.name } catch {}
   let script
   try { script = file && new URL(file).origin === location.origin ? new URL(file).pathname : undefined } catch {}
-  send("error", { error: { type: name, message: String(error?.message ?? error ?? "").slice(0, 300), file: script, line, column } })
+  send("error", { error: { type: name, message: redact(String(error?.message ?? error ?? "")), file: script, line, column } })
 }
 addEventListener("error", event => report(event.error ?? { message: event.message }, event.filename, event.lineno, event.colno))
 addEventListener("unhandledrejection", event => {

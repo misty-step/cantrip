@@ -1,6 +1,7 @@
 // What the Cantrip site Worker may send: a closed vocabulary of PostHog
 // events and redacted Sentry errors, scoped to cantrip.mistystep.io. Kept
 // apart from the entrypoint because a Worker module may only export handlers.
+import { redact } from "./cantrip/redact.mjs"
 
 export interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> }
@@ -63,15 +64,7 @@ export function cleanPath(value: unknown) {
 }
 
 /** Redact anything that could identify a person or carry a secret. */
-export function cleanMessage(value: unknown) {
-  if (typeof value !== "string") return ""
-  return value
-    .replace(/\b[a-z][a-z\d+.-]*:\/\/\S+/gi, "<url>")
-    .replace(/\S+@\S+/g, "<email>")
-    .replace(/\d{4,}/g, "<n>")
-    .replace(/[^\w .,:;'"()<>[\]{}=!?/-]/g, "")
-    .slice(0, 160)
-}
+export const cleanMessage = (value: unknown): string => redact(value)
 
 /** A daily-rotating visitor id from connection details. Nothing is stored. */
 export async function visitor(request: Request, salt: string) {
@@ -111,14 +104,12 @@ export function sentryEndpoint(dsn: string | undefined) {
 
 export interface Failure { type: string; message: string; runtime: "browser" | "worker"; path: string; file?: string; line?: number; column?: number }
 
-/** One Sentry envelope: header, item header and event, newline-separated. */
-export function sentryEnvelope(dsn: string, failure: Failure, tags: Props) {
-  const event_id = crypto.randomUUID().replaceAll("-", "")
-  const timestamp = new Date().toISOString()
+/** The Sentry event for a failure, without the DSN. */
+export function sentryEvent(failure: Failure, tags: Props) {
   const frame = failure.file ? [{ filename: failure.file, lineno: failure.line, colno: failure.column, in_app: true }] : undefined
-  const event = {
-    event_id,
-    timestamp,
+  return {
+    event_id: crypto.randomUUID().replaceAll("-", ""),
+    timestamp: new Date().toISOString(),
     platform: "javascript",
     level: "error",
     logger: failure.runtime,
@@ -129,7 +120,12 @@ export function sentryEnvelope(dsn: string, failure: Failure, tags: Props) {
     request: { url: `https://${HOST}${failure.path}` },
     exception: { values: [{ type: failure.type, value: failure.message || failure.type, ...(frame ? { stacktrace: { frames: frame } } : {}) }] },
   }
-  return [JSON.stringify({ event_id, sent_at: timestamp, dsn }), JSON.stringify({ type: "event" }), JSON.stringify(event)].join("\n")
+}
+
+/** One Sentry envelope: header, item header and event, newline-separated. */
+export function sentryEnvelope(dsn: string, failure: Failure, tags: Props) {
+  const event = sentryEvent(failure, tags)
+  return [JSON.stringify({ event_id: event.event_id, sent_at: event.timestamp, dsn }), JSON.stringify({ type: "event" }), JSON.stringify(event)].join("\n")
 }
 
 export function report(env: Env, ctx: Wait, failure: Failure, tags: Props) {
