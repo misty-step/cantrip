@@ -1,5 +1,11 @@
 # Cantrip releases
 
+## v3.11.0 · Desktop source release
+
+If your provider retires a model, Cantrip can try another compatible model without asking you to record again. General offers a one-click replacement. Adjust reasoning effort beside the cleanup model for Clean and Elevate, with separate choices for each.
+
+Technical changes: discover audio and reasoning support from provider catalogs, use empty IDs for automatic selection, retry missing routes within the same provider and remember recent model-not-found responses across catalog refreshes. No archive or settings migration. Keep a copy of your previous configuration and binary for rollback. Packaged downloads remain v3.8.2.
+
 ## v3.10.0 · Desktop source release
 
 Choose **Stipple** or **Matrix** in General → More settings → Dictation overlay. Preview either style without opening the microphone. The signal responds to speech, turns blue while Cantrip transcribes and flashes gold when done. Words, counts and timers stay out of the way. Problems that need attention appear separately.

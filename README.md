@@ -30,7 +30,7 @@ Upgrading from v3.8.1 keeps your settings and archive. **Upgrading from v0.1.x?*
 
 ## Inside the app
 
-These screenshots show the source build. The Stipple and Matrix indicators and [prompt and reasoning editor](docs/cantrip-desktop.md#customize-clean-and-elevate) are newer than v3.8.2.
+These screenshots show the source build. The Stipple and Matrix indicators and [prompt editor and inline reasoning controls](docs/cantrip-desktop.md#customize-clean-and-elevate) are newer than v3.8.2.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="tests/golden/rune-cantrip-settings-dark.png">
@@ -127,11 +127,11 @@ cantrip cloud transcribe sample.wav --postproc
 cantrip cloud postproc --mode clean "um deploy v2.4 to 12 nodes"
 ```
 
-Cloud settings live in `~/.config/cantrip/config.toml` or `CANTRIP_CONFIG`. Initialization leaves existing files intact. Check the generated model and fallback choices before sending private work. Desktop model selection comes from General. The file's speech provider is the default for the cloud CLI. A valid config is required for automatic cloud editing. The default Clean target is OpenAI GPT-6.1 Terra. Elevate uses Inkling 2 Small. Set `post_processing.include_window_context = true` only to explicitly include app and window names.
+Cloud settings live in `~/.config/cantrip/config.toml` or `CANTRIP_CONFIG`. Initialization leaves existing files intact. Check the generated model and fallback choices before sending private work. Desktop model selection comes from General. The file's speech provider is the default for the cloud CLI. A valid config is required for automatic cloud editing. An empty model preference means **Automatic**. Cantrip checks the selected provider for a compatible model. In General, pick a specific model to keep using it. Set `post_processing.include_window_context = true` only to explicitly include app and window names.
 
 `cantrip cloud catalog` reports compatible speech and cleanup model counts or an error for each provider. It reads [Google's model catalog](https://aistudio.google.com/api-reference/models/list-models) and [OpenRouter's account-filtered catalog](https://openrouter.ai/docs/api/api-reference/models/list-models-filtered-by-user-provider-preferences-privacy-settings-and-guardrails). Set `CANTRIP_OFFLINE=1` to skip cloud requests.
 
-The speech picker saves Google's model in `transcription.model` and the OpenRouter model in `transcription.openrouter_model`. Choose an editor separately for Clean and Elevate. In `[post_processing]`, `clean_selection` and `elevate_selection` override their respective profiles. Clear a selection to follow the profile again. An editing ID starting with `gemini:` sends text directly to Google and falls back on your device. An ID such as `google/gemini-3.8-flash` routes through OpenRouter and can use the configured OpenRouter backup.
+The speech picker saves Google's model in `transcription.model` and the OpenRouter model in `transcription.openrouter_model`. Choose an editor separately for Clean and Elevate. In `[post_processing]`, `clean_selection` and `elevate_selection` override their respective profiles. Clear a selection to follow the profile again. An editing ID starting with `gemini:` sends text directly to Google and stays with Google or falls back on your device. An unprefixed editing ID routes through OpenRouter and can use the configured OpenRouter backup.
 
 ## Long dictation and recovery
 

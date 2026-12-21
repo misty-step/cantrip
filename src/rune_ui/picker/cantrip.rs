@@ -2,7 +2,7 @@
 //! writes settings. Discovery is read-only and lives for the duration of a sheet.
 mod discovery;
 pub(super) use discovery::start;
-pub(in crate::rune_ui) use discovery::{State, poll};
+pub(in crate::rune_ui) use discovery::{State, fixture, poll, save_model};
 use discovery::{choose, refresh};
 
 use crate::cantrip::{
@@ -64,9 +64,10 @@ fn search(state: &State, p: Paint) -> El {
         })
         .build(p.k)
         .key("model-search")
+        .min_h(44.)
 }
 
-fn filters(state: &State, p: Paint) -> El {
+fn filters(state: &State, p: Paint, narrow: bool) -> El {
     let c = &p.k.c;
     let mut bar = row()
         .key("sources")
@@ -96,7 +97,12 @@ fn filters(state: &State, p: Paint) -> El {
             ),
         };
         let label = filter.map(provider_name).unwrap_or_else(|| tr("All"));
-        let mut tab = row()
+        let mut tab = if narrow {
+            col().center()
+        } else {
+            row().center_y()
+        };
+        tab = tab
             .key(match filter {
                 None => "models-all",
                 Some(Provider::Gemini) => "models-gemini",
@@ -110,10 +116,10 @@ fn filters(state: &State, p: Paint) -> El {
             .focusable(true)
             .focus_ring(2., 0., c.border_focus)
             .radius(999.)
-            .center_y()
-            .px(12.)
-            .h(32.)
-            .gap(8.)
+            .px(if narrow { 8. } else { 12. })
+            .min_w(44.)
+            .min_h(44.)
+            .gap(if narrow { 2. } else { 8. })
             .shrink()
             .hover(c.hover)
             .press(c.pressed)
@@ -154,7 +160,14 @@ fn filters(state: &State, p: Paint) -> El {
     bar
 }
 
-fn result_row(p: Paint, i: usize, model: &Model, active: bool, highlighted: bool) -> El {
+fn result_row(
+    p: Paint,
+    i: usize,
+    model: &Model,
+    active: bool,
+    highlighted: bool,
+    narrow: bool,
+) -> El {
     let c = &p.k.c;
     let name = &model.name;
     let provider = provider_name(model.provider);
@@ -171,7 +184,8 @@ fn result_row(p: Paint, i: usize, model: &Model, active: bool, highlighted: bool
         .focusable(true)
         .focus_ring(2., 0., c.border_focus)
         .px(12.)
-        .h(58.)
+        .min_h(58.)
+        .py(8.)
         .gap(16.)
         .center_y()
         .radius(p.k.radius.md)
@@ -189,7 +203,7 @@ fn result_row(p: Paint, i: usize, model: &Model, active: bool, highlighted: bool
                         .key("name")
                         .font(p.k.ty.body_medium)
                         .color(p.text())
-                        .truncate()
+                        .wrap_anywhere()
                         .a11y_hidden(),
                 )
                 .child(
@@ -197,15 +211,20 @@ fn result_row(p: Paint, i: usize, model: &Model, active: bool, highlighted: bool
                         .key("id")
                         .font(p.description().mono())
                         .color(p.muted())
-                        .truncate()
+                        .wrap_anywhere()
                         .a11y_hidden(),
                 ),
         );
     if highlighted {
         entry = entry.fill(c.layer_02);
     }
+    let mut source = if narrow {
+        col().gap(4.)
+    } else {
+        row().center_y().gap(16.)
+    };
     if active {
-        entry = entry.child(
+        source = source.child(
             row()
                 .key("active")
                 .gap(8.)
@@ -221,22 +240,24 @@ fn result_row(p: Paint, i: usize, model: &Model, active: bool, highlighted: bool
         );
     }
     entry.child(
-        text(provider)
-            .key("provider")
-            .font(p.description())
-            .color(p.muted())
-            .a11y_hidden(),
+        source.child(
+            text(provider)
+                .key("provider")
+                .font(p.description())
+                .color(p.muted())
+                .a11y_hidden(),
+        ),
     )
 }
 
-fn results(p: Paint, state: &State) -> El {
+fn results(p: Paint, state: &State, narrow: bool) -> El {
     let matches = state.matches();
     let mut body = col().key("model-results").px(12.).py(8.);
     let selected = state.highlight.index(&state.query.text, matches.len());
     for (i, model) in matches.iter().take(state.limit).enumerate() {
         let active = state.active.as_ref() == Some(&model.selection());
         let highlighted = selected == Some(i) && (i > 0 || !state.query.text.is_empty());
-        body = body.child(result_row(p, i, model, active, highlighted));
+        body = body.child(result_row(p, i, model, active, highlighted, narrow));
     }
     if matches.is_empty() {
         let loading = state.sources.iter().any(|s| {
@@ -315,7 +336,7 @@ fn footer(ui: &Ui, p: Paint, speech: bool) -> El {
                     .radius(p.k.radius.sm)
                     .hover(p.k.c.hover)
                     .press(p.k.c.pressed)
-                    .h(38.)
+                    .h(44.)
                     .mx(-8.)
                     .px(8.)
                     .center_y()
@@ -366,7 +387,7 @@ fn footer(ui: &Ui, p: Paint, speech: bool) -> El {
     foot.child(lower)
 }
 
-pub(super) fn modal(ui: &Ui, p: Paint) -> Vec<El> {
+pub(super) fn modal(ui: &Ui, p: Paint, width: f32) -> Vec<El> {
     let c = &p.k.c;
     let state = &ui.picker.catalog;
     let speech = state.cleanup.is_none();
@@ -400,7 +421,9 @@ pub(super) fn modal(ui: &Ui, p: Paint) -> Vec<El> {
                 .level(2)
                 .font(p.title())
                 .color(p.text())
-                .grow(1.),
+                .grow(1.)
+                .shrink()
+                .wrap(),
         )
         .child(
             IconButton::new(&REFRESH)
@@ -409,7 +432,8 @@ pub(super) fn modal(ui: &Ui, p: Paint) -> Vec<El> {
                 .label(tr("Refresh"))
                 .on_press(refresh)
                 .build(p.k)
-                .key("refresh-catalog"),
+                .key("refresh-catalog")
+                .size(44., 44.),
         )
         .child(
             IconButton::new(p.k.glyph.close)
@@ -418,13 +442,14 @@ pub(super) fn modal(ui: &Ui, p: Paint) -> Vec<El> {
                 .label(tr("Close"))
                 .on_press(super::close)
                 .build(p.k)
-                .key("close-picker"),
+                .key("close-picker")
+                .size(44., 44.),
         );
     let panel = col()
         .key("transcription-picker")
         .role("dialog")
         .label(title)
-        .w(600.)
+        .w(600_f32.min(width))
         .h(584.)
         .radius(p.k.radius.xl)
         .fill(c.bg_base)
@@ -448,10 +473,10 @@ pub(super) fn modal(ui: &Ui, p: Paint) -> Vec<El> {
                         .wrap(),
                 )
                 .child(search(state, p))
-                .child(filters(state, p)),
+                .child(filters(state, p, width < 500.)),
         )
         .child(rule(p, "models-top"))
-        .child(results(p, state))
+        .child(results(p, state, width < 500.))
         .child(rule(p, "models-bottom"))
         .child(footer(ui, p, speech));
     Vec::from(modal_sheet(p, "picker", panel, super::close))

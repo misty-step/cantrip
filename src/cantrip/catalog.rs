@@ -1,6 +1,9 @@
 //! Authenticated, read-only discovery for the two model pickers. Keep request
 //! errors and bodies here. Only model metadata and fixed statuses reach the UI.
-use std::collections::HashSet;
+mod capabilities;
+mod live;
+pub(crate) use capabilities::Snapshot;
+pub(crate) use live::*;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -62,19 +65,15 @@ pub fn display_id(model: &str) -> &str {
 }
 
 pub(crate) fn display_name(model: &str) -> &str {
-    match display_id(model) {
-        "gemini-transcribe-1" => "Gemini Transcribe 1",
-        "openai/gpt-6.1-terra" => "GPT-6.1 Terra",
-        "thinkingmachines/inkling-2-small" => "Inkling 2 Small",
-        id => super::health::short_model_name(id),
-    }
+    super::health::short_model_name(display_id(model))
 }
 
 // A direct Gemini model is a single path segment on a fixed host. An
 // OpenRouter model is sent in JSON and can include an author and variant.
 pub(super) fn valid_id(provider: Provider, id: &str) -> bool {
     (1..=192).contains(&id.len())
-        && id.as_bytes()[0].is_ascii_alphanumeric()
+        && (id.as_bytes()[0].is_ascii_alphanumeric()
+            || (provider == Provider::OpenRouter && id.starts_with('~')))
         && id.bytes().all(|b| {
             b.is_ascii_alphanumeric()
                 || b"-._".contains(&b)
@@ -87,79 +86,6 @@ fn contains(array: &Value, tag: &str) -> bool {
     array
         .as_array()
         .is_some_and(|values| values.iter().any(|v| v == tag))
-}
-
-fn gemini_supports(model: &Value, id: &str, task: Task) -> bool {
-    if !contains(&model["supportedGenerationMethods"], "generateContent")
-        || !id.starts_with("gemini-")
-    {
-        return false;
-    }
-    // models.list supplies methods but no input/output modalities. Limit
-    // discovery to documented transcription and general multimodal families.
-    if id.contains("transcribe") {
-        return task == Task::Speech;
-    }
-    if [
-        "audio",
-        "tts",
-        "image",
-        "robotics",
-        "computer-use",
-        "live",
-        "research",
-        "agent",
-        "embedding",
-    ]
-    .iter()
-    .any(|suffix| id.contains(suffix))
-    {
-        return false;
-    }
-    id.split('-')
-        .any(|part| matches!(part, "flash" | "pro" | "hydrogen"))
-}
-
-fn openrouter_supports(model: &Value, task: Task) -> bool {
-    let arch = &model["architecture"];
-    // Both routes use chat completions and send an instruction. A dedicated
-    // STT endpoint or audio-only response cannot satisfy that contract.
-    contains(&arch["input_modalities"], "text")
-        && (task == Task::Cleanup || contains(&arch["input_modalities"], "audio"))
-        && contains(&arch["output_modalities"], "text")
-        && !contains(&arch["output_modalities"], "image")
-        && !contains(&arch["output_modalities"], "audio")
-}
-
-fn parse_model(provider: Provider, task: Task, item: &Value) -> Option<Model> {
-    let (id, name) = match provider {
-        Provider::Gemini => {
-            let id = item["name"].as_str()?.strip_prefix("models/")?;
-            if !gemini_supports(item, id, task) {
-                return None;
-            }
-            (id, &item["displayName"])
-        }
-        Provider::OpenRouter => {
-            if !openrouter_supports(item, task) {
-                return None;
-            }
-            (item["id"].as_str()?, &item["name"])
-        }
-    };
-    if !valid_id(provider, id) {
-        return None;
-    }
-    let name = name
-        .as_str()
-        .map(str::trim)
-        .filter(|name| !name.is_empty() && name.len() <= 192 && !name.chars().any(char::is_control))
-        .unwrap_or(id);
-    Some(Model {
-        provider,
-        id: id.into(),
-        name: name.into(),
-    })
 }
 
 fn page_url(provider: Provider, token: Option<&str>) -> Result<String, Failure> {
@@ -184,16 +110,23 @@ fn decode(status: u16, body: &str) -> Result<Value, Failure> {
     }
 }
 
-fn request(provider: Provider, key: &str, url: &str, timeout: Duration) -> Result<Value, Failure> {
+fn get_json(
+    url: &str,
+    timeout: Duration,
+    auth: Option<(Provider, &str)>,
+) -> Result<Value, Failure> {
     let agent = crate::net::agent(url, |b| {
         b.max_redirects(0)
             .timeout_global(Some(timeout))
             .http_status_as_error(false)
     });
     let request = agent.get(url);
-    let request = match provider {
-        Provider::Gemini => request.header("x-goog-api-key", key),
-        Provider::OpenRouter => request.header("Authorization", &format!("Bearer {key}")),
+    let request = match auth {
+        Some((Provider::Gemini, key)) => request.header("x-goog-api-key", key),
+        Some((Provider::OpenRouter, key)) => {
+            request.header("Authorization", &format!("Bearer {key}"))
+        }
+        None => request,
     };
     let mut resp = request.call().map_err(|_| Failure::Offline)?;
     let status = resp.status().as_u16();
@@ -203,7 +136,11 @@ fn request(provider: Provider, key: &str, url: &str, timeout: Duration) -> Resul
         .limit(16 * 1024 * 1024)
         .read_to_string()
         .map_err(|_| Failure::Unavailable)?;
-    let result = decode(status, &body);
+    decode(status, &body)
+}
+
+fn request(provider: Provider, key: &str, url: &str, timeout: Duration) -> Result<Value, Failure> {
+    let result = get_json(url, timeout, Some((provider, key)));
     if matches!(result, Err(Failure::Rejected)) {
         match provider {
             Provider::Gemini => secrets::forget_gemini(key),
@@ -249,37 +186,71 @@ fn fetch(provider: Provider) -> Result<Vec<Value>, Failure> {
     }
     .map_err(|_| Failure::MissingKey)?;
     let deadline = Instant::now() + Duration::from_secs(12);
-    pages(provider, |url| {
+    let mut rows = pages(provider, |url| {
         let timeout = deadline
             .checked_duration_since(Instant::now())
             .ok_or(Failure::Offline)?;
         request(provider, key.as_str(), url, timeout)
-    })
+    })?;
+    // Google lists generation methods and a thinking bit, but may omit
+    // modalities. Cross-reference only exact Google IDs in the public index.
+    // The URL is constant: no key, selection, query, audio or text is sent.
+    if provider == Provider::Gemini
+        && rows.iter().any(|r| r["inputModalities"].is_null())
+        && !super::offline::forced()
+        && let Some(left) = deadline.checked_duration_since(Instant::now())
+        && let Ok(index) = get_json(
+            "https://openrouter.ai/api/v1/models",
+            left.min(Duration::from_secs(3)),
+            None,
+        )
+    {
+        supplement(&mut rows, &index);
+    }
+    Ok(rows)
 }
 
-fn eligible(provider: Provider, task: Task, rows: &[Value]) -> Vec<Model> {
-    let mut seen = HashSet::new();
-    rows.iter()
-        .filter_map(|item| parse_model(provider, task, item))
-        .filter(|model| seen.insert(model.id.clone()))
-        .collect()
+fn supplement(rows: &mut [Value], index: &Value) {
+    let google: std::collections::HashMap<_, _> = index["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            let id = row["id"].as_str()?.strip_prefix("google/")?;
+            Some((id, &row["architecture"]))
+        })
+        .collect();
+    for row in rows {
+        let Some(id) = row["name"].as_str().and_then(|n| n.strip_prefix("models/")) else {
+            continue;
+        };
+        let Some(arch) = google.get(id) else {
+            continue;
+        };
+        for (src, dst) in [
+            ("input_modalities", "inputModalities"),
+            ("output_modalities", "outputModalities"),
+        ] {
+            if row[dst].is_null() && row[src].is_null() && arch[src].is_array() {
+                row[dst] = arch[src].clone();
+            }
+        }
+    }
 }
 
-/// Blocking. Run each provider on its own worker to isolate slow providers.
-pub fn discover(provider: Provider, task: Task) -> Result<Vec<Model>, Failure> {
-    fetch(provider).map(|rows| eligible(provider, task, &rows))
-}
-
-/// Opt-in diagnostic. One metadata lookup per provider, no user content,
+/// Opt-in diagnostic. No user content,
 /// prices, credential material, provider errors or model names printed.
 pub(super) fn summary() {
     for provider in [Provider::Gemini, Provider::OpenRouter] {
         match fetch(provider) {
-            Ok(rows) => println!(
-                "{provider:?} · {} speech · {} cleanup",
-                eligible(provider, Task::Speech, &rows).len(),
-                eligible(provider, Task::Cleanup, &rows).len()
-            ),
+            Ok(rows) => {
+                let snapshot = Snapshot::new(provider, rows);
+                println!(
+                    "{provider:?} · {} speech · {} cleanup",
+                    snapshot.eligible(Task::Speech).len(),
+                    snapshot.eligible(Task::Cleanup).len()
+                )
+            }
             Err(status) => println!("{provider:?} · {status:?}"),
         }
     }
@@ -291,31 +262,26 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn gemini_method_and_family_gate_each_task() {
-        let mut rows = vec![];
-        for id in [
-            "gemini-transcribe-1",
-            "gemini-3-flash",
-            "gemini-3-flash-preview-tts",
-            "gemini-3-pro-image",
-            "gemini-3-flash-live",
-            "gemini-3-pro-native-audio",
-            "gemini-3-flash/../../elsewhere",
-            "unrelated",
-        ] {
-            rows.push(json!({"name": format!("models/{id}"), "supportedGenerationMethods": ["generateContent"]}));
-        }
-        rows.push(
-            json!({"name":"models/gemini-3-pro", "supportedGenerationMethods":["countTokens"]}),
+    fn google_modalities_and_thinking_do_not_depend_on_names() {
+        let data = Snapshot::new(
+            Provider::Gemini,
+            vec![
+                json!({"name":"models/unseen","inputModalities":["TEXT","AUDIO"],"outputModalities":["TEXT"],"supportedGenerationMethods":["generateContent"],"thinking":true,"supportedThinkingLevels":["HIGH","LOW"]}),
+                json!({"name":"models/text","inputModalities":["TEXT"],"thinking":false,"supportedGenerationMethods":["generateContent"]}),
+                json!({"name":"models/unlisted","supportedGenerationMethods":["generateContent"],"thinking":true}),
+                json!({"name":"models/untrusted/../../elsewhere","inputModalities":["TEXT","AUDIO"],"supportedGenerationMethods":["generateContent"]}),
+                json!({"name":"models/not-chat","supportedGenerationMethods":["countTokens"]}),
+            ],
         );
-        let speech = eligible(Provider::Gemini, Task::Speech, &rows);
-        assert_eq!(speech.len(), 2);
-        assert_eq!(speech[0].id, "gemini-transcribe-1");
-        let cleanup = eligible(Provider::Gemini, Task::Cleanup, &rows);
-        assert_eq!(cleanup.len(), 1);
-        let selected = cleanup[0].selection();
-        assert_eq!(cleanup_provider(&selected), Provider::Gemini);
-        assert_eq!(display_id(&selected), "gemini-3-flash");
+        assert_eq!(data.eligible(Task::Speech).len(), 1);
+        assert_eq!(data.eligible(Task::Cleanup).len(), 3);
+        assert_eq!(data.levels("unseen"), ["default", "low", "high"]);
+        assert!(data.levels("text").is_empty());
+        assert!(!data.unavailable(Task::Speech, "unlisted"));
+        assert_eq!(
+            data.replacement(Task::Speech, "gone").unwrap().selection(),
+            "gemini:unseen"
+        );
     }
 
     #[test]
@@ -335,10 +301,11 @@ mod tests {
                 "input_modalities":inputs,"output_modalities":outputs,
             }}));
         }
-        let speech = eligible(Provider::OpenRouter, Task::Speech, &rows);
+        let data = Snapshot::new(Provider::OpenRouter, rows);
+        let speech = data.eligible(Task::Speech);
         assert_eq!(speech.len(), 1);
         assert_eq!(speech[0].id, "test/speech");
-        let cleanup = eligible(Provider::OpenRouter, Task::Cleanup, &rows);
+        let cleanup = data.eligible(Task::Cleanup);
         assert_eq!(cleanup.len(), 2);
         assert_eq!(cleanup[0].selection(), "test/text:free");
         assert_eq!(
@@ -389,4 +356,51 @@ mod tests {
             Err(Failure::Unavailable)
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn effort_limits_and_ranking_follow_the_provider_not_the_identifier() {
+    use serde_json::json;
+    let arch = json!({"input_modalities":["audio","text"],"output_modalities":["text"]});
+    let catalog = Snapshot::new(
+        Provider::OpenRouter,
+        vec![
+            json!({"id":"new/listener","architecture":arch,"supported_parameters":["include_reasoning"],"context_length":4096}),
+            json!({"id":"new/writer","architecture":arch,"supported_parameters":["reasoning"],"reasoning":{"supported_efforts":["high","low"],"mandatory":true},"context_length":65536}),
+            json!({"id":"new/plain","architecture":arch}),
+        ],
+    );
+    assert!(catalog.levels("new/listener").contains(&"medium"));
+    assert_eq!(catalog.levels("new/writer"), ["default", "low", "high"]);
+    assert!(catalog.levels("new/plain").is_empty());
+    assert_eq!(
+        catalog.replacement(Task::Speech, "").unwrap().id,
+        "new/writer"
+    );
+}
+
+#[test]
+fn public_modalities_only_fill_gaps_for_exact_direct_ids() {
+    use serde_json::json;
+    let mut rows = vec![
+        json!({"name":"models/future","supportedGenerationMethods":["generateContent"],"thinking":true}),
+        json!({"name":"models/plain","supportedGenerationMethods":["generateContent"],"inputModalities":["TEXT"]}),
+        json!({"name":"models/other","supportedGenerationMethods":["generateContent"]}),
+    ];
+    let audio = json!({"input_modalities":["audio","text"],"output_modalities":["text"]});
+    supplement(
+        &mut rows,
+        &json!({"data":[
+            {"id":"google/future","architecture":audio},
+            {"id":"google/plain","architecture":audio},
+            {"id":"another/other","architecture":audio},
+            {"id":"google/not-listed","architecture":audio}
+        ]}),
+    );
+    let catalog = Snapshot::new(Provider::Gemini, rows);
+    let speech = catalog.eligible(Task::Speech);
+    assert_eq!(speech.len(), 1);
+    assert_eq!(speech[0].selection(), "gemini:future");
+    assert_eq!(catalog.levels("future"), ["default", "low", "high"]);
 }

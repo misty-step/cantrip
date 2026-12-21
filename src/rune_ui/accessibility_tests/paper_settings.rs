@@ -184,21 +184,103 @@ fn edit_prompt(rt: &mut Runtime<Ui>, key: &str, value: &str) {
 }
 
 #[test]
+fn effort_beside_cleanup_model_tracks_each_style_and_capabilities() {
+    let mut rt = runtime("cantrip-advanced");
+    let key = "primary-effort-field-trigger";
+    assert_eq!(a11y_value(&rt, key).as_deref(), Some("Low"));
+    press_editor(&mut rt, key);
+    assert!(rt.find("primary-effort-item4").is_none());
+    assert!(element(&rt, "primary-effort-item1").rect[3] >= 44.);
+    press_editor(&mut rt, "primary-effort-item3");
+    assert_eq!(a11y_value(&rt, key).as_deref(), Some("High"));
+    press_editor(&mut rt, "style-elevate");
+    assert_eq!(a11y_value(&rt, key).as_deref(), Some("Medium"));
+    press_editor(&mut rt, key);
+    press_editor(&mut rt, "primary-effort-item1");
+    press_editor(&mut rt, "style-clean");
+    assert_eq!(a11y_value(&rt, key).as_deref(), Some("High"));
+
+    let before = element(&rt, key).rect;
+    press_editor(&mut rt, "cantrip-cleanup-model-control");
+    press_editor(&mut rt, "model-search");
+    rt.paste("Claude Sonnet");
+    settle(&mut rt);
+    assert!(name(&node(&rt, "model-0")).contains("Claude Sonnet"));
+    press_editor(&mut rt, "model-0");
+    assert!(rt.find(key).is_none());
+    assert_eq!(before, element(&rt, "reasoning-unavailable").rect);
+    press_editor(&mut rt, "style-elevate");
+    assert_eq!(a11y_value(&rt, key).as_deref(), Some("Low"));
+}
+
+#[test]
+fn retired_models_offer_explicit_updates_without_changing_the_other_route() {
+    let mut rt = at_size("cantrip-retired", (980., 1000.));
+    let before = rt.state.cantrip_config();
+    assert!(rt.find("primary-effort-field-trigger").is_none());
+    press_editor(&mut rt, "replace-cleanup");
+    let after = rt.state.cantrip_config();
+    assert_eq!(before.transcription, after.transcription);
+    assert_ne!(
+        before.post_processing.effective_target().0,
+        after.post_processing.effective_target().0
+    );
+    assert!(rt.find("replace-cleanup").is_none());
+    press_editor(&mut rt, "replace-speech");
+    let changed = rt.state.cantrip_config();
+    assert_ne!(after.transcription.model, changed.transcription.model);
+    assert_eq!(after.post_processing, changed.post_processing);
+    assert!(rt.find("replace-speech").is_none());
+}
+
+#[test]
+fn model_and_effort_share_a_row_at_narrow_and_desktop_widths() {
+    for size in [(390., 844.), (860., 560.), (1280., 880.)] {
+        let rt = at_size("cantrip-advanced", size);
+        let [x, y, w, h] = element(&rt, "cantrip-cleanup-model-control").rect;
+        let [left, top, width, height] = element(&rt, "primary-effort-field-trigger").rect;
+        assert!(x >= 0. && w >= 44. && h >= 44.);
+        assert!(left >= x + w && left + width <= size.0 && width >= 44.);
+        assert_eq!((y, h), (top, height));
+    }
+}
+
+#[test]
+fn backup_effort_is_separate_and_escape_closes_only_the_menu() {
+    let mut rt = at_size("cantrip-advanced", (980., 1000.));
+    rt.update(|ui, _| {
+        ui.preview_config.post_processing.fallback_model =
+            "thinkingmachines/inkling-2-small".into();
+    });
+    settle(&mut rt);
+    press_editor(&mut rt, "backup-effort-field-trigger");
+    assert!(rt.state.open.is_some());
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: Default::default(),
+    });
+    settle(&mut rt);
+    assert!(rt.state.open.is_none());
+    press_editor(&mut rt, "backup-effort-field-trigger");
+    press_editor(&mut rt, "backup-effort-item3");
+    assert_eq!(
+        a11y_value(&rt, "backup-effort-field-trigger").as_deref(),
+        Some("High")
+    );
+    assert_eq!(
+        a11y_value(&rt, "primary-effort-field-trigger").as_deref(),
+        Some("Low")
+    );
+}
+
+#[test]
 fn prompt_editor_keeps_independent_drafts_and_changes_neither_mode_nor_permissions() {
     use crate::cantrip::config::PostProcMode;
 
     let mut rt = runtime("cantrip-advanced");
-    assert_eq!(name(&node(&rt, "edit-prompts")), "Prompts and reasoning");
+    assert_eq!(name(&node(&rt, "edit-prompts")), "Edit prompts");
     press_editor(&mut rt, "edit-prompts");
     assert_eq!(name(&node(&rt, "input")), "Prompt");
-    assert_eq!(
-        a11y_value(&rt, "primary-effort-field-trigger").as_deref(),
-        Some("Off")
-    );
-    assert_eq!(
-        a11y_value(&rt, "backup-effort-field-trigger").as_deref(),
-        Some("Minimal")
-    );
     edit_prompt(&mut rt, "clean-prompt", "First paragraph.");
     rt.key(rune::KeyEvent {
         key: rune::Key::Enter,
@@ -206,19 +288,9 @@ fn prompt_editor_keeps_independent_drafts_and_changes_neither_mode_nor_permissio
     });
     rt.paste("Second paragraph.");
     settle(&mut rt);
-    press_editor(&mut rt, "primary-effort-field-trigger");
-    press_editor(&mut rt, "primary-effort-item3");
     press_editor(&mut rt, "segment1");
     edit_prompt(&mut rt, "elevate-prompt", "Polish the prose.");
-    assert_eq!(
-        a11y_value(&rt, "primary-effort-field-trigger").as_deref(),
-        Some("Minimal")
-    );
     press_editor(&mut rt, "segment0");
-    assert_eq!(
-        a11y_value(&rt, "primary-effort-field-trigger").as_deref(),
-        Some("Low")
-    );
     assert_eq!(
         rt.state.cantrip_config().post_processing.prompt(),
         PostProcMode::Clean.default_prompt()
@@ -233,7 +305,7 @@ fn prompt_editor_keeps_independent_drafts_and_changes_neither_mode_nor_permissio
     assert_eq!(pp.effective_target().1, "low");
     pp.mode = PostProcMode::Elevate;
     assert_eq!(pp.prompt(), "Polish the prose.");
-    assert_eq!(pp.effective_target().1, "minimal");
+    assert_eq!(pp.effective_target().1, "medium");
     press_editor(&mut rt, "edit-prompts");
     press_editor(&mut rt, "reset-prompt");
     press_editor(&mut rt, "cancel-prompts");
@@ -251,23 +323,8 @@ fn prompt_editor_keeps_independent_drafts_and_changes_neither_mode_nor_permissio
 }
 
 #[test]
-fn prompt_editor_small_window_blocks_blank_prompt_and_escape_closes_only_the_menu() {
+fn prompt_editor_small_window_blocks_blank_prompt() {
     let mut rt = at_size("cantrip-prompts", (860., 560.));
-    press_editor(&mut rt, "backup-effort-field-trigger");
-    assert!(rt.state.open.is_some());
-    rt.key(rune::KeyEvent {
-        key: rune::Key::Escape,
-        mods: Default::default(),
-    });
-    settle(&mut rt);
-    assert!(rt.state.open.is_none());
-    assert!(rt.state.is_modal(Modal::Editor));
-    press_editor(&mut rt, "backup-effort-field-trigger");
-    press_editor(&mut rt, "backup-effort-item7");
-    assert_eq!(
-        a11y_value(&rt, "backup-effort-field-trigger").as_deref(),
-        Some("Maximum")
-    );
     edit_prompt(&mut rt, "clean-prompt", "   ");
     assert!(rt.find("prompt-error").is_some());
     press_editor(&mut rt, "save-prompts");
@@ -283,8 +340,8 @@ fn prompt_editor_handles_long_local_prompts_and_keyboard_save_while_raw() {
     use crate::cantrip::config::{CloudAccess, PostProcMode};
 
     let mut rt = runtime("cantrip-advanced");
-    rt.state.preview_access = Some(CloudAccess::Local);
-    rt.state.preview_style = PostProcMode::Raw;
+    rt.state.preview_config.cloud_access = Some(CloudAccess::Local);
+    rt.state.preview_config.post_processing.mode = PostProcMode::Raw;
     settle(&mut rt);
     press_editor(&mut rt, "edit-prompts");
     assert!(rt.find("primary-effort-field-trigger").is_none());

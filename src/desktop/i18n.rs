@@ -908,6 +908,7 @@ mod tests {
         include_str!("../rune_ui/history/shared.rs"),
         include_str!("../rune_ui/general/cantrip.rs"),
         include_str!("../rune_ui/general/cantrip/deck.rs"),
+        include_str!("../rune_ui/general/cantrip/routes.rs"),
         include_str!("../rune_ui/history/cantrip.rs"),
         include_str!("../rune_ui/find_popover.rs"),
         include_str!("../rune_ui/find_popover/catalog.rs"),

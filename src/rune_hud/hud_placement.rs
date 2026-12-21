@@ -21,8 +21,10 @@ const NOTCH_GAP: f64 = 10.0;
 pub const ISLAND_PAD: f64 = 7.0;
 /// The island's room either side of the plate: the same as above and
 /// below it, so the field sits evenly in the island.
+#[cfg(test)]
 pub const ISLAND_INSET: f64 = ISLAND_PAD;
 /// "Pretend notch" on a flat screen: a 14-inch MacBook Pro's notch width.
+#[cfg(test)]
 const PRETEND_NOTCH_WIDTH: f64 = 185.0;
 
 /// A rectangle in AppKit screen coordinates, y up.
@@ -89,6 +91,7 @@ impl Screen {
 
     /// This screen with a notch the menu bar's height in the middle, unless
     /// it has one: for trying the island on a flat display.
+    #[cfg(test)]
     pub fn pretending_notch(self) -> Self {
         if self.notch().is_some() {
             return self;
@@ -143,6 +146,7 @@ pub struct Island {
     pub top: f32,
 }
 
+#[cfg(test)]
 impl Island {
     /// The plate's width when it fills the open island.
     pub fn plate_width(&self) -> f32 {

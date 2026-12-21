@@ -1,7 +1,65 @@
 //! Shared request handling for speech and cleanup. The engine thread still
 //! owns all local inference. Only independent HTTP requests run concurrently.
 
-use color_eyre::eyre::{Result, bail, eyre};
+use crate::cantrip::catalog::Provider;
+use color_eyre::eyre::{Report, Result, bail, eyre};
+use serde_json::Value;
+
+#[derive(Debug)]
+struct MissingModel(Provider, u16);
+
+impl std::fmt::Display for MissingModel {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "{:?} HTTP {}: model unavailable", self.0, self.1)
+    }
+}
+
+impl std::error::Error for MissingModel {}
+
+pub(crate) fn model_not_found(error: &Report) -> bool {
+    error.is::<MissingModel>()
+}
+
+// Both providers can embed errors in an otherwise successful response.
+// Read only error objects, never generated text. Permission, budget and
+// transport failures can't authorize a switch to a different model.
+pub(super) fn classify(provider: Provider, status: u16, body: &str, error: Report) -> Report {
+    if status == 404 || (matches!(status, 200 | 400 | 422) && missing_model_error(body)) {
+        MissingModel(provider, status).into()
+    } else {
+        error
+    }
+}
+
+fn missing_model_error(body: &str) -> bool {
+    let Ok(value) = serde_json::from_str::<Value>(body) else {
+        return false;
+    };
+    [&value["error"], &value["choices"][0]["error"]]
+        .into_iter()
+        .any(|error| {
+            if error["code"] == 404
+                || error["code"] == "404"
+                || error["status"] == "NOT_FOUND"
+                || ["code", "type"].into_iter().any(|key| {
+                    error[key]
+                        .as_str()
+                        .is_some_and(|s| s.eq_ignore_ascii_case("model_not_found"))
+                })
+            {
+                return true;
+            }
+            let Some(message) = error["message"].as_str() else {
+                return false;
+            };
+            let message = message.to_ascii_lowercase();
+            message.contains("not a valid model id")
+                || (message.contains("model")
+                    && ["not found", "does not exist", "unknown model"]
+                        .iter()
+                        .any(|phrase| message.contains(phrase)))
+        })
+}
 
 pub(in crate::cantrip) const BATCH: usize = 3;
 
@@ -47,6 +105,11 @@ pub(in crate::cantrip) fn in_order<T: Sync, R: Send>(
 /// Never echo upstream bodies or error messages into diagnostics: providers
 /// can quote arbitrary private input in these fields.
 pub(in crate::cantrip) fn openrouter_text(status: u16, body: &str) -> Result<String> {
+    decode_openrouter(status, body)
+        .map_err(|error| classify(Provider::OpenRouter, status, body, error))
+}
+
+fn decode_openrouter(status: u16, body: &str) -> Result<String> {
     if matches!(status, 402 | 403)
         && let Ok(error) = serde_json::from_str::<serde_json::Value>(body)
     {
@@ -89,6 +152,45 @@ pub(in crate::cantrip) fn openrouter_text(status: u16, body: &str) -> Result<Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_errors_are_typed_and_redacted_for_both_speech_and_editing() {
+        use super::super::{decode_gemini, parse_gemini_response};
+        for (status, body, missing) in [
+            (404, "private", true),
+            (
+                400,
+                r#"{"error":{"code":"model_not_found","message":"private"}}"#,
+                true,
+            ),
+            (200, r#"{"error":{"code":404,"message":"private"}}"#, true),
+            (
+                400,
+                r#"{"error":{"message":"models/private is not found"}}"#,
+                true,
+            ),
+            (
+                400,
+                r#"{"error":{"message":"private is not a valid model ID"}}"#,
+                true,
+            ),
+            (403, r#"{"error":{"code":"model_not_found"}}"#, false),
+            (429, r#"{"error":{"code":404}}"#, false),
+            (503, "private", false),
+            (200, r#"{"content":"model not found private"}"#, false),
+        ] {
+            for error in [
+                openrouter_text(status, body).unwrap_err(),
+                decode_gemini(status, body, "", parse_gemini_response).unwrap_err(),
+            ] {
+                assert_eq!(model_not_found(&error), missing);
+                assert!(!format!("{error:#}").contains("private"));
+            }
+        }
+        let text =
+            r#"{"choices":[{"finish_reason":"stop","message":{"content":"model not found"}}]}"#;
+        assert_eq!(openrouter_text(200, text).unwrap(), "model not found");
+    }
 
     #[test]
     fn credit_errors_only_expose_known_budget_categories() {

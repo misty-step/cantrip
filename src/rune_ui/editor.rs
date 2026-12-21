@@ -2,10 +2,8 @@
 //! sheet. Neither opening a tab nor changing its draft changes dictation.
 
 use super::controls::{self, ButtonKind, METRICS, ModalWidth, Paint};
-use super::{Menu, Modal, Ui, settings};
-use crate::cantrip::catalog;
+use super::{Modal, Ui};
 use crate::cantrip::config::{self, Config, EditorSettings, PostProcMode, PostProcessingConfig};
-use crate::cantrip::postproc::reasoning;
 use crate::desktop::i18n::tr;
 use rune::{El, TextEdit, col, row, text};
 use rune_kit::TextArea;
@@ -15,21 +13,12 @@ pub(super) struct Editor {
     drafts: [Draft; 2],
     active: usize,
     save_failed: bool,
-    cloud: bool,
 }
 
 struct Draft {
     mode: PostProcMode,
     original: String,
     prompt: TextEdit,
-    models: Vec<Model>,
-}
-
-struct Model {
-    id: String,
-    original: usize,
-    selected: usize,
-    backup: bool,
 }
 
 impl Draft {
@@ -39,35 +28,15 @@ impl Draft {
             ..before.clone()
         };
         let original = pp.prompt().to_owned();
-        let primary = pp.effective_target();
-        let models = std::iter::once(primary)
-            .chain(pp.effective_fallback_target())
-            .enumerate()
-            .filter_map(|(idx, (id, effort, _))| {
-                let levels = reasoning::levels(id);
-                let selected = levels
-                    .iter()
-                    .position(|level| *level == effort)
-                    .unwrap_or(0);
-                (!levels.is_empty()).then(|| Model {
-                    id: id.to_owned(),
-                    original: selected,
-                    selected,
-                    backup: idx == 1,
-                })
-            })
-            .collect();
         Self {
             mode,
             prompt: TextEdit::new(&original),
             original,
-            models,
         }
     }
 
     fn changed(&self) -> bool {
         self.prompt.text.trim() != self.original
-            || self.models.iter().any(|m| m.selected != m.original)
     }
 
     fn apply(&self, before: &EditorSettings, shared: &str) -> EditorSettings {
@@ -80,21 +49,12 @@ impl Draft {
                 Some(prompt.to_owned())
             };
         }
-        for model in &self.models {
-            if model.selected != model.original {
-                let effort = reasoning::levels(&model.id)[model.selected];
-                settings
-                    .reasoning
-                    .insert(model.id.clone(), effort.to_owned());
-            }
-        }
         settings
     }
 }
 
 impl Editor {
     fn new(cfg: Config) -> Self {
-        let cloud = cfg.allows_cloud_text();
         let before = cfg.post_processing;
         Self {
             active: usize::from(before.mode == PostProcMode::Elevate),
@@ -104,7 +64,6 @@ impl Editor {
             ],
             before,
             save_failed: false,
-            cloud,
         }
     }
 
@@ -141,7 +100,8 @@ fn save(ui: &mut Ui) {
     let clean = editor.drafts[0].apply(&pp.clean, &pp.prompt_override);
     let elevate = editor.drafts[1].apply(&pp.elevate, &pp.prompt_override);
     if !live {
-        ui.preview_editors = [clean, elevate];
+        ui.preview_config.post_processing.clean = clean;
+        ui.preview_config.post_processing.elevate = elevate;
     } else if Config::path()
         .is_none_or(|path| config::save_editors(&path, pp, &clean, &elevate).is_err())
     {
@@ -151,105 +111,13 @@ fn save(ui: &mut Ui) {
     close(ui);
 }
 
-fn level_label(effort: &str) -> &'static str {
-    match effort {
-        "none" => tr("Off"),
-        "minimal" => tr("Minimal"),
-        "low" => tr("Low"),
-        "medium" => tr("Medium"),
-        "high" => tr("High"),
-        "xhigh" => tr("Extra high"),
-        "max" => tr("Maximum"),
-        _ => tr("Model default"),
-    }
-}
-
-fn model_rows(ui: &Ui, p: Paint, editor: &Editor, menus: &mut Vec<El>) -> El {
-    let tab = editor.active;
-    let draft = &editor.drafts[tab];
-    let rows = draft
-        .models
-        .iter()
-        .enumerate()
-        .map(|(idx, model)| {
-            let key = if model.backup {
-                "backup-effort"
-            } else {
-                "primary-effort"
-            };
-            let title = catalog::display_name(&model.id);
-            let levels = reasoning::levels(&model.id);
-            let choices = levels
-                .iter()
-                .enumerate()
-                .map(|(selected, level)| controls::Choice {
-                    label: level_label(level).to_owned(),
-                    detail: None,
-                    selected: model.selected == selected,
-                    choose: Box::new(move |ui| {
-                        ui.open = None;
-                        if let Some(editor) = &mut ui.editor {
-                            editor.drafts[tab].models[idx].selected = selected;
-                        }
-                    }),
-                })
-                .collect();
-            let name = format!("{} · {}", tr("Reasoning"), model.id);
-            let select = controls::select(
-                p,
-                key,
-                &name,
-                level_label(levels[model.selected]),
-                ui.open == Some(Menu::Pick(key)),
-                choices,
-                move |ui| settings::toggle_menu(ui, Menu::Pick(key)),
-                menus,
-            );
-            controls::setting_row(
-                p,
-                &format!("{key}-row"),
-                title,
-                model.backup.then(|| tr("Backup")),
-                select,
-            )
-        })
-        .collect::<Vec<_>>();
-    let hint = if !editor.cloud {
-        tr("Cloud editing is off. Local models use their own reasoning settings.")
-    } else if rows.is_empty() {
-        tr("This model uses its own reasoning settings.")
-    } else {
-        tr("Higher levels can take longer. Some models ignore this setting.")
-    };
-    col()
-        .key("reasoning")
-        .gap(8.)
-        .child(
-            text(tr("Reasoning"))
-                .key("heading")
-                .font(p.strong())
-                .color(p.text())
-                .mx(METRICS.row_px),
-        )
-        .children((editor.cloud && !rows.is_empty()).then(|| controls::card(p, "models", rows)))
-        .child(
-            text(hint)
-                .key("help")
-                .font(p.description())
-                .color(p.muted())
-                .mx(METRICS.row_px)
-                .wrap(),
-        )
-}
-
-pub(super) fn modal(ui: &Ui, p: Paint) -> Vec<El> {
+pub(super) fn modal(ui: &Ui, p: Paint, width: f32) -> Vec<El> {
     let Some(editor) = ui.editor.as_deref() else {
         return Vec::new();
     };
-    let mut menus = Vec::new();
     let tab = editor.active;
     let draft = &editor.drafts[tab];
-    let title = tr("Prompts and reasoning");
+    let title = tr("Edit prompts");
     let switch = controls::segmented(
         p,
         "editor-style",
@@ -361,7 +229,7 @@ pub(super) fn modal(ui: &Ui, p: Paint) -> Vec<El> {
                 .wrap(),
         );
 
-    let mut body = vec![prompt, model_rows(ui, p, editor, &mut menus)];
+    let mut body = vec![prompt];
     let error = if !editor.valid() {
         Some(tr(
             "Both prompts need text. Enter instructions or use the default.",
@@ -401,9 +269,12 @@ pub(super) fn modal(ui: &Ui, p: Paint) -> Vec<El> {
             ),
         ],
     );
-    let mut layers = Vec::from(controls::modal_sheet(p, "prompts", panel, close));
-    layers.extend(menus);
-    layers
+    Vec::from(controls::modal_sheet(
+        p,
+        "prompts",
+        panel.max_w(width),
+        close,
+    ))
 }
 
 pub(super) fn fixture(ui: &mut Ui) {

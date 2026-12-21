@@ -20,10 +20,11 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use color_eyre::eyre::{Result, WrapErr, bail, eyre};
 use serde::Serialize;
 
-use super::catalog::Provider;
+use super::catalog::{self, Provider, Task};
 use super::config::{Config, MAX_GEMINI_VOCAB_TERMS, TranscriptionProvider};
 use super::secrets;
 use super::usage::Request;
+pub(crate) use cloud::model_not_found;
 
 const GEMINI_API_BASE: &str = "https://generativelanguage.googleapis.com";
 const OPENROUTER_CHAT_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
@@ -317,31 +318,66 @@ fn transcribe_window(
         });
         return Ok(Attempt::Local { checkpoint, reason });
     }
-    Ok(route_window(config, primary, checkpoint, |provider| {
-        transcribe_wav_for_provider(&wav, language, config, provider, Source::Take(dir))
-    }))
+    Ok(route_window(
+        config,
+        primary,
+        checkpoint,
+        |provider, model| {
+            transcribe_wav_for_provider(&wav, language, config, provider, model, Source::Take(dir))
+        },
+    ))
 }
 
 fn route_window(
     config: &Config,
     primary: TranscriptionProvider,
     checkpoint: Option<super::checkpoints::Window>,
-    mut request: impl FnMut(TranscriptionProvider) -> Result<Option<String>>,
+    mut request: impl FnMut(TranscriptionProvider, &str) -> Result<Option<String>>,
 ) -> Attempt {
     let alternate = (primary == TranscriptionProvider::Gemini
         && config.transcription.fallback_openrouter)
         .then_some(TranscriptionProvider::Openrouter);
     let mut failures = Vec::new();
     for provider in std::iter::once(primary).chain(alternate) {
+        let service = match provider {
+            TranscriptionProvider::Gemini => Provider::Gemini,
+            TranscriptionProvider::Openrouter => Provider::OpenRouter,
+            TranscriptionProvider::Local => break,
+        };
+        let saved = model_name_for_provider(config, provider);
+        let mut model = catalog::resolve(service, Task::Speech, &saved)
+            .map_or_else(|| saved.clone(), |candidate| candidate.id);
+        if model.is_empty() || catalog::unavailable(service, Task::Speech, &model) {
+            failures.push(format!("{provider:?} speech model unavailable"));
+            continue;
+        }
+        // Retry this exact window once, without changing its checkpoint key,
+        // saved choice, or consent to share audio with another provider.
+        let mut retried = false;
+        let response = loop {
+            let response = request(provider, &model);
+            if !response.as_ref().is_err_and(model_not_found) {
+                break response;
+            }
+            let next = catalog::retire(service, Task::Speech, &model);
+            let Some(next) = next.filter(|m| !retried && m.id != model) else {
+                break response;
+            };
+            model = next.id;
+            retried = true;
+        };
+        if !saved.is_empty() && saved != model {
+            failures.push("Saved speech model unavailable".to_owned());
+        }
         // Log only safe, predefined categories. Transport errors may contain
         // request URLs and remote errors can quote audio or transcript data.
-        let reason = match request(provider) {
+        let reason = match response {
             Ok(None) => return Attempt::NoSpeech,
             Ok(Some(text)) if !text.trim().is_empty() => {
                 let result = TranscribeOutcome {
                     text,
                     provider,
-                    model: model_name_for_provider(config, provider),
+                    model,
                     fallback_reason: (!failures.is_empty()).then(|| failures.join(". ")),
                 };
                 if let Some(checkpoint) = checkpoint {
@@ -350,6 +386,9 @@ fn route_window(
                 return Attempt::Complete(result);
             }
             Ok(_) => format!("{provider:?} returned empty speech"),
+            Err(error) if model_not_found(&error) => {
+                format!("{provider:?} speech model unavailable")
+            }
             Err(error) => super::health::humanize_cloud_error(&format!("{provider:?}: {error}"))
                 .unwrap_or_else(|| format!("{provider:?} returned no usable transcript")),
         };
@@ -383,6 +422,7 @@ fn transcribe_wav_for_provider(
     language: Option<&str>,
     config: &Config,
     provider: TranscriptionProvider,
+    model: &str,
     source: Source<'_>,
 ) -> Result<Option<String>> {
     let usage = Request::speech(match source {
@@ -395,11 +435,20 @@ fn transcribe_wav_for_provider(
     match provider {
         TranscriptionProvider::Gemini => {
             let api_key = secrets::gemini_api_key()?;
-            transcribe_gemini_wav(wav, language, config, api_key.as_str(), usage, source)
+            transcribe_gemini_wav(
+                wav,
+                language,
+                config,
+                model,
+                api_key.as_str(),
+                usage,
+                source,
+            )
         }
         TranscriptionProvider::Openrouter => {
             let api_key = secrets::openrouter_api_key()?;
-            transcribe_openrouter_wav(wav, language, config, api_key.as_str(), usage).map(Some)
+            transcribe_openrouter_wav(wav, language, config, model, api_key.as_str(), usage)
+                .map(Some)
         }
         TranscriptionProvider::Local => {
             bail!("local transcription provider requested on cloud transcription path")
@@ -468,9 +517,10 @@ fn build_gemini_inline_payload<'a>(
     wav: &[u8],
     language: Option<&'a str>,
     config: &'a Config,
+    dedicated: bool,
 ) -> GeminiGenerateRequest<'a> {
     let mut parts = vec![];
-    let generation_config = if config.transcription.model.contains("transcribe") {
+    let generation_config = if dedicated {
         Some(GeminiGenerationConfig {
             audio_transcription_config: GeminiAudioTranscriptionConfig {
                 language_codes: normalized_gemini_languages(
@@ -508,15 +558,18 @@ fn transcribe_gemini_wav(
     wav: &[u8],
     language: Option<&str>,
     config: &Config,
+    model: &str,
     api_key: &str,
     usage: Request,
     source: Source<'_>,
 ) -> Result<Option<String>> {
-    let model = config.transcription.model.trim();
+    let dedicated = catalog::dedicated_transcription(model);
     let timeout = audio_timeout(wav, config);
-    let body = serde_json::to_vec(&build_gemini_inline_payload(wav, language, config))?;
+    let body = serde_json::to_vec(&build_gemini_inline_payload(
+        wav, language, config, dedicated,
+    ))?;
     gemini_generate(model, api_key, timeout, &body, usage, |body| {
-        if matches!(source, Source::Meeting) && model == "gemini-transcribe-1" {
+        if matches!(source, Source::Meeting) && dedicated {
             meeting::decode(body)
         } else {
             parse_gemini_response(body).map(Some)
@@ -554,7 +607,12 @@ pub(super) fn gemini_generate<T>(
     let status = resp.status().as_u16();
     let body = resp.body_mut().read_to_string().map_err(|_| {
         usage.record(Provider::Gemini, model, status, "", false);
-        eyre!("Could not read Gemini response")
+        cloud::classify(
+            Provider::Gemini,
+            status,
+            "",
+            eyre!("Could not read Gemini response"),
+        )
     })?;
     let result = decode_gemini(status, &body, api_key, decode);
     usage.record(Provider::Gemini, model, status, &body, result.is_ok());
@@ -573,10 +631,12 @@ fn decode_gemini<T>(
             bail!("Gemini API key not valid");
         }
     }
-    if !(200..300).contains(&status) {
-        bail!("Gemini HTTP {status}");
-    }
-    decode(body)
+    let result = if (200..300).contains(&status) {
+        decode(body)
+    } else {
+        Err(eyre!("Gemini HTTP {status}"))
+    };
+    result.map_err(|error| cloud::classify(Provider::Gemini, status, body, error))
 }
 
 pub fn parse_gemini_response(body: &str) -> Result<String> {
@@ -646,8 +706,8 @@ pub fn build_openrouter_audio_payload(
     wav: &[u8],
     language: Option<&str>,
     config: &Config,
+    model: &str,
 ) -> serde_json::Value {
-    let model = config.transcription.openrouter_model.trim();
     let prompt = audio_prompt(language, config);
     serde_json::json!({
         "model": model,
@@ -675,15 +735,12 @@ fn transcribe_openrouter_wav(
     wav: &[u8],
     language: Option<&str>,
     config: &Config,
+    model: &str,
     api_key: &str,
     usage: Request,
 ) -> Result<String> {
-    let model = config.transcription.openrouter_model.trim();
-    if model.is_empty() {
-        bail!("cantrip config [transcription].openrouter_model is empty");
-    }
     let timeout = audio_timeout(wav, config);
-    let payload = build_openrouter_audio_payload(wav, language, config);
+    let payload = build_openrouter_audio_payload(wav, language, config, model);
     openrouter_generate(model, api_key, timeout, &payload, usage)
 }
 
@@ -715,7 +772,12 @@ pub(super) fn openrouter_generate(
     let status = resp.status().as_u16();
     let body = resp.body_mut().read_to_string().map_err(|_| {
         usage.record(Provider::OpenRouter, model, status, "", false);
-        eyre!("Could not read OpenRouter response")
+        cloud::classify(
+            Provider::OpenRouter,
+            status,
+            "",
+            eyre!("Could not read OpenRouter response"),
+        )
     })?;
     if matches!(status, 401 | 403) {
         secrets::forget_openrouter(api_key);
@@ -728,6 +790,167 @@ pub(super) fn openrouter_generate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    pub(super) fn saved_models() -> Config {
+        let mut cfg = Config::default();
+        cfg.transcription.model = "saved-speech".into();
+        cfg.transcription.openrouter_model = "public/voice".into();
+        cfg
+    }
+
+    #[test]
+    fn retired_audio_choice_retries_the_window_and_caches_actual_model_under_original_key() {
+        use TranscriptionProvider::Openrouter;
+        use serde_json::json;
+        let config = saved_models();
+        let wav = encode_wav_16k_mono(&[0.2, 0.3]).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let checkpoint = || {
+            crate::cantrip::checkpoints::Window::new(
+                dir.path(),
+                "speech",
+                0,
+                &config.transcription,
+                &wav,
+            )
+            .unwrap()
+        };
+        let row = |id, inputs: &[&str]| {
+            json!({"id": id, "architecture": {
+                "input_modalities": inputs, "output_modalities": ["text"]
+            }})
+        };
+        catalog::seed_fixture(
+            Provider::OpenRouter,
+            vec![
+                row("public/voice", &["text", "audio"]),
+                row("public/writing", &["text"]),
+                row("future/listener", &["text", "audio"]),
+            ],
+        );
+        let mut calls = Vec::new();
+        let result = route_window(&config, Openrouter, Some(checkpoint()), |provider, model| {
+            assert_eq!(provider, Openrouter);
+            calls.push(build_openrouter_audio_payload(&wav, None, &config, model));
+            let (status, body) = if model == "public/voice" {
+                (404, "private")
+            } else {
+                (200, r#"{"choices":[{"finish_reason":"stop","message":{"content":"All words."}}]}"#)
+            };
+            cloud::openrouter_text(status, body).map(Some)
+        }).complete(|| unreachable!()).unwrap();
+
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0]["model"], "public/voice");
+        assert_eq!(calls[1]["model"], "future/listener");
+        assert_eq!(calls[0]["messages"], calls[1]["messages"]);
+        assert_eq!(calls[1]["provider"]["data_collection"], "deny");
+        assert_eq!(config.transcription.openrouter_model, "public/voice");
+        assert_eq!(result.model, "future/listener");
+        assert_eq!(result.text, "All words.");
+        assert_eq!(
+            result.fallback_reason.as_deref(),
+            Some("Saved speech model unavailable")
+        );
+        assert_eq!(checkpoint().read::<TranscribeOutcome>().unwrap(), result);
+    }
+
+    #[test]
+    fn disappeared_gemini_model_is_replaced_before_uploading_audio() {
+        use TranscriptionProvider::Gemini;
+        let config = saved_models();
+        catalog::seed_fixture(
+            Provider::Gemini,
+            vec![serde_json::json!({
+                "name": "models/new-ear",
+                "supportedGenerationMethods":["generateContent"],
+                "inputModalities":["AUDIO"],
+                "outputModalities":["TEXT"],
+                "supportsAudioTranscription":true
+            })],
+        );
+        for cfg in [&config, &Config::default()] {
+            let result = route_window(cfg, Gemini, None, |provider, model| {
+                assert_eq!(provider, Gemini);
+                assert_eq!(model, "new-ear");
+                assert!(catalog::dedicated_transcription(model));
+                Ok(Some("Words.".into()))
+            })
+            .complete(|| unreachable!())
+            .unwrap();
+            assert_eq!(result.model, "new-ear");
+            assert_eq!(
+                result.fallback_reason.is_some(),
+                !cfg.transcription.model.is_empty()
+            );
+        }
+        assert_eq!(config.transcription.model, "saved-speech");
+    }
+
+    #[test]
+    fn distinguish_cold_catalog_from_absence_without_an_audio_replacement() {
+        use TranscriptionProvider::{Local, Openrouter};
+        let cfg = saved_models();
+        let cold = route_window(&cfg, Openrouter, None, |_, model| {
+            assert_eq!(model, "public/voice");
+            Ok(Some("Words.".into()))
+        })
+        .complete(|| unreachable!())
+        .unwrap();
+        assert_eq!(cold.model, "public/voice");
+        assert!(cold.fallback_reason.is_none());
+
+        catalog::seed_fixture(
+            Provider::OpenRouter,
+            vec![serde_json::json!({
+                "id": "public/text",
+                "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]}
+            })],
+        );
+        let result = route_window(&cfg, Openrouter, None, |_, _| unreachable!())
+            .complete(|| Ok(("Words.".into(), "local".into())))
+            .unwrap();
+        assert_eq!(result.provider, Local);
+        assert!(result.fallback_reason.unwrap().contains("unavailable"));
+    }
+
+    #[test]
+    fn repeated_model_not_found_is_bounded_and_recovers_locally() {
+        use TranscriptionProvider::{Gemini, Local};
+        let cfg = saved_models();
+        catalog::seed_fixture(
+            Provider::Gemini,
+            ["saved-speech", "listener-a", "listener-b"]
+                .map(|id| {
+                    serde_json::json!({
+                        "name":format!("models/{id}"),
+                        "supportedGenerationMethods":["generateContent"],
+                        "inputModalities":["AUDIO", "TEXT"],
+                        "outputModalities":["TEXT"]
+                    })
+                })
+                .to_vec(),
+        );
+        let mut calls = vec![];
+        let result = route_window(&cfg, Gemini, None, |provider, model| {
+            assert_eq!(provider, Gemini);
+            calls.push(model.to_owned());
+            decode_gemini(
+                400,
+                r#"{"error":{"status":"NOT_FOUND","message":"private"}}"#,
+                "",
+                meeting::decode,
+            )
+        })
+        .complete(|| Ok(("Words.".into(), "local".into())))
+        .unwrap();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0], "saved-speech");
+        assert_ne!(calls[1], calls[0]);
+        assert_eq!(result.provider, Local);
+        let reason = result.fallback_reason.unwrap();
+        assert!(reason.contains("unavailable") && !reason.contains("private"));
+    }
 
     #[test]
     fn audio_permission_precedes_desktop_retry_and_provider_overrides() {
@@ -759,11 +982,11 @@ mod tests {
             crate::cantrip::checkpoints::Window::new(&directory, "speech", 0, "input", b"audio")
                 .unwrap()
         };
-        let mut config = Config::default();
+        let mut config = saved_models();
         config.transcription.fallback_local = false;
         config.transcription.fallback_openrouter = true;
         let mut requests = vec![];
-        let attempt = route_window(&config, Gemini, Some(checkpoint()), |provider| {
+        let attempt = route_window(&config, Gemini, Some(checkpoint()), |provider, _| {
             requests.push(provider);
             if provider == Gemini {
                 Ok(Some("  ".into()))
@@ -785,9 +1008,9 @@ mod tests {
     #[test]
     fn requested_cloud_alternate_precedes_local_and_disabled_alternate_is_never_contacted() {
         use TranscriptionProvider::{Gemini, Openrouter};
-        let mut config = Config::default();
+        let mut config = saved_models();
         config.transcription.fallback_openrouter = true;
-        let recovered = route_window(&config, Gemini, None, |provider| {
+        let recovered = route_window(&config, Gemini, None, |provider, _| {
             if provider == Gemini {
                 bail!("timeout")
             }
@@ -797,7 +1020,7 @@ mod tests {
         .unwrap();
         assert_eq!(recovered.provider, Openrouter);
         config.transcription.fallback_openrouter = false;
-        let failed = route_window(&config, Gemini, None, |provider| {
+        let failed = route_window(&config, Gemini, None, |provider, _| {
             assert_eq!(provider, Gemini);
             bail!("offline")
         })
@@ -807,21 +1030,20 @@ mod tests {
 
     #[test]
     fn cloud_limits_explain_the_local_fallback_without_echoing_provider_data() {
-        let mut config = Config::default();
+        let mut config = saved_models();
         config.transcription.fallback_openrouter = true;
-        let result =
-            route_window(
-                &config,
-                TranscriptionProvider::Gemini,
-                None,
-                |provider| match provider {
-                    TranscriptionProvider::Gemini => bail!("Gemini HTTP 429: private"),
-                    TranscriptionProvider::Openrouter => bail!("OpenRouter HTTP 403: private"),
-                    TranscriptionProvider::Local => unreachable!(),
-                },
-            )
-            .complete(|| Ok(("fixture".into(), "local".into())))
-            .unwrap();
+        let result = route_window(
+            &config,
+            TranscriptionProvider::Gemini,
+            None,
+            |provider, _| match provider {
+                TranscriptionProvider::Gemini => bail!("Gemini HTTP 429: private"),
+                TranscriptionProvider::Openrouter => bail!("OpenRouter HTTP 403: private"),
+                TranscriptionProvider::Local => unreachable!(),
+            },
+        )
+        .complete(|| Ok(("fixture".into(), "local".into())))
+        .unwrap();
         assert_eq!(result.provider, TranscriptionProvider::Local);
         let reason = result.fallback_reason.unwrap();
         assert!(reason.contains("Gemini rate-limited (429)"));
@@ -964,7 +1186,7 @@ mod tests {
         let mut cfg = Config::default();
         cfg.vocabulary.terms = vec!["Red Kite".into()];
         let payload =
-            serde_json::to_value(build_gemini_inline_payload(b"RIFF", None, &cfg)).unwrap();
+            serde_json::to_value(build_gemini_inline_payload(b"RIFF", None, &cfg, true)).unwrap();
         let audio_cfg = &payload["generationConfig"]["audioTranscriptionConfig"];
         assert_eq!(
             audio_cfg["customVocabulary"],
@@ -978,8 +1200,13 @@ mod tests {
     #[test]
     fn gemini_auto_language_omits_language_codes() {
         let cfg = Config::default();
-        let payload =
-            serde_json::to_value(build_gemini_inline_payload(b"RIFF", Some("auto"), &cfg)).unwrap();
+        let payload = serde_json::to_value(build_gemini_inline_payload(
+            b"RIFF",
+            Some("auto"),
+            &cfg,
+            true,
+        ))
+        .unwrap();
         let audio_cfg = &payload["generationConfig"]["audioTranscriptionConfig"];
         assert!(audio_cfg.get("languageCodes").is_none());
         assert!(audio_cfg.get("customVocabulary").is_none());
@@ -1000,10 +1227,14 @@ mod tests {
 
     #[test]
     fn general_gemini_gets_a_prompt_instead_of_transcribe_only_parameters() {
-        let mut cfg = Config::default();
-        cfg.transcription.model = "gemini-3-flash".to_owned();
-        let payload =
-            serde_json::to_value(build_gemini_inline_payload(b"RIFF", Some("fr"), &cfg)).unwrap();
+        let cfg = Config::default();
+        let payload = serde_json::to_value(build_gemini_inline_payload(
+            b"RIFF",
+            Some("fr"),
+            &cfg,
+            false,
+        ))
+        .unwrap();
         assert!(payload.get("generationConfig").is_none());
         let parts = &payload["contents"][0]["parts"];
         assert!(parts[0]["text"].as_str().unwrap().contains("language: fr"));
@@ -1028,7 +1259,7 @@ mod tests {
     #[test]
     fn openrouter_audio_payload_denies_data_collection() {
         let cfg = Config::default();
-        let payload = build_openrouter_audio_payload(b"wavbytes", None, &cfg);
+        let payload = build_openrouter_audio_payload(b"wavbytes", None, &cfg, "public/voice");
         assert_eq!(payload["provider"]["data_collection"], "deny");
         assert_eq!(payload["messages"][0]["content"][1]["type"], "input_audio");
         assert_eq!(

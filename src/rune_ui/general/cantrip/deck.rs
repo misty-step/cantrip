@@ -1,7 +1,7 @@
 //! Dictation controls. Each large model field is the actual
 //! trigger for its sheet, including keyboard activation.
 use super::*;
-use crate::cantrip::catalog::{self, Provider, display_name};
+use crate::cantrip::catalog::{self, Provider, Task};
 use crate::cantrip::config::{CloudAccess, Config, PostProcessingConfig};
 use crate::rune_ui::{cantrip_theme as theme, picker, vocabulary};
 use rune::icon;
@@ -11,7 +11,7 @@ pub(super) fn channels(
     p: Paint,
     layer: &mut Vec<El>,
     missing_key: bool,
-    compact: bool,
+    sheet: Sheet,
 ) -> El {
     let cfg = ui.cantrip_config();
     let pp = &cfg.post_processing;
@@ -21,30 +21,50 @@ pub(super) fn channels(
         PostProcMode::Raw
     };
     let expanded = super::super::advanced_open(ui, Pane::General);
-    let show_models = expanded || missing_key;
+    let narrow = sheet.width < 720;
     let online = !ui.live() || !crate::cantrip::offline::forced();
     let speech_allowed = online && cfg.allows_cloud_audio();
     let edit_allowed = online && cfg.allows_cloud_text();
     let model = ui.settings.transcription.model;
-    let provider = match model {
-        TranscriptionModelId::GeminiTranscribe1 => "Google",
-        TranscriptionModelId::OpenRouterAudio => "OpenRouter",
-        _ => tr("On this device"),
+    let speech_route = match model {
+        TranscriptionModelId::GeminiTranscribe1 if speech_allowed => Some(routes::Route::new(
+            ui,
+            Provider::Gemini,
+            Task::Speech,
+            &cfg.transcription.model,
+        )),
+        TranscriptionModelId::OpenRouterAudio if speech_allowed => Some(routes::Route::new(
+            ui,
+            Provider::OpenRouter,
+            Task::Speech,
+            &cfg.transcription.openrouter_model,
+        )),
+        _ => None,
     };
-    let speech_model = transcription_models::definition(model);
-    let name = match model {
-        TranscriptionModelId::GeminiTranscribe1 => display_name(&cfg.transcription.model),
-        TranscriptionModelId::OpenRouterAudio => display_name(&cfg.transcription.openrouter_model),
-        _ => speech_model.name.as_ref(),
-    };
-    let cloud_selected = matches!(
-        model,
-        TranscriptionModelId::GeminiTranscribe1 | TranscriptionModelId::OpenRouterAudio
-    );
-    let (name, provider) = if !speech_allowed && cloud_selected {
-        (tr("On this device"), tr("Local backup"))
-    } else {
-        (name, provider)
+    let active = pp.effective_target().0;
+    let cleanup = (mode != PostProcMode::Raw && edit_allowed).then(|| {
+        routes::Route::new(
+            ui,
+            catalog::cleanup_provider(active),
+            Task::Cleanup,
+            catalog::display_id(active),
+        )
+    });
+    let show_models = expanded
+        || missing_key
+        || speech_route.as_ref().is_some_and(|r| r.missing)
+        || cleanup.as_ref().is_some_and(|r| r.missing);
+    let definition = transcription_models::definition(model);
+    let (name, provider) = match &speech_route {
+        Some(route) => (route.name.as_str(), route.detail.as_str()),
+        None if matches!(
+            model,
+            TranscriptionModelId::GeminiTranscribe1 | TranscriptionModelId::OpenRouterAudio
+        ) =>
+        {
+            (tr("On this device"), tr("Local backup"))
+        }
+        None => (definition.name.as_ref(), tr("On this device")),
     };
     let speech = field(
         p,
@@ -90,27 +110,44 @@ pub(super) fn channels(
         .into(),
     );
 
-    let left = col()
+    let left = if narrow {
+        col()
+    } else {
+        col().w(0.).grow(1.).pr(24.)
+    };
+    let left = left
         .key("speech")
-        .w(0.)
-        .grow(1.)
-        .pr(24.)
-        .children(show_models.then(|| col().key("transcription").mb(12.).child(speech)))
+        .children(show_models.then(|| {
+            col()
+                .key("transcription")
+                .mb(12.)
+                .child(speech)
+                .children(speech_route.as_ref().and_then(|r| r.notice(p, None)))
+        }))
         .child(
             col()
                 .key("inputs")
                 .mx(-16.)
                 .children(controls::stack(p, rows)),
         );
-    let right = col()
+    let right = if narrow {
+        col()
+    } else {
+        col().w(0.).grow(1.).pl(24.)
+    };
+    let right = right
         .key("cleanup")
-        .w(0.)
-        .grow(1.)
-        .pl(24.)
-        .children(show_models.then(|| cleanup_model(p, pp, mode, edit_allowed).mb(12.)))
+        .children(
+            show_models.then(|| cleanup_model(ui, p, pp, mode, cleanup.as_ref(), layer).mb(12.)),
+        )
         .child(styles(p, mode))
+        .children(if expanded && cleanup.is_some() {
+            routes::backup(ui, p, pp, layer)
+        } else {
+            None
+        })
         .children(expanded.then(|| {
-            let name = tr("Prompts and reasoning");
+            let name = tr("Edit prompts");
             paper::action()
                 .key("edit-prompts")
                 .role("button")
@@ -120,7 +157,7 @@ pub(super) fn channels(
                 .mt(4.)
                 .mx(-8.)
                 .px(8.)
-                .min_h(40.)
+                .min_h(44.)
                 .center_y()
                 .gap(8.)
                 .radius(p.k.radius.sm)
@@ -143,8 +180,13 @@ pub(super) fn channels(
                         .a11y_hidden(),
                 )
         }));
-    section(p, "cantrip-dictation", tr("Dictation"), compact, None)
-        .child(row().key("channels").items_start().child(left).child(right))
+    let layout = if narrow {
+        col().gap(16.)
+    } else {
+        row().items_start()
+    };
+    section(p, "cantrip-dictation", tr("Dictation"), sheet.compact, None)
+        .child(layout.key("channels").child(left).child(right))
 }
 
 fn section(p: Paint, key: &str, label: &str, compact: bool, action: Option<El>) -> El {
@@ -172,7 +214,8 @@ fn section(p: Paint, key: &str, label: &str, compact: bool, action: Option<El>) 
     )
 }
 
-pub(super) fn choices(ui: &Ui, p: Paint, compact: bool) -> El {
+pub(super) fn choices(ui: &Ui, p: Paint, sheet: Sheet) -> El {
+    let compact = sheet.compact;
     let online = !ui.live() || !crate::cantrip::offline::forced();
     let permission = ui
         .cantrip_config()
@@ -232,6 +275,22 @@ pub(super) fn choices(ui: &Ui, p: Paint, compact: bool) -> El {
     } else {
         keys
     };
+    if sheet.width < 720 {
+        return section(
+            p,
+            "cloud-permissions",
+            tr("Cloud access"),
+            compact,
+            Some(keys),
+        )
+        .child(
+            col()
+                .key("access")
+                .mx(-16.)
+                .child(permission_target(audio))
+                .child(permission_target(edit)),
+        );
+    }
     section(
         p,
         "cloud-permissions",
@@ -276,7 +335,7 @@ fn flip(ui: &mut Ui, audio: bool) {
         .unwrap_or(CloudAccess::Both);
     let choice = CloudAccess::from_permissions(current.audio() ^ audio, current.text() ^ !audio);
     if !ui.live() {
-        ui.preview_access = Some(choice);
+        ui.preview_config.cloud_access = Some(choice);
         return;
     }
     let Some(path) = Config::path() else {
@@ -295,7 +354,7 @@ fn flip(ui: &mut Ui, audio: bool) {
     }
 }
 
-fn field(p: Paint, key: &str, label: &str, value: &str, provider: &str) -> El {
+pub(super) fn field(p: Paint, key: &str, label: &str, value: &str, provider: &str) -> El {
     let c = &p.k.c;
     paper::action()
         .key(key)
@@ -303,9 +362,9 @@ fn field(p: Paint, key: &str, label: &str, value: &str, provider: &str) -> El {
         .label(label)
         .a11y_value(format!("{value}, {provider}"))
         .min_h(72.)
-        .px(16.)
+        .px(12.)
         .center_y()
-        .gap(12.)
+        .gap(8.)
         .hover(c.surface_hover)
         .press(c.pressed)
         .focusable(true)
@@ -331,6 +390,7 @@ fn field(p: Paint, key: &str, label: &str, value: &str, provider: &str) -> El {
                 .child(
                     text(provider)
                         .key("provider")
+                        .truncate()
                         .font(p.description())
                         .color(p.muted())
                         .a11y_hidden(),
@@ -344,9 +404,16 @@ fn field(p: Paint, key: &str, label: &str, value: &str, provider: &str) -> El {
         )
 }
 
-fn cleanup_model(p: Paint, pp: &PostProcessingConfig, mode: PostProcMode, allowed: bool) -> El {
+fn cleanup_model(
+    ui: &Ui,
+    p: Paint,
+    pp: &PostProcessingConfig,
+    mode: PostProcMode,
+    route: Option<&routes::Route>,
+    layer: &mut Vec<El>,
+) -> El {
     let slot = col().key("cantrip-cleanup-model");
-    if mode == PostProcMode::Raw || !allowed {
+    let Some(route) = route else {
         return slot
             .min_h(72.)
             .px(16.)
@@ -365,30 +432,28 @@ fn cleanup_model(p: Paint, pp: &PostProcessingConfig, mode: PostProcMode, allowe
                 .font(theme::MODEL)
                 .color(p.muted()),
             );
-    }
-    let active = pp.effective_target().0;
-    let provider = match catalog::cleanup_provider(active) {
-        Provider::Gemini => "Google",
-        Provider::OpenRouter => "OpenRouter",
     };
-    let current = if active.is_empty() {
-        tr("Model required")
-    } else {
-        display_name(active)
-    };
-    slot.child(
-        field(
-            p,
-            "cantrip-cleanup-model-control",
-            tr("Cleanup model"),
-            current,
-            provider,
-        )
-        .on_press_tx(|ui: &mut Ui, tx| {
-            picker::open_cleanup(ui);
-            tx.focus("input", true);
-        }),
+    let field = field(
+        p,
+        "cantrip-cleanup-model-control",
+        tr("Cleanup model"),
+        &route.name,
+        &route.detail,
     )
+    .w(0.)
+    .grow(1.)
+    .on_press_tx(|ui: &mut Ui, tx| {
+        picker::open_cleanup(ui);
+        tx.focus("input", true);
+    });
+    slot.child(
+        row()
+            .key("model-effort")
+            .gap(8.)
+            .child(field)
+            .child(routes::effort(ui, p, pp, route, layer)),
+    )
+    .children(route.notice(p, Some(mode)))
 }
 
 fn styles(p: Paint, mode: PostProcMode) -> El {
@@ -437,7 +502,7 @@ pub(super) fn style_switch<T: Copy + Eq + 'static>(
             .focus_selected(on)
             .focus_ring(2., 0., c.border_focus)
             .center()
-            .min_h(38.)
+            .min_h(44.)
             .w(0.)
             .grow(1.)
             .gap(4.)
@@ -472,7 +537,7 @@ pub(super) fn style_switch<T: Copy + Eq + 'static>(
 
 fn choose_style(ui: &mut Ui, next: PostProcMode) {
     if !ui.live() {
-        ui.preview_style = next;
+        ui.preview_config.post_processing.mode = next;
         return;
     }
     let Some(path) = Config::path() else {

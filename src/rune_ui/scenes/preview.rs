@@ -20,6 +20,16 @@ pub(in crate::rune_ui) fn cantrip_fixture(ui: &mut Ui) {
     }
     ui.settings.transcription.model =
         crate::transcription::models::TranscriptionModelId::GeminiTranscribe1;
+    ui.preview_config.transcription.model = "gemini-transcribe-1".into();
+    let pp = &mut ui.preview_config.post_processing;
+    pp.clean_selection = "openai/gpt-6.1-terra".into();
+    pp.elevate_selection = "thinkingmachines/inkling-2-small".into();
+    pp.clean
+        .reasoning
+        .insert(pp.clean_selection.clone(), "low".into());
+    pp.elevate
+        .reasoning
+        .insert(pp.elevate_selection.clone(), "medium".into());
     ui.build_preview = Some(crate::rune_ui::sidebar::BuildKind::Release);
 }
 

@@ -98,17 +98,21 @@ Open **Vocabulary** in General to add names, technical terms and alternate pronu
 
 In **General → More settings**, open **Speech model** or, with Clean or Elevate selected, **Cleanup model**. Cantrip checks Gemini and OpenRouter independently using your configured keys. Opening the list sends no recording, transcript or search query. Search by model name or ID, or select a provider to narrow the list. Look at the provider alongside the name, since the same model can be available directly and through OpenRouter. Choose a row to apply it or press Escape to keep your settings. Clean and Elevate remember separate choices.
 
+**Automatic** follows the selected provider’s available models. If a saved choice disappears or the provider reports it missing, Cantrip tries a compatible replacement on that provider without changing your preference. General shows **Saved model unavailable**. Select **Use … instead** to keep the replacement. If no compatible model is available, your configured recovery options still apply. Failed edits can fall back to basic cleanup.
+
+Cantrip checks active cloud routes as you open General and dictate. It reads Google’s model list and OpenRouter’s account-filtered list. When Google omits input types, Cantrip can also read OpenRouter’s public model list to match exact Google IDs. That public request includes no credentials or model selections. Unconfirmed audio support never qualifies a model for automatic selection. A catalog connection failure alone does not retire your choice.
+
 If the list is incomplete, check the status beside each provider and use Refresh. **No key** means that Cantrip could not find a credential. **Key rejected** means the provider refused access. A listed model may still have quota, account or privacy restrictions. Open **Local models** in Speech for on-device options even when both providers are unreachable.
 
 ## Customize Clean and Elevate
 
 This editor is available when you build from source. The v3.8.2 downloads predate it.
 
-Open **General → More settings → Prompts and reasoning** under the editing styles. Switch tabs to edit either prompt without changing the style of your next dictation. Press Return for a new paragraph. **Save** or ⌘Return (Ctrl+Enter on Linux) applies both drafts. **Cancel** discards them. **Use default** restores the current tab’s built-in instructions and leaves reasoning alone. Save to keep the change.
+Open **General → More settings → Edit prompts** under the editing styles. Switch tabs to edit either prompt without changing the style of your next dictation. Press Return for a new paragraph. **Save** or ⌘Return (Ctrl+Enter on Linux) applies both drafts. **Cancel** discards them. **Use default** restores the current tab’s built-in instructions and leaves reasoning alone. Save to keep the change.
 
 The prompt replaces the instructions sent to generative editors, including local ones. Cantrip appends vocabulary hints and sends the transcript separately. Keep any instructions you care about, such as returning only the edited text. Raw and the fixed Cleanup v3 model skip these prompts.
 
-Choose a reasoning level for the selected cloud model and, when available, its backup. Each style remembers the choice for each model. **Model default** leaves the decision to the provider. Higher levels can take longer and cost more. With cloud editing off, you can still edit the prompts.
+Select **Clean** or **Elevate**, then choose **Reasoning effort** beside **Cleanup model**. The choice saves immediately. A configured backup can have a separate level. Each style remembers the choice for each model. **Default** leaves the decision to the provider. Higher levels can take longer and cost more. With cloud editing off, you can still edit the prompts.
 
 For configuration files, set `prompt` in `[post_processing.clean]` or `[post_processing.elevate]`. An absent prompt inherits the original shared `prompt_override`. An empty string explicitly restores the built-in instructions. A style’s `reasoning` table maps full model IDs to levels and takes precedence over the older route settings.
 
@@ -120,7 +124,7 @@ prompt = "Keep my phrasing. Fix punctuation. Return only the edited text."
 "openai/gpt-6.1-terra" = "low"
 ```
 
-The selector uses [OpenRouter reasoning levels](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens) for OpenRouter routes. Individual models can ignore the request. For [direct Gemini thinking controls](https://ai.google.dev/gemini-api/docs/thinking), Cantrip offers the levels it recognizes for that model. On Gemini 2.5, Low, Medium and High request budgets of 1,024, 4,096 and 8,192 tokens respectively.
+The selector uses [OpenRouter’s reasoning controls](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens) or [Google’s thinking controls](https://ai.google.dev/gemini-api/docs/thinking). Cantrip narrows the choices to the levels listed for the model. If the catalog doesn’t confirm support, **Unavailable** replaces the menu and Cantrip leaves reasoning up to the provider.
 
 ## Follow a dictation
 

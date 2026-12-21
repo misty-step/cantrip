@@ -81,22 +81,6 @@ pub struct TranscriptionConfig {
     pub fallback_local: bool,
 }
 
-fn default_clean_fallback_model() -> String {
-    "thinkingmachines/inkling-2-small".to_owned()
-}
-
-fn default_elevate_effort() -> String {
-    "minimal".to_owned()
-}
-
-fn default_elevate_providers() -> Vec<String> {
-    vec![
-        "Fireworks".to_owned(),
-        "Cloudflare".to_owned(),
-        "DeepInfra".to_owned(),
-    ]
-}
-
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default)]
 pub struct PostProcessingConfig {
@@ -117,11 +101,8 @@ pub struct PostProcessingConfig {
     pub elevate_model: String,
     pub elevate_reasoning_effort: String,
     pub elevate_provider_order: Vec<String>,
-    #[serde(default = "default_clean_fallback_model")]
     pub fallback_model: String,
-    #[serde(default = "default_elevate_effort")]
     pub fallback_reasoning_effort: String,
-    #[serde(default = "default_elevate_providers")]
     pub fallback_provider_order: Vec<String>,
     /// Base allowance per attempt. The runtime adds a length-dependent budget.
     pub timeout_ms: u64,
@@ -158,8 +139,8 @@ impl Default for TranscriptionConfig {
     fn default() -> Self {
         Self {
             provider: TranscriptionProvider::Gemini,
-            model: "gemini-transcribe-1".to_owned(),
-            openrouter_model: "google/gemini-3.8-flash".to_owned(),
+            model: String::new(),
+            openrouter_model: String::new(),
             language: "en-US".to_owned(),
             timeout_ms: 12_000,
             fallback_openrouter: false,
@@ -174,18 +155,18 @@ impl Default for PostProcessingConfig {
             enabled: true,
             provider: PostProcProvider::Openrouter,
             include_window_context: false,
-            model: "openai/gpt-6.1-terra".to_owned(),
+            model: String::new(),
             mode: PostProcMode::Clean,
             clean_selection: String::new(),
             elevate_selection: String::new(),
-            reasoning_effort: "none".to_owned(),
+            reasoning_effort: String::new(),
             provider_order: Vec::new(),
-            elevate_model: "thinkingmachines/inkling-2-small".to_owned(),
-            elevate_reasoning_effort: "minimal".to_owned(),
-            elevate_provider_order: default_elevate_providers(),
-            fallback_model: default_clean_fallback_model(),
-            fallback_reasoning_effort: default_elevate_effort(),
-            fallback_provider_order: default_elevate_providers(),
+            elevate_model: String::new(),
+            elevate_reasoning_effort: String::new(),
+            elevate_provider_order: Vec::new(),
+            fallback_model: String::new(),
+            fallback_reasoning_effort: String::new(),
+            fallback_provider_order: Vec::new(),
             timeout_ms: 12_000,
             min_words: 3,
             prompt_override: String::new(),
@@ -596,7 +577,8 @@ mod tests {
         let parsed: Config = toml::from_str(&toml_text).unwrap();
         assert_eq!(parsed, cfg);
         assert_eq!(parsed.transcription.provider, TranscriptionProvider::Gemini);
-        assert_eq!(parsed.transcription.model, "gemini-transcribe-1");
+        assert!(parsed.transcription.model.is_empty());
+        assert!(parsed.transcription.openrouter_model.is_empty());
         assert!(!parsed.transcription.fallback_openrouter);
         let legacy: Config = toml::from_str("[transcription]").unwrap();
         assert!(!legacy.transcription.fallback_openrouter);
@@ -605,18 +587,10 @@ mod tests {
         assert!(opted_in.transcription.fallback_openrouter);
         assert!(parsed.transcription.fallback_local);
         assert!(!toml_text.contains("fallback_local"));
-        assert_eq!(parsed.post_processing.model, "openai/gpt-6.1-terra");
-        assert_eq!(parsed.post_processing.reasoning_effort, "none");
-        assert!(parsed.post_processing.provider_order.is_empty());
-        assert_eq!(
-            parsed.post_processing.elevate_model,
-            "thinkingmachines/inkling-2-small"
-        );
-        assert_eq!(parsed.post_processing.elevate_reasoning_effort, "minimal");
-        assert_eq!(
-            parsed.post_processing.elevate_provider_order,
-            vec!["Fireworks", "Cloudflare", "DeepInfra"]
-        );
+        assert!(parsed.post_processing.model_choices().is_empty());
+        assert!(parsed.post_processing.effective_fallback_target().is_none());
+        assert!(parsed.post_processing.reasoning_effort.is_empty());
+        assert!(parsed.post_processing.elevate_provider_order.is_empty());
         assert!(parsed.recording.keep_audio);
         assert_eq!(parsed.recording.history_retention, "forever");
     }
@@ -672,6 +646,16 @@ mod tests {
     #[test]
     fn effective_target_switches_between_clean_and_elevate() {
         let mut cfg = Config::default();
+        let pp = &mut cfg.post_processing;
+        pp.model = "openai/gpt-6.1-terra".into();
+        pp.reasoning_effort = "none".into();
+        pp.elevate_model = "thinkingmachines/inkling-2-small".into();
+        pp.elevate_reasoning_effort = "minimal".into();
+        pp.elevate_provider_order =
+            vec!["Fireworks".into(), "Cloudflare".into(), "DeepInfra".into()];
+        pp.fallback_model = pp.elevate_model.clone();
+        pp.fallback_reasoning_effort = pp.elevate_reasoning_effort.clone();
+        pp.fallback_provider_order = pp.elevate_provider_order.clone();
         assert_eq!(
             cfg.post_processing.effective_target(),
             ("openai/gpt-6.1-terra", "none", &[][..])
@@ -773,7 +757,8 @@ mod tests {
             cfg.post_processing.effective_target(),
             ("test/editor:free", "", &[][..])
         );
-        assert!(cfg.post_processing.effective_fallback_target().is_some());
+        // A fresh profile never fabricates a backup route.
+        assert!(cfg.post_processing.effective_fallback_target().is_none());
         assert_eq!(cfg.post_processing.clean_selection, direct);
         assert!(set_postproc_model(&path, PostProcMode::Elevate, "gemini:invalid/path").is_err());
         fs::remove_file(path).unwrap();
