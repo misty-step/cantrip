@@ -1,5 +1,16 @@
 # Cantrip releases
 
+## v3.12.1 · Desktop packaging
+
+Choose a recording indicator, customize editing prompts and retry edits without recording again. This patch fixes the macOS placement test call without changing the indicator. See [installation and rollback](releases/3.12.1.md). Only install from a [published release](https://github.com/misty-step/cantrip/releases) after checking signatures and checksums.
+
+### How updates arrive
+
+- **Linux:** manually replace the extracted executable with the verified Linux download.
+- **Mac:** quit and replace the app in Applications with the verified, notarized Mac build.
+- Neither desktop package automatically follows GitHub releases. The inherited Anomaly updater is off by default (`Updater::start` in `src/updater.rs`). Automatic delivery needs a Cantrip feed and a verified installer on each OS, not the upstream switch.
+- **iPhone:** [internal TestFlight](cantrip-testflight.md) can install eligible builds automatically when Automatic Updates is enabled. Uploading is manual: use Organizer or dispatch `cantrip-testflight.yml` on master with a fresh build number and upload enabled. Check processing and internal group access before checking the phone.
+
 ## v3.12.0 · Desktop packaging and website
 
 Cantrip now draws its voice illustration at screen refresh, follows reduced motion and puts terms, privacy and contact together at the foot of the site. Long edits keep their recoverable sections: one cloud request could be faster, but a failed edit left no independently completed section to reuse.

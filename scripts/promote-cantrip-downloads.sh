@@ -40,6 +40,7 @@ html = page.read_text().replace('v3.8.2', 'v3.12.1').replace(
 intro, rest = readme.read_text().split('## Inside the app')
 text = intro.replace('v3.8.2', 'v3.12.1').replace('from v3.8.1', 'from v3.8.2')
 text += '## Inside the app' + rest.replace('The public Mac download predates pairing. ', '')
+text = text.replace('These screenshots show the source build. The Stipple', 'The Stipple').replace('are newer than v3.8.2.', 'are available in v3.12.1.')
 page.write_text(html)
 readme.write_text(text)
 PY
