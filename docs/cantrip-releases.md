@@ -1,5 +1,11 @@
 # Cantrip releases
 
+## v3.12.2 · Smoother volume on Mac
+
+On Mac, lowered playback eases back smoothly after dictation. See [installation and rollback](releases/3.12.2.md). Only install from a [published release](https://github.com/misty-step/cantrip/releases) after checking signatures and checksums.
+
+Technical changes: the restore ramp waits on a kqueue timer marked critical, because macOS stretched 16 ms thread sleeps to about 55 ms. The Mac account bridge links only into desktop binaries, which fixes release test linking. No settings or archive change. The v3.12.0 and v3.12.1 tags have no published packages.
+
 ## v3.12.1 · Desktop packaging
 
 Choose a recording indicator, customize editing prompts and retry edits without recording again. This patch fixes the macOS placement test call without changing the indicator. See [installation and rollback](releases/3.12.1.md). Only install from a [published release](https://github.com/misty-step/cantrip/releases) after checking signatures and checksums.

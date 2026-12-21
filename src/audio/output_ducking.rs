@@ -125,14 +125,14 @@ fn run<V: Volume>(
     drop(report);
     ramp.retarget(None);
     let started = Instant::now();
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     let timer = HighResTimer::new();
     while !ramp.finished {
         ramp.tick(started.elapsed().as_secs_f32());
         if !ramp.finished {
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             timer.sleep(TICK);
-            #[cfg(not(windows))]
+            #[cfg(not(any(windows, target_os = "macos")))]
             thread::sleep(TICK);
         }
     }
@@ -152,7 +152,7 @@ struct Ramp<V: Volume> {
     lowered: bool,
 }
 
-/// High-resolution waitable timer so the short 120 ms / 1 s volume ramp steps
+/// High-resolution waitable timer so the 1 s restore ramp steps
 /// smoothly at ~60 Hz on Windows without quantizing to 31.25 ms or changing
 /// the global system timer period.
 #[cfg(windows)]
@@ -208,6 +208,55 @@ impl Drop for HighResTimer {
             unsafe {
                 CloseHandle(handle);
             }
+        }
+    }
+}
+
+/// A kqueue timer marked critical, so the restore ramp keeps its ~60 Hz steps.
+/// macOS coalesces ordinary thread sleeps at any priority: 16 ms sleeps took
+/// about 55 ms on a `macos-26` runner, leaving under 20 audible volume steps.
+#[cfg(target_os = "macos")]
+struct HighResTimer(Option<std::os::fd::OwnedFd>);
+
+#[cfg(target_os = "macos")]
+impl HighResTimer {
+    fn new() -> Self {
+        use std::os::fd::{FromRawFd, OwnedFd};
+        // SAFETY: `kqueue` takes no arguments; a non-negative result is a new
+        // descriptor that nothing else owns.
+        let queue = unsafe { libc::kqueue() };
+        // SAFETY: as above, ownership of `queue` moves into `OwnedFd`.
+        Self((queue >= 0).then(|| unsafe { OwnedFd::from_raw_fd(queue) }))
+    }
+
+    fn sleep(&self, duration: Duration) {
+        use std::os::fd::AsRawFd;
+        let Some(queue) = &self.0 else {
+            thread::sleep(duration);
+            return;
+        };
+        let timer = libc::kevent {
+            ident: 0,
+            filter: libc::EVFILT_TIMER,
+            flags: libc::EV_ADD | libc::EV_ONESHOT,
+            fflags: libc::NOTE_USECONDS | libc::NOTE_CRITICAL,
+            data: duration.as_micros() as isize,
+            udata: std::ptr::null_mut(),
+        };
+        let mut fired = timer;
+        // SAFETY: `queue` is open, and both pointers name one live `kevent`.
+        let events = unsafe {
+            libc::kevent(
+                queue.as_raw_fd(),
+                &timer,
+                1,
+                &mut fired,
+                1,
+                std::ptr::null(),
+            )
+        };
+        if events != 1 {
+            thread::sleep(duration);
         }
     }
 }
