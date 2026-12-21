@@ -277,8 +277,8 @@ fn indicator(ui: &Ui, p: Paint, sheet: Sheet) -> El {
         label,
         ui.settings.indicator_style,
         [
-            (IndicatorStyle::Stipple, "segment0", "Stipple"),
-            (IndicatorStyle::Matrix, "segment1", "Matrix"),
+            (IndicatorStyle::Stipple, "overlay-stipple", "Stipple"),
+            (IndicatorStyle::Matrix, "overlay-matrix", "Matrix"),
         ],
         |ui, style| {
             ui.update(|settings| settings.indicator_style = style);
