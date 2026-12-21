@@ -16,7 +16,7 @@ export const HOST = "cantrip.mistystep.io"
 export const MAX_BODY = 4096
 
 // Each event and the fields (with allowed values) it may carry.
-const EVENTS: Record<string, Record<string, RegExp>> = {
+export const EVENTS: Record<string, Record<string, RegExp>> = {
   $pageview: {},
   download_clicked: { target: /^(mac|linux|checksums|install_guide|provenance|release_notes|all_releases|sample_audio|releases_page)$/ },
   sample_played: { media: /^(voice_sample|indicator_clip)$/ },

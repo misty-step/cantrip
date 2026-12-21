@@ -226,6 +226,30 @@ test("a Worker failure returns 500 and reaches Sentry", async () => {
   expect(sent).toHaveLength(1)
 })
 
+test("worker_check fails on purpose: a real Sentry report in production, a receipt elsewhere", async () => {
+  const live = await worker.fetch(beacon({ event: "worker_check" }, { ua: "MistyStep-QA" }), env(), ctx)
+  expect(live.status).toBe(500)
+  expect(live.headers.get("x-telemetry")).toBe("sent")
+  expect(sent).toHaveLength(1)
+  expect(sent[0].url).toContain("/api/4507/envelope/")
+  const event = JSON.parse(sent[0].body.split("\n")[2])
+  expect(event.exception.values[0]).toEqual({ type: "Error", value: "Worker check: deliberate failure" })
+  expect(event.tags).toMatchObject({ runtime: "worker", traffic_source: "qa", project: "cantrip" })
+
+  const preview = await worker.fetch(beacon({ event: "worker_check" }, { scheme: "http", ip: "127.0.0.1" }), env(), ctx)
+  expect(preview.status).toBe(500)
+  expect(await preview.json()).toMatchObject({ delivery: "suppressed", reason: "not production", destination: "sentry", payload: { tags: { runtime: "worker" } } })
+  const unbound = await worker.fetch(beacon({ event: "worker_check" }), env({ SENTRY_DSN: undefined }), ctx)
+  expect((await unbound.json()).reason).toBe("SENTRY_DSN not bound")
+  expect(sent).toHaveLength(1)
+})
+
+test("a rejected beacon lists what is accepted", async () => {
+  const response = await worker.fetch(beacon({ event: "signup" }), env(), ctx)
+  expect(response.status).toBe(400)
+  expect((await response.json()).accepted).toEqual(["$pageview", "download_clicked", "sample_played", "releases_viewed", "error", "worker_check"])
+})
+
 test("other methods and oversized bodies are refused; assets pass through", async () => {
   expect((await worker.fetch(beacon(null, { method: "GET" }), env(), ctx)).status).toBe(405)
   expect((await worker.fetch(beacon({ event: "$pageview", path: "/", pad: "x".repeat(5000) }), env(), ctx)).status).toBe(413)

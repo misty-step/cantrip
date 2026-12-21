@@ -3,8 +3,8 @@
 // events and Sentry errors. Visitors load no third-party script and get no
 // cookie. Export only the handler: workerd treats named exports as entrypoints.
 import {
-  ERROR_TYPES, MAX_BODY, cleanMessage, cleanPath, deliverable, parseBeacon, post, posthogEvent, report, scope,
-  sentryEndpoint, sentryEvent, visitor, type Env, type Wait,
+  ERROR_TYPES, EVENTS, MAX_BODY, cleanMessage, cleanPath, deliverable, parseBeacon, post, posthogEvent, report, scope,
+  sentryEndpoint, sentryEvent, visitor, type Env, type Failure, type Wait,
 } from "./cantrip-telemetry"
 
 const empty = (status: number, outcome?: string) =>
@@ -16,18 +16,25 @@ const outcome = (status: number) => status >= 200 && status < 300 ? "sent" : "fa
  * A suppressed beacon answers with exactly what would have been sent, minus
  * keys, so previews and QA can check scoping and redaction without delivery.
  */
-const dryRun = (reason: string, destination: "posthog" | "sentry", payload: unknown) =>
+const dryRun = (reason: string, destination: "posthog" | "sentry", payload: unknown, status = 200) =>
   Response.json({ delivery: "suppressed", reason, destination, payload },
-    { headers: { "cache-control": "no-store", "x-telemetry": "suppressed" } })
+    { status, headers: { "cache-control": "no-store", "x-telemetry": "suppressed" } })
+
+// `worker_check` fails on purpose so operators and QA can watch a Worker 5xx
+// reach Sentry. It can't send more than an error beacon already can.
+const ACCEPTED = [...Object.keys(EVENTS), "error", "worker_check"]
+const rejected = (problem: string) =>
+  Response.json({ error: problem, accepted: ACCEPTED }, { status: 400, headers: { "cache-control": "no-store" } })
 
 async function beacon(request: Request, env: Env, ctx: Wait) {
   if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } })
   const text = await request.text()
   if (text.length > MAX_BODY) return empty(413)
   let body: unknown
-  try { body = JSON.parse(text) } catch { return empty(400) }
+  try { body = JSON.parse(text) } catch { return rejected("Send a JSON object.") }
+  if ((body as { event?: unknown } | null)?.event === "worker_check") throw new Error("Worker check: deliberate failure")
   const parsed = parseBeacon(body)
-  if (!parsed) return empty(400)
+  if (!parsed) return rejected("Unknown or malformed event.")
   const live = deliverable(request)
   const tags = scope(request)
   if ("failure" in parsed) {
@@ -54,16 +61,17 @@ export default {
       if (url.pathname.startsWith("/api/")) return new Response("Not found\n", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } })
       return await env.ASSETS.fetch(request)
     } catch (error) {
-      if (deliverable(request)) {
-        const name = (error as Error)?.name
-        await report(env, ctx, {
-          type: ERROR_TYPES.includes(name) ? name : "Error",
-          message: cleanMessage((error as Error)?.message),
-          runtime: "worker",
-          path: cleanPath(url.pathname),
-        }, scope(request)).catch(() => 0)
+      const name = (error as Error)?.name
+      const failure: Failure = {
+        type: ERROR_TYPES.includes(name) ? name : "Error",
+        message: cleanMessage((error as Error)?.message),
+        runtime: "worker",
+        path: cleanPath(url.pathname),
       }
-      return new Response("Something went wrong\n", { status: 500, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } })
+      const reason = !deliverable(request) ? "not production" : !sentryEndpoint(env.SENTRY_DSN) ? "SENTRY_DSN not bound" : ""
+      if (reason) return dryRun(reason, "sentry", sentryEvent(failure, scope(request)), 500)
+      const status = await report(env, ctx, failure, scope(request)).catch(() => 0)
+      return new Response("Something went wrong\n", { status: 500, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-telemetry": outcome(status) } })
     }
   },
 }
