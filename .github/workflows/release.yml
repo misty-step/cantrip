@@ -81,7 +81,7 @@ jobs:
           sudo apt-get install -y clang cmake pkg-config libasound2-dev libssl-dev libgtk-3-dev \
             libxkbcommon-x11-dev libx11-xcb-dev libfontconfig1-dev libfreetype-dev libxcursor-dev \
             libxi-dev libxrandr-dev libopenblas-dev libvulkan-dev glslc libshaderc-dev \
-            mesa-vulkan-drivers xvfb xauth x11-xserver-utils sway wl-clipboard wtype dbus-x11
+            mesa-vulkan-drivers xvfb xauth x11-utils x11-xserver-utils sway wl-clipboard wtype dbus-x11
       - name: Build and package the portable x86-64 binary
         run: |
           cargo build --locked --release --bin cantrip
@@ -178,8 +178,7 @@ jobs:
           "$app" account --help
           python3 scripts/check-cantrip-archive.py "$app"
           python3 scripts/test-linux-service.py "$app"
-          xvfb-run -a "$app" app -- --snap "$dir/window.png" --scene cantrip-settings --theme dark
-          test -s "$dir/window.png"
+          bash scripts/test-cantrip-x11.sh "$app"
           tests=$(cargo nextest list --locked --bin cantrip --list-type binaries-only --message-format json |
             jq -er '."rust-binaries"[] | select(."binary-name"=="cantrip") | ."binary-path"')
           scripts/test-wayland-paste.sh "$tests" "$app"
