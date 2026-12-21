@@ -1,5 +1,13 @@
 /* The shared controls, palettes and interaction timings live in manaburn/. */
+/* Keep the first line and the voice print in place during the font swap. */
+@font-face {
+  font-family: CantripFallback;
+  src: local("Times New Roman"), local("Liberation Serif");
+  size-adjust: 83%;
+  ascent-override: 119.28%; descent-override: 37.35%; line-gap-override: 0%;
+}
 :root {
+  --mb-display: "Instrument Serif", CantripFallback, serif;
   --page: 1160px;
   --space: clamp(56px, 7.5vw, 112px);
   --gap: clamp(32px, 6vw, 96px);
@@ -42,31 +50,22 @@ h2.mb-display { font-size: clamp(2.75rem, 4.65vw, 4.25rem) }
 .text-link { width: fit-content; text-decoration: underline; text-underline-offset: .3em; text-decoration-color: var(--mb-line) }
 .text-link, .sources a { font-size: .9375rem }
 
-/* One unframed print. The halftone field catches the pointer under the
-   live stipple. Keep every layer below the type and playback controls. */
-.hero { text-align: center; padding-top: clamp(52px, 6.2vw, 104px) }
+/* An unframed voice print below the type. */
+.hero { text-align: center; padding-top: clamp(48px, 4.375vw, 80px) }
 .hero h1 { font-size: clamp(4.5rem, 12.5vw, 12.5rem) }
 .pitch {
-  font-size: clamp(1.0625rem, 1.6vw, 1.375rem); line-height: 1.45; max-width: 46ch;
+  font-size: clamp(1.0625rem, 1.6vw, 1.375rem); line-height: 1.45; max-width: 27.6em;
   margin: var(--mb-space-6) auto 0; text-wrap: balance;
 }
 .hero .actions { justify-content: center }
 .print {
-  --mb-field-intensity: .1;
-  position: relative; overflow: clip; isolation: isolate;
-  height: clamp(180px, 23vw, 420px); margin-top: var(--mb-space-2);
+  position: relative; overflow: clip;
+  height: clamp(160px, 23vw, 420px); margin-top: var(--mb-space-4);
 }
-.print .current {
-  position: absolute; inset: 0; height: 100%;
-  mask-image: linear-gradient(transparent 4%, black 40%, black 60%, transparent 96%);
-}
-.print picture, .print .voice {
+.print picture, .voice {
   position: absolute; inset: 0; width: 100%; height: 100%;
-  object-fit: cover;
 }
-.print img { width: 100%; height: 100%; object-fit: cover }
-.print button { position: absolute; bottom: var(--mb-space-3); right: max(var(--mb-gutter), (100% - var(--page)) / 2) }
-.print button[aria-label^=Play] svg:first-child, .print button[aria-label^=Pause] svg:last-child,
+.print img, .flourish img:not([hidden]) { width: 100%; height: 100%; object-fit: cover }
 :is(.listen,.clip-controls button)[aria-label^=Play] svg:last-child,
 :is(.listen,.clip-controls button)[aria-label^=Pause] svg:first-child { display: none }
 
@@ -74,10 +73,11 @@ h2.mb-display { font-size: clamp(2.75rem, 4.65vw, 4.25rem) }
 #demo, .index, .indicator, .choice {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap);
 }
-#demo { padding-block: clamp(48px, 5vw, 72px) var(--space); row-gap: var(--mb-space-4) }
+#demo { padding-block: clamp(40px, 3.5vw, 64px) var(--space); row-gap: var(--mb-space-4) }
 #demo h2 { margin-bottom: var(--mb-space-8) }
 .transport, .clip-controls { display: flex; align-items: center; gap: var(--mb-space-4); min-height: 52px }
 audio, .wave, .wave svg, video { width: 100% }
+audio { display: block; height: 52px }
 .wave { position: relative; height: var(--mb-tap); cursor: pointer }
 .wave input { position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: ew-resize }
 .wave svg { height: 100%; stroke: var(--mb-ink); stroke-width: 2; stroke-linecap: round }
@@ -212,13 +212,20 @@ footer {
   display: flex; align-items: center; margin-block: clamp(40px, 5vw, 96px); color: var(--mb-ink);
   font: 400 clamp(7rem, 18vw, 17rem)/1.06 var(--mb-display); letter-spacing: var(--mb-display-tracking);
 }
-.signature img {
-  flex: none; width: max(75%, 70vw); max-width: none; height: 1.05em; margin-top: .1em;
-  object-fit: cover; object-position: left;
+.flourish {
+  position: relative; flex: none; width: max(75%, 70vw); height: 1.05em; margin-top: .1em;
   mask-image: linear-gradient(to right, transparent, black 12%);
 }
-.imprint { padding-block: var(--mb-space-4); border-top: var(--mb-hairline); justify-content: space-between; color: var(--mb-muted); font-size: .875rem }
-
+.imprint {
+  padding-block: var(--mb-space-4); border-top: var(--mb-hairline);
+  justify-content: space-between; color: var(--mb-muted); font-size: .9375rem;
+}
+.imprint nav { display: flex; gap: var(--mb-space-8); color: var(--mb-ink); font-size: 1rem }
+.imprint a span { margin-left: var(--mb-space-2) }
+@media (min-width: 761px) {
+  .imprint { display: grid; grid-template-columns: 1fr auto 1fr }
+  .imprint > a:last-child { justify-self: end }
+}
 @media (max-width: 960px) {
   :root { --gap: var(--mb-space-8) }
   #guide fieldset { grid-template-columns: minmax(232px, 1fr) minmax(0, 1.8fr) }
@@ -233,16 +240,14 @@ footer {
   .bar nav a { padding-inline: var(--mb-space-3) }
   .brand { font-size: 2rem }
   .brand img { width: 34px; height: 34px }
-  .hero { padding-top: var(--mb-space-12) }
+  .hero { padding-top: var(--mb-gap-regions) }
   .hero h1 { font-size: clamp(4.25rem, 20vw, 8.5rem) }
-  .hero .pitch { max-width: 35ch }
+  .hero .pitch { max-width: 21em }
   .pitch, .actions { margin-top: var(--mb-space-5) }
-  .print { margin-top: var(--mb-space-4) }
-  .print button { bottom: 0 }
   #demo, .index, #get, .indicator, .choice, .release-title .wrap,
   .comparison .release-title, .matchups { grid-template-columns: minmax(0, 1fr) }
   #demo h2 { margin-bottom: var(--mb-space-5) }
-  #demo { padding-top: var(--mb-space-12) }
+  #demo { padding-top: var(--mb-space-8) }
   .sample { border-bottom: var(--mb-hairline); padding-bottom: var(--mb-space-8); margin-bottom: var(--mb-space-4) }
   .result, blockquote { min-height: auto; margin-top: var(--mb-space-4) }
   .result { min-height: 6em }
@@ -274,7 +279,9 @@ footer {
   .colophon { grid-template-columns: 1fr 1fr; gap: var(--mb-space-8) var(--mb-space-4) }
   .colophon > div { grid-column: 1 / -1 }
   .signature { font-size: 20vw }
-  .signature img { width: 90% }
+  .flourish { width: 90% }
+  .imprint { flex-wrap: wrap; font-size: .875rem }
+  .imprint nav { order: -1; width: 100%; justify-content: space-between; gap: var(--mb-space-2); font-size: .9375rem }
 }
 @media (max-width: 480px) {
   .actions { gap: var(--mb-space-2) }
@@ -304,7 +311,13 @@ footer {
   .bar .brand:hover img { transform: rotate(-8deg) scale(1.06) }
   a[href$=".png"]:hover img { transform: translateY(-3px) }
   #guide label:hover svg { transform: scale(1.08) }
-  #theme svg, .listen svg, .clip-controls svg, .print button svg { animation: settle var(--mb-lift-time) var(--mb-ease-out) }
+  .signature.in-view span {
+    background: linear-gradient(105deg, var(--mb-ink) 35%, var(--mb-accent) 50%, var(--mb-ink) 65%) 0 0 / 300% 100%;
+    background-clip: text; color: transparent;
+    animation: sign 1.9s var(--mb-ease-out);
+  }
+  @keyframes sign { from { background-position: 100% 0 } }
+  #theme svg, .listen svg, .clip-controls svg { animation: settle var(--mb-lift-time) var(--mb-ease-out) }
   @keyframes settle { from { opacity: 0; transform: scale(.75) } }
   blockquote span, blockquote i { transition: color var(--mb-tint-time) }
   [aria-busy] { animation: loading .6s alternate infinite }

@@ -4,9 +4,10 @@ import { strict as assert } from "node:assert"
 import { chromium } from "playwright"
 
 const base = new URL(process.argv[2])
-const browser = await chromium.launch({ headless: true, channel: "chrome", args: ["--mute-audio"] })
+const browser = await chromium.launch({ headless: !process.env.HEADED, channel: "chrome",
+  args: ["--mute-audio", "--user-agent=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/144.0 Safari/537.36 MistyStep-QA/1.0"] })
 try {
-  for (const width of [390, 1440]) {
+  for (const width of [1280, 390, 1440]) {
     const mobile = width === 390
     const page = await browser.newPage({
       viewport: { width, height: mobile ? 844 : 900 },
@@ -17,7 +18,7 @@ try {
     page.on("pageerror", error => errors.push(error.message))
     const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     await page.goto(base.href)
-    await page.waitForSelector('.print button[aria-label="Play animation"]')
+    await page.waitForSelector(".print .voice:visible")
     await fits()
     await page.evaluate(() => document.fonts.ready)
     for (const selector of [".transport time", ".clip-controls time"]) {
@@ -32,12 +33,35 @@ try {
       })
       assert.equal(widths[0], widths[1], "Changing the time moves the seek bar")
     }
-    const motion = page.locator(".print button")
-    assert(await motion.locator("svg:last-child").isVisible())
-    await motion.click()
-    assert.equal(await motion.getAttribute("aria-label"), "Pause animation")
-    assert(await motion.locator("svg:first-child").isVisible())
-    await motion.click()
+    assert.equal(await page.locator(".print button").count(), 0)
+    assert.equal(await page.getAttribute('footer a:has-text("Contact")', "href"), "mailto:hello@mistystep.io")
+    assert.equal(await page.locator('footer a[href="terms.html"]').innerText(), "Terms of Service")
+
+    // Follow live OS changes in System mode without reloading. The sample
+    // controls must still work when decorative animation is disabled.
+    const color = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)
+    const original = await color()
+    assert.equal(await page.getAttribute("#theme", "data-mode"), "system")
+    await page.emulateMedia({ colorScheme: mobile ? "light" : "dark" })
+    await page.waitForFunction(old => getComputedStyle(document.documentElement).backgroundColor !== old, original)
+    await page.emulateMedia({ colorScheme: mobile ? "dark" : "light" })
+    await page.waitForFunction(old => getComputedStyle(document.documentElement).backgroundColor === old, original)
+
+    for (const selector of [".print", ".signature"]) {
+      const canvas = page.locator(selector + " .voice")
+      await canvas.scrollIntoViewIfNeeded()
+      const frame = () => canvas.evaluate(el => el.toDataURL())
+      const still = await frame()
+      await page.waitForTimeout(140)
+      assert.equal(still === await frame(), true, selector + " moves with Reduce Motion")
+      await page.emulateMedia({ reducedMotion: "no-preference" })
+      await page.waitForTimeout(250)
+      assert.equal(still !== await frame(), true, selector + " did not animate")
+      await page.emulateMedia({ reducedMotion: "reduce" })
+      await page.waitForTimeout(140)
+      assert.equal(still === await frame(), true, selector + " did not settle")
+    }
+    await page.evaluate(() => window.scrollTo(0, 0))
     const previewLink = page.locator("figure .prompts")
     for (const [mode, file] of [
       ["light", "prompts-light.png"], ["dark", "prompts.png"], ["system", mobile ? "prompts.png" : "prompts-light.png"],
@@ -148,17 +172,19 @@ try {
   const transitionErrors = []
   moving.on("pageerror", error => transitionErrors.push(error.message))
   await moving.goto(base.href)
-  await moving.waitForSelector('.print button[aria-label="Pause animation"]')
+  await moving.waitForSelector(".print .voice:visible")
   for (const link of ['a[href="compare.html"]', 'a[href="releases.html"]', ".brand"]) {
     await moving.click("header " + link)
     await moving.waitForSelector("#theme")
   }
-  await moving.waitForSelector('.print button[aria-label="Pause animation"]')
+  await moving.waitForSelector(".print .voice:visible")
   assert.deepEqual(transitionErrors, [])
   await moving.close()
   console.log("Passed cross-page navigation with motion enabled")
   const plain = await browser.newPage({ javaScriptEnabled: false })
   await plain.goto(base.href)
+  assert(await plain.isVisible(".print picture"))
+  assert(await plain.isVisible(".signature img"))
   assert(await plain.isVisible("video[controls]"))
   assert(await plain.isVisible("audio[controls]"))
   await plain.locator('.modes label:has([value="audio"])').click()

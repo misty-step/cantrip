@@ -1,5 +1,11 @@
 # Cantrip releases
 
+## v3.12.0 · Desktop packaging and website
+
+Cantrip now draws its voice illustration at screen refresh, follows reduced motion and puts terms, privacy and contact together at the foot of the site. Long edits keep their recoverable sections: one cloud request could be faster, but a failed edit left no independently completed section to reuse.
+
+The [desktop workflow](../.github/workflows/release.yml) packages Apple silicon and Linux x86-64 from a matching master tag, notarizes the Mac app and signs both downloads and their checksums. [Install and verify](releases/3.12.0.md) only after the packages appear in [GitHub Releases](https://github.com/misty-step/cantrip/releases). A source tag alone is not a download.
+
 ## v3.11.0 · Desktop source release
 
 If your provider retires a model, Cantrip can try another compatible model without asking you to record again. General offers a one-click replacement. Adjust reasoning effort beside the cleanup model for Clean and Elevate, with separate choices for each.
@@ -68,9 +74,26 @@ The [GitHub release](https://github.com/misty-step/cantrip/releases/tag/v0.1.15)
 
 These downloads use a different interface, storage layout and command set. [Browse all published versions](https://github.com/misty-step/cantrip/releases).
 
+## Desktop release procedure
+
+Use the [Cantrip workflow](../.github/workflows/release.yml), not the inherited Hex release service. Only a maintainer may authorize publication. Protect the GitHub Actions environment `cantrip-release` with required reviewers and **master only**. Configure these environment secrets before dispatch:
+
+| Name | Value |
+| --- | --- |
+| `CANTRIP_TEAM` | Apple Developer team ID |
+| `CANTRIP_DEVELOPER_ID_P12` | Base64 of the password-protected Developer ID Application certificate and private key |
+| `CANTRIP_DEVELOPER_ID_PASSWORD` | Password for that export |
+| `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_PRIVATE_KEY` | Notarization team API key ID, issuer and multiline private key (.p8) |
+
+No stored Linux key is needed. GitHub signs provenance for each archive, installation notes, provenance file and checksum manifest using the workflow identity. Allow GitHub Actions attestations and release writes. Do not reuse the upstream signing key or its updater feed.
+
+1. Complete the release checks below. Keep the Cargo version, lockfile, release notes in `docs/releases/X.Y.Z.md` and tag in sync. Put the **new** tag on the reviewed master commit.
+2. Run **Release Cantrip desktop** from master. With publish off it checks signatures and Gatekeeper but does not publish. Inspect the resulting packages on clean desktops. Do not distribute intermediate build artifacts.
+3. For publication dispatch with publish on and review the environment approvals. This builds and verifies the pair, creates a draft, downloads and verifies the actual assets on a fresh Mac, and publishes only if the tag, master and release assets still match. If it stops after draft creation, inspect that draft manually. Never rerun blindly or replace a published asset.
+
 ## Before publishing a new version
 
 1. Choose a fresh tag for a verified commit. Record the minimum OS and CPU, archive migration behavior, disk usage, provider disclosures, known limits and rollback instructions.
-2. Build the canonical `cantrip` target on each advertised OS. Verify the installed command, app identity, upgrade from a previous version and archive recovery. Exercise the [quality checks](../intent/quality.md) on real desktops. The [Build Cantrip workflow](../.github/workflows/build-cantrip.yml) creates development binaries. Public distribution requires separate packaging and verification.
-3. Independently verify package hashes and provenance. Verify the macOS Developer ID signature, notarization and Gatekeeper acceptance on a clean Mac. Run the [Mac package check](../.github/workflows/verify-cantrip-mac.yml) from master with the draft ZIP asset ID, SHA-256 and version. Test the Linux archive from a clean account on X11 and Wayland.
+2. Build the canonical `cantrip` target on each advertised OS. Verify the installed command, app identity, upgrade from a previous version and archive recovery. Exercise the [quality checks](../intent/quality.md) on real desktops. The [Build Cantrip workflow](../.github/workflows/build-cantrip.yml) is for development only.
+3. Independently verify package hashes and provenance. Verify the macOS Developer ID signature, notarization and Gatekeeper acceptance on a clean Mac. The publish job performs the clean [Mac package check](../.github/workflows/verify-cantrip-mac.yml) on the downloaded draft ZIP. The standalone check remains available for a held draft. Test the Linux archive from a clean account on X11 and Wayland.
 4. Publish matching packages, versioned installation notes and checksums together. Preserve previous releases. Confirm each actual download before switching the website, GitHub description and README to the new version. Keep the inherited Hex distribution feeds separate.

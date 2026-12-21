@@ -51,17 +51,23 @@ export function layout(html, file) {
           <a href="${repo}/blob/master/docs/cantrip-agents.md">Agent setup</a>
           <a href="${repo}/issues">Report an issue</a>
           <a class="source" href="${repo}">GitHub</a>
-          ${link(base + "privacy.html", "Privacy")}
-          ${link(base + "terms.html", "Terms")}
         </nav>
       </div>
       <div class="signature" aria-hidden="true">
         <span>Cantrip</span>
-        <img src="${base}horizon.png" width="960" height="248" alt="" loading="lazy">
+        <div class="flourish">
+          <img src="${base}horizon.png" width="960" height="248" alt="" loading="lazy">
+          <canvas class="voice" width="960" height="248" hidden></canvas>
+        </div>
       </div>
       <div class="imprint">
         <a href="https://mistystep.io">Made by Misty Step</a>
-        <a href="#top">Back to top</a>
+        <nav aria-label="Policies and contact">
+          ${link(base + "terms.html", "Terms of Service")}
+          ${link(base + "privacy.html", "Privacy")}
+          <a href="mailto:hello@mistystep.io">Contact</a>
+        </nav>
+        <a href="#top">Back to top <span aria-hidden="true">↑</span></a>
       </div>
     </div>
   </footer>
@@ -82,11 +88,12 @@ export function layout(html, file) {
   <link rel="preload" href="${base}manaburn/fonts/instrument-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="${base}manaburn/fonts/instrument-serif-latin-400-italic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="${base}manaburn/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="${base}manaburn/fonts/ibm-plex-sans-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="${base}manaburn/manaburn.css">
   <link rel="stylesheet" href="${base}manaburn/primitives.css">
   <link rel="stylesheet" href="${base}manaburn/feedback.css">`)
     .replace("<!-- policies -->", `<nav aria-label="Policies">
-      ${link("privacy.html", "Privacy", true)}${link("terms.html", "Terms of use", true)}
+      ${link("privacy.html", "Privacy", true)}${link("terms.html", "Terms of Service", true)}
     </nav>
     <div class="policy-print" aria-hidden="true"></div>`)
     .replace('<html lang="en">', '<html lang="en" class="mb mb-feedback">')

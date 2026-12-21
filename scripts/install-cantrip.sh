@@ -7,12 +7,14 @@ set -euo pipefail
 
 no_open=0
 build_only=0
+stage_release=0
 for arg in "$@"; do
   case "$arg" in
     --no-open) no_open=1 ;;
     --build-only) build_only=1 ;;
+    --stage-release) build_only=1; stage_release=1 ;;
     *)
-      echo "Usage: $0 [--build-only] [--no-open]" >&2
+      echo "Usage: $0 [--build-only | --stage-release] [--no-open]" >&2
       exit 1
       ;;
   esac
@@ -29,6 +31,13 @@ export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}"
 commit_sha=$(git -C "$root" rev-parse --short=7 HEAD 2>/dev/null || echo "dev")
 
 identity=${CANTRIP_CODESIGN_IDENTITY:-}
+if [ "$stage_release" -eq 1 ]; then
+  # The credential-free build can only stage a stable bundle. This temporary
+  # signature is replaced in the isolated Developer ID job before distribution.
+  export HEX_LOCAL_BUILD=0 HEX_BUILD_CHANNEL=stable
+  unset HEX_TEST_BUILD
+  identity=-
+fi
 if [ -z "$identity" ]; then
   identity=$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p' | head -1 || true)
 fi
@@ -70,7 +79,7 @@ done
 SCRAWL_HELPER_PLIST="$root/packaging/macos/scrawl-helper-Info.plist" \
   nice -n 15 cargo build --locked --release --bin cantrip \
     --config "env.CANTRIP_BUILD='1'" \
-    --config "env.HEX_LOCAL_BUILD='1'" \
+    --config "env.HEX_LOCAL_BUILD='$HEX_LOCAL_BUILD'" \
     --config "env.HEX_COMMIT='$commit_sha'" \
     --manifest-path "$root/Cargo.toml" >&2
 

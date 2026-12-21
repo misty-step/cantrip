@@ -1,7 +1,7 @@
 import { createSwapper, mountSegment } from "./manaburn/motion.mjs"
 import { mountRange } from "./manaburn/range.mjs"
 import { createTheme, THEME_MODES as modes } from "./manaburn/theme.mjs"
-import { printScreen, colors, paper, width, height } from "./strands.mjs"
+import { sweep, colors, paper, width, height } from "./strands.mjs"
 
 const theme = createTheme()
 const switcher = document.querySelector("#theme")
@@ -34,78 +34,80 @@ function updateTheme() {
 theme.subscribe(updateTheme)
 updateTheme()
 
-async function animate(print) {
-  const canvas = print.querySelector(".voice")
-  const button = print.querySelector("button")
-  const context = canvas.getContext("2d")
-  if (!context) return
+// Draw the shared Stipple directly at display resolution. No per-pixel
+// copies, second animation clock or graphics context behind the voice.
+function animate(canvas) {
+  const ctx = canvas.getContext("2d")
+  if (!ctx) return
+  const print = canvas.parentElement
+  const signature = print.closest(".signature")
   const reduced = matchMedia("(prefers-reduced-motion: reduce)")
-  const draw = printScreen()
-  const paletteFor = inks => new Uint32Array(Uint8Array.from(inks.flatMap((rgb, i) =>
-    [rgb >> 16, rgb >> 8, rgb, i ? 255 : 0])).buffer)
-  const palettes = { light: paletteFor(paper), dark: paletteFor(colors) }
-  const frame = context.createImageData(width, height)
-  const pixels = new Uint32Array(frame.data.buffer)
-  const peaks = Array.from(document.querySelectorAll(".wave path"), bar => Number(bar.dataset.peak))
-  let paused = reduced.matches, visible = false, elapsed = 0, last = 0, request
-  let current, pressure = 0
+  const peaks = [...document.querySelectorAll(".wave path")].map(bar => Number(bar.dataset.peak))
+  const inks = palette => [16, 32, 48].map(i => "#" + palette[i].toString(16).padStart(6, "0"))
+  const palettes = { light: inks(paper), dark: inks(colors) }
+  let visible = false, elapsed = 0, last, request, pressure = 0
+  let pointer = -width
 
   function render() {
-    // Use the same sample envelope as the seek control, including after a seek.
+    const palette = palettes[signature ? "dark" : theme.resolved]
     const bin = audio && !audio.paused ? Math.floor(peaks.length * audio.currentTime / audio.duration) : -1
-    const dots = draw(elapsed / 1000, pressure, peaks[bin])
-    const palette = palettes[theme.resolved]
-    for (let i = 0; i < pixels.length; i++) pixels[i] = palette[dots[i]]
-    context.putImageData(frame, 0, 0)
+    ctx.clearRect(0, 0, width, height)
+    sweep(elapsed, 0, peaks[bin], (x, y, radius, ink) => {
+      const wake = Math.max(0, 1 - Math.abs(pointer - x) / 140) * pressure
+      ctx.fillStyle = palette[ink]
+      ctx.beginPath()
+      ctx.arc(x, y, radius * (1 + wake * .6), 0, 2 * Math.PI)
+      ctx.fill()
+    })
   }
-  theme.subscribe(render)
-  render()
-  canvas.hidden = false
-  print.querySelector("picture").hidden = true
+  function resize() {
+    // Match object-fit: cover on the still, including the phone crop.
+    const ratio = Math.min(devicePixelRatio, 2)
+    canvas.width = Math.round(print.clientWidth * ratio)
+    canvas.height = Math.round(print.clientHeight * ratio)
+    const scale = Math.max(canvas.width / width, canvas.height / height)
+    ctx.setTransform(scale, 0, 0, scale, (canvas.width - scale * width) / 2, (canvas.height - scale * height) / 2)
+    render()
+  }
   function paint(now) {
-    if (now - last >= 1000 / 24) {
-      elapsed += Math.min(80, now - last)
-      last = now
-      pressure *= .94
-      render()
-    }
+    const dt = last == null ? 0 : Math.min(now - last, 50)
+    last = now
+    elapsed += dt / 1000
+    pressure *= Math.exp(-dt / 220)
+    render()
     request = requestAnimationFrame(paint)
   }
-
   function update() {
     cancelAnimationFrame(request)
-    button.setAttribute("aria-label", paused ? "Play animation" : "Pause animation")
-    current?.pause(paused || !visible || document.hidden)
-    if (visible && !paused && !document.hidden) request = requestAnimationFrame(paint)
+    last = undefined
+    if (reduced.matches) {
+      pressure = elapsed = 0
+      render()
+    } else if (visible && !document.hidden) {
+      request = requestAnimationFrame(paint)
+    }
   }
-  button.hidden = false
-  button.onclick = () => { paused = !paused; update() }
-  reduced.onchange = () => { paused = reduced.matches; update() }
-  document.addEventListener("visibilitychange", update)
-  new IntersectionObserver(([entry]) => {
-    visible = entry.isIntersecting
-    update()
-  }).observe(print)
-
-  // The foreground stays readable on browsers without a WebGL2 field.
-  const { mountField } = await import("./manaburn/field.mjs")
-  const box = print.querySelector(".current")
-  current = mountField(box, box.querySelector("canvas"), theme.resolved)
-  current.setForm("currents")
-  current.tune({ cell: 5, count: 2, speed: .45, dot: .68 })
-  theme.subscribe(({ resolved }) => current.setTheme(resolved))
   function touch(event) {
-    if (paused || event.target.closest("button")) return
-    const { left, top } = box.getBoundingClientRect()
-    const x = event.clientX - left, y = event.clientY - top
-    if (event.type === "pointerdown") current.poke(x, y)
-    else current.pointer(x, y)
+    if (reduced.matches) return
+    const rect = canvas.getBoundingClientRect()
+    const scale = Math.max(rect.width / width, rect.height / height)
+    pointer = width / 2 + (event.clientX - rect.left - rect.width / 2) / scale
     pressure = 1
   }
-  print.addEventListener("pointermove", touch)
-  print.addEventListener("pointerdown", touch)
-  print.addEventListener("pointerleave", current.leave)
-  update()
+  canvas.addEventListener("pointermove", touch)
+  canvas.addEventListener("pointerdown", touch)
+  if (!signature) theme.subscribe(render)
+  reduced.addEventListener("change", update)
+  document.addEventListener("visibilitychange", update)
+  new ResizeObserver(resize).observe(print)
+  new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting
+    signature?.classList.toggle("in-view", visible)
+    update()
+  }).observe(print)
+  resize()
+  canvas.hidden = false
+  print.querySelector("picture, img").hidden = true
 }
 
 const format = seconds => "0:" + String(Math.floor(seconds)).padStart(2, "0")
@@ -348,8 +350,7 @@ if (dialog.showModal) {
 
 const video = document.querySelector("video")
 if (video) player(video)
-const print = document.querySelector(".print")
-if (print) animate(print)
+document.querySelectorAll(".voice").forEach(animate)
 const guide = document.querySelector("#guide fieldset")
 if (guide) {
   const preview = createSwapper(guide.querySelector("figure"))

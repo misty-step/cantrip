@@ -1,5 +1,5 @@
 // The studio's Stipple listening signal. The same indexed frame draws the
-// live canvas, social and README images, footer and script-free fallback.
+// social and README images. The live canvases use the same positions.
 export const width = 960, height = 248
 const { sin, cos, sqrt, abs, min, max, floor } = Math
 
@@ -47,6 +47,11 @@ function paint(t, voice, pressure, dot) {
 }
 // End Stipple
 
+export function sweep(time, pressure, level, dot) {
+  const voice = sqrt(level ?? (.49 + .32 * sin(time * 4.4) + .1 * sin(time * 13)))
+  paint(1.15 + time * .72, voice, pressure, dot)
+}
+
 export function printScreen() {
   const pixels = new Uint8Array(width * height)
 
@@ -66,10 +71,8 @@ export function printScreen() {
   }
 
   return function draw(time, pressure = 0, level) {
-    const t = 1.15 + time * .72
-    const voice = sqrt(level ?? (.49 + .32 * sin(time * 4.4) + .1 * sin(time * 13)))
     pixels.fill(0)
-    paint(t, voice, pressure, dot)
+    sweep(time, pressure, level, dot)
     return pixels
   }
 }
