@@ -362,9 +362,9 @@ fn overlay_style_switches_in_settings_and_preserves_placement() {
             rt.marks
                 .contains(&onboarding_kit::gpu_stage::INDICATOR_PREVIEW)
         );
-        tap(&mut rt, "indicator-style/segment1");
+        tap(&mut rt, "indicator-style/overlay-matrix");
         assert_eq!(rt.state.settings.indicator_style, IndicatorStyle::Matrix);
-        tap(&mut rt, "indicator-style/segment0");
+        tap(&mut rt, "indicator-style/overlay-stipple");
         assert_eq!(rt.state.settings.indicator_style, IndicatorStyle::Stipple);
         assert_eq!(
             rt.state.settings.indicator_position,
