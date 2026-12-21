@@ -3,6 +3,8 @@
 //! (CoreAudio output channels on macOS, the default sink's channels on
 //! Linux, other apps' audio sessions on Windows). Only the ramp's own thread
 //! waits for restoration; capture and the UI never do.
+#[cfg(target_os = "macos")]
+use std::sync::mpsc::TryRecvError;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -95,6 +97,8 @@ fn run<V: Volume>(
         report = None;
     }
     ramp.retarget(Some(factor));
+    #[cfg(any(windows, target_os = "macos"))]
+    let timer = HighResTimer::new();
     let started = Instant::now();
     loop {
         // Once the lowering ramp has settled, `tick` is a no-op; block on the
@@ -104,7 +108,18 @@ fn run<V: Volume>(
             let _ = receiver.recv();
             break;
         }
-        match receiver.recv_timeout(TICK) {
+        #[cfg(not(target_os = "macos"))]
+        let waited = receiver.recv_timeout(TICK);
+        // The critical timer cannot also watch the channel, so look after it.
+        #[cfg(target_os = "macos")]
+        let waited = {
+            timer.sleep(TICK);
+            receiver.try_recv().map_err(|error| match error {
+                TryRecvError::Empty => RecvTimeoutError::Timeout,
+                TryRecvError::Disconnected => RecvTimeoutError::Disconnected,
+            })
+        };
+        match waited {
             Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => {
                 ramp.tick(started.elapsed().as_secs_f32());
@@ -125,8 +140,6 @@ fn run<V: Volume>(
     drop(report);
     ramp.retarget(None);
     let started = Instant::now();
-    #[cfg(any(windows, target_os = "macos"))]
-    let timer = HighResTimer::new();
     while !ramp.finished {
         ramp.tick(started.elapsed().as_secs_f32());
         if !ramp.finished {
@@ -152,7 +165,7 @@ struct Ramp<V: Volume> {
     lowered: bool,
 }
 
-/// High-resolution waitable timer so the 1 s restore ramp steps
+/// High-resolution waitable timer so the short 120 ms / 1 s volume ramp steps
 /// smoothly at ~60 Hz on Windows without quantizing to 31.25 ms or changing
 /// the global system timer period.
 #[cfg(windows)]
@@ -212,9 +225,9 @@ impl Drop for HighResTimer {
     }
 }
 
-/// A kqueue timer marked critical, so the restore ramp keeps its ~60 Hz steps.
+/// A kqueue timer marked critical, so both volume ramps keep their ~60 Hz steps.
 /// macOS coalesces ordinary thread sleeps at any priority: 16 ms sleeps took
-/// about 55 ms on a `macos-26` runner, leaving under 20 audible volume steps.
+/// about 55 ms on a `macos-26` runner: coarse steps and a late drop.
 #[cfg(target_os = "macos")]
 struct HighResTimer(Option<std::os::fd::OwnedFd>);
 
