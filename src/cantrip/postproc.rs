@@ -5,7 +5,7 @@ pub(super) mod local;
 pub(crate) use local::stop_children;
 mod grounding;
 mod long_form;
-pub(crate) mod reasoning;
+mod reasoning;
 
 use std::time::{Duration, Instant};
 
@@ -308,9 +308,46 @@ fn run_with_fallback(
 ) -> PostProcOutcome {
     let timeout = long_form::timeout_ms(edit.timeout_ms, input);
     let mut failures = Vec::new();
-    for (model, effort, providers) in
-        std::iter::once(edit.effective_target()).chain(edit.effective_fallback_target())
-    {
+    let mut attempted = Vec::new();
+    let mut routes =
+        std::iter::once(edit.effective_target()).chain(edit.effective_fallback_target());
+    let mut retry: Option<String> = None;
+    // At most two cloud generations, even when a configured backup is
+    // present. An unavailable direct route never authorizes another service.
+    while attempted.len() < 2 {
+        let alternative;
+        let (model, effort, providers) = if let Some(selected) = retry.take() {
+            alternative = selected;
+            (alternative.as_str(), "", &[][..])
+        } else if let Some((saved, effort, providers)) = routes.next() {
+            let service = catalog::cleanup_provider(saved);
+            let id = catalog::display_id(saved);
+            if let Some(candidate) = catalog::resolve(service, catalog::Task::Cleanup, id) {
+                if !saved.is_empty() {
+                    failures.push("Saved cleanup model unavailable".to_string());
+                }
+                alternative = candidate.selection();
+                (alternative.as_str(), "", &[][..])
+            } else if saved.is_empty() || catalog::unavailable(service, catalog::Task::Cleanup, id)
+            {
+                failures.push("No compatible cleanup model available".into());
+                continue;
+            } else {
+                (saved, effort, providers)
+            }
+        } else {
+            break;
+        };
+        if attempted.iter().any(|id| id == model) {
+            continue;
+        }
+        attempted.push(model.to_owned());
+        // Even an automatic route can have its own saved preference.
+        let effort = edit
+            .editor()
+            .and_then(|e| e.reasoning.get(model))
+            .map_or(effort, |v| v.trim());
+        let effort = reasoning::supported(model, effort);
         let name = super::health::short_model_name(model);
         let budget = if reasoning::extended(effort) {
             timeout.saturating_add(60_000)
@@ -330,6 +367,14 @@ fn run_with_fallback(
                 };
             }
             Err(error) => {
+                if super::transcribe::model_not_found(&error) {
+                    retry = catalog::retire(
+                        catalog::cleanup_provider(model),
+                        catalog::Task::Cleanup,
+                        catalog::display_id(model),
+                    )
+                    .map(|m| m.selection());
+                }
                 tracing::warn!(model, reason = %error, "cantrip post-processing failed");
                 failures.push(format!("{name} failed ({error:#})"));
             }
@@ -444,6 +489,7 @@ fn build_openrouter_payload_for_target(
     // Without max_tokens OpenRouter can reserve the model's entire output
     // window against the key, even for a one-sentence edit. Reasoning shares
     // the answer budget, so give it separate headroom for every section.
+    let effort = reasoning::supported(model, effort);
     let thinking = match effort {
         "minimal" => 1024,
         "low" => 4096,
@@ -506,6 +552,64 @@ fn call_cloud_target(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn editors(ids: &[&str]) {
+        catalog::seed_fixture(Provider::OpenRouter,ids.iter().map(|id|serde_json::json!({
+            "id":id,"supported_parameters":["reasoning"],"architecture":{"input_modalities":["text"],"output_modalities":["text"]}
+        })).collect());
+    }
+
+    #[test]
+    fn retired_editor_replays_the_same_section_once_then_keeps_the_original() {
+        use crate::cantrip::transcribe::cloud::openrouter_text;
+        let config = PostProcessingConfig {
+            model: "new/current".into(),
+            reasoning_effort: "high".into(),
+            ..Default::default()
+        };
+        editors(&["new/current", "new/spare"]);
+        let mut attempts = Vec::new();
+        let result = run_with_fallback("Original", &config, |model, effort, _, _| {
+            attempts.push((model.to_owned(), effort.to_owned()));
+            if attempts.len() == 1 {
+                openrouter_text(404, "private")
+            } else {
+                Ok("Edited".into())
+            }
+        });
+        assert_eq!(
+            attempts,
+            [
+                ("new/current".into(), "high".into()),
+                ("new/spare".into(), "".into())
+            ]
+        );
+        assert_eq!(result.model.as_deref(), Some("new/spare"));
+        assert!(!result.fallback_reason.unwrap().contains("private"));
+        let result = run_with_fallback("Original", &config, |model, _, _, _| {
+            assert_eq!(model, "new/spare");
+            openrouter_text(404, "private")
+        });
+        assert_eq!(result.text, "Original");
+        assert!(!result.used_model);
+        assert_eq!(config.model, "new/current");
+    }
+
+    #[test]
+    fn missing_editor_uses_the_same_provider_without_inheriting_effort() {
+        editors(&["future/available"]);
+        let config = PostProcessingConfig {
+            model: "past/missing".into(),
+            reasoning_effort: "high".into(),
+            ..Default::default()
+        };
+        let result = run_with_fallback("Original", &config, |model, effort, _, _| {
+            assert_eq!((model, effort), ("future/available", ""));
+            Ok("Edited".into())
+        });
+        assert!(result.used_model);
+        assert!(result.fallback_reason.unwrap().contains("unavailable"));
+    }
 
     #[test]
     fn permissions_cannot_activate_disabled_editing_or_expand_shortcut_access() {
@@ -599,6 +703,14 @@ mod tests {
     #[test]
     fn payload_includes_data_collection_deny_and_mode_targets() {
         let mut cfg = Config::default();
+        let pp = &mut cfg.post_processing;
+        pp.model = "openai/gpt-6.1-terra".into();
+        pp.reasoning_effort = "none".into();
+        pp.elevate_model = "thinkingmachines/inkling-2-small".into();
+        pp.elevate_reasoning_effort = "minimal".into();
+        pp.elevate_provider_order =
+            vec!["Fireworks".into(), "Cloudflare".into(), "DeepInfra".into()];
+        editors(&[&pp.model, &pp.elevate_model]);
         let clean_payload = build_openrouter_payload("hello world test", Some("App: Rex"), &cfg);
         assert_eq!(clean_payload["model"], "openai/gpt-6.1-terra");
         assert_eq!(clean_payload["provider"]["data_collection"], "deny");
@@ -626,12 +738,13 @@ mod tests {
     #[test]
     fn every_routed_editor_reserves_a_section_plus_room_to_think() {
         let model = "example/editor";
+        editors(&[model]);
         let budget = |text, effort| {
             let p = build_openrouter_payload_for_target("Edit", text, None, model, effort, &[]);
             p["max_tokens"].as_u64().unwrap()
         };
         let full = "x".repeat(4096);
-        for &effort in reasoning::levels(model) {
+        for effort in catalog::levels(model) {
             let small = budget("x", effort);
             assert!((513..65536).contains(&small));
             assert_eq!(budget(&full, effort) - small, 4095);
@@ -648,6 +761,8 @@ mod tests {
         cfg.vocabulary.terms = vec!["SampleTerm".into()];
         let pp = &mut cfg.post_processing;
         pp.clean_selection = "example/foo".into();
+        pp.fallback_model = "example/spare".into();
+        editors(&[&pp.clean_selection, &pp.fallback_model]);
         pp.prompt_override = "Legacy instructions.".into();
         pp.clean.prompt = Some("Keep these\nline breaks.".into());
         pp.clean
@@ -698,6 +813,13 @@ mod tests {
         pp.clean
             .reasoning
             .insert(pp.clean_selection.clone(), "medium".into());
+        catalog::seed_fixture(
+            Provider::Gemini,
+            vec![
+                serde_json::json!({"name":"models/gemini-3.1-pro-preview","supportedGenerationMethods":["generateContent"],"thinkingLevels":["low","medium","high"]}),
+                serde_json::json!({"name":"models/gemini-2.5-flash","supportedGenerationMethods":["generateContent"],"supportsThinkingBudget":true}),
+            ],
+        );
         let (model, effort, _) = pp.effective_target();
         assert!(pp.effective_fallback_target().is_none());
         let settings = |model, effort| {
@@ -728,6 +850,8 @@ mod tests {
         for mode in [PostProcMode::Clean, PostProcMode::Elevate] {
             let config = PostProcessingConfig {
                 mode,
+                model: "test/primary".into(),
+                elevate_model: "test/elevate".into(),
                 ..Default::default()
             };
             let mut calls = 0;
@@ -774,7 +898,11 @@ mod tests {
     fn incomplete_generations_try_the_backup_then_preserve_the_input() {
         use crate::cantrip::transcribe::cloud::openrouter_text;
         let original = "The original section.";
-        let config = PostProcessingConfig::default();
+        let config = PostProcessingConfig {
+            model: "test/first".into(),
+            fallback_model: "test/second".into(),
+            ..Default::default()
+        };
         let partial =
             r#"{"choices":[{"finish_reason":"length","message":{"content":"private fragment"}}]}"#;
         for backup_available in [true, false] {

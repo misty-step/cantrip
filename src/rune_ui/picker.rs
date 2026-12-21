@@ -11,7 +11,7 @@
 //! confirmation.
 
 mod cantrip;
-pub(super) use cantrip::poll;
+pub(super) use cantrip::{fixture as catalog_fixture, poll, save_model};
 mod compare;
 mod facts;
 mod list;
@@ -624,9 +624,9 @@ fn compare_heading(ui: &Ui, p: Paint, language: &str, menus: &mut Vec<El>) -> El
 
 /// The picker's scrim and panel over the window ([`modal_sheet`]), then any
 /// open menu above the sheet.
-pub(super) fn modal(ui: &Ui, p: Paint) -> Vec<El> {
+pub(super) fn modal(ui: &Ui, p: Paint, width: f32) -> Vec<El> {
     if ui.cantrip_shell() && !ui.picker.show_local_catalog {
-        return cantrip::modal(ui, p);
+        return cantrip::modal(ui, p, width);
     }
     let c = &p.k.c;
     let language = language(ui).to_owned();

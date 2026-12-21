@@ -25,6 +25,7 @@ use crate::rune_ui::{
 };
 mod activity;
 mod deck;
+mod routes;
 
 pub(super) fn pane(ui: &Ui, p: Paint, sheet: Sheet, layer: &mut Vec<El>) -> El {
     let problems = setup_problems(ui);
@@ -48,10 +49,10 @@ pub(super) fn pane(ui: &Ui, p: Paint, sheet: Sheet, layer: &mut Vec<El>) -> El {
             p,
             layer,
             problems.gemini || problems.router,
-            sheet.compact,
+            sheet,
         ))
         .child(rule(p, "privacy-rule"))
-        .child(deck::choices(ui, p, sheet.compact))
+        .child(deck::choices(ui, p, sheet))
         .child(rule(p, "deck-rule"))
         .child(footer(ui, p, sheet))
         .children(activity::activity(ui, p));
@@ -208,11 +209,13 @@ fn hero(ui: &Ui, p: Paint, sheet: Sheet, problems: &SetupProblems) -> El {
                     .key("status")
                     .role("heading")
                     .level(1)
-                    .font(if sheet.compact || status.chars().count() > 10 {
-                        crate::rune_ui::manaburn_fonts::display(46., 50.)
-                    } else {
-                        cantrip_theme::READOUT
-                    })
+                    .font(
+                        if sheet.width < 520 || sheet.compact || status.chars().count() > 10 {
+                            crate::rune_ui::manaburn_fonts::display(46., 50.)
+                        } else {
+                            cantrip_theme::READOUT
+                        },
+                    )
                     .color(p.text())
                     .wrap()
                     .shrink(),
@@ -245,6 +248,20 @@ fn hero(ui: &Ui, p: Paint, sheet: Sheet, problems: &SetupProblems) -> El {
         && (ui.live() || ui.cantrip_preview == CantripPreview::Motion)
         && ui.is_on_screen()
         && ui.modal.is_none();
+    if sheet.width < 520 {
+        return col()
+            .key("cantrip-pipeline-hero")
+            .py(12.)
+            .child(
+                cantrip_theme::filaments(p.k, sheet.width * 2 / 5, 72, sky, ripple).pin(
+                    None,
+                    Some(0.),
+                    Some(0.),
+                    None,
+                ),
+            )
+            .child(info.max_w(sheet.width as f32).children(action));
+    }
     col()
         .key("cantrip-pipeline-hero")
         .min_h(height as f32)
@@ -441,19 +458,24 @@ fn footer(ui: &Ui, p: Paint, sheet: Sheet) -> El {
     let open = super::advanced_open(ui, Pane::General);
     let archive = ui.cantrip_config().recording.keep_audio;
     let color = if open { p.k.c.text_accent } else { p.text() };
-    let mut line = row()
+    let narrow = sheet.width < 600;
+    let mut line = if narrow {
+        col().py(12.)
+    } else {
+        row().center_y()
+    };
+    line = line
         .key("cantrip-storage")
         .min_h(if sheet.compact { 48. } else { 72. })
-        .gap(8.)
-        .center_y();
+        .gap(8.);
     if archive {
         line = line
-            .child(
+            .children((!narrow).then(|| {
                 rune::icon(&CANTRIP_ARCHIVE, 18.)
                     .key("archive-icon")
                     .color(p.muted())
-                    .a11y_hidden(),
-            )
+                    .a11y_hidden()
+            }))
             .child(
                 text(tr("Audio and text saved on this device"))
                     .key("archive-summary")
@@ -462,13 +484,13 @@ fn footer(ui: &Ui, p: Paint, sheet: Sheet) -> El {
                     .wrap()
                     .shrink(),
             )
-            .child(
+            .children((!narrow).then(|| {
                 text("·")
                     .key("separator")
                     .font(p.row_title())
                     .color(p.muted())
-                    .a11y_hidden(),
-            );
+                    .a11y_hidden()
+            }));
     }
     let status = ui.offline_status();
     line.child(

@@ -49,8 +49,8 @@ pub(crate) fn transcribe_meeting_chunk(
             .map(|(text, _)| text);
     }
     let wav = encode_wav_16k_mono(samples)?;
-    let result = route_window(config, provider, None, |route| {
-        transcribe_wav_for_provider(&wav, Some(language), config, route, Source::Meeting)
+    let result = route_window(config, provider, None, |route, model| {
+        transcribe_wav_for_provider(&wav, Some(language), config, route, model, Source::Meeting)
     });
     finish(result, |task| backup.meeting(language, samples, task))
 }
@@ -118,10 +118,10 @@ mod tests {
 
     #[test]
     fn a_quiet_chunk_gets_one_local_check_and_never_another_cloud_request() {
-        let mut config = Config::default();
+        let mut config = super::super::tests::saved_models();
         config.transcription.fallback_openrouter = true;
         for words in [Some(""), Some("Softly spoken"), None] {
-            let result = route_window(&config, Gemini, None, |route| {
+            let result = route_window(&config, Gemini, None, |route, _| {
                 assert_eq!(route, Gemini);
                 decode(&no_speech().to_string())
             });
@@ -141,11 +141,11 @@ mod tests {
 
     #[test]
     fn real_failures_keep_the_configured_recovery_chain_and_cannot_become_silence() {
-        let mut config = Config::default();
+        let mut config = super::super::tests::saved_models();
         for alternate in [false, true] {
             config.transcription.fallback_openrouter = alternate;
             let mut visited = Vec::new();
-            let attempt = route_window(&config, Gemini, None, |route| {
+            let attempt = route_window(&config, Gemini, None, |route, _| {
                 visited.push(route);
                 Err(eyre!("HTTP 503"))
             });

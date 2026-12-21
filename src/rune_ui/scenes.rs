@@ -465,7 +465,7 @@ pub(super) const SCENES: &[Scene] = &[
     }),
     ("cantrip-local", |ui| {
         cantrip_fixture(ui);
-        ui.preview_access = Some(crate::cantrip::config::CloudAccess::Local);
+        ui.preview_config.cloud_access = Some(crate::cantrip::config::CloudAccess::Local);
         ui.history.activity = Default::default();
     }),
     ("cantrip-settings-recording", preview::settings_recording),
@@ -477,6 +477,17 @@ pub(super) const SCENES: &[Scene] = &[
     ("cantrip-advanced", |ui| {
         cantrip_fixture(ui);
         ui.advanced.push(Pane::General);
+    }),
+    ("cantrip-no-reasoning", |ui| {
+        cantrip_fixture(ui);
+        ui.advanced.push(Pane::General);
+        ui.preview_config.post_processing.clean_selection = "anthropic/claude-sonnet".into();
+    }),
+    ("cantrip-retired", |ui| {
+        cantrip_fixture(ui);
+        ui.advanced.push(Pane::General);
+        ui.preview_config.transcription.model = "old-transcriber".into();
+        ui.preview_config.post_processing.clean_selection = "studio/old-editor".into();
     }),
     ("cantrip-matrix", |ui| {
         cantrip_fixture(ui);

@@ -300,6 +300,13 @@ fn cantrip_pipeline_card(ui: &Ui, p: Paint) -> Option<El> {
         }
         let cfg = crate::cantrip::config::Config::load_for_runtime_hook()?;
         let pp = &cfg.post_processing;
+        fn label(id: &str) -> &str {
+            if id.is_empty() {
+                tr("Automatic")
+            } else {
+                display_id(id)
+            }
+        }
         let summary = if !pp.enabled || pp.provider == PostProcProvider::None {
             tr("Off").to_owned()
         } else if pp.mode == PostProcMode::Raw {
@@ -315,14 +322,17 @@ fn cantrip_pipeline_card(ui: &Ui, p: Paint) -> Option<El> {
                 Provider::Gemini => "Google",
                 Provider::OpenRouter => "OpenRouter",
             };
-            format!("{mode} · {provider} · {}", display_id(model))
+            format!("{mode} · {provider} · {}", label(model))
         };
         let speech = match ui.settings.transcription.model {
             TranscriptionModelId::GeminiTranscribe1 => {
-                format!("Google · {}", cfg.transcription.model)
+                format!("Google · {}", label(&cfg.transcription.model))
             }
             TranscriptionModelId::OpenRouterAudio => {
-                format!("OpenRouter · {}", cfg.transcription.openrouter_model)
+                format!(
+                    "OpenRouter · {}",
+                    label(&cfg.transcription.openrouter_model)
+                )
             }
             id => models::definition(id).name.to_string(),
         };

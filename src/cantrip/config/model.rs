@@ -72,6 +72,8 @@ pub(in crate::cantrip) fn command(
                 "dry_run": dry_run,
             })
         );
+    } else if model.is_empty() {
+        println!("Automatic");
     } else if dry_run {
         println!("Preview: {model}");
     } else {

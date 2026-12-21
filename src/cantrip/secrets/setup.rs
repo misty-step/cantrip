@@ -58,6 +58,7 @@ pub(crate) fn import(provider: Provider) -> Result<(), ImportError> {
     if provider == Provider::OpenRouter {
         super::super::health::set_openrouter_limit_reached(false);
     }
+    super::super::catalog::invalidate(provider);
     super::super::health::invalidate_key_readiness();
     Ok(())
 }

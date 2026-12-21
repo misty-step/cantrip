@@ -504,13 +504,12 @@ pub(crate) struct Ui {
     #[cfg(test)]
     cantrip_fixture: bool,
     cantrip_preview: scenes::CantripPreview,
-    preview_access: Option<crate::cantrip::config::CloudAccess>,
-    preview_style: crate::cantrip::config::PostProcMode,
+    preview_config: Box<crate::cantrip::config::Config>,
+    catalog_revision: u64,
     api_keys: api_keys::State,
     #[cfg(target_os = "linux")]
     account: account::State,
     editor: Option<Box<editor::Editor>>,
-    preview_editors: [crate::cantrip::config::EditorSettings; 2],
     settings: AppSettings,
     /// A test's preferred system language, instead of the host locale.
     #[cfg(test)]
@@ -696,13 +695,12 @@ impl Ui {
             #[cfg(test)]
             cantrip_fixture: false,
             cantrip_preview: Default::default(),
-            preview_access: None,
-            preview_style: Default::default(),
+            preview_config: Box::default(),
+            catalog_revision: 0,
             api_keys: Default::default(),
             #[cfg(target_os = "linux")]
             account: Default::default(),
             editor: None,
-            preview_editors: Default::default(),
             service,
             view: None,
             error: None,
@@ -778,16 +776,7 @@ impl Ui {
         if self.live() {
             crate::cantrip::config::Config::load_cached_for_ui()
         } else {
-            crate::cantrip::config::Config {
-                cloud_access: self.preview_access,
-                post_processing: crate::cantrip::config::PostProcessingConfig {
-                    mode: self.preview_style,
-                    clean: self.preview_editors[0].clone(),
-                    elevate: self.preview_editors[1].clone(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            }
+            (*self.preview_config).clone()
         }
     }
 
@@ -1405,6 +1394,11 @@ fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     changed |= modes::poll_chooser(ui);
     changed |= model_import::poll(ui);
     changed |= picker::poll(ui);
+    if ui.live() && on_screen && ui.pane == Pane::General {
+        let revision = crate::cantrip::catalog::revision();
+        changed |= ui.catalog_revision != revision;
+        ui.catalog_revision = revision;
+    }
     changed |= meetings::poll_import(ui);
     changed |= meetings::audio_source::poll(ui, clock);
     changed |= vocabulary::poll(ui);
@@ -1584,7 +1578,7 @@ fn view(ui: &Ui, cx: &mut Cx<Ui>) -> El {
     let window = paper::window(ui, p, sheet, body, actions, setup);
     explainer::sync_reduced_motion(ui, cx);
     match ui.modal {
-        Some(Modal::Picker) => layer.extend(picker::modal(ui, p)),
+        Some(Modal::Picker) => layer.extend(picker::modal(ui, p, sheet.width as f32)),
         Some(Modal::Explainer) => layer.extend(explainer::modal(ui, cx, p)),
         Some(Modal::SoundSets) => layer.extend(sound_sets::modal(ui, p)),
         Some(Modal::Vocabulary) => layer.extend(vocabulary::modal(ui, p)),
@@ -1592,7 +1586,7 @@ fn view(ui: &Ui, cx: &mut Cx<Ui>) -> El {
         Some(Modal::ApiKeys) => layer.extend(api_keys::modal(ui, p)),
         #[cfg(target_os = "linux")]
         Some(Modal::Account) => layer.extend(account::modal(ui, p)),
-        Some(Modal::Editor) => layer.extend(editor::modal(ui, p)),
+        Some(Modal::Editor) => layer.extend(editor::modal(ui, p, sheet.width as f32)),
         Some(Modal::HistoryStats) => {
             layer.extend(history::stats_modal(ui, p, cx).into_iter().flatten());
         }

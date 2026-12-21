@@ -132,7 +132,7 @@ pub(super) fn refresh(ui: &mut Ui) {
                 source.result = Some(Err(Failure::Unavailable));
             }
         } else {
-            source.result = Some(Ok(fixture(provider, task)));
+            source.result = Some(Ok(fixture(provider).eligible(task)));
         }
         sources.push(source);
     }
@@ -158,66 +158,98 @@ pub(in crate::rune_ui) fn poll(ui: &mut Ui) -> bool {
 }
 
 pub(super) fn choose(ui: &mut Ui, model: &Model) {
-    if !ui.live() {
+    if save_model(ui, model, ui.picker.catalog.cleanup) {
         super::super::close(ui);
-        return;
-    }
-    let Some(path) = Config::path() else {
-        ui.picker.catalog.message = Some(tr("Could not save model"));
-        return;
-    };
-    let result = if let Some(mode) = ui.picker.catalog.cleanup {
-        config::set_postproc_model(&path, mode, &model.selection())
     } else {
-        config::set_speech_model(&path, model)
-    };
-    if result.is_err() {
         ui.picker.catalog.message = Some(tr("Could not save model"));
-        return;
     }
-    if ui.picker.catalog.cleanup.is_none() {
-        ui.send(Request::ChooseModel {
-            model: match model.provider {
-                Provider::Gemini => TranscriptionModelId::GeminiTranscribe1,
-                Provider::OpenRouter => TranscriptionModelId::OpenRouterAudio,
-            },
-            language: super::super::language(ui).to_owned(),
-        });
-    }
-    super::super::close(ui);
 }
 
-// Immutable data only for detached --snap scenes and UI tests.
-fn fixture(provider: Provider, task: Task) -> Vec<Model> {
-    let choices: &[(&str, &str)] = match (provider, task) {
-        (Provider::Gemini, Task::Speech) => &[
-            ("gemini-transcribe-1", "Gemini Transcribe 1"),
-            ("gemini-3.8-flash", "Gemini 3.8 Flash"),
-            ("gemini-2.5-pro", "Gemini 2.5 Pro"),
-        ],
-        (Provider::Gemini, Task::Cleanup) => &[
-            ("gemini-3.8-flash", "Gemini 3.8 Flash"),
-            ("gemini-2.5-pro", "Gemini 2.5 Pro"),
-        ],
-        (Provider::OpenRouter, Task::Speech) => &[
-            ("google/gemini-3.8-flash", "Gemini 3.8 Flash"),
-            ("openai/gpt-audio", "GPT Audio"),
-        ],
-        (Provider::OpenRouter, Task::Cleanup) => &[
-            ("openai/gpt-6.1-terra", "GPT-6.1 Terra"),
-            ("thinkingmachines/inkling-2-small", "Inkling 2 Small"),
-            ("google/gemini-3.8-flash", "Gemini 3.8 Flash"),
-            ("anthropic/claude-sonnet", "Claude Sonnet"),
-        ],
+/// A replacement uses exactly the same save and desktop activation as an
+/// explicit choice in the picker. Detached scenes only update their own copy.
+pub(in crate::rune_ui) fn save_model(
+    ui: &mut Ui,
+    model: &Model,
+    cleanup: Option<PostProcMode>,
+) -> bool {
+    let speech = match model.provider {
+        Provider::Gemini => TranscriptionModelId::GeminiTranscribe1,
+        Provider::OpenRouter => TranscriptionModelId::OpenRouterAudio,
     };
-    choices
-        .iter()
-        .map(|(id, name)| Model {
-            provider,
-            id: (*id).into(),
-            name: (*name).into(),
-        })
-        .collect()
+    if !ui.live() {
+        let cfg = &mut ui.preview_config;
+        match cleanup {
+            Some(PostProcMode::Raw) => return false,
+            Some(PostProcMode::Clean) => cfg.post_processing.clean_selection = model.selection(),
+            Some(PostProcMode::Elevate) => {
+                cfg.post_processing.elevate_selection = model.selection()
+            }
+            None => {
+                match model.provider {
+                    Provider::Gemini => cfg.transcription.model.clone_from(&model.id),
+                    Provider::OpenRouter => {
+                        cfg.transcription.openrouter_model.clone_from(&model.id)
+                    }
+                }
+                ui.settings.transcription.model = speech;
+            }
+        }
+        return true;
+    }
+    let Some(path) = Config::path() else {
+        return false;
+    };
+    if let Some(mode) = cleanup {
+        return config::set_postproc_model(&path, mode, &model.selection()).is_ok();
+    }
+    if config::set_speech_model(&path, model).is_err() {
+        return false;
+    }
+    ui.send(Request::ChooseModel {
+        model: speech,
+        language: super::super::language(ui).to_owned(),
+    });
+    true
+}
+
+// Detached --snap scenes and tests run through the production metadata parser.
+pub(in crate::rune_ui) fn fixture(provider: Provider) -> &'static catalog::Snapshot {
+    use serde_json::json;
+    use std::sync::LazyLock;
+    static GOOGLE: LazyLock<catalog::Snapshot> = LazyLock::new(|| {
+        catalog::Snapshot::new(
+            Provider::Gemini,
+            vec![
+                json!({"name":"models/gemini-transcribe-1","displayName":"Gemini Transcribe 1",
+                   "supportedGenerationMethods":["generateContent"], "supportsAudioTranscription":true, "inputModalities":["AUDIO"], "outputModalities":["TEXT"]}),
+                json!({"name":"models/gemini-flash","displayName":"Gemini Flash",
+                   "supportedGenerationMethods":["generateContent"], "inputModalities":["TEXT","AUDIO"], "outputModalities":["TEXT"]}),
+                json!({"name":"models/gemini-2.5-pro","displayName":"Gemini 2.5 Pro",
+                   "supportedGenerationMethods":["generateContent"], "inputModalities":["TEXT","AUDIO"], "outputModalities":["TEXT"],
+                   "thinkingLevels":["LOW","MEDIUM","HIGH"]}),
+            ],
+        )
+    });
+    static ROUTER: LazyLock<catalog::Snapshot> = LazyLock::new(|| {
+        let text = json!({"input_modalities":["text"],"output_modalities":["text"]});
+        let audio = json!({"input_modalities":["text","audio"],"output_modalities":["text"]});
+        catalog::Snapshot::new(
+            Provider::OpenRouter,
+            vec![
+                json!({"id":"openai/gpt-6.1-terra","name":"GPT-6.1 Terra","architecture":text,
+                   "supported_parameters":["reasoning"],"reasoning_efforts":["low","medium","high"]}),
+                json!({"id":"thinkingmachines/inkling-2-small","name":"Inkling 2 Small","architecture":text,
+                   "supported_parameters":["reasoning"],"reasoning_efforts":["low","medium","high"]}),
+                json!({"id":"google/gemini-flash","name":"Gemini Flash","architecture":audio}),
+                json!({"id":"anthropic/claude-sonnet","name":"Claude Sonnet","architecture":text}),
+                json!({"id":"openai/gpt-audio","name":"GPT Audio","architecture":audio}),
+            ],
+        )
+    });
+    match provider {
+        Provider::Gemini => &GOOGLE,
+        Provider::OpenRouter => &ROUTER,
+    }
 }
 
 #[cfg(test)]
@@ -235,7 +267,7 @@ mod tests {
         assert_eq!(models.len(), 2);
         assert_ne!(models[0].selection(), models[1].selection());
         state.filter = Some(Provider::Gemini);
-        assert_eq!(state.matches()[0].selection(), "gemini:gemini-3.8-flash");
+        assert_eq!(state.matches()[0].selection(), "gemini:gemini-flash");
         state.sources[0].result = Some(Ok((0..120)
             .map(|n| Model {
                 provider: Provider::Gemini,
@@ -277,7 +309,7 @@ mod tests {
         super::super::super::on_close(&mut ui);
         start(&mut ui, Task::Cleanup);
         assert!(
-            tx.send(Ok(fixture(Provider::OpenRouter, Task::Speech)))
+            tx.send(Ok(fixture(Provider::OpenRouter).eligible(Task::Speech)))
                 .is_err()
         );
         assert!(!poll(&mut ui));
@@ -286,7 +318,7 @@ mod tests {
                 .catalog
                 .matches()
                 .iter()
-                .all(|m| !m.id.contains("transcribe") && !m.id.contains("audio"))
+                .all(|m| !m.id.contains("transcribe"))
         );
     }
 }

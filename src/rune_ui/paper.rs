@@ -49,7 +49,8 @@ pub(super) fn rule(p: Paint, key: &str) -> El {
 
 fn navigation(ui: &Ui, p: Paint, sheet: Sheet) -> El {
     let c = &p.k.c;
-    let bar_height = if sheet.compact { 52. } else { 64. };
+    let narrow = sheet.width < 520;
+    let bar_height = if sheet.compact || narrow { 52. } else { 64. };
     let mut nav = lists::source_list(row().key("nav").gap(8.0));
     for pane in labs::main_panes(ui) {
         let on = ui.pane == pane && !ui.labs_open;
@@ -59,7 +60,7 @@ fn navigation(ui: &Ui, p: Paint, sheet: Sheet) -> El {
             .label(pane.title())
             .center_y()
             .h(bar_height)
-            .px(12.0)
+            .px(if narrow { 8. } else { 12. })
             .radius(p.k.radius.sm)
             .focus_ring(2.0, 0.0, c.border_focus)
             .hover_group()
@@ -110,13 +111,13 @@ fn navigation(ui: &Ui, p: Paint, sheet: Sheet) -> El {
                 .h(bar_height)
                 .center_y()
                 .child(cantrip_theme::mark(36., p.k.dark).mr(10.))
-                .child(
+                .children((!narrow).then(|| {
                     text("Cantrip")
                         .key("wordmark")
                         .font(cantrip_theme::WORDMARK)
                         .color(p.text())
-                        .grow(1.),
-                )
+                        .grow(1.)
+                }))
                 .child(nav),
         )
         .child(rule(p, "masthead-rule"))
