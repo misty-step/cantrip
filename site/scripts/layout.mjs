@@ -66,6 +66,7 @@ export function layout(html, file) {
     </div>
   </footer>
   <dialog aria-label="Desktop preview"><button class="mb-pill mb-icon" aria-label="Close preview" autofocus>${icon("x")}</button><img alt=""></dialog>
+  <script type="module" src="${base}signal.mjs"></script>
   <script type="module" src="${base}page.mjs"></script>`
   const player = `<div class="player">
     <video width="640" height="256" aria-label="Cantrip recording, switching from Audio to Clean, transcribing, editing and saving a second take as audio" playsinline controls muted preload="none" poster="listening.png" src="cantrip-hud.mp4"></video>

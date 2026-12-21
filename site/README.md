@@ -22,7 +22,9 @@ For an optional browser check on an isolated worker with Chrome and the site’s
 
 ## Cantrip deployment
 
-The static Worker named `cantrip` serves [cantrip.mistystep.io](https://cantrip.mistystep.io). Use the [Cantrip configuration](wrangler.cantrip.jsonc) explicitly with Wrangler 4 from the repository root. The default site scripts belong to a different product. The [release guide](../docs/cantrip-releases.md) separates previous downloads from current source.
+The Worker named `cantrip` serves [cantrip.mistystep.io](https://cantrip.mistystep.io). Use the [Cantrip configuration](wrangler.cantrip.jsonc) explicitly with Wrangler 4 from the repository root. The default site scripts belong to a different product.
+
+Cloudflare Assets serve every page directly. Only `/api/*` runs [the Cantrip Worker](cantrip-worker.ts), where [`signal.mjs`](cantrip/signal.mjs) posts first-party beacons to `/api/t`. The Worker forwards page views, download clicks, sample plays and release-page views to PostHog, and redacted browser and Worker errors to Sentry. Each event carries `$host`, `project`, `repo`, `environment` and `traffic_source` (`qa` or `simulacra` for `MistyStep-QA` and `MistyStep-Simulacra` user agents). [Its vocabulary](cantrip-telemetry.ts) is closed. It sends nothing without the `POSTHOG_API_KEY` or `SENTRY_DSN` secrets, nor for requests that aren’t HTTPS on `cantrip.mistystep.io` from a public address, which covers `wrangler dev` and `*.workers.dev`. Run `bun test cantrip-worker.test.ts` from `site/`. A beacon’s `x-telemetry` response header reads `sent`, `failed` or `suppressed`. The [release guide](../docs/cantrip-releases.md) separates previous downloads from current source.
 
 Preview the [redirects](cantrip/_redirects) and headers with `wrangler dev --config site/wrangler.cantrip.jsonc --local`. The historical report in `cantrip/evals/latest.json` is a byte-for-byte copy of the v0.1.15 public report. Its revision belongs to that evaluation, separate from the site release.
 

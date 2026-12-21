@@ -1,12 +1,18 @@
 {
   "name": "cantrip",
+  "main": "cantrip-worker.ts",
   "compatibility_date": "2026-09-08",
   "workers_dev": false,
   "preview_urls": false,
+  // Assets serve every page directly. Only /api/* (the telemetry beacon)
+  // reaches the Worker. POSTHOG_API_KEY and SENTRY_DSN are Worker secrets.
   "assets": {
     "directory": "../dist/cantrip-site",
-    "not_found_handling": "404-page"
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/api/*"]
   },
+  "observability": { "enabled": true },
   "routes": [
     { "pattern": "cantrip.mistystep.io", "custom_domain": true }
   ]
