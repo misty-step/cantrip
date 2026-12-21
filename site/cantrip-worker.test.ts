@@ -2,8 +2,7 @@
 // Sentry on the production host only. Assets serve everything else.
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import worker from "./cantrip-worker"
-import { redact } from "./cantrip/redact.mjs"
-import { cleanMessage, cleanPath, parseBeacon, sentryEndpoint, sentryEnvelope, trafficSource, type Env } from "./cantrip-telemetry"
+import { cleanPath, parseBeacon, sentryEndpoint, sentryEnvelope, trafficSource, type Env } from "./cantrip-telemetry"
 
 const DSN = "https://abc123@o42.ingest.us.sentry.io/4507"
 const realFetch = globalThis.fetch
@@ -91,27 +90,24 @@ test("only the closed vocabulary and its allowed values pass", async () => {
   expect(posthog()).toHaveLength(4)
 })
 
-test("paths and messages are stripped of anything identifying", () => {
+test("paths are stripped of query strings and anything unusual", () => {
   expect(cleanPath("/compare.html?email=a@b.c")).toBe("/compare.html")
   expect(cleanPath("/<script>")).toBe("/")
   expect(cleanPath("https://cantrip.mistystep.io/")).toBe("/")
   expect(cleanPath(42)).toBe("/")
-  expect(cleanMessage("Failed https://x.example/a?token=s3cret for me@home.org id 1234567")).toBe("Failed <url> for <email> id <n>")
-  expect(cleanMessage("x".repeat(500))).toHaveLength(160)
 })
 
-test("error text is redacted the same way in the browser and the Worker", () => {
-  const raw = "Failed for jo.doe@example.org with Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload at /Users/jo/Secrets/notes.txt and C:\\Users\\jo\\a.txt token=abc123 key ghp_16C7e42F292c6912E7710c838347Ae178B4a https://x.example/?k=1 id 99999"
-  const clean = redact(raw)
-  for (const secret of ["jo.doe", "eyJhbGci", "/Users/jo", "Secrets", "C:", "abc123", "ghp_", "x.example", "99999"]) expect(clean).not.toContain(secret)
-  expect(clean).toStartWith("Failed for <email> with Authorization <redacted>")
-  expect(clean).toContain("<path>")
-  expect(cleanMessage(raw)).toBe(clean)
-  for (const ip of ["192.0.2.1", "10.0.0.255", "2001:db8::8a2e:370:7334", "fe80::1", "::1", "::ffff:192.0.2.1"]) {
-    expect(redact(`Connection failed from client IP ${ip}.`)).toBe("Connection failed from client IP <ip>.")
+test("no error message text ever reaches Sentry", async () => {
+  const personal = ["Failed request /callback?code=example123&name=Alice", "My appointment is Tuesday", "client IP 192.0.2.1", "jo@example.org", "Bearer eyJhbGci"]
+  for (const message of personal) {
+    await worker.fetch(beacon({ event: "error", path: "/releases?name=Alice", error: { type: "Error", message, file: "/page.mjs", line: 3, column: 9 } }), env(), ctx)
   }
-  expect(redact("Failed at 0:00 of 0:06 (TypeError: x)")).toBe("Failed at 0:00 of 0:06 (TypeError: x)")
-  expect(redact("Cannot read properties of undefined (reading 'play')")).toBe("Cannot read properties of undefined (reading 'play')")
+  expect(sent).toHaveLength(personal.length)
+  for (const { body } of sent) {
+    for (const fragment of ["Alice", "example123", "appointment", "192.0.2.1", "jo@", "eyJ"]) expect(body).not.toContain(fragment)
+    const event = JSON.parse(body.split("\n")[2])
+    expect(event.exception.values[0]).toEqual({ type: "Error", value: "Error on /releases", stacktrace: { frames: [{ filename: "/page.mjs", lineno: 3, colno: 9, in_app: true }] } })
+  }
 })
 
 test("a suppressed beacon shows exactly what would have been sent, without keys", async () => {
@@ -128,7 +124,8 @@ test("a suppressed beacon shows exactly what would have been sent, without keys"
   const unbound = await worker.fetch(beacon({ event: "error", path: "/", error: { type: "TypeError", message: "boom for me@x.io" } }), env({ SENTRY_DSN: undefined }), ctx)
   const failure = await unbound.json()
   expect(failure).toMatchObject({ delivery: "suppressed", reason: "SENTRY_DSN not bound", destination: "sentry" })
-  expect(failure.payload.exception.values[0]).toEqual({ type: "TypeError", value: "boom for <email>" })
+  expect(failure.payload.exception.values[0]).toEqual({ type: "TypeError", value: "TypeError on /" })
+  expect(JSON.stringify(failure)).not.toContain("me@x.io")
   expect(failure.payload.tags).toMatchObject({ project: "cantrip", runtime: "browser" })
   expect(JSON.stringify(failure)).not.toContain("abc123")
   expect(sent).toHaveLength(0)
@@ -191,14 +188,14 @@ test("browser errors become sanitized Sentry envelopes", async () => {
   expect(event.tags).toMatchObject({ $host: "cantrip.mistystep.io", project: "cantrip", repo: "misty-step/cantrip", traffic_source: "qa", runtime: "browser" })
   expect(event.exception.values[0]).toEqual({
     type: "TypeError",
-    value: "Cannot read <email> at <url>",
+    value: "TypeError on /compare",
     stacktrace: { frames: [{ filename: "/page.mjs", lineno: 12, colno: 7, in_app: true }] },
   })
 })
 
 test("unknown error types and foreign script positions are dropped", () => {
   const parsed = parseBeacon({ event: "error", path: "/", error: { type: "SecretLeak", file: "https://evil.example/x.js", line: 3 } })
-  expect(parsed).toEqual({ failure: { type: "Error", message: "", runtime: "browser", path: "/", file: undefined, line: undefined, column: undefined } })
+  expect(parsed).toEqual({ failure: { type: "Error", runtime: "browser", path: "/", file: undefined, line: undefined, column: undefined } })
 })
 
 test("Sentry DSNs parse to their envelope endpoint", () => {
@@ -206,9 +203,9 @@ test("Sentry DSNs parse to their envelope endpoint", () => {
   expect(sentryEndpoint("http://k@sentry.example.com/9")).toBeUndefined()
   expect(sentryEndpoint("https://sentry.example.com/9")).toBeUndefined()
   expect(sentryEndpoint(undefined)).toBeUndefined()
-  const envelope = sentryEnvelope(DSN, { type: "Error", message: "", runtime: "worker", path: "/api/t" }, {})
+  const envelope = sentryEnvelope(DSN, { type: "Error", runtime: "worker", path: "/api/t" }, {})
   expect(envelope.split("\n")).toHaveLength(3)
-  expect(JSON.parse(envelope.split("\n")[2]).exception.values[0].value).toBe("Error")
+  expect(JSON.parse(envelope.split("\n")[2]).exception.values[0].value).toBe("Error on /api/t")
 })
 
 test("a Worker failure returns 500 and reaches Sentry", async () => {
@@ -219,7 +216,7 @@ test("a Worker failure returns 500 and reaches Sentry", async () => {
   expect(failure.status).toBe(500)
   expect(sent).toHaveLength(1)
   const event = JSON.parse(sent[0].body.split("\n")[2])
-  expect(event.exception.values[0]).toEqual({ type: "RangeError", value: "asset store down <n>" })
+  expect(event.exception.values[0]).toEqual({ type: "RangeError", value: "RangeError on /index.html" })
   expect(event.tags.runtime).toBe("worker")
   const local = await worker.fetch(new Request("http://localhost:8787/"), broken, ctx)
   expect(local.status).toBe(500)
