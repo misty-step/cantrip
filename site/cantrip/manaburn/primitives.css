@@ -145,9 +145,9 @@
 .mb-studio-footer a:focus-visible { outline: 2px solid var(--mb-accent); outline-offset: 2px; }
 .mb-studio-footer .mb-studio-credit { gap: 9px; white-space: nowrap; }
 .mb-studio-footer .mb-studio-credit svg { inline-size: 30px; block-size: 30px; flex: none; }
-.mb-studio-footer .mb-studio-credit polygon:nth-child(1) { fill: light-dark(#171717, #F5F5F4); }
-.mb-studio-footer .mb-studio-credit polygon:nth-child(2) { fill: light-dark(#44403C, #A8A29E); }
-.mb-studio-footer .mb-studio-credit polygon:nth-child(3) { fill: light-dark(#0562EF, #4D8DFF); }
+.mb-studio-footer .mb-studio-credit polygon:nth-child(1) { fill: light-dark(#171717, #F5F5F4); } /* manaburn-allow-hex */
+.mb-studio-footer .mb-studio-credit polygon:nth-child(2) { fill: light-dark(#44403C, #A8A29E); } /* manaburn-allow-hex */
+.mb-studio-footer .mb-studio-credit polygon:nth-child(3) { fill: light-dark(#0562EF, #4D8DFF); } /* manaburn-allow-hex */
 .mb-studio-footer .mb-studio-printed {
   color: var(--mb-muted);
   font: 500 calc(.75rem * var(--mb-type-scale) * var(--mb-meta-scale))/1.4 var(--mb-mono);
@@ -256,8 +256,8 @@
   z-index: -1;
   pointer-events: none;
   background-color: var(--mb-canvas);
-  mask: linear-gradient(90deg, #0000, #000 var(--mb-feather) calc(100% - var(--mb-feather)), #0000),
-    linear-gradient(#0000, #000 var(--mb-feather) calc(100% - var(--mb-feather)), #0000);
+  mask: linear-gradient(90deg, #0000, #000 var(--mb-feather) calc(100% - var(--mb-feather)), #0000), /* manaburn-allow-hex */
+    linear-gradient(#0000, #000 var(--mb-feather) calc(100% - var(--mb-feather)), #0000); /* manaburn-allow-hex */
   mask-composite: intersect;
 }
 
