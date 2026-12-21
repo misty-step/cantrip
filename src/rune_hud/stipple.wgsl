@@ -186,6 +186,15 @@ fn stipple(vertex: u32, index: u32, meeting: bool) -> StippleVaryings {
         grain = meeting_grain(index, t, voice);
     } else {
         grain = stream(index, t, voice, still);
+        // Keep the grains free-floating. Lift the core above dark window
+        // chrome, and deepen the ink against paper without changing its path.
+        if (u.dark > 0.5) {
+            grain.ink = mix(grain.ink, PEARL, 0.14);
+            grain.radius *= 1.24;
+        } else {
+            grain.ink = mix(grain.ink, INK, 0.25);
+            grain.radius *= 1.10;
+        }
     }
     let radius = grain.radius;
     if (radius < CUTOFF) { return StippleVaryings(); }
