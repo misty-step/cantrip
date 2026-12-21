@@ -89,7 +89,7 @@ An authenticated, read-only catalog request succeeded for Gemini and OpenRouter 
 
 Use the [native render command](design-system.md#verification) to reproduce the [motion clip](../design/cantrip-gallery/cantrip-hud.mp4) on Mac. The fixture supplies synthetic levels for 804 frames at 60 frames per second. Set `HEX_HUD_EARS=1` for the clip and its dark goldens to place the stream below a simulated camera cutout.
 
-Compare frame 110 with [recording](../tests/golden/rune-cantrip-recording-dark.png), 401 with [transcription](../tests/golden/rune-cantrip-transcribing-dark.png), 492 with [cleanup](../tests/golden/rune-cantrip-processing-dark.png), 542 with [success](../tests/golden/rune-cantrip-success-dark.png) and 727 with [WAV delivery](../tests/golden/rune-cantrip-saving-dark.png).
+Compare frame 30 with [recording](../tests/golden/rune-cantrip-recording-dark.png), 401 with [transcription](../tests/golden/rune-cantrip-transcribing-dark.png), 492 with [cleanup](../tests/golden/rune-cantrip-processing-dark.png), 542 with [success](../tests/golden/rune-cantrip-success-dark.png) and 727 with [WAV delivery](../tests/golden/rune-cantrip-saving-dark.png).
 
 The first take switches from Audio to Clean at 2.5 seconds. Check that amber and red give way to fine pearl and blue threads. No duration, mode or text should appear.
 
