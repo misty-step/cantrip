@@ -2,6 +2,7 @@
 // Sentry on the production host only. Assets serve everything else.
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import worker from "./cantrip-worker"
+import { redact } from "./cantrip/redact.mjs"
 import { cleanMessage, cleanPath, parseBeacon, sentryEndpoint, sentryEnvelope, trafficSource, type Env } from "./cantrip-telemetry"
 
 const DSN = "https://abc123@o42.ingest.us.sentry.io/4507"
@@ -99,6 +100,36 @@ test("paths and messages are stripped of anything identifying", () => {
   expect(cleanMessage("x".repeat(500))).toHaveLength(160)
 })
 
+test("error text is redacted the same way in the browser and the Worker", () => {
+  const raw = "Failed for jo.doe@example.org with Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload at /Users/jo/Secrets/notes.txt and C:\\Users\\jo\\a.txt token=abc123 key ghp_16C7e42F292c6912E7710c838347Ae178B4a https://x.example/?k=1 id 99999"
+  const clean = redact(raw)
+  for (const secret of ["jo.doe", "eyJhbGci", "/Users/jo", "Secrets", "C:", "abc123", "ghp_", "x.example", "99999"]) expect(clean).not.toContain(secret)
+  expect(clean).toStartWith("Failed for <email> with Authorization <redacted>")
+  expect(clean).toContain("<path>")
+  expect(cleanMessage(raw)).toBe(clean)
+  expect(redact("Cannot read properties of undefined (reading 'play')")).toBe("Cannot read properties of undefined (reading 'play')")
+})
+
+test("a suppressed beacon shows exactly what would have been sent, without keys", async () => {
+  const response = await worker.fetch(beacon({ event: "download_clicked", path: "/releases", target: "linux" }, { scheme: "http", ip: "127.0.0.1", ua: "Chrome MistyStep-Simulacra" }), env(), ctx)
+  expect(response.status).toBe(200)
+  const receipt = await response.json()
+  expect(receipt.delivery).toBe("suppressed")
+  expect(receipt.destination).toBe("posthog")
+  expect(receipt.payload.api_key).toBeUndefined()
+  expect(receipt.payload.event).toBe("download_clicked")
+  expect(receipt.payload.properties).toMatchObject({ target: "linux", $host: "cantrip.mistystep.io", project: "cantrip", repo: "misty-step/cantrip", environment: "production", traffic_source: "simulacra", $process_person_profile: false, $geoip_disable: true })
+  expect(JSON.stringify(receipt)).not.toContain("phc_test")
+
+  const unbound = await worker.fetch(beacon({ event: "error", path: "/", error: { type: "TypeError", message: "boom for me@x.io" } }), env({ SENTRY_DSN: undefined }), ctx)
+  const failure = await unbound.json()
+  expect(failure).toMatchObject({ delivery: "suppressed", reason: "SENTRY_DSN not bound", destination: "sentry" })
+  expect(failure.payload.exception.values[0]).toEqual({ type: "TypeError", value: "boom for <email>" })
+  expect(failure.payload.tags).toMatchObject({ project: "cantrip", runtime: "browser" })
+  expect(JSON.stringify(failure)).not.toContain("abc123")
+  expect(sent).toHaveLength(0)
+})
+
 test("QA and Simulacra user agents are tagged", async () => {
   expect(trafficSource("Mozilla/5.0 MistyStep-Simulacra/1.0")).toBe("simulacra")
   expect(trafficSource("Mozilla/5.0 (X11) Chrome/150 MistyStep-QA")).toBe("qa")
@@ -111,8 +142,9 @@ test("QA and Simulacra user agents are tagged", async () => {
 test("nothing leaves on localhost, workers.dev, other hosts or without secrets", async () => {
   for (const host of ["localhost:8787", "127.0.0.1:8787", "cantrip.misty-step.workers.dev", "preview.example.com"]) {
     const response = await worker.fetch(beacon({ event: "$pageview", path: "/" }, { host }), env(), ctx)
-    expect(response.status).toBe(204)
+    expect(response.status).toBe(200)
     expect(response.headers.get("x-telemetry")).toBe("suppressed")
+    expect((await response.json()).reason).toBe("not production")
     const error = await worker.fetch(beacon({ event: "error", path: "/", error: { type: "TypeError", message: "x" } }, { host }), env(), ctx)
     expect(error.headers.get("x-telemetry")).toBe("suppressed")
   }
