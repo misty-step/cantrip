@@ -24,3 +24,5 @@ History is an index, not the archive. Keep the original WAV, raw text and checkp
 Run `bash scripts/test-cantrip-release.sh` for offline guards, not signature proof. Match Cargo.toml, Cargo.lock and docs/releases/X.Y.Z.md to a fresh vX.Y.Z tag on reviewed master. Dispatch `.github/workflows/release.yml` on master. Builds and tests get no signing secrets. Protected signing handles Developer ID and notarization; GitHub attestations cover both archives and SHA256SUMS. Publish defaults off.
 
 Follow [release checks](docs/cantrip-releases.md). With publication enabled, verify the downloaded draft before it goes public. Check the published files against the signed checksums and workflow identity as in the versioned installation notes before promoting links. Neither a source tag nor a build artifact is a download. Desktop upgrades are manual; never point Cantrip at the Hex updater.
+
+For v3.12.1, run `bash scripts/promote-cantrip-downloads.sh` from the tagged checkout after publication. It verifies the public files, updates local README and site links and checks the site build. Review the diff before deploying per `site/README.md`.
