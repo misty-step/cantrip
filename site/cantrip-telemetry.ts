@@ -1,7 +1,6 @@
 // What the Cantrip site Worker may send: a closed vocabulary of PostHog
-// events and redacted Sentry errors, scoped to cantrip.mistystep.io. Kept
+// events and text-free Sentry errors, scoped to cantrip.mistystep.io. Kept
 // apart from the entrypoint because a Worker module may only export handlers.
-import { redact } from "./cantrip/redact.mjs"
 
 export interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> }
@@ -63,9 +62,6 @@ export function cleanPath(value: unknown) {
   return PATH.test(path) ? path : "/"
 }
 
-/** Redact anything that could identify a person or carry a secret. */
-export const cleanMessage = (value: unknown): string => redact(value)
-
 /** A daily-rotating visitor id from connection details. Nothing is stored. */
 export async function visitor(request: Request, salt: string) {
   const day = new Date().toISOString().slice(0, 10)
@@ -102,7 +98,11 @@ export function sentryEndpoint(dsn: string | undefined) {
   return `${url.origin}${match[1]}/api/${match[2]}/envelope/?sentry_key=${url.username}&sentry_version=7`
 }
 
-export interface Failure { type: string; message: string; runtime: "browser" | "worker"; path: string; file?: string; line?: number; column?: number }
+/**
+ * An error report carries no message text, only what failed and where: a
+ * message can hold anything a visitor typed or a URL carried.
+ */
+export interface Failure { type: string; message?: string; runtime: "browser" | "worker"; path: string; file?: string; line?: number; column?: number }
 
 /** The Sentry event for a failure, without the DSN. */
 export function sentryEvent(failure: Failure, tags: Props) {
@@ -118,7 +118,7 @@ export function sentryEvent(failure: Failure, tags: Props) {
     transaction: failure.path,
     tags: { ...tags, runtime: failure.runtime },
     request: { url: `https://${HOST}${failure.path}` },
-    exception: { values: [{ type: failure.type, value: failure.message || failure.type, ...(frame ? { stacktrace: { frames: frame } } : {}) }] },
+    exception: { values: [{ type: failure.type, value: failure.message ?? `${failure.type} on ${failure.path}`, ...(frame ? { stacktrace: { frames: frame } } : {}) }] },
   }
 }
 
@@ -145,7 +145,6 @@ export function parseBeacon(body: unknown): { event: string; props: Props } | { 
     const file = typeof error.file === "string" && /^\/[\w./-]{0,80}$/.test(error.file) ? error.file : undefined
     return { failure: {
       type: ERROR_TYPES.includes(error.type as string) ? error.type as string : "Error",
-      message: cleanMessage(error.message),
       runtime: "browser",
       path,
       file,

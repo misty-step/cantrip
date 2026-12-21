@@ -29,7 +29,7 @@ const iphoneDirs = ["ios-privacy", "ios-support"]
 for (const dir of iphoneDirs) mkdirSync(new URL(dir + "/", out), { recursive: true })
 const stamp = html => html.replace("</head>", `  <meta name="cantrip-site-release" content="${release}">\n</head>`)
 const iphoneAssets = ["ios-privacy/index.html", "ios-privacy/policy.css", "ios-support/index.html", "ios-support/support.css"]
-const assets = [...iphoneAssets, ...kit.map(file => "manaburn/" + file), "github.svg", "github-license.txt", "review.wav", "mark.svg", "currents.svg", "horizon.png", "paper.png", "page.mjs", "redact.mjs", "signal.mjs", "strands.mjs", "style.css", "_redirects", "_headers", "evals/latest.json"]
+const assets = [...iphoneAssets, ...kit.map(file => "manaburn/" + file), "github.svg", "github-license.txt", "review.wav", "mark.svg", "currents.svg", "horizon.png", "paper.png", "page.mjs", "signal.mjs", "strands.mjs", "style.css", "_redirects", "_headers", "evals/latest.json"]
 for (const file of assets) {
   const source = new URL("site/cantrip/" + file, root)
   if (file.endsWith(".html")) writeFileSync(new URL(file, out), stamp(readFileSync(source, "utf8")))

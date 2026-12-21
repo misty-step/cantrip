@@ -3,7 +3,7 @@
 // events and Sentry errors. Visitors load no third-party script and get no
 // cookie. Export only the handler: workerd treats named exports as entrypoints.
 import {
-  ERROR_TYPES, EVENTS, MAX_BODY, cleanMessage, cleanPath, deliverable, parseBeacon, post, posthogEvent, report, scope,
+  ERROR_TYPES, EVENTS, MAX_BODY, cleanPath, deliverable, parseBeacon, post, posthogEvent, report, scope,
   sentryEndpoint, sentryEvent, visitor, type Env, type Failure, type Wait,
 } from "./cantrip-telemetry"
 
@@ -14,7 +14,7 @@ const outcome = (status: number) => status >= 200 && status < 300 ? "sent" : "fa
 
 /**
  * A suppressed beacon answers with exactly what would have been sent, minus
- * keys, so previews and QA can check scoping and redaction without delivery.
+ * keys, so previews and QA can check scoping and contents without delivery.
  */
 const dryRun = (reason: string, destination: "posthog" | "sentry", payload: unknown, status = 200) =>
   Response.json({ delivery: "suppressed", reason, destination, payload },
@@ -22,6 +22,9 @@ const dryRun = (reason: string, destination: "posthog" | "sentry", payload: unkn
 
 // `worker_check` fails on purpose so operators and QA can watch a Worker 5xx
 // reach Sentry. It can't send more than an error beacon already can.
+class WorkerCheck extends Error {
+  constructor() { super("Worker check: deliberate failure") }
+}
 const ACCEPTED = [...Object.keys(EVENTS), "error", "worker_check"]
 const rejected = (problem: string) =>
   Response.json({ error: problem, accepted: ACCEPTED }, { status: 400, headers: { "cache-control": "no-store" } })
@@ -32,7 +35,7 @@ async function beacon(request: Request, env: Env, ctx: Wait) {
   if (text.length > MAX_BODY) return empty(413)
   let body: unknown
   try { body = JSON.parse(text) } catch { return rejected("Send a JSON object.") }
-  if ((body as { event?: unknown } | null)?.event === "worker_check") throw new Error("Worker check: deliberate failure")
+  if ((body as { event?: unknown } | null)?.event === "worker_check") throw new WorkerCheck()
   const parsed = parseBeacon(body)
   if (!parsed) return rejected("Unknown or malformed event.")
   const live = deliverable(request)
@@ -64,7 +67,8 @@ export default {
       const name = (error as Error)?.name
       const failure: Failure = {
         type: ERROR_TYPES.includes(name) ? name : "Error",
-        message: cleanMessage((error as Error)?.message),
+        // Only the Worker's own check names itself; other messages stay out.
+        ...(error instanceof WorkerCheck ? { message: error.message } : {}),
         runtime: "worker",
         path: cleanPath(url.pathname),
       }
