@@ -926,6 +926,17 @@ mod tests {
 
     static PASTEBOARD_TEST: Mutex<()> = Mutex::new(());
 
+    /// A board no other test process can hold. AppKit's own unique names come
+    /// from the clock, so two processes started together can share one.
+    fn private_board() -> Retained<NSPasteboard> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        NSPasteboard::pasteboardWithName(&NSString::from_str(&format!(
+            "io.mistystep.cantrip.test.{}.{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        )))
+    }
+
     fn continuation_of(revision: u64, inserted: &str) -> Continuation {
         let mut continuation = Continuation::default();
         continuation.record(revision, true, inserted.into());
@@ -1073,7 +1084,7 @@ mod tests {
     #[test]
     fn a_clipboard_holding_hexs_own_paste_is_not_snapshotted_again() {
         let _test = PASTEBOARD_TEST.lock().unwrap();
-        let clipboard = NSPasteboard::pasteboardWithUniqueName();
+        let clipboard = private_board();
         write_clipboard_text(&clipboard, "first dictation", true).unwrap();
         let mut paster = Paster {
             clipboard: clipboard.clone(),
@@ -1235,7 +1246,7 @@ mod tests {
     #[test]
     fn a_kept_transcript_is_an_ordinary_clipboard_entry() {
         let _test = PASTEBOARD_TEST.lock().unwrap();
-        let clipboard = NSPasteboard::pasteboardWithUniqueName();
+        let clipboard = private_board();
 
         write_clipboard_text(&clipboard, "kept text", false).unwrap();
 
@@ -1259,7 +1270,7 @@ mod tests {
     #[test]
     fn a_promised_transcript_is_marked_transient_and_reports_its_read() {
         let _test = PASTEBOARD_TEST.lock().unwrap();
-        let clipboard = NSPasteboard::pasteboardWithUniqueName();
+        let clipboard = private_board();
 
         let lazy = promise::offer_lazily(&clipboard, "the dictation").unwrap();
 
@@ -1296,7 +1307,7 @@ mod tests {
         use objc2_foundation::NSURL;
 
         let _test = PASTEBOARD_TEST.lock().unwrap();
-        let clipboard = NSPasteboard::pasteboardWithUniqueName();
+        let clipboard = private_board();
         write_clipboard_text(&clipboard, "before", false).unwrap();
         let mut paster = Paster {
             clipboard: clipboard.clone(),
@@ -1398,7 +1409,7 @@ mod tests {
     #[test]
     fn a_copy_only_dictation_is_left_on_the_clipboard_with_nothing_to_restore() {
         let _test = PASTEBOARD_TEST.lock().unwrap();
-        let clipboard = NSPasteboard::pasteboardWithUniqueName();
+        let clipboard = private_board();
         write_clipboard_text(&clipboard, "before", false).unwrap();
         let mut paster = Paster {
             clipboard: clipboard.clone(),
@@ -1446,7 +1457,7 @@ mod tests {
     #[test]
     fn clipboard_snapshot_preserves_multiple_items_and_formats() {
         let _test = PASTEBOARD_TEST.lock().unwrap();
-        let clipboard = NSPasteboard::pasteboardWithUniqueName();
+        let clipboard = private_board();
         let expected = [
             vec![
                 ("com.hex.fixture.text", b"text".to_vec()),
@@ -1479,7 +1490,7 @@ mod tests {
     #[test]
     fn eager_clipboard_capture_refreshes_a_stale_snapshot() {
         let _test = PASTEBOARD_TEST.lock().unwrap();
-        let clipboard = NSPasteboard::pasteboardWithUniqueName();
+        let clipboard = private_board();
         let item = NSPasteboardItem::new();
         assert!(item.setData_forType(
             &NSData::with_bytes(b"first"),
@@ -1515,7 +1526,7 @@ mod tests {
     #[test]
     fn transcript_write_is_marked_for_clipboard_managers() {
         let _test = PASTEBOARD_TEST.lock().unwrap();
-        let clipboard = NSPasteboard::pasteboardWithUniqueName();
+        let clipboard = private_board();
 
         write_clipboard_text(&clipboard, "dictated text", true).unwrap();
 
@@ -1547,7 +1558,7 @@ mod tests {
     #[test]
     fn image_snapshot_keeps_its_authoritative_format() {
         let _test = PASTEBOARD_TEST.lock().unwrap();
-        let clipboard = NSPasteboard::pasteboardWithUniqueName();
+        let clipboard = private_board();
         let item = NSPasteboardItem::new();
         assert!(item.setData_forType(
             &NSData::with_bytes(include_bytes!("../../app/AppIcon.icon/Assets/Image.png")),

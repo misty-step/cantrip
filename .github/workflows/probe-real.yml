@@ -1,5 +1,5 @@
 name: Pasteboard real test
-on: {push: {branches: [temp/pasteboard-real, temp/pasteboard-fix]}}
+on: {push: {branches: [temp/pasteboard-real, temp/pasteboard-final]}}
 permissions: {contents: read}
 jobs:
   stress:
