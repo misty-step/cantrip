@@ -76,6 +76,8 @@ struct LinuxOutputAdapter<'a, 'b> {
     /// The session's clipboard, read for Labs › Clipboard phrase; `None`
     /// when the paster couldn't start.
     clipboard: Option<Selection>,
+    /// The app the dictation ended in.
+    ended_in: Option<String>,
 }
 
 impl OutputAdapter for LinuxOutputAdapter<'_, '_> {
@@ -98,7 +100,12 @@ impl OutputAdapter for LinuxOutputAdapter<'_, '_> {
         }
     }
 
-    fn insert(&mut self, text: &str, plan: InsertPlan) -> Result<InsertResult, String> {
+    fn insert(&mut self, text: &str, mut plan: InsertPlan) -> Result<InsertResult, String> {
+        // Never typed into Cantrip's own fields, such as a saved name: the
+        // words are copied, and History has them.
+        if crate::linux::context::cantrip_took_over(self.ended_in.as_deref()) {
+            plan = InsertPlan::CopyOnly;
+        }
         match plan {
             InsertPlan::CopyOnly => {
                 self.cancel_pending();
@@ -195,6 +202,7 @@ impl DictationOutput {
         } else {
             crate::dictation::processor::Processed::unchanged(raw_text.trim())
         };
+        let ended_in = context.application.clone();
         let input = DeliveryInput {
             target,
             raw_text,
@@ -214,6 +222,7 @@ impl DictationOutput {
             insert,
             last_dictation,
             clipboard,
+            ended_in,
         };
         match deliver(input, self.history.as_ref(), &mut adapter).map_err(|error| eyre!(error))? {
             DeliveryOutcome::VoicePromptNothing => Ok(String::new()),

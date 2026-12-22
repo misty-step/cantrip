@@ -53,14 +53,16 @@ fn respelled(source: &str, candidate: &str, terms: &[String]) -> String {
 }
 
 /// The same without an editor's word for it, so only a long name with one
-/// letter heard wrong: "GPT 6.3 Astro" is "GPT-6.3 Astra". "GPT 6.3 Astral",
-/// "Model 4 Y" and "Sonnet 5.6 May" could be something else, and stay.
+/// letter heard wrong: "GPT 6.3 Astro" or "Astera" is "GPT-6.3 Astra". "GPT
+/// 6.3 Astral", "Model 4 Y" and "Sonnet 5.6 May" could be something else, and
+/// stay.
 pub(super) fn misheard(source: &str, terms: &[String]) -> String {
     near_names(source, terms, 3, |_, odd, saved| {
         let letters = saved.chars().count();
         odd.text.starts_with(char::is_uppercase)
             && letters >= 5
-            && odd.value.chars().count() == letters
+            && (odd.value.chars().count() == letters
+                || odd.value.chars().last() == saved.chars().last())
             && edit_distance(&odd.value, saved) == 1
     })
 }
@@ -536,6 +538,7 @@ mod tests {
             misheard("Opus 5.6 and GPT 6.3 Astro both like it", &terms),
             "Opus 5.6 and gpt 6.3 astra both like it"
         );
+        assert_eq!(misheard("GPT 6.3 Astera", &terms), "gpt 6.3 astra");
         for said in [
             "Gemini 4 Neon and Gemini 4 Carbon",
             "GPT-6.2 Astro is older",
