@@ -186,11 +186,7 @@ fn process_with_policy(
     let mut vocabulary = config.effective_vocabulary();
     let spellings = stage1::Spellings::new(&vocabulary, &config.effective_replacements());
     let guarded = grounding::terms(&vocabulary);
-    let mut stage1_out = stage1::clean(text, &spellings);
-    let named = grounding::misheard(&stage1_out, &guarded);
-    if named != stage1_out {
-        stage1_out = spellings.apply(&named);
-    }
+    let stage1_out = put_right(stage1::clean(text, &spellings), &spellings, &guarded);
 
     let route = edit_route(config, local_shortcut);
     let word_count = stage1_out.split_whitespace().count();
@@ -293,6 +289,25 @@ fn process_with_policy(
     });
     outcome.latency_ms = started.elapsed().as_millis();
     outcome
+}
+
+fn put_right(text: String, spellings: &stage1::Spellings, guarded: &[String]) -> String {
+    let named = grounding::misheard(&text, guarded);
+    if named == text {
+        text
+    } else {
+        spellings.apply(&named)
+    }
+}
+
+/// Saved words the way they were saved, for a take that skips editing.
+pub(crate) fn spell(text: &str, vocabulary: &[String]) -> String {
+    let spellings = stage1::Spellings::new(vocabulary, &[]);
+    put_right(
+        spellings.apply(text),
+        &spellings,
+        &grounding::terms(vocabulary),
+    )
 }
 
 /// The same boundary after every route, before the text is pasted or a

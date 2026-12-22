@@ -28,7 +28,7 @@ fn everyday(word: &str) -> bool {
 /// SCOWL's American English. Small letters are ordinary words, with the months,
 /// days and the best-known countries and languages; capitals are other names.
 /// "john" is left out: spoken, it is a name.
-fn listed(word: &str) -> bool {
+pub(crate) fn listed(word: &str) -> bool {
     static WORDS: OnceLock<HashSet<&str>> = OnceLock::new();
     WORDS
         .get_or_init(|| {
@@ -106,18 +106,14 @@ impl Names {
     /// the saved names, wrote one instead: "a line jam" is not "a LineJam". A
     /// product rarely follows "a" or "the"; without one the editor may be right.
     pub(crate) fn keep_ordinary(&self, said: &str, edited: String) -> String {
-        const ARTICLES: &str =
-            " a an the this these those my your his her its our their some any no ";
+        " a an the this these those my your his her its our their some any no ";
         let words = words(said);
         let mut edited = edited;
         for (at, count) in (1..words.len()).flat_map(|at| [(at, 2), (at, 3)]) {
             let Some(group) = words.get(at..at + count) else {
                 continue;
             };
-            let article = words[at.saturating_sub(2)..at]
-                .iter()
-                .any(|word| ARTICLES.contains(&format!(" {} ", word.stem.to_lowercase())));
-            if !article
+            if !after_article(&words[..at])
                 || !group
                     .iter()
                     .all(|w| starts_lowercase(w.stem) && everyday(w.stem))
@@ -130,6 +126,14 @@ impl Names {
                     let ordinary = &said[group[0].start..group[count - 1].end];
                     edited = edited.replace(&name.written, ordinary);
                 }
+            }
+        }
+        // Small letters that `said` still holds were judged ordinary already.
+        for name in self.names.iter().filter(|name| everyday(&name.written)) {
+            let small = name.written.to_lowercase();
+            let holds = |word: &str| words.iter().any(|w| w.stem == word);
+            if holds(&small) && !holds(&name.written) {
+                edited = replace_inside(&edited, &name.written, &small);
             }
         }
         edited
@@ -188,6 +192,62 @@ impl Names {
             || (at + 1 < words.len() && full_name(at + 1, word.end..words[at + 1].start));
         (name.worn.is_some() || !beside).then_some(name)
     }
+}
+
+/// Whether an everyday word heard in small letters at `at` is only that, and
+/// doesn't stand where a name would: "open parlor and check" is the saved
+/// "Parlor", "the frantic crowd" and "an ice cream parlor" are not. In doubt
+/// it stays as heard. A saved phrase said in full is always meant.
+pub(crate) fn ordinary(text: &str, at: std::ops::Range<usize>) -> bool {
+    const BEFORE: &str = " open use ask try check launch start run build ship update deploy fix \
+        test install close call show see with to for from about via and or ";
+    const AFTER: &str = " and or with is was has needs for to from in on at by then as so now next \
+        today tomorrow yesterday first again before after when while but because can will should ";
+    let heard = &text[at.clone()];
+    if heard.chars().any(char::is_uppercase) || !everyday(heard) {
+        return false;
+    }
+    let words = words(text);
+    let (before, rest) = words.split_at(words.partition_point(|word| word.start < at.start));
+    if after_article(before) {
+        return true;
+    }
+    let listed = |list: &str, word: &str| list.contains(&format!(" {} ", word.to_lowercase()));
+    let begins = before
+        .last()
+        .is_some_and(|word| &text[word.end..at.start] == " " && listed(BEFORE, word.stem));
+    let ends = rest
+        .iter()
+        .find(|word| word.start >= at.end)
+        .is_none_or(|word| {
+            text[at.end..word.start].contains(['.', '!', '?', ',', ';', ':'])
+                || listed(AFTER, word.stem)
+        });
+    !(begins && ends)
+}
+
+/// Whether one of the last three words makes the next an ordinary noun.
+fn after_article(before: &[Word<'_>]) -> bool {
+    const ARTICLES: &str =
+        " a an the this that these those my your his her its our their some any no ";
+    before[before.len().saturating_sub(3)..]
+        .iter()
+        .any(|word| ARTICLES.contains(&format!(" {} ", word.stem.to_lowercase())))
+}
+
+/// `from` as `to` in every whole word of `text` that doesn't open a sentence.
+fn replace_inside(text: &str, from: &str, to: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0;
+    for word in words(text) {
+        if word.stem == from && !word.locked && !starts_sentence(word.start, text) {
+            out.push_str(&text[copied..word.start]);
+            out.push_str(to);
+            copied = word.start + from.len();
+        }
+    }
+    out.push_str(&text[copied..]);
+    out
 }
 
 /// Starts with a capital and isn't all capitals.
@@ -389,6 +449,11 @@ mod tests {
                 "He leaned on the old pitch rail beside the field.",
                 "He leaned on the old PitchRail beside the field.",
                 "He leaned on the old pitch rail beside the field.",
+            ),
+            (
+                "The frantic crowd ran past the ice cream parlor.",
+                "The Frantic crowd ran past the ice cream Parlor.",
+                "The frantic crowd ran past the ice cream parlor.",
             ),
             (
                 "please open line jam and check it",

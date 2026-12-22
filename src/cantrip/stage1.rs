@@ -163,7 +163,12 @@ impl Spellings {
                             && m.start() < name.end()
                             && (name.start() < m.start() || m.end() < name.end())
                     });
-                if !whole {
+                // Only the capital differs, and the word is an everyday one.
+                let ordinary = written
+                    .as_ref()
+                    .is_some_and(|w| w.to_lowercase() == m.as_str().to_lowercase())
+                    && crate::dictation::same_name::ordinary(span, m.range());
+                if !whole || ordinary {
                     from = span.ceil_char_boundary(m.start() + 1);
                     continue;
                 }
@@ -296,6 +301,46 @@ mod tests {
             ("ask opus five point six", "ask Opus 5.6"),
             ("we use Gemini for search", "we use Gemini for search"),
             ("Gemini for Helium's plan", "Gemini 4 Helium's plan"),
+        ] {
+            assert_eq!(spellings.apply(heard), written);
+        }
+    }
+
+    #[test]
+    fn everyday_words_take_a_saved_capital_only_where_a_name_stands() {
+        let terms = [
+            "Frantic",
+            "Parlor",
+            "Proviso",
+            "Maelstrom",
+            "Overmind",
+            "Red Kite",
+        ];
+        let spellings = Spellings::new(&terms.map(String::from), &[]);
+        for ordinary in [
+            "The frantic crowd ran past the ice cream parlor.",
+            "Frank and Nick are frantic about the test.",
+            "She made frantic calls with frantic energy.",
+            "He agreed with one proviso.",
+            "They were caught in the maelstrom.",
+        ] {
+            assert_eq!(spellings.apply(ordinary), ordinary);
+        }
+        for (heard, written) in [
+            (
+                "Please open parlor and check the build.",
+                "Please open Parlor and check the build.",
+            ),
+            (
+                "Use proviso with Sonnet 5.6.",
+                "Use Proviso with Sonnet 5.6.",
+            ),
+            ("Ask frantic, then ship it.", "Ask Frantic, then ship it."),
+            (
+                "I told Sam that overmind is ready.",
+                "I told Sam that Overmind is ready.",
+            ),
+            ("we need red kite fixed", "we need Red Kite fixed"),
         ] {
             assert_eq!(spellings.apply(heard), written);
         }

@@ -751,7 +751,7 @@ pub(crate) fn spell(text: &str) -> String {
     }
     let mut words = terms();
     words.retain(|word| !crate::dictation::short_terms::is_short_english_stopword(word));
-    crate::cantrip::stage1::Spellings::new(&words, &[]).apply(text)
+    crate::cantrip::postproc::spell(text, &words)
 }
 
 /// The entries saved in `root/settings.json`, read without loading

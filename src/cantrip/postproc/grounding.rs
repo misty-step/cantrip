@@ -57,13 +57,27 @@ fn respelled(source: &str, candidate: &str, terms: &[String]) -> String {
 /// 6.3 Astral", "Model 4 Y" and "Sonnet 5.6 May" could be something else, and
 /// stay.
 pub(super) fn misheard(source: &str, terms: &[String]) -> String {
-    near_names(source, terms, 3, |_, odd, saved| {
+    let long = near_names(source, terms, 3, |_, odd, saved| {
         let letters = saved.chars().count();
         odd.text.starts_with(char::is_uppercase)
             && letters >= 5
             && (odd.value.chars().count() == letters
                 || odd.value.chars().last() == saved.chars().last())
             && edit_distance(&odd.value, saved) == 1
+    });
+    // "Sunnet 5.6" is "Sonnet 5.6": that number was said, and "sunnet" is no
+    // word or name. "Bonnet 5.6" stays.
+    near_names(&long, terms, 2, |term, odd, saved| {
+        let known = |word: &str| crate::dictation::same_name::listed(word);
+        let mut title = odd.value.clone();
+        title[..1].make_ascii_uppercase();
+        tokens(term).len() == 2
+            && saved.chars().count() >= 4
+            && odd.value.is_ascii()
+            && odd.value.as_bytes()[0] == saved.as_bytes()[0]
+            && edit_distance(&odd.value, saved) == 1
+            && !known(&odd.value)
+            && !known(&title)
     })
 }
 
@@ -504,6 +518,23 @@ mod tests {
                 check(&source, "Open the app and check the logs.").is_some(),
                 "{term}"
             );
+        }
+    }
+
+    #[test]
+    fn a_two_word_name_is_put_right_only_from_a_word_that_does_not_exist() {
+        let terms = terms(&["Sonnet 5.6", "Opus 5.6", "Gemini 4"].map(String::from));
+        assert_eq!(
+            misheard("compare Sunnet 5.6 with Opis 5.6 and Gemina 4", &terms),
+            "compare sonnet 5.6 with opus 5.6 and gemini 4"
+        );
+        for said in [
+            "a Bonnet 5.6 inches wide",
+            "ask Sunnet 5.5 about it",
+            "ask Sunnet about it",
+            "the Sonnets 5.6",
+        ] {
+            assert_eq!(misheard(said, &terms), said);
         }
     }
 
