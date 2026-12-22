@@ -55,7 +55,7 @@ targets:
         CantripRevision: $(CANTRIP_REVISION)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        NSCameraUsageDescription: Scan a pairing code from Cantrip on your other device.
+        NSCameraUsageDescription: Scan a Cantrip sign-in key or pairing code.
         NSMicrophoneUsageDescription: Record voice notes and keep the audio on this iPhone.
         NSSpeechRecognitionUsageDescription: Transcribe your saved recordings on this iPhone.
         NSSupportsLiveActivities: true

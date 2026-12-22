@@ -12,18 +12,18 @@ final class CantripUITests: XCTestCase {
         XCTAssertTrue(app.buttons["account-link"].firstMatch.waitForExistence(timeout: 8))
         capture("Connections")
         app.buttons["account-link"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Scan pairing code"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Scan key or code"].firstMatch.waitForExistence(timeout: 8))
         capture("Account")
         // The disposable simulator has no rear camera. A failed preview
         // must leave both recovery and a way back to local use.
-        app.buttons["Scan pairing code"].firstMatch.tap()
+        app.buttons["Scan key or code"].firstMatch.tap()
         let retry = app.buttons["Try again"].firstMatch
         XCTAssertTrue(retry.waitForExistence(timeout: 10))
         retry.tap()
         XCTAssertTrue(retry.waitForExistence(timeout: 10))
         capture("Camera recovery")
         app.buttons["Cancel"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Scan pairing code"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Scan key or code"].firstMatch.waitForExistence(timeout: 8))
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["Done"].firstMatch.tap()
         app.terminate()

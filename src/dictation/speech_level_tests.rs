@@ -168,14 +168,20 @@ fn recognition_hears_the_lift_and_the_recording_keeps_the_original() {
     }
 }
 
+/// Without a lift, speech this faint still needs a detector to vouch for it.
+#[cfg(target_os = "linux")]
 #[test]
-fn faint_speech_is_kept_without_a_detector_and_a_dead_input_is_not() {
+fn faint_speech_is_kept_without_a_detector() {
     let _detector = crate::transcription::speech_detector::override_for_test(None);
     // Loud syllables at -56 dBFS: under the fixed -50 dBFS cutoff throughout.
     let faint = capture(&take(-56.0, -82.0), 16_000, 480);
     assert!(super::super::loudest_window_dbfs(&faint.samples) < -50.0);
     assert!(!faint.is_near_silent());
+}
 
+#[test]
+fn a_dead_input_and_an_empty_room_are_discarded() {
+    let _detector = crate::transcription::speech_detector::override_for_test(None);
     let dead = capture(&vec![0.0; 48_000], 16_000, 480);
     assert!(dead.is_near_silent() && dead.is_digital_silence());
     let room = capture(&room(-62.0, 48_000), 16_000, 480);
