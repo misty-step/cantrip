@@ -14,6 +14,10 @@ struct Scan: Sendable {
         values.first { value in
             guard value.utf8.count < 256 else { return false }
             let parts = value.split(separator: ".", omittingEmptySubsequences: false)
+            if parts[0] == "CANTRIPKEY1" {
+                return parts.count == 4 && parts[1].count == 64 && parts[1].allSatisfy(\.isHexDigit)
+                    && parts[2...].allSatisfy { Data(base64Encoded: String($0))?.count == 32 }
+            }
             return parts.count == 4 && parts[0] == "CANTRIP2"
                 && parts[1].count == 64 && parts[3].count == 64
                 && parts[1].allSatisfy(\.isHexDigit) && parts[3].allSatisfy(\.isHexDigit)
@@ -38,7 +42,7 @@ struct PeerState: Decodable, Sendable {
     let devices, keys: [String]
     let labels: [String: String]
     let used: Int
-    let code, fingerprint, path: String?
+    let code, fingerprint, path, signin, key: String?
     let notes: [SharedNote]
     let credentials: [String: String]
     #if os(iOS) || ACCOUNT_TEST

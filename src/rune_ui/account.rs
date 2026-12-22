@@ -24,6 +24,10 @@ struct View {
     used: u64,
     words: u64,
     code: Option<String>,
+    /// The member that is a sign-in key rather than a device.
+    signin: Option<String>,
+    /// A sign-in key just created. Shown once and never stored here.
+    key: Option<String>,
     fingerprint: Option<String>,
     joining: bool,
 }
@@ -115,7 +119,7 @@ pub(super) fn poll(ui: &mut Ui, tx: &mut Tx) -> bool {
     match answer {
         Err(message) => s.problem = Some(message),
         Ok(view) => {
-            if s.view.code != view.code {
+            if s.view.code != view.code || s.view.key != view.key {
                 s.copied = false;
             }
             if op == "pair" || view.enrolled {
@@ -170,7 +174,7 @@ fn setup(ui: &Ui, p: Paint) -> Vec<El> {
     let label = if state.creating {
         tr("Private invitation")
     } else {
-        tr("Pairing code")
+        tr("Sign-in key or pairing code")
     };
     let field = TextInput::new(&state.input)
         .placeholder(label)
@@ -200,7 +204,7 @@ fn setup(ui: &Ui, p: Paint) -> Vec<El> {
         message(
             p,
             "instructions",
-            tr("On another device, choose Account → Add device."),
+            tr("Paste your sign-in key, or a code from Account → Add device."),
         ),
         row()
             .key("join")
@@ -213,7 +217,7 @@ fn setup(ui: &Ui, p: Paint) -> Vec<El> {
 }
 
 /// Four clear modules on all sides; always dark ink on paper, even in dark mode.
-fn qr(code: &str) -> Option<El> {
+fn qr(code: &str, label: &str) -> Option<El> {
     let qr = qrcode::QrCode::new(code).ok()?;
     let colors = &super::cantrip_theme::kit(false).c;
     let width = qr.width();
@@ -236,12 +240,7 @@ fn qr(code: &str) -> Option<El> {
             }
         }
     }
-    Some(
-        canvas(shape)
-            .key("pair-qr")
-            .size(side, side)
-            .label(tr("Pairing code")),
-    )
+    Some(canvas(shape).key("pair-qr").size(side, side).label(label))
 }
 
 fn pairing(s: &State, p: Paint) -> Vec<El> {
@@ -284,7 +283,7 @@ fn pairing(s: &State, p: Paint) -> Vec<El> {
                 "scan",
                 tr("Scan or paste this code within five minutes."),
             ))
-            .children(qr(code))
+            .children(qr(code, tr("Pairing code")))
             .child(button(
                 p,
                 "copy-code",
@@ -305,11 +304,47 @@ fn pairing(s: &State, p: Paint) -> Vec<El> {
     vec![body]
 }
 
+/// Shown once, to save. The same picture signs in a phone.
+fn sign_in_key(s: &State, key: &str, p: Paint) -> Vec<El> {
+    let value = key.to_owned();
+    let body = controls::raised(p, "sign-in-key")
+        .py(16.)
+        .center()
+        .gap(12.)
+        .child(message(
+            p,
+            "keep",
+            tr("Save this key in your password manager. Anyone who has it can join your account."),
+        ))
+        .children(qr(key, tr("Sign-in key")))
+        .child(button(
+            p,
+            "copy-key",
+            if s.copied {
+                tr("Copied")
+            } else {
+                tr("Copy sign-in key")
+            },
+            Primary,
+            move |ui, tx| {
+                if ui.live() {
+                    tx.copy(value.clone());
+                    ui.account.copied = true;
+                }
+            },
+        ));
+    vec![body]
+}
+
 fn enrolled(s: &State, p: Paint) -> Vec<El> {
     let view = &s.view;
     let mut devices = Vec::new();
     for (i, device) in view.devices.iter().enumerate() {
-        let name = cantrip_account::device_label(device);
+        let name = if view.signin.as_ref() == Some(device) {
+            tr("Sign-in key").to_owned()
+        } else {
+            cantrip_account::device_label(device)
+        };
         let control = if *device == view.device {
             text(tr("On this device"))
                 .key("this-device")
@@ -334,7 +369,17 @@ fn enrolled(s: &State, p: Paint) -> Vec<El> {
         };
         devices.push(setting_row(p, &format!("device-{i}"), &name, None, control));
     }
-    let add = small_button(p, "invite", tr("Add device"), |ui, _| send(ui, "pair", ""));
+    let add = row()
+        .key("add")
+        .gap(8.)
+        .children(view.signin.is_none().then(|| {
+            small_button(p, "create-key", tr("Create sign-in key"), |ui, _| {
+                send(ui, "key", "")
+            })
+        }))
+        .child(small_button(p, "invite", tr("Add device"), |ui, _| {
+            send(ui, "pair", "")
+        }));
     let peers = controls::modal_section_with(p, "peers", tr("Devices"), add, devices)
         .pt(2.)
         .children((view.devices.len() > 1).then(|| {
@@ -456,7 +501,8 @@ fn enrolled(s: &State, p: Paint) -> Vec<El> {
                 "leave",
                 "",
                 tr("Leave account…"),
-                tr("Keep local originals. Without another device you may lose access.").into(),
+                tr("Keep local originals. You need another device or a sign-in key to return.")
+                    .into(),
             );
         }))
         .child(small_button(
@@ -511,7 +557,7 @@ pub(super) fn modal(ui: &Ui, p: Paint) -> [El; 2] {
                     send(ui, "cancel", "");
                 },
             ));
-        } else if s.view.enrolled {
+        } else if s.view.enrolled && s.view.key.is_none() {
             footer.push(button_enabled(
                 p,
                 "sync",
@@ -561,12 +607,19 @@ pub(super) fn modal(ui: &Ui, p: Paint) -> [El; 2] {
                     },
                 ));
             }
-            footer.push(button(p, "done", tr("Done"), Secondary, |ui, _| close(ui)));
+            footer.push(button(p, "done", tr("Done"), Secondary, |ui, _| {
+                // Leaving the key returns to the account it belongs to.
+                if ui.account.view.key.take().is_none() {
+                    close(ui);
+                }
+            }));
         }
         if s.pending.as_ref().is_some_and(|job| job.op == "local") {
             vec![]
         } else if pairing {
             self::pairing(s, p)
+        } else if let Some(key) = &s.view.key {
+            sign_in_key(s, key, p)
         } else if s.view.enrolled {
             enrolled(s, p)
         } else {

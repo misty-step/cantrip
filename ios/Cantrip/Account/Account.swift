@@ -25,6 +25,10 @@ import Foundation
     private(set) var code: String?
     private(set) var joining = false
     private(set) var fingerprint: String?
+    /// The member that is a sign-in key rather than a device.
+    private(set) var signin: String?
+    /// A key just created. Shown once and never saved by the app.
+    var newKey: String?
     private(set) var keys = Set<String>()
     private(set) var used = 0
     private(set) var notes: [SharedNote] = [] {
@@ -67,6 +71,7 @@ import Foundation
         suspended = true
         refreshPending = false
         poll?.cancel()
+        newKey = nil
         clearCredentials()
     }
 
@@ -110,6 +115,9 @@ import Foundation
         code = state.code
         joining = state.joining
         fingerprint = state.fingerprint
+        signin = state.signin
+        if let key = state.key { newKey = key }
+        if !enrolled { newKey = nil }
         if notes != state.notes { notes = state.notes }
         guard !suspended else { return }
         #if os(iOS)

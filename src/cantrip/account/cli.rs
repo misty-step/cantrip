@@ -6,6 +6,8 @@ use std::io::Read;
 const HELP: &str = "cantrip account
   create [--stdin]             Create using a private invitation
   pair [--join | --qr]         Invite a device, or read its code from stdin
+  key                          Create a sign-in key to keep in a password manager
+  sign-in                      Join with that key, read from stdin
   approve FINGERPRINT          Only after comparing both screens
   status | devices | cancel    Check access or cancel pairing
   keys                         List shared providers, never their values
@@ -39,10 +41,10 @@ pub(crate) fn cli(args: &[String]) -> Result<()> {
             return Ok(());
         }
         ["create", "--stdin"] => run("create", &input()?),
-        ["pair", "--join"] => run("pair", &input()?),
+        ["pair", "--join"] | ["sign-in"] => run("pair", &input()?),
         ["pair", "--qr"] => run("pair", ""),
         ["devices" | "keys"] => run("status", ""),
-        ["create" | "pair" | "status" | "sync" | "cancel" | "leave"] => run(args[0], ""),
+        ["create" | "pair" | "key" | "status" | "sync" | "cancel" | "leave"] => run(args[0], ""),
         ["approve" | "send" | "revoke" | "audio", arg] => run(args[0], arg),
         ["destroy", "--confirm"] => run("destroy", ""),
         ["keys", "share", name, "--stdin"] => execute("share", name, Some(input()?.trim())),
@@ -92,7 +94,11 @@ fn display(v: &Value) {
             .flatten()
             .filter_map(Value::as_str)
         {
-            let name = cantrip_account::device_label(device);
+            let name = if device == v["signin"] {
+                "Sign-in key".to_owned()
+            } else {
+                cantrip_account::device_label(device)
+            };
             let here = if device == v["device"] {
                 " (this device)"
             } else {
@@ -119,6 +125,9 @@ fn display(v: &Value) {
     }
     if let Some(code) = v["code"].as_str() {
         println!("Pairing code (5 minutes): {code}")
+    }
+    if let Some(key) = v["key"].as_str() {
+        println!("Sign-in key, shown once. Anyone who has it can join: {key}")
     }
     if let Some(fp) = v["fingerprint"].as_str() {
         println!("Check both screens: {fp}")

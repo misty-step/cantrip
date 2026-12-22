@@ -18,6 +18,8 @@ pub(crate) type Document = BTreeMap<String, Entry>;
 const LIMIT: usize = 190_000;
 const LARGE: &str = "This vocabulary is too large to share. Your words stay on this device.";
 const VOCABULARY: &str = "vocab/";
+/// Which member is the sign-in key. Hosts ignore names they don't know.
+pub(crate) const SIGN_IN: &str = "account/sign-in";
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub(crate) struct Entry {
@@ -80,7 +82,11 @@ fn joined(held: &Value, local: &Value) -> Value {
 }
 
 impl Login {
-    fn stamp(&mut self, key: &str, v: Value) {
+    pub(crate) fn setting(&self, key: &str) -> Option<&Value> {
+        self.settings.get(key).map(|held| &held.v)
+    }
+
+    pub(crate) fn stamp(&mut self, key: &str, v: Value) {
         let after = self.settings.get(key).map_or(0, |held| held.t);
         let t = ((now() * 1000.) as u64).max(after.saturating_add(1));
         self.settings.insert(key.to_owned(), Entry { v, t });
@@ -149,10 +155,21 @@ impl Login {
         state: &mut State,
         local: &Settings,
     ) -> Result<()> {
+        self.publish(post, state, Some(local))
+    }
+
+    /// Merge and save the account's document. `local` is this device's own
+    /// settings, needed once to join them.
+    pub(crate) fn publish(
+        &mut self,
+        post: &Post,
+        state: &mut State,
+        local: Option<&Settings>,
+    ) -> Result<()> {
         for _ in 0..5 {
             let theirs = self.opened(state.settings.as_ref())?;
             merge(&mut self.settings, &theirs);
-            if self.host.is_none() {
+            if let Some(local) = local.filter(|_| self.host.is_none()) {
                 self.join(local);
             }
             // Seal again after a device is removed, even without an edit.
@@ -168,7 +185,15 @@ impl Login {
             let version = state.settings.as_ref().map_or(0, |s| s.version);
             match self.call(post, "settings", json!({"value":value,"version":version})) {
                 Err(crate::CHANGED) => *state = self.refresh(post)?.ok_or(BAD)?,
-                other => return other.map(|_| ()),
+                Err(error) => return Err(error),
+                Ok(_) => {
+                    state.settings = Some(Sealed {
+                        value,
+                        epoch: self.epoch(),
+                        version: version + 1,
+                    });
+                    return Ok(());
+                }
             }
         }
         Err(crate::CHANGED)

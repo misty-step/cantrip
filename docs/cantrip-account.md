@@ -1,8 +1,17 @@
 # Connect Cantrip on Linux, Mac and iPhone
 
-You can keep using Cantrip without an account. In the private beta, **every connected device can add or remove any other device, manage keys and delete the account**. Connect only devices you control. No email, password reset or primary computer is involved. Keep a second device connected and keep your originals.
+You can keep using Cantrip without an account. In the private beta, **every connected device can add or remove any other device, manage keys and delete the account**. Connect only devices you control. No email, password reset or primary computer is involved. Create a sign-in key or keep a second device connected, and keep your originals.
 
-## Join an existing account
+## Sign in with your key
+
+A sign-in key joins a new device by itself. You don’t need another device nearby.
+
+1. On any connected device, open Account and choose **Create sign-in key**. Save it in your password manager. Cantrip shows it once.
+2. On a new device, open Account, paste the key and choose **Join**. On iPhone you can scan it instead.
+
+**Anyone who has the key can join your account and read what it shares.** Treat it like a password. It appears as **Sign-in key** in the Devices list. Remove it there if it leaks: that stops the key and changes the encryption key, but devices that already joined stay until you remove them too. Then create another.
+
+## Join with a device you already use
 
 1. On a connected device, open **General → Account** on desktop or **Connections → Cantrip account** on iPhone. Choose **Add device**.
 2. Within five minutes, open Account on the new device. Scan the QR code on iPhone or transfer the pairing code privately and paste it into Cantrip. Don’t put it in a message, screenshot or shell command.
@@ -35,7 +44,7 @@ For names Cantrip mishears, add each once on any device: `cantrip vocabulary add
 
 Check its name against the Devices list. Choose **Remove** on a remaining device. This cuts off future requests and changes the encryption key. It cannot erase prior downloads or credentials. Replace any exposed keys at the provider, then share the replacements.
 
-Leaving or forgetting the account locally works offline and only clears access here. It doesn’t revoke a lost device. **Delete account** removes the active service data for everyone, not local originals or exports. The hosting provider may retain recovery snapshots. Without a connected device there’s no key recovery.
+Leaving or forgetting the account locally works offline and only clears access here. It doesn’t revoke a lost device. **Delete account** removes the active service data for everyone, not local originals or exports. The hosting provider may retain recovery snapshots. Your sign-in key still lets you back in after every device is gone. Without the key or a connected device, nobody can recover the account, including us.
 
 ## From the terminal
 
@@ -45,6 +54,7 @@ Run `cantrip account --help` on Linux or Mac. Use `--json` for structured output
 | --- | --- |
 | Start with a private invitation | `create --stdin` (pipe from a protected source), or `create` with Account/invite |
 | Invite another device | `pair` or `pair --qr` |
+| Create a sign-in key, or join with one | `key`, `sign-in` (pipe the key through standard input) |
 | Join | `pair --join` (pipe the pairing code through standard input) |
 | Check the displayed codes, approve on the inviter | `status`, then `approve FINGERPRINT` |
 | Check access or cancel a code | `devices`, `cancel` |

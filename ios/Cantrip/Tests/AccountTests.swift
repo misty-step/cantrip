@@ -49,6 +49,17 @@ import Foundation
         try pair(first, second)
         try pair(second, third)
         print("PASS Swift to Rust: either device pairs another, one-time codes, confirmation required")
+        let made = try second.request("key")
+        guard let key = made.key, let member = made.signin else { fatalError("Missing sign-in key") }
+        try checkQR(key)
+        let alone = PeerClient(base: scratch.appending(path: "d"))
+        let entered = try alone.request("pair", key)
+        precondition(entered.enrolled && !entered.joining && entered.signin == member && entered.key == nil)
+        _ = try alone.request("revoke", member)
+        precondition((try? PeerClient(base: scratch.appending(path: "e")).request("pair", key)) == nil)
+        _ = try first.request("revoke", entered.device)
+        precondition((try? alone.request("sync")) == nil)
+        print("PASS Swift to Rust: a sign-in key joins alone and stops when removed")
 
         for name in ["OpenRouter", "Gemini"] {
             let placeholder = UUID().uuidString

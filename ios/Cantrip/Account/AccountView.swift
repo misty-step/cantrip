@@ -18,6 +18,8 @@ struct AccountView: View {
             Section {
                 if account.pairing {
                     pairing
+                } else if let key = account.newKey {
+                    signInKey(key)
                 } else if account.enrolled {
                     status
                 } else if !account.device.isEmpty {
@@ -36,7 +38,7 @@ struct AccountView: View {
             #if os(iOS)
             .listRowBackground(Color.surface)
             #endif
-            if (account.enrolled || !account.device.isEmpty) && !account.pairing {
+            if (account.enrolled || !account.device.isEmpty) && !account.pairing && account.newKey == nil {
                 if account.enrolled {
                     devices
                     credentials
@@ -92,14 +94,14 @@ struct AccountView: View {
                 ParticleSignal(time: nil, level: 0, silent: false).frame(height: 60).accessibilityHidden(true)
                 Text("Connect your devices").font(.system(.largeTitle, design: .serif))
             #endif
-            Text("Choose Add device in Cantrip on a connected device. Then use its code here.")
+            Text("Use your sign-in key, or a code from Add device on a device you already use.")
                 .fixedSize(horizontal: false, vertical: true)
             #if os(iOS)
-                Button("Scan pairing code", systemImage: "qrcode.viewfinder") { scanning = true }
+                Button("Scan key or code", systemImage: "qrcode.viewfinder") { scanning = true }
                     .buttonStyle(CantripButton(primary: true))
             #endif
             HStack {
-                SecureField("Paste pairing code", text: $joinCode)
+                SecureField("Paste sign-in key or code", text: $joinCode)
                     .autocorrectionDisabled()
                 Button("Join") {
                     account.join(joinCode)
@@ -148,20 +150,40 @@ struct AccountView: View {
                         .frame(width: 224, height: 224).padding(20).background(.white)
                         .frame(maxWidth: .infinity).privacySensitive()
                 }
-                Button("Copy pairing code", systemImage: "doc.on.doc") {
-                    #if os(iOS)
-                        UIPasteboard.general.setItems([["public.utf8-plain-text": code]],
-                            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
-                    #else
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(code, forType: .string)
-                    #endif
-                }.buttonStyle(.bordered)
+                Button("Copy pairing code", systemImage: "doc.on.doc") { copy(code) }.buttonStyle(.bordered)
             } else {
                 Text("Waiting for the other device…")
             }
             Button("Cancel pairing") { account.perform("cancel", message: "Canceling…") }.buttonStyle(.bordered)
         }.padding(.vertical, 8).disabled(account.busy != nil)
+    }
+
+    private func signInKey(_ key: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Your sign-in key").font(.headline)
+            Text("Save this key in your password manager. Anyone who has it can join your account.")
+                .fixedSize(horizontal: false, vertical: true)
+            if let image = Scan(code: key).qrImage() {
+                Image(decorative: image, scale: 1).interpolation(.none).resizable().scaledToFit()
+                    .frame(width: 224, height: 224).padding(20).background(.white)
+                    .frame(maxWidth: .infinity).privacySensitive()
+            }
+            HStack {
+                Button("Copy sign-in key", systemImage: "doc.on.doc") { copy(key) }.buttonStyle(.borderedProminent)
+                Button("Done") { account.newKey = nil }.buttonStyle(.bordered)
+            }
+        }.padding(.vertical, 8)
+    }
+
+    /// Codes stay off the shared clipboard and leave it after five minutes.
+    private func copy(_ code: String) {
+        #if os(iOS)
+            UIPasteboard.general.setItems([["public.utf8-plain-text": code]],
+                options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
+        #else
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(code, forType: .string)
+        #endif
     }
 
     @ViewBuilder private var status: some View {
@@ -187,7 +209,7 @@ struct AccountView: View {
     private var devices: some View {
         Section {
             ForEach(account.devices, id: \.self) { id in
-                let label = account.labels[id] ?? String(id.prefix(12))
+                let label = id == account.signin ? "Sign-in key" : account.labels[id] ?? String(id.prefix(12))
                 HStack {
                     Text(label).monospaced()
                     Spacer()
@@ -202,6 +224,9 @@ struct AccountView: View {
                         }.accessibilityLabel("Remove device \(label)")
                     }
                 }
+            }
+            if account.signin == nil {
+                Button("Create sign-in key") { account.perform("key", message: "Creating key…") }
             }
         } header: {
             Text("Devices")
@@ -292,7 +317,7 @@ struct AccountView: View {
             Button("Forget account here", role: .destructive) {
                 confirmation = Confirmation(
                     title: "Forget this account?",
-                    message: "Forgets local access only. You’ll need another connected device to rejoin. If this is the last one, you’ll lose access permanently.",
+                    message: "Forgets local access only. You’ll need another connected device or your sign-in key to rejoin. Without either, you’ll lose access permanently.",
                     action: "Forget account", op: "leave", arg: "", destructive: true)
             }
             if account.enrolled {

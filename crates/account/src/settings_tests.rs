@@ -466,3 +466,77 @@ fn an_account_from_before_shared_settings_still_opens() {
     assert_eq!(linux.act("sync", "")["enrolled"], true);
     assert!(service.borrow().settings.is_none());
 }
+
+#[test]
+fn a_sign_in_key_joins_a_new_device_with_no_other_device_present() {
+    let service = RefCell::new(Service::default());
+    let mut linux = Peer::new(&service);
+    linux.act("create", "");
+    linux.say("Supercortex", &["super cortex"]);
+    linux.sync();
+    linux.call("share", "Gemini", Some("fixture-key")).unwrap();
+    let made = linux.act("key", "");
+    let key = made["key"].as_str().unwrap().to_owned();
+    assert!(made["enrolled"] == true && made["signin"].is_string());
+    // Only the person holds it: not the service, nor this device afterwards.
+    assert!(!service.borrow().seen.contains(&key));
+    let secrets: Vec<_> = key.split('.').skip(2).collect();
+    assert!(secrets.iter().all(|s| !service.borrow().seen.contains(s)));
+    assert!(linux.act("status", "").get("key").is_none());
+    assert_eq!(
+        linux.call("key", "", None),
+        Err("Remove the current sign-in key before creating another.")
+    );
+
+    // The first device is gone. The phone signs in alone, in one step.
+    let mut phone = Peer::new(&service);
+    let view = phone.act("pair", &key);
+    assert!(view["enrolled"] == true && view["joining"] == false);
+    assert_eq!(view["signin"], made["signin"]);
+    phone.sync();
+    assert_eq!(phone.local["vocab/supercortex"]["term"], "Supercortex");
+    let held = phone.act("status", "");
+    assert_eq!(held["credentials"]["Gemini"], "fixture-key");
+    // Every device can tell the key from a device, and each has its own identity.
+    assert_eq!(held["signin"], made["signin"]);
+    assert_eq!(held["devices"].as_array().unwrap().len(), 3);
+    assert_ne!(held["device"], made["signin"]);
+
+    // It still works after another device is removed and the keys change.
+    phone.act("revoke", made["device"].as_str().unwrap());
+    assert!(linux.call("status", "", None).is_err());
+    let mut mac = Peer::new(&service);
+    mac.act("pair", &key);
+    mac.sync();
+    assert_eq!(mac.local["vocab/supercortex"]["term"], "Supercortex");
+
+    // Any device can remove the key. It then opens nothing, and others stay.
+    let id = made["signin"].as_str().unwrap();
+    assert!(mac.act("revoke", id)["signin"].is_null());
+    let late = Peer::new(&service);
+    assert!(late.call("pair", &key, None).is_err());
+    assert_eq!(late.act("local", "")["enrolled"], false);
+    phone.sync();
+    assert!(
+        phone.act("key", "")["key"].is_string(),
+        "a new one is allowed"
+    );
+}
+
+#[test]
+fn a_damaged_sign_in_key_or_an_outage_leaves_the_device_signed_out() {
+    let service = RefCell::new(Service::default());
+    let linux = Peer::new(&service);
+    linux.act("create", "");
+    let key = linux.act("key", "")["key"].as_str().unwrap().to_owned();
+    let phone = Peer::new(&service);
+    let swapped = key.replacen(&key[80..84], "AAAA", 1);
+    for bad in ["CANTRIPKEY1.", &key[..key.len() - 6], swapped.as_str()] {
+        assert!(phone.call("pair", bad, None).is_err(), "{bad}");
+    }
+    service.borrow_mut().offline = true;
+    assert!(phone.call("pair", &key, None).is_err());
+    assert_eq!(phone.act("local", "")["enrolled"], false);
+    service.borrow_mut().offline = false;
+    assert_eq!(phone.act("pair", &key)["enrolled"], true);
+}

@@ -4,6 +4,7 @@ mod crypto;
 mod ffi;
 mod library;
 mod settings;
+mod signin;
 mod vault;
 use crypto::*;
 pub use ffi::{cantrip_peer, cantrip_peer_free};
@@ -14,7 +15,7 @@ use std::{collections::BTreeMap, fs, path::Path};
 type Result<T> = std::result::Result<T, &'static str>;
 type Map = BTreeMap<String, String>;
 const BAD: &str = "Could not verify encrypted account data.";
-const CODE: &str = "Use a current Cantrip pairing code.";
+const CODE: &str = "Use your sign-in key or a current pairing code.";
 const DENIED: &str = "Access denied. The invitation may have expired or this device was removed.";
 const CHANGED: &str = "The device list or keys changed. Refresh and try again.";
 const OFFLINE: &str = "Sync unavailable. Your local originals are safe.";
@@ -266,10 +267,11 @@ impl Login {
             .iter()
             .map(|id| (id.clone(), device_label(id)))
             .collect();
+        let signin = self.signin();
         let mut view = json!({
           "enrolled": self.joining.is_none() && !self.migrating && self.creating.is_none(),
           "joining": self.joining.is_some(), "device": self.device(),
-          "devices": self.devices, "labels":labels,
+          "devices": self.devices, "labels":labels, "signin":signin,
           "keys": self.credentials.keys().collect::<Vec<_>>(), "credentials": self.credentials,
           "used": self.used, "send": match self.since {None=>"off",Some(0.)=>"all",_=>"new"},
           "notes": self.notes(dir)?, "settings": self.shared_settings()
@@ -380,6 +382,11 @@ pub fn run_with(
             l.creating = Some(invite);
             l
         }
+        None if op == "pair" && arg.starts_with(signin::PREFIX) => {
+            let (l, state) = signin::sign_in(post, arg)?;
+            vault::save(&dir, &l)?;
+            return l.view(&dir, Some(&state));
+        }
         None if op == "pair" && !arg.is_empty() => {
             let (id, pair) = Pair::parse(arg)?;
             let mut l = Login::new(id)?;
@@ -433,9 +440,10 @@ pub fn run_with(
     };
     vault::save(&dir, &l)?;
     vault::retire_legacy(&dir)?;
-    let mut path = None;
+    let (mut path, mut secret) = (None, None);
     match op {
         "status" | "create" => {}
+        "key" => secret = Some(l.create_signin(post, &mut state)?),
         "pair" => {
             let pair = Pair {
                 seed: random()?,
@@ -512,7 +520,7 @@ pub fn run_with(
         "audio" => path = Some(l.download(post, &dir, arg)?),
         _ => return Err("Unknown account command."),
     }
-    if matches!(op, "revoke" | "share" | "unshare" | "approve") {
+    if matches!(op, "revoke" | "share" | "unshare" | "approve" | "key") {
         state = l.refresh(post)?.ok_or(BAD)?;
     }
     if !matches!(op, "sync" | "status" | "create" | "audio") {
@@ -521,6 +529,9 @@ pub fn run_with(
     let mut view = l.view(&dir, Some(&state))?;
     if let Some(p) = path {
         view["path"] = json!(p)
+    }
+    if let Some(key) = secret {
+        view["key"] = json!(key)
     }
     Ok(view)
 }
