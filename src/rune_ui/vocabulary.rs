@@ -910,6 +910,29 @@ pub(super) fn modal(ui: &Ui, p: Paint) -> [El; 2] {
     modal_sheet(p, "vocabulary", panel, close)
 }
 
+/// Words in config.toml beside the desktop's own.
+pub(super) fn unified_fixture(ui: &mut Ui) {
+    let rule = |from: &str, to: &str| crate::cantrip::config::ReplacementRule {
+        from: from.into(),
+        to: to.into(),
+    };
+    ui.preview_config.vocabulary = VocabularyConfig {
+        terms: ["Sonnet 5.6", "GPT-6.3 Astra", "Supercortex"]
+            .map(String::from)
+            .to_vec(),
+        replacements: vec![
+            rule("super cortex", "Supercortex"),
+            rule("pitch rail", "PitchRail"),
+        ],
+    };
+    ui.settings.vocabulary = [("Manaburn", "mana burn, mana born"), ("Moku", "mocha")]
+        .map(|(term, heard)| VocabularyEntry {
+            term: term.into(),
+            sounds_like: vocabulary::parse_sounds_like(heard),
+        })
+        .to_vec();
+}
+
 /// A few terms, some with spellings, with the sheet open.
 pub(super) fn fixture(ui: &mut Ui, filled: bool) {
     ui.settings.vocabulary = if filled {
