@@ -684,7 +684,8 @@ fn audio_prompt(language: Option<&str>, config: &Config) -> String {
 
     let mut prompt = String::from(
         "Transcribe the spoken audio verbatim. Output ONLY the exact transcript text with \
-         standard punctuation and capitalization, zero preamble or timestamps.",
+         standard punctuation and capitalization, zero preamble or timestamps. Write version \
+         numbers and product names as spoken, even ones newer than you know.",
     );
     if !lang.is_empty() && !lang.eq_ignore_ascii_case("auto") {
         prompt.push_str(&format!(" Primary spoken language: {lang}."));

@@ -20,14 +20,7 @@ struct Report {
 }
 
 fn report(cfg: &Config, settings: &AppSettings) -> Report {
-    let mut terms: Vec<_> = unique_terms(
-        cfg.vocabulary
-            .terms
-            .iter()
-            .map(String::as_str)
-            .chain(settings.vocabulary.iter().map(|e| e.term.as_str())),
-    )
-    .collect();
+    let mut terms: Vec<_> = unique_terms(cfg.known_terms(&settings.vocabulary)).collect();
     let omitted = terms.split_off(terms.len().min(MAX_GEMINI_VOCAB_TERMS));
     Report {
         version: 1,

@@ -244,7 +244,7 @@ fn phrase_matches<'a>(
     })
 }
 
-fn phrase_boundary(text: &str, start: usize, end: usize) -> bool {
+pub(crate) fn phrase_boundary(text: &str, start: usize, end: usize) -> bool {
     let before = text[..start].chars().next_back();
     let after = text[end..].chars().next();
     !before.is_some_and(word_character) && !after.is_some_and(word_character)

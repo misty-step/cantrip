@@ -15,6 +15,7 @@ use super::controls::{
 };
 use super::lists::remove_button;
 use super::{Modal, Ui};
+use crate::cantrip::config::{VocabularyConfig, shared};
 use crate::desktop::file_dialog::{Dialog, Filter, Pending, Target};
 use crate::desktop::i18n::{tr, tr_fill, tr_named};
 use crate::dictation::vocabulary::csv::{self, MergeSummary};
@@ -61,6 +62,10 @@ struct CachedProjection {
 #[derive(Default)]
 pub(super) struct VocabularyEditor {
     rows: Vec<TermRow>,
+    /// The list the rows were loaded from: an edit is what differs from it.
+    loaded: Vec<VocabularyEntry>,
+    /// config.toml's half of that list, to notice an edit made in the file.
+    file: VocabularyConfig,
     next_id: u64,
     pub(super) drafts_dirty: bool,
     cache: std::cell::RefCell<Option<CachedProjection>>,
@@ -86,6 +91,13 @@ impl VocabularyEditor {
 
     /// Replaces the rows with `entries`, keeping the sheet open or shut.
     pub(super) fn reload(&mut self, entries: &[VocabularyEntry]) {
+        self.show(entries);
+        self.loaded = entries.to_vec();
+        self.drafts_dirty = false;
+    }
+
+    /// Puts `entries` in the rows, as if typed.
+    fn show(&mut self, entries: &[VocabularyEntry]) {
         self.rows.clear();
         self.added = None;
         for entry in entries {
@@ -97,12 +109,8 @@ impl VocabularyEditor {
                 sounds_like: TextEdit::new(entry.sounds_like.join(", ")),
             });
         }
-        self.drafts_dirty = false;
+        self.drafts_dirty = true;
         *self.cache.borrow_mut() = None;
-    }
-
-    pub(super) fn committed(&mut self) {
-        self.drafts_dirty = false;
     }
 
     /// Adds a row at the end and returns its identity.
@@ -151,8 +159,21 @@ impl VocabularyEditor {
         self.with_projection(|entries, _| entries.to_vec())
     }
 
-    pub(super) fn matches_saved(&self, saved: &[VocabularyEntry]) -> bool {
-        self.with_projection(|entries, _| entries == saved)
+    /// Whether the rows still say what they were loaded with.
+    pub(super) fn unchanged(&self) -> bool {
+        self.with_projection(|entries, _| shared::same_words(entries, &self.loaded))
+    }
+
+    /// Follow the saved list. Rows that already say it keep their focus.
+    pub(super) fn follow(&mut self, file: VocabularyConfig, own: &[VocabularyEntry]) {
+        let saved = shared::words(&file, own).0;
+        if self.with_projection(|entries, _| shared::same_words(entries, &saved)) {
+            self.loaded = saved;
+            self.drafts_dirty = false;
+        } else {
+            self.reload(&saved);
+        }
+        self.file = file;
     }
 
     /// Whether saving cuts or leaves out text that doesn't fit the limits.
@@ -246,9 +267,37 @@ impl VocabularyEditor {
     }
 }
 
-/// What General's Vocabulary row shows: how many terms are saved.
+/// What General's Vocabulary row shows: how many words the sheet lists.
 pub(super) fn summary(ui: &Ui) -> String {
-    count_label(ui.settings.vocabulary.len())
+    let file = ui.cantrip_config().vocabulary;
+    count_label(shared::words(&file, &ui.settings.vocabulary).0.len())
+}
+
+/// What typing changed: the desktop's own words, and what must leave
+/// config.toml.
+pub(super) fn edits(ui: &Ui) -> (Vec<VocabularyEntry>, Vec<shared::FileEdit>) {
+    let file = ui.cantrip_config().vocabulary;
+    ui.vocabulary.with_projection(|entries, _| {
+        shared::split(
+            &file,
+            &ui.settings.vocabulary,
+            &ui.vocabulary.loaded,
+            entries,
+        )
+    })
+}
+
+/// Carries out config.toml's half of an edit, then shows the saved list.
+pub(super) fn saved(ui: &mut Ui, edits: &[shared::FileEdit]) -> color_eyre::eyre::Result<()> {
+    if ui.live() {
+        shared::edit_words(edits)?;
+    } else if !edits.is_empty() {
+        let source = crate::cantrip::config::render_default_toml(&ui.preview_config)?;
+        *ui.preview_config = toml::from_str(&shared::forget_all(&source, edits)?)?;
+    }
+    let file = ui.cantrip_config().vocabulary;
+    ui.vocabulary.follow(file, &ui.settings.vocabulary);
+    Ok(())
 }
 
 pub(super) fn count_label(terms: usize) -> String {
@@ -307,6 +356,7 @@ fn spellings_corrected(ui: &Ui) -> bool {
 /// empty.
 pub(crate) fn open(ui: &mut Ui) {
     ui.open_modal(Modal::Vocabulary);
+    follow_file(ui);
     ui.vocabulary.status = None;
     // The field typed in last time keeps its focus flag after the sheet
     // closes, so without this it reopens showing a caret nobody put there.
@@ -328,6 +378,17 @@ pub(super) fn on_close(ui: &mut Ui) {
     ui.vocabulary
         .rows
         .retain(|row| !row.term.text.trim().is_empty() || !row.sounds_like.text.trim().is_empty());
+}
+
+/// Takes in words added to or removed from config.toml by hand, unless
+/// typing here isn't saved yet.
+fn follow_file(ui: &mut Ui) -> bool {
+    let file = ui.cantrip_config().vocabulary;
+    if file == ui.vocabulary.file || !ui.vocabulary.unchanged() {
+        return false;
+    }
+    ui.vocabulary.follow(file, &ui.settings.vocabulary);
+    true
 }
 
 fn blur(ui: &mut Ui) {
@@ -354,7 +415,6 @@ fn add_term(ui: &mut Ui, tx: &mut Tx) {
 /// The menu bar's Add term: the sheet, with a new focused row at its end.
 /// An empty list already opens with a focused blank row, so this adds none
 /// then.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn open_new_term(ui: &mut Ui, tx: &mut Tx) {
     let empty = ui.vocabulary.rows.is_empty();
     open(ui);
@@ -452,6 +512,7 @@ fn choose_export(ui: &mut Ui) {
 /// The file dialogs' answers, since the last call. True when one changed
 /// what the sheet shows or what settings hold.
 pub(super) fn poll(ui: &mut Ui) -> bool {
+    let followed = ui.is_modal(Modal::Vocabulary) && follow_file(ui);
     // A closed sheet or the lab off takes no answer: a dialog that finishes
     // after either changes nothing.
     if !ui.is_modal(Modal::Vocabulary) || !on(ui) {
@@ -460,9 +521,9 @@ pub(super) fn poll(ui: &mut Ui) -> bool {
         if !on(ui) {
             ui.vocabulary.status = None;
         }
-        return false;
+        return followed;
     }
-    let mut changed = false;
+    let mut changed = followed;
     if let Some(choice) = ui
         .vocabulary
         .import_chooser
@@ -542,8 +603,7 @@ fn apply_import(ui: &mut Ui, path: &Path) -> Result<String, csv::ImportError> {
     }
     let mut entries = ui.vocabulary.project();
     let summary = csv::merge(&mut entries, &imported);
-    ui.vocabulary.reload(&entries);
-    ui.vocabulary.drafts_dirty = true;
+    ui.vocabulary.show(&entries);
     if !ui.flush_drafts() {
         return Err(csv::ImportError::NotSaved(
             ui.error.clone().unwrap_or_default(),
@@ -798,6 +858,20 @@ pub(super) fn modal(ui: &Ui, p: Paint) -> [El; 2] {
             .color(p.muted())
             .wrap(),
         );
+    let left_out = shared::words(&ui.vocabulary.file, &[]).1;
+    if left_out > 0 {
+        let count = left_out.to_string();
+        heading = heading.child(
+            text(tr_fill(
+                "Not shown here: {} longer entries in config.toml.",
+                &count,
+            ))
+            .key("left-out")
+            .font(p.description())
+            .color(p.muted())
+            .wrap(),
+        );
+    }
     let unused = unused_note(ui).or_else(|| budget_note(ui));
     if let Some(unused) = unused {
         heading = heading.child(
@@ -1358,5 +1432,49 @@ mod tests {
             ui.vocabulary.cache.borrow().is_none(),
             "idle save_drafts skips vocabulary projection entirely when !drafts_dirty"
         );
+    }
+
+    #[test]
+    fn the_sheet_lists_and_edits_words_from_the_config_file_too() {
+        let mut ui = ui();
+        ui.preview_config.vocabulary = VocabularyConfig {
+            terms: vec!["Overmind".into(), "Sonnet 5.6".into()],
+            replacements: vec![crate::cantrip::config::ReplacementRule {
+                from: "over mind".into(),
+                to: "Overmind".into(),
+            }],
+        };
+        ui.settings.vocabulary = vec![VocabularyEntry {
+            term: "Moku".into(),
+            sounds_like: vec!["mocha".into()],
+        }];
+        open(&mut ui);
+        assert_eq!(terms(&ui), ["Overmind", "Sonnet 5.6", "Moku"]);
+        assert_eq!(ui.vocabulary.rows[0].sounds_like.text, "over mind");
+        assert_eq!(summary(&ui), "3 terms", "the count is what the sheet lists");
+
+        // Opening and closing writes nothing, wherever a word came from.
+        let saves = ui.saved;
+        close(&mut ui);
+        assert_eq!(ui.saved, saves);
+
+        open(&mut ui);
+        let ids: Vec<_> = ui.vocabulary.rows.iter().map(|row| row.id).collect();
+        ui.vocabulary.field(ids[0], true).text = "over mind, oh for mind".into();
+        remove_row(&mut ui, ids[1]);
+        assert_eq!(terms(&ui), ["Overmind", "Moku"], "the rows stay put");
+        close(&mut ui);
+        assert_eq!(ui.preview_config.vocabulary.terms, ["Overmind"]);
+        assert_eq!(ui.preview_config.vocabulary.replacements.len(), 1);
+        assert_eq!(ui.settings.vocabulary[1].sounds_like, ["oh for mind"]);
+        assert_eq!(summary(&ui), "2 terms");
+
+        // A word added to the file by hand appears without a restart.
+        ui.preview_config.vocabulary.terms.push("Scry".into());
+        open(&mut ui);
+        assert_eq!(terms(&ui), ["Overmind", "Scry", "Moku"]);
+        ui.preview_config.vocabulary.terms.push("Proviso".into());
+        assert!(poll(&mut ui));
+        assert_eq!(terms(&ui).len(), 4);
     }
 }

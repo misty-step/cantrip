@@ -4,6 +4,7 @@ import NaturalLanguage
 @main struct EditTests {
     static func main() async throws {
         try inputBoundary()
+        versions()
         titles()
         try revisions()
         try await longTake()
@@ -22,6 +23,19 @@ import NaturalLanguage
             precondition(mode.instructions.contains("Keep requests as requests and questions as questions."))
         }
         print("PASS quoted transcript, separate edit instructions")
+    }
+
+    private static func versions() {
+        let said = "um ask Sonnet 5.6 and Gemini 4 Helium, then GPT-6.3 Astra, in 2 days"
+        for edit in ["Ask Sonnet 5.6 and Gemini 4 Helium, then GPT-6.3 Astra, in two days.", "Ask Sonnet 5.6 first."] {
+            precondition(EditMode.keepsVersions(edit, from: said))
+        }
+        for edit in ["Ask Sonnet 3.5.", "Ask Gemini 2.5 Flash.", "Then GPT-4 Turbo."] {
+            precondition(!EditMode.keepsVersions(edit, from: said))
+        }
+        precondition(EditMode.keepsVersions("Use Sonnet 5.6.", from: "use Sonnet 5.5, no, 5.6"))
+        precondition(EditMode.keepsVersions("It took 2.5 hours.", from: "it took two and a half hours"))
+        print("PASS spoken versions are never swapped for another")
     }
 
     private static func titles() {
@@ -109,7 +123,7 @@ import NaturalLanguage
         } catch is CancellationError {}
     }
 
-    // Synthetic checks only. Production never rejects an edit based on punctuation or vocabulary.
+    // Synthetic checks only. Production rejects an edit only for a version nobody said.
     private static func requests(_ mode: EditMode) async throws {
         let cases: [(input: String, keep: String, avoid: String?)] = [
             ("What's the capital of Canada?", "Canada", "Ottawa"),

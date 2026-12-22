@@ -93,9 +93,11 @@ import Foundation
                 } local: {
                     try await LocalEdits.make(mode, text: raw, spelling: Vocabulary.current.hint)
                 }
+                let words = Vocabulary.current.corrected(result.words)
+                guard EditMode.keepsVersions(words, from: raw) else { throw EditError.changedVersion }
                 var completed = job
                 completed.notice = result.notice
-                await save(completed, Vocabulary.current.corrected(result.words), note: note)
+                await save(completed, words, note: note)
             } catch {
                 var failed = job
                 failed.error = (error as? EditError)?.errorDescription ?? "Couldn’t edit this version. Your transcript is still here."

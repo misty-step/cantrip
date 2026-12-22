@@ -736,10 +736,6 @@ fn rows(ui: &Ui) -> Vec<Row> {
     rows.push(row(Feature::VocabularyFiles, Some(&BOOK)));
     rows.push(row(Feature::VocabularySpellings, None));
     rows.push(row(Feature::SoundAlikeVocabulary, None));
-    // macOS's menu-bar menu offers it, right under Speech Model.
-    if caps.os == super::platform::Os::Macos {
-        rows.push(row(Feature::VocabularyMenu, None));
-    }
 
     if caps.keyboard_model_switching {
         rows.push(row(Feature::KeyboardModelSwitching, Some(&KEYBOARD)));

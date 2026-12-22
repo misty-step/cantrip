@@ -2,6 +2,9 @@
 /// Polish, Simplified Chinese, Japanese, German, Spanish, Ukrainian.
 #[rustfmt::skip]
 pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
+    ("Add to vocabulary…", ["Dodaj do słownictwa…", "添加到词汇表…", "語彙に追加…", "Zum Vokabular hinzufügen…", "Añadir al vocabulario…", "Додати до словника…"]),
+    ("Not shown here: {} longer entries in config.toml.", ["Niewidoczne tutaj: dłuższe wpisy w config.toml ({}).", "此处未显示：config.toml 中 {} 个较长的条目。", "ここに表示されない config.toml の長い項目: {} 件", "Hier nicht angezeigt: {} längere Einträge in config.toml.", "No se muestran aquí {} entradas más largas de config.toml.", "Тут не показано довших записів із config.toml: {}."]),
+    ("Couldn’t save to config.toml. Check the file, then try again.", ["Nie udało się zapisać w config.toml. Sprawdź plik i spróbuj ponownie.", "无法保存到 config.toml。请检查该文件后重试。", "config.toml に保存できませんでした。ファイルを確認してもう一度お試しください。", "Speichern in config.toml fehlgeschlagen. Prüfe die Datei und versuche es erneut.", "No se pudo guardar en config.toml. Revisa el archivo e inténtalo de nuevo.", "Не вдалося зберегти в config.toml. Перевірте файл і спробуйте ще раз."]),
     ("Dictation overlay", ["Nakładka dyktowania", "听写浮层", "音声入力の表示", "Diktatanzeige", "Indicador de dictado", "Індикатор диктування"]),
     ("Account", ["Konto", "账户", "アカウント", "Konto", "Cuenta", "Обліковий запис"]),
     ("API keys", ["Klucze API", "API 密钥", "API キー", "API-Schlüssel", "Claves de API", "Ключі API"]),
