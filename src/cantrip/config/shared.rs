@@ -178,7 +178,7 @@ fn forget(text: &str, term: &str, keep: &[String]) -> Result<String> {
     if keep.is_empty()
         && let Some(terms) = section.get_mut("terms").and_then(Item::as_array_mut)
     {
-        terms.retain(|word| other(word.as_str()));
+        retain(terms, |word| other(word.as_str()));
     }
     let stays = |to: Option<&str>, from: Option<&str>| {
         other(to) || from.is_some_and(|from| keep.iter().any(|k| key(k) == key(from)))
@@ -186,7 +186,7 @@ fn forget(text: &str, term: &str, keep: &[String]) -> Result<String> {
     let rules = section.get_mut("replacements");
     if let Some(rules) = rules {
         if let Some(rules) = rules.as_array_mut() {
-            rules.retain(|rule| {
+            retain(rules, |rule| {
                 let part = |name| rule.as_inline_table().and_then(|r| r.get(name)?.as_str());
                 stays(part("to"), part("from"))
             });
@@ -198,6 +198,21 @@ fn forget(text: &str, term: &str, keep: &[String]) -> Result<String> {
         }
     }
     Ok(doc.to_string())
+}
+
+/// Drops items from a list on one line without leaving a space at its start.
+fn retain(list: &mut toml_edit::Array, keep: impl FnMut(&toml_edit::Value) -> bool) {
+    let lead = |list: &toml_edit::Array| {
+        let first = list.get(0)?.decor().prefix()?.as_str()?;
+        Some(first.to_owned())
+    };
+    let before = lead(list).unwrap_or_default();
+    list.retain(keep);
+    if lead(list).as_deref() == Some(" ")
+        && let Some(first) = list.get_mut(0)
+    {
+        first.decor_mut().set_prefix(before);
+    }
 }
 
 fn key(word: &str) -> String {
@@ -444,6 +459,15 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), before);
         assert!(choices(None).values().all(Value::is_null));
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn removing_the_first_word_leaves_a_one_line_list_tidy() {
+        let text = "[vocabulary]\nterms = ['Moku', 'Scry']\nreplacements = [{ from = 'mocha', to = 'Moku' }, { from = 'sky', to = 'Scry' }]\n";
+        assert_eq!(
+            forget(text, "moku", &[]).unwrap(),
+            "[vocabulary]\nterms = ['Scry']\nreplacements = [{ from = 'sky', to = 'Scry' }]\n"
+        );
     }
 
     #[test]

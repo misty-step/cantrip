@@ -474,17 +474,7 @@ pub(super) const SCENES: &[Scene] = &[
         cantrip_fixture(ui);
         ui.cantrip_preview = CantripPreview::Recovery;
     }),
-    // Words from config.toml and words typed here, as one list.
-    ("cantrip-vocabulary", |ui| {
-        cantrip_fixture(ui);
-        vocabulary::unified_fixture(ui);
-        vocabulary::open(ui);
-    }),
-    // The same words counted on General.
-    ("cantrip-vocabulary-count", |ui| {
-        cantrip_fixture(ui);
-        vocabulary::unified_fixture(ui);
-    }),
+    ("cantrip-vocabulary", vocabulary::unified_fixture),
     ("cantrip-advanced", |ui| {
         cantrip_fixture(ui);
         ui.advanced.push(Pane::General);

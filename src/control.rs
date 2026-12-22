@@ -23,6 +23,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::cantrip::config::{Config, shared};
 use crate::dictation::vocabulary::{self, VocabularyEntry};
 
 /// The wire version of [`ControlRequest`] and [`ControlResponse`]. A change
@@ -1217,6 +1218,31 @@ pub fn check_quit(
             ),
         )),
     }
+}
+
+/// The one list the Vocabulary sheet shows: config.toml's words, then `own`.
+pub(crate) fn known_vocabulary(own: &[VocabularyEntry]) -> Vec<VocabularyEntry> {
+    shared::words(&Config::load_cached_for_ui().vocabulary, own).0
+}
+
+/// Edits that list, leaving the desktop's share in `own` and returning what
+/// `file_vocabulary` must change in config.toml once `own` is saved.
+pub(crate) fn edit_known_vocabulary(
+    own: &mut Vec<VocabularyEntry>,
+    command: &ControlCommand,
+) -> Result<(ControlReply, Vec<shared::FileEdit>), ControlError> {
+    let file = Config::load_cached_for_ui().vocabulary;
+    let before = shared::words(&file, own).0;
+    let mut after = before.clone();
+    let reply = edit_vocabulary(&mut after, command)?;
+    let (kept, filed) = shared::split(&file, own, &before, &after);
+    *own = kept;
+    Ok((reply, filed))
+}
+
+pub(crate) fn file_vocabulary(edits: &[shared::FileEdit]) -> Result<(), ControlError> {
+    shared::edit_words(edits)
+        .map_err(|error| ControlError::new("internal", format!("couldn't save: {error:#}")))
 }
 
 /// Carries out `hex vocabulary add|remove` on the saved list. The reply's
