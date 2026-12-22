@@ -46,6 +46,40 @@ pub(super) fn heard(text: &str) -> String {
         .replace('’', "'")
 }
 
+/// The ways a recognizer may spell out the number in a saved name: "gemini for
+/// helium" and "gemini four helium" for "gemini 4 helium". "For" and "to" are
+/// ordinary words, so they count only between the name's other words.
+fn spelled_out(term: &str) -> Vec<String> {
+    const DIGITS: [&str; 10] = [
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+    ];
+    let words: Vec<_> = term.split(' ').collect();
+    let mut out = Vec::new();
+    for (at, word) in words.iter().enumerate() {
+        let digit = |part: &str| {
+            let n: usize = part.parse().ok().filter(|_| part.len() == 1)?;
+            DIGITS.get(n).copied()
+        };
+        let Some(spoken) = word.split('.').map(digit).collect::<Option<Vec<_>>>() else {
+            continue;
+        };
+        let mut heard = vec![spoken.join(" point ")];
+        if at > 0 && at + 1 < words.len() {
+            heard.extend(match *word {
+                "2" => vec!["to".into(), "too".into()],
+                "4" => vec!["for".into()],
+                _ => Vec::new(),
+            });
+        }
+        for heard in heard {
+            let mut words = words.clone();
+            words[at] = &heard;
+            out.push(words.join(" "));
+        }
+    }
+    if words.len() > 1 { out } else { Vec::new() }
+}
+
 impl Spellings {
     pub fn new(vocabulary: &[String], replacements: &[ReplacementRule]) -> Self {
         let mut written = HashMap::new();
@@ -59,6 +93,13 @@ impl Spellings {
         for rule in replacements.iter().rev() {
             let to = written.get(&heard(&rule.to)).cloned().flatten();
             written.insert(heard(&rule.from), Some(to.unwrap_or(rule.to.clone())));
+        }
+        for term in vocabulary {
+            for phrase in spelled_out(&heard(term)) {
+                written
+                    .entry(phrase)
+                    .or_insert_with(|| Some(term.trim().to_owned()));
+            }
         }
         written.remove("");
         let mut phrases: Vec<_> = written.keys().collect();
@@ -231,6 +272,21 @@ mod tests {
             got,
             r#"The recognizer wrote "red kite" and I mean we need Red Kite fixed."#
         );
+    }
+
+    #[test]
+    fn a_number_heard_as_a_word_is_still_the_saved_name() {
+        let terms = ["Gemini 4 Helium", "Gemini 4", "Opus 5.6"].map(String::from);
+        let spellings = Spellings::new(&terms, &[]);
+        for (heard, written) in [
+            ("try Gemini for helium first", "try Gemini 4 Helium first"),
+            ("try gemini four helium first", "try Gemini 4 Helium first"),
+            ("ask opus five point six", "ask Opus 5.6"),
+            ("we use Gemini for search", "we use Gemini for search"),
+            ("Gemini for Helium's plan", "Gemini 4 Helium's plan"),
+        ] {
+            assert_eq!(spellings.apply(heard), written);
+        }
     }
 
     #[test]
