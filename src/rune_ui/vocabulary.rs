@@ -381,6 +381,11 @@ pub(super) fn on_close(ui: &mut Ui) {
     ui.vocabulary
         .rows
         .retain(|row| !row.term.text.trim().is_empty() || !row.sounds_like.text.trim().is_empty());
+    // A word typed again was saved into its first row, so list it once.
+    let entries = ui.vocabulary.project();
+    if entries.len() < ui.vocabulary.rows.len() && ui.vocabulary.unchanged() {
+        ui.vocabulary.reload(&entries);
+    }
 }
 
 /// Takes in words added to or removed from config.toml by hand, unless
@@ -1109,6 +1114,19 @@ mod tests {
         ] {
             assert_eq!(saved_in(&ui, term), Some(place), "{term}");
         }
+    }
+
+    #[test]
+    fn a_word_added_twice_is_listed_and_counted_once() {
+        let mut ui = ui();
+        unified_fixture(&mut ui);
+        open_new_term(&mut ui, &mut Tx::default());
+        ui.vocabulary.rows.last_mut().unwrap().term.text = "supercortex".into();
+        ui.vocabulary.drafts_dirty = true;
+        close(&mut ui);
+        let count = ui.vocabulary.rows.len();
+        assert_eq!(count, ui.vocabulary.project().len());
+        assert_eq!(summary(&ui), count_label(count));
     }
 
     #[test]
