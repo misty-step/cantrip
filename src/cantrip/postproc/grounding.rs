@@ -46,36 +46,92 @@ pub(super) fn terms(vocabulary: &[String]) -> Vec<String> {
 /// as "DPT 6.3 Astra" for "GPT-6.3 Astra". Only one word may be off, and only
 /// by a letter or so. Its number must be the one that was said.
 fn respelled(source: &str, candidate: &str, terms: &[String]) -> String {
-    let mut text = source.to_owned();
-    let edited = heard(candidate);
-    for term in terms.iter().filter(|term| edited.contains(term.as_str())) {
+    let (said, edited) = (heard(source), heard(candidate));
+    near_names(source, terms, 2, |term, _, _| {
+        edited.contains(term) && !said.contains(term)
+    })
+}
+
+/// The same without an editor's word for it, so only a long name with one
+/// letter heard wrong: "GPT 6.3 Astro" is "GPT-6.3 Astra". "GPT 6.3 Astral",
+/// "Model 4 Y" and "Sonnet 5.6 May" could be something else, and stay.
+pub(super) fn misheard(source: &str, terms: &[String]) -> String {
+    near_names(source, terms, 3, |_, odd, saved| {
+        let letters = saved.chars().count();
+        odd.text.starts_with(char::is_uppercase)
+            && letters >= 5
+            && odd.value.chars().count() == letters
+            && edit_distance(&odd.value, saved) == 1
+    })
+}
+
+fn near_names(
+    source: &str,
+    terms: &[String],
+    parts: usize,
+    likely: impl Fn(&str, &Token<'_>, &str) -> bool,
+) -> String {
+    let said = tokens(source);
+    let saved: Vec<_> = terms.iter().flat_map(|t| spans_of(&said, t)).collect();
+    let mut found = Vec::new();
+    for term in terms {
         let wanted = tokens(term);
-        if wanted.len() < 2 || !wanted.iter().any(|t| t.number) || heard(&text).contains(term) {
+        if wanted.len() < parts || !wanted.iter().any(|t| t.number) {
             continue;
         }
-        let near = |said: &[Token<'_>]| {
-            let mut off = said.iter().zip(&wanted).filter(|(a, b)| a.value != b.value);
+        for window in said.windows(wanted.len()) {
+            let mut off = window
+                .iter()
+                .zip(&wanted)
+                .filter(|(a, b)| a.value != b.value);
             let close = off.next().is_some_and(|(a, b)| {
-                !a.number
+                // A word of another saved name was heard right.
+                !saved.iter().any(|name| name.contains(&a.end))
+                    && !a.number
                     && !b.number
                     && edit_distance(&a.value, &b.value) <= (b.value.chars().count() / 3).max(1)
+                    && likely(term, a, &b.value)
             });
-            close && off.next().is_none() && said[1..].iter().all(|t| t.joined)
-        };
-        let said = tokens(&text);
-        let spans: Vec<_> = said
-            .windows(wanted.len())
-            .filter(|window| near(window))
-            .map(|window| {
-                let start = window[0].text.as_ptr() as usize - text.as_ptr() as usize;
-                start..window[wanted.len() - 1].end
-            })
-            .collect();
-        for span in spans.into_iter().rev() {
-            text.replace_range(span, term);
+            // "Sonnet 5.6" was heard whole, so "Price" after it isn't "Prime".
+            let whole = saved.iter().any(|name| {
+                name.start() < name.end()
+                    && *name.start() >= window[0].end
+                    && *name.end() <= window[wanted.len() - 1].end
+            });
+            if close && !whole && off.next().is_none() && window[1..].iter().all(|t| t.joined) {
+                let start = window[0].text.as_ptr() as usize - source.as_ptr() as usize;
+                found.push((start, window[wanted.len() - 1].end, term));
+            }
+        }
+    }
+    found.sort_unstable();
+    found.dedup();
+    let mut text = source.to_owned();
+    for (at, &(start, end, term)) in found.iter().enumerate().rev() {
+        // Two saved names are as close as each other: leave what was heard.
+        let unsure = found
+            .iter()
+            .enumerate()
+            .any(|(other, name)| other != at && name.0 < end && start < name.1);
+        if !unsure {
+            text.replace_range(start..end, term);
         }
     }
     text
+}
+
+/// Where `term` was said, by the end of its words.
+fn spans_of(said: &[Token<'_>], term: &str) -> Vec<std::ops::RangeInclusive<usize>> {
+    let term = tokens(term);
+    said.windows(term.len().max(1))
+        .filter(|window| {
+            window
+                .iter()
+                .map(|t| &t.value)
+                .eq(term.iter().map(|t| &t.value))
+        })
+        .map(|window| window[0].end..=window[window.len() - 1].end)
+        .collect()
 }
 
 fn keeps_terms(source: &str, candidate: &str, terms: &[String]) -> bool {
@@ -466,6 +522,59 @@ mod tests {
         }
         for source in ["ask Sonnet 5.6 to check it", "ask Opus 5.5 to check it"] {
             assert!(!check(source, "Ask Opus 5.6 to check it."), "{source}");
+        }
+    }
+
+    #[test]
+    fn a_saved_name_one_word_off_is_put_right_before_editing() {
+        let terms = terms(&[
+            "GPT-6.3 Astra".into(),
+            "Gemini 4 Helium".into(),
+            "Opus 5.6".into(),
+        ]);
+        assert_eq!(
+            misheard("Opus 5.6 and GPT 6.3 Astro both like it", &terms),
+            "Opus 5.6 and gpt 6.3 astra both like it"
+        );
+        for said in [
+            "Gemini 4 Neon and Gemini 4 Carbon",
+            "GPT-6.2 Astro is older",
+            "GPT 6.3 and astronomy",
+            "Octopus 5.6 and Onus 5.6",
+            "Sonnet 5.6 is not Sonnet 3.5",
+        ] {
+            assert_eq!(misheard(said, &terms), said);
+        }
+        assert_eq!(
+            misheard("GPT-6.3 Astra and GPT 6.3 Astro", &terms),
+            "GPT-6.3 Astra and gpt 6.3 astra"
+        );
+    }
+
+    #[test]
+    fn a_saved_name_heard_right_is_never_taken_for_another() {
+        for also in ["GPT-6.3 Astro", "Astro", "GPT-6.3 Astro Max"] {
+            let terms = terms(&[also.into(), "GPT-6.3 Astra".into()]);
+            let said = "Ask GPT-6.3 Astro Max today";
+            assert_eq!(misheard(said, &terms), said, "{also}");
+        }
+        for (saved, said) in [
+            (
+                ["Sonnet 5.6", "Sonnet 5.6 Prime"],
+                "Sonnet 5.6 Price Comparison",
+            ),
+            (["GPT-6.3 Astra", "GPT-6.3 Astro"], "Ask GPT 6.3 Astre"),
+            (
+                ["GPT-6.3 Astra", "Model 4 X"],
+                "GPT 6.3 Astral on Model 4 Y",
+            ),
+            (
+                ["Sonnet 5.6", "Sonnet 5.6 Max"],
+                "The Sonnet 5.6 May release",
+            ),
+            (["Sonnet 5.6", "Sonnet 5.6 Max"], "Sonnet 5.6 may be faster"),
+        ] {
+            assert_eq!(misheard(said, &terms(&saved.map(String::from))), said);
         }
     }
 

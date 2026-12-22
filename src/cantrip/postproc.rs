@@ -185,7 +185,12 @@ fn process_with_policy(
     let started = Instant::now();
     let mut vocabulary = config.effective_vocabulary();
     let spellings = stage1::Spellings::new(&vocabulary, &config.effective_replacements());
-    let stage1_out = stage1::clean(text, &spellings);
+    let guarded = grounding::terms(&vocabulary);
+    let mut stage1_out = stage1::clean(text, &spellings);
+    let named = grounding::misheard(&stage1_out, &guarded);
+    if named != stage1_out {
+        stage1_out = spellings.apply(&named);
+    }
 
     let route = edit_route(config, local_shortcut);
     let word_count = stage1_out.split_whitespace().count();
@@ -200,7 +205,6 @@ fn process_with_policy(
         };
     }
 
-    let guarded = grounding::terms(&vocabulary);
     vocabulary.truncate(super::vocabulary::PROMPT_TERMS);
     let system_prompt = prompt_with_terms(config, &vocabulary);
     let dir = super::checkpoints::current();
