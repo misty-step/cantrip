@@ -4616,6 +4616,7 @@ fn goldens() {
             "cantrip-ready",
             "cantrip-settings",
             "cantrip-matrix",
+            "cantrip-vocabulary",
             "cantrip-local",
             "cantrip-settings-recording",
             "cantrip-settings-recovery",
