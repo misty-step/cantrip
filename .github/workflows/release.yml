@@ -147,6 +147,9 @@ jobs:
         run: *native
       - if: runner.os == 'macOS'
         run: *metal
+      # The capture tests decode their output with ffmpeg, which this runner lacks.
+      - if: runner.os == 'macOS'
+        run: command -v ffmpeg || brew install ffmpeg
       - if: runner.os == 'macOS'
         run: scripts/test-app-identity.sh
       - name: Run repository checks
