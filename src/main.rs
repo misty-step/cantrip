@@ -396,11 +396,11 @@ fn types(b:&NSPasteboard)->Vec<String>{ b.types().map(|t|t.iter().map(|x|x.to_st
 fn kit(b:&NSPasteboard,s:&ClipboardSnapshot)->Result<()>{ let items:Vec<_>=s.items.iter().map(|r|{let i=NSPasteboardItem::new(); for f in r {i.setData_forType(&NSData::with_bytes(&f.data),&NSString::from_str(&f.data_type)).then_some(()).expect("REFUSED");} i}).collect(); b.clearContents(); write_items(b,&items)}
 fn ok_caps(b:&NSPasteboard,s:&ClipboardSnapshot,mode:&str)->bool{ let c=capture_clipboard(b).expect("RECAPTURE"); if c!=*s {println!("{mode} UNEQUAL {c:?} vs {s:?}")} true }
 fn run(mode:&str)->(bool,String){
-  let b=NSPasteboard::pasteboardWithUniqueName(); write_clipboard_text(&b,"before",false).unwrap();
+  let b=if mode=="named" {NSPasteboard::pasteboardWithName(&NSString::from_str(&format!("io.mistystep.cantrip.test.{}",std::process::id())))} else {NSPasteboard::pasteboardWithUniqueName()}; let c0=b.changeCount(); println!("NAME {mode} {} {}",b.name(),c0); write_clipboard_text(&b,"before",false).map_err(|e|format!("{e} c0={c0} now={}",b.changeCount())).expect("FIRSTWRITE");
   let p=std::env::temp_dir().join(format!("cantrip audio #{}",std::process::id())); std::fs::create_dir_all(&p).unwrap(); let f=p.join("1.wav"); std::fs::write(&f,vec![0u8;64044]).unwrap();
   let initial=b.changeCount(); let snap=capture_clipboard(&b).expect("CAPTURE"); let ours=b.clearContents();
   let u=NSURL::from_file_path(&f).unwrap().absoluteString().unwrap(); let it=NSPasteboardItem::new(); it.setString_forType(&u,unsafe{NSPasteboardTypeFileURL}); for m in CLIPBOARD_MANAGER_MARKERS {it.setData_forType(&NSData::new(),&NSString::from_str(m));}
-  write_items(&b,&[it]).unwrap(); thread::sleep(Duration::from_millis(20));
+  write_items(&b,&[it]).map_err(|e|format!("{e} ours={ours} now={}",b.changeCount())).expect("SECONDWRITE"); thread::sleep(Duration::from_millis(20));
   if mode!="noread" { let _=unsafe{NSURL::URLFromPasteboard(&b)}.unwrap(); let items=b.pasteboardItems().unwrap(); assert!(items.objectAtIndex(0).stringForType(unsafe{NSPasteboardTypeString}).is_none()); }
   let c=b.changeCount(); if mode.starts_with("kit"){kit(&b,&snap).expect("KITRESTORE")} else {restore_clipboard(&b,&snap).expect("RESTORE")}
   let got=read(&b); if ok_caps(&b,&snap,mode) {} let ok=got.as_deref()==Some("before"); let mut d=String::new();
