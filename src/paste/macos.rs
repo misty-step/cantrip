@@ -111,7 +111,6 @@ type CfDataRef = *const c_void;
 
 const CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
 const BAD_PASTEBOARD_FLAVOR: i32 = -25133;
-const DUPLICATE_PASTEBOARD_FLAVOR: i32 = -25134;
 // Microsoft's Windows App (formerly Microsoft Remote Desktop) reads Hex's
 // synthetic ⌘V as a bare "v" (#1048), so Hex types its dictation instead,
 // one paced key at a time.
@@ -136,7 +135,6 @@ const FILE_PROMISE_FLAVORS: &[&str] = &[
 unsafe extern "C" {
     fn PasteboardCreate(name: CfStringRef, pasteboard: *mut PasteboardRef) -> i32;
     fn PasteboardSynchronize(pasteboard: PasteboardRef) -> u32;
-    fn PasteboardClear(pasteboard: PasteboardRef) -> i32;
     fn PasteboardGetItemCount(pasteboard: PasteboardRef, count: *mut usize) -> i32;
     fn PasteboardGetItemIdentifier(
         pasteboard: PasteboardRef,
@@ -160,20 +158,12 @@ unsafe extern "C" {
         flavor: CfStringRef,
         data: *mut CfDataRef,
     ) -> i32;
-    fn PasteboardPutItemFlavor(
-        pasteboard: PasteboardRef,
-        item: PasteboardItemId,
-        flavor: CfStringRef,
-        data: CfDataRef,
-        flags: u32,
-    ) -> i32;
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
     fn CFArrayGetCount(array: CfArrayRef) -> isize;
     fn CFArrayGetValueAtIndex(array: CfArrayRef, index: isize) -> *const c_void;
-    fn CFDataCreate(allocator: *const c_void, bytes: *const u8, length: isize) -> CfDataRef;
     fn CFDataGetBytePtr(data: CfDataRef) -> *const u8;
     fn CFDataGetLength(data: CfDataRef) -> isize;
     fn CFStringGetLength(value: CfStringRef) -> isize;
@@ -184,13 +174,6 @@ unsafe extern "C" {
         buffer_size: isize,
         encoding: u32,
     ) -> bool;
-    fn CFStringCreateWithBytes(
-        allocator: *const c_void,
-        bytes: *const u8,
-        length: isize,
-        encoding: u32,
-        is_external_representation: u8,
-    ) -> CfStringRef;
     fn CFRelease(value: CfTypeRef);
 }
 
@@ -779,46 +762,43 @@ fn write_clipboard_text(clipboard: &NSPasteboard, text: &str, transient: bool) -
     write_items(clipboard, &[item])
 }
 
+/// Put a snapshot back through the handle its readers use. Restoring with a
+/// second Carbon reference reached the pasteboard server, but AppKit kept this
+/// handle's old list of formats until it heard about the change. Under load
+/// the restored text then read as missing, though another process saw it.
+/// One AppKit write also never shows an observer a half-restored item.
 pub(super) fn restore_clipboard(
     clipboard: &NSPasteboard,
     snapshot: &ClipboardSnapshot,
 ) -> Result<()> {
-    let pasteboard = create_pasteboard(&clipboard.name())?;
-    unsafe { PasteboardSynchronize(pasteboard.0) };
-    check_status(
-        unsafe { PasteboardClear(pasteboard.0) },
-        "clear the clipboard",
-    )?;
-    for (item_index, item) in snapshot.items.iter().enumerate() {
-        let item_id = (item_index + 1) as PasteboardItemId;
-        for flavor in item {
-            let data_type = cf_string_create(&flavor.data_type)?;
-            let data = unsafe {
-                CFDataCreate(
-                    ptr::null(),
-                    flavor.data.as_ptr(),
-                    flavor.data.len() as isize,
-                )
-            };
-            if data.is_null() {
-                unsafe { CFRelease(data_type) };
-                return Err(eyre!("could not encode a clipboard format"));
+    let items = snapshot
+        .items
+        .iter()
+        .filter_map(|flavors| {
+            let item = NSPasteboardItem::new();
+            let mut written = false;
+            for flavor in flavors {
+                // A refused name must not cost the item its other formats.
+                if item.setData_forType(
+                    &NSData::with_bytes(&flavor.data),
+                    &NSString::from_str(&flavor.data_type),
+                ) {
+                    written = true;
+                } else {
+                    tracing::warn!(data_type = %flavor.data_type, "could not restore a clipboard format");
+                }
             }
-            let status = unsafe {
-                PasteboardPutItemFlavor(pasteboard.0, item_id, data_type, data, flavor.flags)
-            };
-            unsafe {
-                CFRelease(data);
-                CFRelease(data_type);
-            }
-            if status == DUPLICATE_PASTEBOARD_FLAVOR {
-                tracing::debug!(data_type = %flavor.data_type, "skipping synthesized clipboard format");
-                continue;
-            }
-            check_status(status, "restore clipboard format")?;
-        }
+            written.then_some(item)
+        })
+        .collect::<Vec<_>>();
+    if items.is_empty() && snapshot.items.iter().any(|flavors| !flavors.is_empty()) {
+        return Err(eyre!("could not restore the clipboard"));
     }
-    Ok(())
+    clipboard.clearContents();
+    if items.is_empty() {
+        return Ok(());
+    }
+    write_items(clipboard, &items)
 }
 
 pub(super) fn write_items(
@@ -851,21 +831,6 @@ fn check_status(status: i32, action: &str) -> Result<()> {
     (status == 0)
         .then_some(())
         .ok_or_else(|| eyre!("could not {action} (status {status})"))
-}
-
-fn cf_string_create(value: &str) -> Result<CfStringRef> {
-    let value = unsafe {
-        CFStringCreateWithBytes(
-            ptr::null(),
-            value.as_ptr(),
-            value.len() as isize,
-            CF_STRING_ENCODING_UTF8,
-            0,
-        )
-    };
-    (!value.is_null())
-        .then_some(value)
-        .ok_or_else(|| eyre!("could not encode a clipboard format name"))
 }
 
 fn cf_string(value: CfStringRef) -> Result<String> {
