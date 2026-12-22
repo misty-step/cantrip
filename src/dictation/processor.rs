@@ -13,11 +13,13 @@ use crate::dictation::numbers::numbers_only;
 use crate::dictation::text_replacements::ReplacementSet;
 use crate::dictation::vocabulary::VocabularyEntry;
 
+mod finish;
 mod generation;
 mod processed;
 mod short_rewrite;
 mod voice_prompt;
 
+use self::finish::{keep_names, with_style};
 pub use self::processed::{Processed, ProcessingObservation};
 use self::voice_prompt::voice_prompt_processed;
 #[cfg(test)]
@@ -848,48 +850,6 @@ impl Profiles {
     }
 }
 
-/// Every rewriter outside Clean and Elevate hands its text through here, as
-/// they do through `settle`. One that changed a version or a saved word gives
-/// way to what was `said`.
-fn keep_names(
-    said: &str,
-    (text, observation): (String, Option<ProcessingObservation>),
-) -> (String, Option<ProcessingObservation>) {
-    if text == said {
-        return (text, observation);
-    }
-    match crate::cantrip::postproc::keep_names(said, &text) {
-        Ok(text) => (text, observation),
-        Err(reason) => {
-            tracing::warn!(reason, "dictation rewrite set aside");
-            let observation = observation.map(|seen| ProcessingObservation {
-                fallback: Some(reason.into()),
-                ..seen
-            });
-            (said.to_owned(), observation)
-        }
-    }
-}
-
-fn with_style(
-    mut processed: Processed,
-    style: Option<DictationStyle>,
-    is_dictation: bool,
-    language: &str,
-    tech_terms: Option<&[String]>,
-) -> Processed {
-    processed.text =
-        crate::dictation::style::format_dictation(&processed.text, style, is_dictation, language);
-    // Verbatim keeps the model's words exactly as heard.
-    if let Some(terms) = tech_terms
-        && style != Some(DictationStyle::Verbatim)
-    {
-        processed.text =
-            crate::dictation::tech_words::apply_if(&processed.text, language, true, terms);
-    }
-    processed
-}
-
 /// One generation's text and the model that wrote it, when Hex named one
 /// (`None` when OpenCode's own default model answered).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1559,45 +1519,6 @@ mod tests {
     use std::thread;
 
     use url::Url;
-
-    /// Neutral voice, Rewrite as a prompt, both cleanups and a mode's own
-    /// rewrite share this step. Clean and Elevate have theirs in `postproc`.
-    #[test]
-    fn a_rewrite_that_changes_a_version_gives_way_to_what_was_said() {
-        let said = "ask Sonnet 5.6 to review the plan then ship it";
-        let seen = |fallback: Option<&str>| {
-            Some(ProcessingObservation {
-                profile: "Mode".into(),
-                latency_ms: 7,
-                model: None,
-                fallback: fallback.map(String::from),
-            })
-        };
-        for kept in [
-            "Ask Sonnet 5.6 to review the plan, then ship it.",
-            "Goal: ship the plan\nDone when:\n- Sonnet 5.6 has reviewed it",
-            "Pide a Sonnet 5.6 que revise el plan y publícalo.",
-        ] {
-            assert_eq!(
-                keep_names(said, (kept.into(), seen(None))),
-                (kept.to_owned(), seen(None))
-            );
-        }
-        for changed in [
-            "Ask Sonnet 3.5 to review the plan, then ship it.",
-            "Pide a Sonnet 3.5 que revise el plan y publícalo.",
-            "Ask Claude to review the plan, then ship it.",
-        ] {
-            assert_eq!(
-                keep_names(said, (changed.into(), seen(None))),
-                (
-                    said.to_owned(),
-                    seen(Some("editor changed a name or number"))
-                ),
-                "{changed}"
-            );
-        }
-    }
 
     #[test]
     fn managed_locks_drop_the_rewrite_and_transformations() {
