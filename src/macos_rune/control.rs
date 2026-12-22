@@ -11,7 +11,6 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::app_settings::AppSettings;
-use crate::cantrip::config::{Config, shared};
 use crate::control::{
     self, CaptureReport, CaptureSnapshot, CaptureState, ControlCall, ControlCommand, ControlError,
     ControlReply, ControlResponse, FeatureReport, ListenerReport, MeetingReport, ModelReport, Pane,
@@ -380,11 +379,7 @@ impl Pump {
             }),
             ControlCommand::VocabularyList => Some(reply_with(load().map(|settings| {
                 ControlReply::Vocabulary {
-                    entries: shared::words(
-                        &Config::load_cached_for_ui().vocabulary,
-                        &settings.vocabulary,
-                    )
-                    .0,
+                    entries: control::known_vocabulary(&settings.vocabulary),
                 }
             }))),
             ControlCommand::VocabularyAdd { .. } | ControlCommand::VocabularyRemove { .. } => {
@@ -398,17 +393,12 @@ impl Pump {
     fn edit_vocabulary(&mut self, command: &ControlCommand) -> Result<ControlReply, ControlError> {
         let mut settings = load()?;
         let base = settings.clone();
-        // The one list the sheet shows: a removal also reaches config.toml.
-        let file = Config::load_cached_for_ui().vocabulary;
-        let before = shared::words(&file, &settings.vocabulary).0;
-        let mut after = before.clone();
-        let reply = control::edit_vocabulary(&mut after, command)?;
+        let (reply, filed) = control::edit_known_vocabulary(&mut settings.vocabulary, command)?;
         if matches!(reply, ControlReply::Done { changed: true, .. }) {
-            let (own, filed) = shared::split(&file, &settings.vocabulary, &before, &after);
-            settings.vocabulary = own;
-            let failed = |error| ControlError::new("internal", format!("couldn't save: {error:#}"));
-            base.update(&settings).map_err(failed)?;
-            shared::edit_words(&filed).map_err(failed)?;
+            base.update(&settings).map_err(|error| {
+                ControlError::new("internal", format!("couldn't save: {error:#}"))
+            })?;
+            control::file_vocabulary(&filed)?;
             let _ = self.runtime.send(Request::ReloadSettings);
         }
         Ok(reply)

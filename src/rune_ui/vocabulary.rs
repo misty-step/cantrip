@@ -414,11 +414,15 @@ fn add_term(ui: &mut Ui, tx: &mut Tx) {
 
 /// The menu bar's Add term: the sheet, with a new focused row at its end.
 /// An empty list already opens with a focused blank row, so this adds none
-/// then.
+/// then. Asked after opening, which is when the list takes in config.toml.
 pub(crate) fn open_new_term(ui: &mut Ui, tx: &mut Tx) {
-    let empty = ui.vocabulary.rows.is_empty();
     open(ui);
-    if !empty {
+    if ui
+        .vocabulary
+        .rows
+        .iter()
+        .all(|row| !row.term.text.is_empty())
+    {
         add_term(ui, tx);
     }
 }
@@ -910,8 +914,9 @@ pub(super) fn modal(ui: &Ui, p: Paint) -> [El; 2] {
     modal_sheet(p, "vocabulary", panel, close)
 }
 
-/// Words in config.toml beside the desktop's own.
+/// Words in config.toml beside the desktop's own, with the sheet open.
 pub(super) fn unified_fixture(ui: &mut Ui) {
+    super::scenes::cantrip_fixture(ui);
     let rule = |from: &str, to: &str| crate::cantrip::config::ReplacementRule {
         from: from.into(),
         to: to.into(),
@@ -931,6 +936,7 @@ pub(super) fn unified_fixture(ui: &mut Ui) {
             sounds_like: vocabulary::parse_sounds_like(heard),
         })
         .to_vec();
+    open(ui);
 }
 
 /// A few terms, some with spellings, with the sheet open.
@@ -1058,6 +1064,22 @@ mod tests {
         assert_eq!(ui.settings.vocabulary, ui.vocabulary.project());
         assert_eq!(ui.settings.vocabulary.len(), 1);
         assert_eq!(ui.settings.vocabulary[0].term, "Rune");
+    }
+
+    #[test]
+    fn adding_a_term_first_thing_leaves_the_words_in_the_file_alone() {
+        let mut ui = ui();
+        unified_fixture(&mut ui);
+        ui.vocabulary = VocabularyEditor::new(&[]);
+        close(&mut ui);
+        open_new_term(&mut ui, &mut Tx::default());
+        assert!(ui.vocabulary.rows.len() > 1);
+        let (last, rest) = ui.vocabulary.rows.split_last().unwrap();
+        assert!(last.term.focused && last.term.text.is_empty());
+        assert!(
+            rest.iter()
+                .all(|r| !r.term.focused && !r.term.text.is_empty())
+        );
     }
 
     #[test]
