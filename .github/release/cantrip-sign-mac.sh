@@ -56,7 +56,14 @@ security unlock-keychain -p "$password" "$keychain"
 printf '%s' "$CANTRIP_DEVELOPER_ID_P12" | base64 -D > "$scratch/identity.p12"
 security import "$scratch/identity.p12" -k "$keychain" -f pkcs12 -P "$CANTRIP_DEVELOPER_ID_PASSWORD" \
   -T /usr/bin/codesign -T /usr/bin/security >/dev/null
-security import "$intermediate" -k "$keychain" >/dev/null
+# An export can already carry the intermediate, and importing it twice fails.
+# (grep reads all input: quitting early would break the pipe under pipefail.)
+if security find-certificate -a -Z "$keychain" |
+  grep -Fi 'SHA-256 hash: F16CD3C54C7F83CEA4BF1A3E6A0819C8AAA8E4A1528FD144715F350643D2DF3A' >/dev/null; then
+  echo 'The certificate export already includes the Developer ID G2 intermediate.'
+else
+  security import "$intermediate" -k "$keychain" >/dev/null
+fi
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
 printf '%s\n' "$ASC_PRIVATE_KEY" > "$scratch/AuthKey.p8"
 unset CANTRIP_DEVELOPER_ID_P12 CANTRIP_DEVELOPER_ID_PASSWORD ASC_PRIVATE_KEY password

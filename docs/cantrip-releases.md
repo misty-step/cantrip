@@ -1,5 +1,11 @@
 # Cantrip releases
 
+## v3.12.4 · Mac signing repair
+
+Same app as 3.12.2. See [installation and rollback](releases/3.12.4.md). Only install from a [published release](https://github.com/misty-step/cantrip/releases) after checking signatures and checksums.
+
+Technical changes: signing skips the Developer ID G2 intermediate when the certificate export already includes it. The v3.12.3 tag has no published packages.
+
 ## v3.12.3 · Mac signing repair
 
 Same app as 3.12.2, packaged so the Mac download can be signed. See [installation and rollback](releases/3.12.3.md). Only install from a [published release](https://github.com/misty-step/cantrip/releases) after checking signatures and checksums.
