@@ -1,0 +1,27 @@
+name: Pasteboard real test
+on: {push: {branches: [temp/pasteboard-real, temp/pasteboard-fix]}}
+permissions: {contents: read}
+jobs:
+  stress:
+    defaults: {run: {shell: bash}}
+    runs-on: macos-26
+    timeout-minutes: 40
+    env: {CARGO_PROFILE_DEV_DEBUG: "0"}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32
+        with: {tool: cargo-nextest}
+      - run: xcrun --sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
+      - run: cargo test --no-run --locked --bin cantrip 2>&1 | tail -3
+      - name: Stress the real test 200 times without retries
+        run: cargo nextest run --locked --bin cantrip --retries 0 --no-fail-fast --stress-count 200 audio_copy_exposes_one_real_wav 2>&1 | grep -vE "^\s+PASS|^─" | tail -60
+      - name: Every pasteboard test 40 times beside CPU load
+        if: always()
+        run: |
+          for i in 1 2 3 4 5 6; do yes > /dev/null & done
+          cargo nextest run --locked --bin cantrip --retries 0 --no-fail-fast --stress-count 40 paste:: 2>&1 | grep -vE "^\s+PASS|^─" | tail -60
+          kill $(jobs -p)
+      - name: The failed run's load, the whole suite once
+        if: always()
+        run: cargo nextest run --locked --bin cantrip --retries 0 --no-fail-fast 2>&1 | grep -vE "^\s+PASS|^─" | tail -60

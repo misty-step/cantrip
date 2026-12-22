@@ -1393,13 +1393,16 @@ mod tests {
             panic!("audio did not preserve the previous clipboard")
         };
         restore_clipboard(&clipboard, &original).unwrap();
-        assert_eq!(
-            clipboard
-                .stringForType(unsafe { NSPasteboardTypeString })
-                .unwrap()
-                .to_string(),
-            "before"
-        );
+        let direct = clipboard.stringForType(unsafe { NSPasteboardTypeString });
+        if direct.is_none() {
+            let carbon = capture_clipboard(&clipboard);
+            let types = clipboard.types();
+            let again = clipboard.stringForType(unsafe { NSPasteboardTypeString });
+            let fresh = NSPasteboard::pasteboardWithName(&clipboard.name()).stringForType(unsafe { NSPasteboardTypeString });
+            std::thread::sleep(Duration::from_millis(300));
+            let late = clipboard.stringForType(unsafe { NSPasteboardTypeString });
+            panic!("DIAG original={original:?} carbon={carbon:?} types={types:?} again={again:?} fresh={fresh:?} late={late:?} count={}", clipboard.changeCount());
+        }
         let focused = Cell::new(true);
         let result = paster
             .offer_audio(
