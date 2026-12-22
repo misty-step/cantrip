@@ -148,6 +148,8 @@ fn an_offset_is_removed_rather_than_amplified() {
     assert!((loud(&heard) - TARGET_DBFS).abs() < 3.0);
 }
 
+/// Only Linux lifts: the other captures reach recognition as recorded.
+#[cfg(target_os = "linux")]
 #[test]
 fn recognition_hears_the_lift_and_the_recording_keeps_the_original() {
     let samples = take(-44.0, -74.0);
@@ -171,7 +173,7 @@ fn faint_speech_is_kept_without_a_detector_and_a_dead_input_is_not() {
     let _detector = crate::transcription::speech_detector::override_for_test(None);
     // Loud syllables at -56 dBFS: under the fixed -50 dBFS cutoff throughout.
     let faint = capture(&take(-56.0, -82.0), 16_000, 480);
-    assert!(super::super::loudest_window_dbfs(faint.captured()) < -50.0);
+    assert!(super::super::loudest_window_dbfs(&faint.samples) < -50.0);
     assert!(!faint.is_near_silent());
 
     let dead = capture(&vec![0.0; 48_000], 16_000, 480);

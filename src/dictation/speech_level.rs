@@ -171,6 +171,21 @@ impl LiveLift {
     }
 }
 
+#[cfg(target_os = "linux")]
+impl super::DictationClip {
+    /// The samples as the microphone delivered them.
+    pub fn captured(&self) -> &[f32] {
+        &self.samples
+    }
+
+    /// The samples recognition hears.
+    pub fn into_transcription_samples(self) -> Vec<f32> {
+        let mut samples = self.samples;
+        self.lift.apply(&mut samples);
+        samples
+    }
+}
+
 #[cfg(test)]
 #[path = "speech_level_tests.rs"]
 mod tests;

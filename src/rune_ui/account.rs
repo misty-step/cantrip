@@ -335,16 +335,16 @@ fn enrolled(s: &State, p: Paint) -> Vec<El> {
         devices.push(setting_row(p, &format!("device-{i}"), &name, None, control));
     }
     let add = small_button(p, "invite", tr("Add device"), |ui, _| send(ui, "pair", ""));
-    let peers = controls::modal_section_with(p, "peers", tr("Devices"), add, devices).children(
-        (view.devices.len() > 1).then(|| {
+    let peers = controls::modal_section_with(p, "peers", tr("Devices"), add, devices)
+        .pt(2.)
+        .children((view.devices.len() > 1).then(|| {
             text(tr("Check the name on each device before removing it."))
                 .key("device-hint")
                 .mx(METRICS.row_px)
                 .font(p.description())
                 .color(p.muted())
                 .wrap()
-        }),
-    );
+        }));
     let mut keys = Vec::new();
     for provider in ["Gemini", "OpenRouter"] {
         let shared = view.keys.iter().any(|k| k == provider);
@@ -423,30 +423,28 @@ fn enrolled(s: &State, p: Paint) -> Vec<El> {
         },
     )
     .label(tr("Send notes"));
-    let notes = controls::card(
+    let shared = controls::card(
         p,
-        "notes",
-        vec![setting_row(
-            p,
-            "send",
-            tr("Send notes"),
-            Some(&format!("{:.1} MB / 1 GB", view.used as f64 / 1e6)),
-            preference,
-        )],
-    );
-    let vocabulary = controls::card(
-        p,
-        "words",
-        vec![setting_row(
-            p,
-            "vocabulary",
-            tr("Vocabulary"),
-            Some(tr("Syncs with your model choices and preferences.")),
-            text(view.words.to_string())
-                .key("word-count")
-                .font(p.k.ty.body)
-                .color(p.muted()),
-        )],
+        "shared",
+        vec![
+            setting_row(
+                p,
+                "vocabulary",
+                tr("Vocabulary"),
+                Some(tr("Syncs with your model choices and preferences.")),
+                text(super::vocabulary::count_label(view.words as usize))
+                    .key("word-count")
+                    .font(p.k.ty.body)
+                    .color(p.muted()),
+            ),
+            setting_row(
+                p,
+                "send",
+                tr("Send notes"),
+                Some(&format!("{:.1} MB / 1 GB", view.used as f64 / 1e6)),
+                preference,
+            ),
+        ],
     );
     let actions = row()
         .key("manage")
@@ -475,7 +473,7 @@ fn enrolled(s: &State, p: Paint) -> Vec<El> {
                 );
             },
         ));
-    vec![peers, credentials, vocabulary, notes, actions]
+    vec![peers, credentials, shared, actions]
 }
 
 pub(super) fn modal(ui: &Ui, p: Paint) -> [El; 2] {
@@ -647,6 +645,7 @@ pub(super) fn fixture(ui: &mut Ui, pairing: bool) {
         keys: vec!["Gemini".to_owned()],
         send: "new".to_owned(),
         used: 86_210_000,
+        words: 4,
         code: pairing.then(|| {
             format!(
                 "CANTRIP2.{}.{}.{}",

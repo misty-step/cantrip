@@ -17,7 +17,7 @@ Build the standalone Cantrip app and its recording controls. The keyboard experi
 
 **What to test**
 
-Start a voice note, pause, then speak again. Check that the timer and particles follow your voice and that the first and last words play back. Lock the phone and stop from the Live Activity. Pair using the QR on your Mac, compare both codes and approve only if they match. Report the build number, phone model, iOS version and the step that failed. Keep recordings, codes and keys private.
+Start a voice note, pause, then speak again. Check that the timer and particles follow your voice and that the first and last words play back. Lock the phone and stop from the Live Activity. Connect using the QR code from any of your devices, compare both codes and approve only if they match. Report the build number, phone model, iOS version and the step that failed. Keep recordings, codes and keys private.
 
 ## Build and inspect
 

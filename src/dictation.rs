@@ -380,12 +380,6 @@ impl DictationClip {
         }
     }
 
-    /// The samples as the microphone delivered them.
-    #[cfg(target_os = "linux")]
-    pub fn captured(&self) -> &[f32] {
-        &self.samples
-    }
-
     /// The captured audio through the release (before the tail and any
     /// model padding).
     fn released(&self) -> &[f32] {
@@ -523,15 +517,8 @@ impl DictationClip {
         samples
     }
 
-    /// The samples recognition hears.
+    #[cfg(not(target_os = "linux"))]
     pub fn into_transcription_samples(self) -> Vec<f32> {
-        #[cfg(target_os = "linux")]
-        {
-            let mut samples = self.samples;
-            self.lift.apply(&mut samples);
-            samples
-        }
-        #[cfg(not(target_os = "linux"))]
         self.samples
     }
 

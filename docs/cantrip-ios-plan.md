@@ -49,7 +49,7 @@ Save a personal Gemini or OpenRouter API key in **Connections**. The key stays i
 Open **Connections → Cantrip account** to join the [private account beta](cantrip-account.md). Scan a code from another connected device or paste it privately. Compare both fingerprints before approving. Any connected device can share a provider key, send completed notes or remove another device.
 
 <p align="center">
-  <img src="images/iphone-library.png" width="260" alt="The iPhone notes list includes a dictation from a paired Mac">
+  <img src="images/iphone-library.png" width="260" alt="The iPhone notes list includes a dictation from another device">
   <img src="images/iphone-shared-note.png" width="260" alt="Copying a Mac dictation without downloading the recording">
 </p>
 

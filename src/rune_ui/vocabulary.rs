@@ -248,7 +248,11 @@ impl VocabularyEditor {
 
 /// What General's Vocabulary row shows: how many terms are saved.
 pub(super) fn summary(ui: &Ui) -> String {
-    match ui.settings.vocabulary.len() {
+    count_label(ui.settings.vocabulary.len())
+}
+
+pub(super) fn count_label(terms: usize) -> String {
+    match terms {
         0 => tr("None").to_string(),
         1 => tr("1 term").to_string(),
         count => tr_fill("{} terms", &count.to_string()),
