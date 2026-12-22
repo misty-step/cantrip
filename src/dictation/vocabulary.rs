@@ -244,18 +244,23 @@ pub(crate) fn merged(first: &[VocabularyEntry], then: &[VocabularyEntry]) -> Vec
     list
 }
 
-/// The saved terms, as last applied from settings.
+/// The terms of [`entries`].
 pub fn terms() -> Vec<String> {
     entries().into_iter().map(|entry| entry.term).collect()
 }
 
-/// The saved entries, as last applied from settings.
+/// Every word this device knows: Cantrip's config.toml, then the saved
+/// entries as last applied from settings.
 pub fn entries() -> Vec<VocabularyEntry> {
-    SAVED
+    let own = SAVED
         .get_or_init(Default::default)
         .read()
         .unwrap_or_else(|error| error.into_inner())
-        .clone()
+        .clone();
+    match crate::cantrip::config::Config::load_for_runtime_hook() {
+        Some(file) => crate::cantrip::config::shared::words(&file.vocabulary, &own).0,
+        None => own,
+    }
 }
 
 /// Whether the selected dictation model would read vocabulary terms at all:
@@ -744,16 +749,9 @@ pub(crate) fn spell(text: &str) -> String {
     if VocabularyBoost::from_index(BOOST.load(Ordering::Relaxed)) == VocabularyBoost::Off {
         return text.to_owned();
     }
-    let mut words = crate::cantrip::config::Config::load_for_runtime_hook()
-        .map(|config| config.deduplicated_vocabulary())
-        .unwrap_or_default();
-    for term in terms() {
-        if !words.iter().any(|word| same(word, &term)) {
-            words.push(term);
-        }
-    }
+    let mut words = terms();
     words.retain(|word| !crate::dictation::short_terms::is_short_english_stopword(word));
-    crate::cantrip::stage1::spell(text, &words)
+    crate::cantrip::stage1::Spellings::new(&words, &[]).apply(text)
 }
 
 /// The entries saved in `root/settings.json`, read without loading

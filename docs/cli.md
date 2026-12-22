@@ -323,6 +323,8 @@ answers `unavailable`.
 
 `vocabulary` edits the shared vocabulary through the
 running Hex, which saves settings and reloads them as a window edit would.
+The list includes the terms and replacements in Cantrip's `config.toml`, and
+`remove` takes a word out of that file as well.
 Terms match in any case; `add` of a term already listed only merges new
 spellings, and replies `changed: false` when there are none.
 

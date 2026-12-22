@@ -369,7 +369,29 @@ impl Config {
 
     /// Returns deduplicated vocabulary terms, capped at Gemini's 1,000-term limit.
     pub fn deduplicated_vocabulary(&self) -> Vec<String> {
-        deduplicate_terms(self.vocabulary.terms.iter().map(String::as_str))
+        unique_terms(self.known_terms(&[]))
+            .take(MAX_GEMINI_VOCAB_TERMS)
+            .collect()
+    }
+
+    /// The file's terms, the words its replacements write, then the desktop's.
+    pub(super) fn known_terms<'a>(
+        &'a self,
+        own: &'a [crate::dictation::vocabulary::VocabularyEntry],
+    ) -> impl Iterator<Item = &'a str> {
+        let written = self
+            .vocabulary
+            .replacements
+            .iter()
+            .map(|rule| rule.to.trim());
+        let words =
+            written.filter(|to| to.chars().count() <= crate::dictation::vocabulary::MAX_TERM_CHARS);
+        self.vocabulary
+            .terms
+            .iter()
+            .map(String::as_str)
+            .chain(words)
+            .chain(own.iter().map(|entry| entry.term.as_str()))
     }
 
     /// Returns `config.toml` vocabulary merged with any user-added entries in
@@ -377,13 +399,9 @@ impl Config {
     pub fn effective_vocabulary(&self) -> Vec<String> {
         #[cfg(not(test))]
         if let Ok(settings) = crate::app_settings::AppSettings::read() {
-            return deduplicate_terms(
-                self.vocabulary
-                    .terms
-                    .iter()
-                    .map(String::as_str)
-                    .chain(settings.vocabulary.iter().map(|entry| entry.term.as_str())),
-            );
+            return unique_terms(self.known_terms(&settings.vocabulary))
+                .take(MAX_GEMINI_VOCAB_TERMS)
+                .collect();
         }
         self.deduplicated_vocabulary()
     }
@@ -542,10 +560,6 @@ fn mutate_toml_file(
     crate::durable::write_private(path, updated.as_bytes())?;
     update_ui_cache(path, parsed.clone());
     Ok(parsed)
-}
-
-fn deduplicate_terms<'a>(terms: impl IntoIterator<Item = &'a str>) -> Vec<String> {
-    unique_terms(terms).take(MAX_GEMINI_VOCAB_TERMS).collect()
 }
 
 pub(super) fn unique_terms<'a>(

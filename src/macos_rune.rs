@@ -872,7 +872,7 @@ fn show(window: &rune::AppHandle<Ui>, destination: Destination) {
 }
 
 /// Opens the window on General with the Vocabulary sheet, adding a focused
-/// term row when new_term says so (Labs › Vocabulary menu).
+/// term row when new_term says so.
 fn show_vocabulary(window: &rune::AppHandle<Ui>, new_term: bool) {
     window.update(move |ui, tx| {
         crate::rune_ui::show(ui, Destination::Settings, tx);
@@ -1078,21 +1078,8 @@ impl Pump {
         match action {
             StatusItemAction::OpenSettings => show(&self.window, Destination::Settings),
             StatusItemAction::OpenModels => show(&self.window, Destination::Models),
-            // Labs › Vocabulary menu: Settings' Vocabulary sheet, with a
-            // term row already focused at its end.
-            StatusItemAction::AddVocabularyTerm => {
-                if !crate::labs::vocabulary_menu() {
-                    return;
-                }
-                show_vocabulary(&self.window, true);
-            }
-            // Labs › Vocabulary menu: the sheet alone.
-            StatusItemAction::OpenVocabulary => {
-                if !crate::labs::vocabulary_menu() {
-                    return;
-                }
-                show_vocabulary(&self.window, false);
-            }
+            StatusItemAction::AddVocabularyTerm => show_vocabulary(&self.window, true),
+            StatusItemAction::OpenVocabulary => show_vocabulary(&self.window, false),
             // Labs › Dictate from menu bar: what the dictation shortcut and
             // `hex dictation toggle` do, into the app in front.
             StatusItemAction::ToggleDictation => {

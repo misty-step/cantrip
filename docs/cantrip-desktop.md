@@ -63,6 +63,8 @@ On Mac, Settings saves to Keychain under `io.mistystep.cantrip.api-keys`. On Lin
 
 Compare the original transcript with the edit in History. If the speech recognizer already got a name wrong, retrying only the edit gives the editor the same mistake. Check the recording before acting on a disputed detail. Add the preferred spelling under **Vocabulary**. Reserve “Misheard as” for spellings you always want replaced.
 
+Clean and Elevate keep the version numbers, model names and saved words you said. Some editors were trained before a release existed and swap it for one they know, such as an older version of the same model. Cantrip compares every edit with the transcript, on this device and in the cloud. If a version, a numbered name or a saved word went missing or changed, it keeps your own words for that part and tells you. Taking something back out loud (“in Parlor, no, Frantic”) still works.
+
 On Mac, Elevate can use an installed Parakeet v3 model while it waits for cloud speech recognition. When both readings agree on the surrounding words but differ on a name, the editor can consider a matching spelling from your vocabulary. It gets the disputed passage and the suggested spelling. The second transcript stays in memory on the Mac. This adds no cloud request and never changes the original transcript. The check is best effort and can miss a name.
 
 ## Recording shortcuts
@@ -90,7 +92,9 @@ For an earlier recording, open History and choose **Copy audio**. An audio-only 
 
 ## Vocabulary and recent activity
 
-Open **Vocabulary** in General to add names, technical terms and alternate pronunciations. New profiles start empty. Terms and replacements explicitly saved in the configuration remain in effect. The same list is available to [agents](cantrip-agents.md).
+Open **Vocabulary** in General to see, add, change or remove names, technical terms and what Cantrip hears instead. The menu bar opens it too: **Vocabulary → Add Term…** on Mac, **Add to vocabulary…** in the tray on Linux and Windows. New profiles start empty.
+
+It is one list. Words you typed there, words from your account’s other devices, and the terms and replacements in `~/.config/cantrip/config.toml` all appear in it, and the count in General counts them all. You can still edit the file by hand; an open list picks the change up. Changing or removing a word in the list updates the file and leaves its comments and other settings alone. New words are saved with the desktop’s own. A replacement longer than 64 characters, such as a snippet, stays in the file and the list says so. The same words are available to [agents](cantrip-agents.md).
 
 **Recent activity** counts recorded time in retained History. Today is on the right. With 24-hour retention it covers only that window. The chart disappears when there is no activity or History is off. It never scans the archive.
 
