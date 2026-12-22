@@ -10,4 +10,5 @@
 /changelog /releases 302
 /evals/runs/* https://raw.githubusercontent.com/misty-step/cantrip/v0.1.15/site/public/evals/runs/:splat 302
 /demo/* https://raw.githubusercontent.com/misty-step/cantrip/v0.1.15/site/public/demo/:splat 302
+/releases/ /releases 301
 /releases/* https://github.com/misty-step/cantrip/releases/tag/:splat 302
