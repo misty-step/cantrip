@@ -96,6 +96,39 @@ impl Names {
         out
     }
 
+    /// `edited` with the everyday words that were `said` where an editor, shown
+    /// the saved names, wrote one instead: "a line jam" is not "a LineJam". A
+    /// product rarely follows "a" or "the"; without one the editor may be right.
+    pub(crate) fn keep_ordinary(&self, said: &str, edited: String) -> String {
+        const ARTICLES: &str =
+            " a an the this these those my your his her its our their some any no ";
+        let words = words(said);
+        let mut edited = edited;
+        for (at, count) in (1..words.len()).flat_map(|at| [(at, 2), (at, 3)]) {
+            let Some(group) = words.get(at..at + count) else {
+                continue;
+            };
+            let article = words[at.saturating_sub(2)..at]
+                .iter()
+                .any(|word| ARTICLES.contains(&format!(" {} ", word.stem.to_lowercase())));
+            if !article
+                || !group
+                    .iter()
+                    .all(|w| starts_lowercase(w.stem) && everyday(w.stem))
+            {
+                continue;
+            }
+            let heard: String = group.iter().map(|word| letters(word.stem)).collect();
+            for name in self.names.iter().filter(|name| name.letters == heard) {
+                if !said.contains(&name.written) {
+                    let ordinary = &said[group[0].start..group[count - 1].end];
+                    edited = edited.replace(&name.written, ordinary);
+                }
+            }
+        }
+        edited
+    }
+
     /// "Mana Burn": each word written as a name, and together exactly the
     /// saved letters.
     fn joined(&self, words: &[Word<'_>], text: &str) -> Option<(&Name, usize)> {
@@ -323,6 +356,32 @@ mod tests {
             ("Mahler", "Ich glaube, der Maler kommt heute nicht."),
         ] {
             assert_eq!(spell(saved, said), said, "{saved}");
+        }
+    }
+
+    /// What a small on-device editor really wrote for the first two.
+    #[test]
+    fn an_editor_cannot_turn_ordinary_words_into_a_saved_name() {
+        let saved: Vec<_> = STUDIO.split_whitespace().map(String::from).collect();
+        let names = Names::new(&saved);
+        for (said, edited, kept) in [
+            (
+                "The paper mill had a line jam on Tuesday.",
+                "The paper mill had a LineJam on Tuesday.",
+                "The paper mill had a line jam on Tuesday.",
+            ),
+            (
+                "He leaned on the old pitch rail beside the field.",
+                "He leaned on the old PitchRail beside the field.",
+                "He leaned on the old pitch rail beside the field.",
+            ),
+            (
+                "please open line jam and check it",
+                "Please open LineJam and check it.",
+                "Please open LineJam and check it.",
+            ),
+        ] {
+            assert_eq!(names.keep_ordinary(said, edited.into()), kept);
         }
     }
 

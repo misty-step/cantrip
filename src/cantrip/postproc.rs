@@ -308,7 +308,7 @@ fn settle(
         return result;
     }
     // An editor can undo a correction made before it ran.
-    result.text = spellings.apply(&result.text);
+    result.text = spellings.apply_edited(window, &result.text);
     let Some(objection) = grounding::objection(window, &result.text, guarded) else {
         return result;
     };
@@ -326,8 +326,8 @@ fn settle(
 pub(crate) fn keep_names(said: &str, edited: &str) -> std::result::Result<String, &'static str> {
     let config = Config::load_for_runtime_hook().unwrap_or_default();
     let vocabulary = config.effective_vocabulary();
-    let edited =
-        stage1::Spellings::new(&vocabulary, &config.effective_replacements()).apply(edited);
+    let edited = stage1::Spellings::new(&vocabulary, &config.effective_replacements())
+        .apply_edited(said, edited);
     match grounding::changed_names(said, &edited, &grounding::terms(&vocabulary)) {
         None => Ok(edited),
         Some(reason) => Err(reason),

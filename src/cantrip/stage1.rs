@@ -130,6 +130,12 @@ impl Spellings {
         }
     }
 
+    /// [`Self::apply`] for an edit of `said`, where a saved name may not take
+    /// the place of ordinary words.
+    pub fn apply_edited(&self, said: &str, edited: &str) -> String {
+        self.names.keep_ordinary(said, self.apply(edited))
+    }
+
     /// Correct whole words outside code, quotes, links and paths. A version
     /// or dotted name changes only as a whole: "next" never edits "next.js".
     pub fn apply(&self, text: &str) -> String {
