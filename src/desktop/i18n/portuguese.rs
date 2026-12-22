@@ -443,6 +443,7 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Add mode", "Adicionar modo"),
     ("Add correction", "Adicionar correção"),
     ("Add to vocabulary…", "Adicionar ao vocabulário…"),
+    ("Saved in", "Salvo em"),
     ("Not shown here: {} longer entries in config.toml.", "Não exibidas aqui: {} entradas mais longas em config.toml."),
     ("Couldn’t save to config.toml. Check the file, then try again.", "Não foi possível salvar em config.toml. Verifique o arquivo e tente de novo."),
     ("Vocabulary", "Vocabulário"),
