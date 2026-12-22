@@ -147,7 +147,7 @@ pub(crate) enum DesktopShortcuts {
     Commands,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct DesktopGrantedShortcut {
     pub(crate) name: String,
     /// The trigger the desktop granted; `None` when it refused, or, with
