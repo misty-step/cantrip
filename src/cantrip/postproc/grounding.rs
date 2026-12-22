@@ -9,10 +9,12 @@ use regex::Regex;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::cantrip::stage1::heard;
+use crate::dictation::short_terms::edit_distance;
 use crate::dictation::text_replacements::phrase_boundary;
 
 /// Why `candidate` can't stand in for `source`, or `None` when it can.
 pub(super) fn objection(source: &str, candidate: &str, terms: &[String]) -> Option<&'static str> {
+    let source = &respelled(source, candidate, terms);
     if !recognizable(source, candidate) {
         Some("Editor departed from transcript")
     } else if !keeps_terms(source, candidate, terms) || !keeps_numbers(source, candidate) {
@@ -29,6 +31,42 @@ pub(super) fn terms(vocabulary: &[String]) -> Vec<String> {
         .filter(|term| !crate::dictation::short_terms::is_short_english_stopword(term))
         .map(|term| heard(term))
         .collect()
+}
+
+/// `source` with a misheard saved name put right where the editor did so, such
+/// as "DPT 6.3 Astra" for "GPT-6.3 Astra". Only one word may be off, and only
+/// by a letter or so. Its number must be the one that was said.
+fn respelled(source: &str, candidate: &str, terms: &[String]) -> String {
+    let mut text = source.to_owned();
+    let edited = heard(candidate);
+    for term in terms.iter().filter(|term| edited.contains(term.as_str())) {
+        let wanted = tokens(term);
+        if wanted.len() < 2 || !wanted.iter().any(|t| t.number) || heard(&text).contains(term) {
+            continue;
+        }
+        let near = |said: &[Token<'_>]| {
+            let mut off = said.iter().zip(&wanted).filter(|(a, b)| a.value != b.value);
+            let close = off.next().is_some_and(|(a, b)| {
+                !a.number
+                    && !b.number
+                    && edit_distance(&a.value, &b.value) <= (b.value.chars().count() / 3).max(1)
+            });
+            close && off.next().is_none() && said[1..].iter().all(|t| t.joined)
+        };
+        let said = tokens(&text);
+        let spans: Vec<_> = said
+            .windows(wanted.len())
+            .filter(|window| near(window))
+            .map(|window| {
+                let start = window[0].text.as_ptr() as usize - text.as_ptr() as usize;
+                start..window[wanted.len() - 1].end
+            })
+            .collect();
+        for span in spans.into_iter().rev() {
+            text.replace_range(span, term);
+        }
+    }
+    text
 }
 
 fn keeps_terms(source: &str, candidate: &str, terms: &[String]) -> bool {
@@ -399,6 +437,26 @@ mod tests {
                 check(&source, "Open the app and check the logs.").is_some(),
                 "{term}"
             );
+        }
+    }
+
+    #[test]
+    fn an_editor_may_put_a_misheard_saved_name_right_but_not_swap_it() {
+        let terms = terms(&["GPT-6.3 Astra".into(), "Opus 5.6".into()]);
+        let check = |source: &str, edit: &str| objection(source, edit, &terms).is_none();
+        let said = "so Gemini 4 Helium and DPT 6.3 Astra are both faster now";
+        assert!(check(
+            said,
+            "Gemini 4 Helium and GPT-6.3 Astra are both faster now."
+        ));
+        for wrong in [
+            "Gemini 4 Helium and GPT-4 Astra are both faster now.",
+            "Gemini 2 Helium and GPT-6.3 Astra are both faster now.",
+        ] {
+            assert!(!check(said, wrong), "{wrong}");
+        }
+        for source in ["ask Sonnet 5.6 to check it", "ask Opus 5.5 to check it"] {
+            assert!(!check(source, "Ask Opus 5.6 to check it."), "{source}");
         }
     }
 
