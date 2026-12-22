@@ -432,6 +432,7 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Add mode", "Mód hozzáadása"),
     ("Add correction", "Javítás hozzáadása"),
     ("Add to vocabulary…", "Hozzáadás a szókincshez…"),
+    ("Saved in", "Mentés helye"),
     ("Not shown here: {} longer entries in config.toml.", "Itt nem látható: {} hosszabb bejegyzés a config.toml fájlban."),
     ("Couldn’t save to config.toml. Check the file, then try again.", "Nem sikerült menteni a config.toml fájlba. Ellenőrizze a fájlt, majd próbálja újra."),
     ("Vocabulary", "Szókincs"),
