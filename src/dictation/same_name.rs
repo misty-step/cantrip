@@ -13,16 +13,22 @@ use std::sync::OnceLock;
 
 use super::sound_alike::{Word, folded, is_vowel, letters, starts_sentence, surface, words};
 
-/// Consonants, in order, that no two names share by chance.
+/// Consonants, in order, that no two names share by chance: these many, or one
+/// fewer in a name of three vowels.
 const DISTINCT: usize = 5;
 /// Shortest name, in letters, that may be heard as separate words.
 const MIN_JOINED: usize = 6;
 const MAX_JOINED_WORDS: usize = 3;
 
-/// SCOWL's American English, small-letter words only, with the months, days
-/// and the best-known countries and languages. "john" is left out: spoken, it
-/// is a name.
+/// Said as an ordinary word.
 fn everyday(word: &str) -> bool {
+    listed(&word.to_lowercase())
+}
+
+/// SCOWL's American English. Small letters are ordinary words, with the months,
+/// days and the best-known countries and languages; capitals are other names.
+/// "john" is left out: spoken, it is a name.
+fn listed(word: &str) -> bool {
     static WORDS: OnceLock<HashSet<&str>> = OnceLock::new();
     WORDS
         .get_or_init(|| {
@@ -30,7 +36,7 @@ fn everyday(word: &str) -> bool {
                 .lines()
                 .collect()
         })
-        .contains(word.to_lowercase().as_str())
+        .contains(word)
 }
 
 pub(crate) struct Names {
@@ -161,7 +167,8 @@ impl Names {
         }
         let heard = spelling(word.stem);
         let name = only(self.names.iter().filter(|name| name.spelling == heard)).or_else(|| {
-            let heard = worn(&heard)?;
+            // "Brendan" is a name of its own, not a worn "Brandon".
+            let heard = worn(&heard).filter(|_| !listed(word.stem))?;
             only(
                 self.names
                     .iter()
@@ -244,25 +251,27 @@ fn spelling(word: &str) -> String {
 
 fn worn(spelling: &str) -> Option<String> {
     let b = spelling.as_bytes();
-    if b.iter().filter(|c| !is_vowel(**c)).count() < DISTINCT {
+    let vowels = b.iter().filter(|c| is_vowel(**c)).count();
+    let long = vowels >= 3;
+    if b.len() - vowels + usize::from(long) < DISTINCT {
         return None;
     }
     let first = b.iter().position(|c| is_vowel(*c))?;
     let alone = |at: usize| {
-        at > first + 1 && at + 1 < b.len() && !is_vowel(b[at - 1]) && !is_vowel(b[at + 1])
+        at > 0
+            && at + 1 < b.len()
+            && (long || at > first)
+            && !is_vowel(b[at - 1])
+            && !is_vowel(b[at + 1])
     };
-    Some(
-        b.iter()
-            .enumerate()
-            .map(|(at, &c)| {
-                if is_vowel(c) && alone(at) {
-                    'e'
-                } else {
-                    c as char
-                }
-            })
-            .collect(),
-    )
+    let even = |(at, &c): (usize, &u8)| {
+        if is_vowel(c) && alone(at) {
+            'e'
+        } else {
+            c as char
+        }
+    };
+    Some(b.iter().enumerate().map(even).collect())
 }
 
 #[cfg(test)]
@@ -293,6 +302,10 @@ mod tests {
                 "Chrondle's build, then Chrondle",
             ),
             ("Open Skry and Mirodin", "Open Scry and Mirrodin"),
+            (
+                "Meridin and Monoburn are next",
+                "Mirrodin and Manaburn are next",
+            ),
             ("Open Mana Burn and check", "Open Manaburn and check"),
             ("Line Jam needs a release", "LineJam needs a release"),
             (
@@ -344,6 +357,8 @@ mod tests {
             ("Mick", "I met Mike."),
             ("Nick", "I bought Nike shoes."),
             ("Kristen", "I met Christian."),
+            ("Brandon", "I met Brendan."),
+            ("Merton", "I met Martin and Marlon."),
             ("Michael", "I met Michel."),
             ("Lissa", "I met Lisa."),
             ("Jon", "We read about John Smith in class."),

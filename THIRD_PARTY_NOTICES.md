@@ -612,7 +612,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ## SCOWL
 
-`resources/everyday-words.txt` lists the small-letter words of SCOWL's American English list
+`resources/everyday-words.txt` lists the words and names of SCOWL's American English list
 (Debian `wamerican` 2020.12.07), with common months, days, countries and languages added.
 
 ```
