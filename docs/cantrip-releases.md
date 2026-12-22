@@ -1,5 +1,11 @@
 # Cantrip releases
 
+## v3.12.3 · Mac signing repair
+
+Same app as 3.12.2, packaged so the Mac download can be signed. See [installation and rollback](releases/3.12.3.md). Only install from a [published release](https://github.com/misty-step/cantrip/releases) after checking signatures and checksums.
+
+Technical changes: the signing job adds Apple's pinned Developer ID G2 intermediate to its temporary keychain and, if no identity matches, logs counts without names or certificate data. No app, settings or archive change. The v3.12.0, v3.12.1 and v3.12.2 tags have no published packages.
+
 ## v3.12.2 · Smoother volume on Mac
 
 On Mac, playback lowers on time and eases back smoothly after dictation. See [installation and rollback](releases/3.12.2.md). Only install from a [published release](https://github.com/misty-step/cantrip/releases) after checking signatures and checksums.

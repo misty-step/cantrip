@@ -44,6 +44,25 @@ EXISTING="v$VERSION" refuse plan "already exists"
 if env -u CANTRIP_DEVELOPER_ID_P12 bash .github/release/cantrip-sign-mac.sh >"$work/log" 2>&1; then exit 1; fi
 grep -Fq "Missing certificate" "$work/log"
 
+# Identity diagnostics report counts and never repeat the keychain listing.
+cat > "$work/identities" <<'IDENTITIES'
+
+Policy: Code Signing
+  Matching identities
+  1) 0123456789012345678901234567890123456789 "Developer ID Application: Synthetic Person (AAAAAAAAAA)" (CSSMERR_TP_NOT_TRUSTED)
+  2) 9876543210987654321098765432109876543210 "Apple Development: Synthetic Person (BBBBBBBBBB)" (CSSMERR_TP_CERT_EXPIRED)
+     2 identities found
+
+  Valid identities only
+     0 valid identities found
+IDENTITIES
+awk -v team=AAAAAAAAAA -v policy=codesigning -f .github/release/identity-diagnostics.awk \
+  "$work/identities" >"$work/log"
+diff - "$work/log" <<'EXPECTED'
+Identity diagnostics (codesigning): total=2 valid=0 unflagged=0 expired=1 revoked=0 untrusted=1 other_error=0
+Identity diagnostics (codesigning): developer_id_application=1 apple_development=1 apple_distribution=0 other_type=0 team_match=1 developer_id_and_team=1
+EXPECTED
+
 # The transport must reject a replaced package even with a new checksum list.
 dir="$work/in/package-linux"
 mkdir -p "$dir"
@@ -58,4 +77,4 @@ grep -Fq "Checksum mismatch" "$work/log"
 bash .github/release/write-checksums.sh "$dir" >/dev/null
 if check >"$work/log" 2>&1; then exit 1; fi
 grep -Fq "reported digest" "$work/log"
-echo 'Release planning, missing identity and artifact substitution checks passed.'
+echo 'Release planning, identity diagnostics, missing identity and artifact substitution checks passed.'

@@ -42,19 +42,43 @@ cleanup() {
   rm -rf "$scratch"
 }
 trap cleanup EXIT
+# Apple's public Developer ID G2 intermediate. A fresh runner lacks it, and
+# without it a G2 certificate has no chain to Apple's root, so it is not a
+# valid identity. The digest is Apple's published SHA-256 fingerprint.
+intermediate="$scratch/DeveloperIDG2CA.cer"
+curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+  --retry 3 --output "$intermediate" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+[[ $(sha256 "$intermediate" | cut -c1-64) == f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a ]] ||
+  die 'Unexpected Developer ID G2 intermediate certificate.'
 password=$(uuidgen)
 security create-keychain -p "$password" "$keychain"
 security unlock-keychain -p "$password" "$keychain"
 printf '%s' "$CANTRIP_DEVELOPER_ID_P12" | base64 -D > "$scratch/identity.p12"
 security import "$scratch/identity.p12" -k "$keychain" -f pkcs12 -P "$CANTRIP_DEVELOPER_ID_PASSWORD" \
   -T /usr/bin/codesign -T /usr/bin/security >/dev/null
+security import "$intermediate" -k "$keychain" >/dev/null
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
 printf '%s\n' "$ASC_PRIVATE_KEY" > "$scratch/AuthKey.p8"
 unset CANTRIP_DEVELOPER_ID_P12 CANTRIP_DEVELOPER_ID_PASSWORD ASC_PRIVATE_KEY password
 rm "$scratch/identity.p12"
+# Trust evaluation and codesign find the intermediate through the search list.
+# Keep the existing keychains; deleting ours in cleanup removes it again.
+search=()
+while IFS= read -r entry; do
+  entry=${entry#*\"}
+  [[ -z $entry ]] || search+=("${entry%\"*}")
+done < <(security list-keychains -d user)
+security list-keychains -d user -s "$keychain" ${search[@]+"${search[@]}"}
 identity=$(security find-identity -v -p codesigning "$keychain" |
   awk -v team="$CANTRIP_TEAM" '/"Developer ID Application:/ && index($0, "("team")\"") { print $2 }')
-[[ $identity =~ ^[A-Fa-f0-9]{40}$ ]] || die 'Expected exactly one matching Developer ID Application identity.'
+if [[ ! $identity =~ ^[A-Fa-f0-9]{40}$ ]]; then
+  # Counts only: never print names, hashes, certificates or key material.
+  for policy in codesigning basic; do
+    security find-identity -p "$policy" "$keychain" |
+      awk -v team="$CANTRIP_TEAM" -v policy="$policy" -f .github/release/identity-diagnostics.awk >&2 || true
+  done
+  die 'Expected exactly one matching Developer ID Application identity.'
+fi
 
 sign() {
   codesign --force --timestamp --options runtime --keychain "$keychain" --sign "$identity" "$@"
