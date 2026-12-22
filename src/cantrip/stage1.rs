@@ -36,6 +36,7 @@ pub struct Spellings {
     /// `None` keeps the text as written: a replacement's own output must not
     /// be rewritten from inside when an edited section is checked again.
     written: HashMap<String, Option<String>>,
+    names: crate::dictation::same_name::Names,
 }
 
 /// Case and hyphens vary between recognizers: "gpt 6.3" is "GPT-6.3".
@@ -122,7 +123,11 @@ impl Spellings {
                     .ok()
             })
             .flatten();
-        Self { matcher, written }
+        Self {
+            matcher,
+            written,
+            names: crate::dictation::same_name::Names::new(vocabulary),
+        }
     }
 
     /// Correct whole words outside code, quotes, links and paths. A version
@@ -133,6 +138,7 @@ impl Spellings {
         };
         let quoted = QUOTED_RE.get_or_init(|| Regex::new(QUOTED).expect("valid quoted regex"));
         outside(quoted, text, |span| {
+            let span = &*self.names.apply(span);
             let names: Vec<_> = identifier_regex().find_iter(span).collect();
             let mut out = String::with_capacity(span.len());
             let (mut cursor, mut from) = (0, 0);

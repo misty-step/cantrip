@@ -22,7 +22,8 @@
 //! A word another term already spells, a word inside a URL, path, address or
 //! identifier, and a word two terms fit equally well are left as heard.
 //! Letter sequences and acronyms ("a p i" → "API") belong to Labs › Tech
-//! terms, not here.
+//! terms, not here. The spellings that need no guess are put right without this
+//! lab, in [`super::same_name`].
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -126,14 +127,14 @@ impl<'a> Term<'a> {
 }
 
 #[derive(Debug)]
-struct Word<'t> {
+pub(super) struct Word<'t> {
     /// Byte range of the stem and its possessive.
-    start: usize,
-    end: usize,
-    stem: &'t str,
-    possessive: &'t str,
+    pub(super) start: usize,
+    pub(super) end: usize,
+    pub(super) stem: &'t str,
+    pub(super) possessive: &'t str,
     /// Part of a URL, path, address or identifier: never changed.
-    locked: bool,
+    pub(super) locked: bool,
 }
 
 /// The two-or-three word span starting at `index` that a compound fits best,
@@ -286,7 +287,7 @@ fn rank_best<'a>(candidates: impl Iterator<Item = (&'a str, usize)>) -> Option<(
 
 /// A word as written, lowercased, letters and digits only, accents kept: two
 /// words with the same surface are the same listed term.
-fn surface(word: &str) -> String {
+pub(super) fn surface(word: &str) -> String {
     word.nfc()
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)
@@ -318,7 +319,7 @@ pub(crate) fn letters(word: &str) -> String {
 /// and a hard "c" are "k", "chr" is "kr", a soft "c" is "s", "ae" is "e", a
 /// leading "ai" is "a", a final "ey", "ie" or "ee" is "i", any other "y" is
 /// "i", a silent "h" goes, and doubled letters are single.
-fn folded(letters: &str) -> String {
+pub(super) fn folded(letters: &str) -> String {
     let mut s: Vec<u8> = letters.as_bytes().to_vec();
     replace(&mut s, b"ph", b"f");
     replace(&mut s, b"chr", b"kr");
@@ -388,7 +389,7 @@ fn replace(s: &mut Vec<u8>, from: &[u8], to: &[u8]) {
     *s = out;
 }
 
-fn is_vowel(c: u8) -> bool {
+pub(super) fn is_vowel(c: u8) -> bool {
     b"aeiou".contains(&c)
 }
 
@@ -650,7 +651,7 @@ fn edit_distance(a: &str, b: &str, limit: usize) -> Option<usize> {
 
 /// The words of `text`: runs of letters, digits and apostrophes starting with
 /// a letter, a trailing possessive split off.
-fn words(text: &str) -> Vec<Word<'_>> {
+pub(super) fn words(text: &str) -> Vec<Word<'_>> {
     let mut words = Vec::new();
     let mut start: Option<usize> = None;
     let apostrophe = |c: char| c == '\'' || c == '’';
@@ -708,7 +709,7 @@ fn locked(text: &str, start: usize, end: usize) -> bool {
 
 /// Whether only spaces, quotes or an opening bracket separate `index` from
 /// the text's start or a sentence's end.
-fn starts_sentence(index: usize, text: &str) -> bool {
+pub(super) fn starts_sentence(index: usize, text: &str) -> bool {
     for c in text[..index].chars().rev() {
         if c == ' ' || c == '\t' || "\"“”'‘(".contains(c) {
             continue;

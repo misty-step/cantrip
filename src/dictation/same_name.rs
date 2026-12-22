@@ -1,0 +1,334 @@
+//! Writes a saved name the way it was saved when it was heard right and only
+//! spelled another way: "Crondle" or "Crondel" for "Chrondle", "Mana Burn" for
+//! "Manaburn". Always on, wherever saved words are spelled.
+//!
+//! It never guesses. An everyday word stays as heard ("Carry the box" with
+//! "Cary" saved, "in May" with "Mae"), so do two everyday words in small
+//! letters ("a line jam" with "LineJam"), a full name ("John Smith" with "Jon")
+//! and anything that isn't English. Names that only sound close belong to Labs
+//! › Sound-alike vocabulary ([`super::sound_alike`]).
+
+use std::collections::HashSet;
+use std::sync::OnceLock;
+
+use super::sound_alike::{Word, folded, is_vowel, letters, starts_sentence, surface, words};
+
+/// Consonants, in order, that no two names share by chance.
+const DISTINCT: usize = 5;
+/// Shortest name, in letters, that may be heard as separate words.
+const MIN_JOINED: usize = 6;
+const MAX_JOINED_WORDS: usize = 3;
+
+/// SCOWL's American English, small-letter words only, with the months, days
+/// and the best-known countries and languages. "john" is left out: spoken, it
+/// is a name.
+fn everyday(word: &str) -> bool {
+    static WORDS: OnceLock<HashSet<&str>> = OnceLock::new();
+    WORDS
+        .get_or_init(|| {
+            include_str!("../../resources/everyday-words.txt")
+                .lines()
+                .collect()
+        })
+        .contains(word.to_lowercase().as_str())
+}
+
+pub(crate) struct Names {
+    names: Vec<Name>,
+    saved: HashSet<String>,
+}
+
+struct Name {
+    written: String,
+    letters: String,
+    spelling: String,
+    /// The same with its unstressed vowels evened out, for a name long enough
+    /// to be known by its consonants.
+    worn: Option<String>,
+}
+
+impl Names {
+    pub(crate) fn new(vocabulary: &[String]) -> Self {
+        let names = vocabulary
+            .iter()
+            .map(|term| term.trim())
+            .filter(|term| {
+                term.chars().count() >= 3 && term.chars().all(char::is_alphabetic) && title(term)
+            })
+            .map(|term| {
+                let spelling = spelling(term);
+                Name {
+                    written: term.to_owned(),
+                    letters: letters(term),
+                    worn: worn(&spelling),
+                    spelling,
+                }
+            })
+            .collect();
+        let saved = vocabulary.iter().map(|term| surface(term)).collect();
+        Self { names, saved }
+    }
+
+    pub(crate) fn apply(&self, text: &str) -> String {
+        if self.names.is_empty() {
+            return text.to_owned();
+        }
+        let words = words(text);
+        let mut out = String::with_capacity(text.len());
+        let (mut copied, mut at) = (0, 0);
+        while at < words.len() {
+            let found = self
+                .joined(&words[at..], text)
+                .or_else(|| self.name(&words, at, text).map(|name| (name, 1)))
+                .filter(|(_, count)| english(&words, at..at + count));
+            let Some((name, count)) = found else {
+                at += 1;
+                continue;
+            };
+            let last = &words[at + count - 1];
+            out.push_str(&text[copied..words[at].start]);
+            out.push_str(&name.written);
+            out.push_str(last.possessive);
+            copied = last.end;
+            at += count;
+        }
+        out.push_str(&text[copied..]);
+        out
+    }
+
+    /// "Mana Burn": each word written as a name, and together exactly the
+    /// saved letters.
+    fn joined(&self, words: &[Word<'_>], text: &str) -> Option<(&Name, usize)> {
+        (2..=MAX_JOINED_WORDS).find_map(|count| {
+            let group = words.get(..count)?;
+            let whole = group.iter().all(|word| {
+                !word.locked && title(word.stem) && !self.saved.contains(&surface(word.stem))
+            }) && group.windows(2).all(|pair| {
+                pair[0].possessive.is_empty()
+                    && matches!(&text[pair[0].end..pair[1].start], " " | "-")
+            });
+            let heard: String = group.iter().map(|word| letters(word.stem)).collect();
+            (whole && heard.len() >= MIN_JOINED)
+                .then(|| only(self.names.iter().filter(|name| name.letters == heard)))
+                .flatten()
+                .map(|name| (name, count))
+        })
+    }
+
+    fn name(&self, words: &[Word<'_>], at: usize, text: &str) -> Option<&Name> {
+        let word = &words[at];
+        if word.locked
+            || word.stem.chars().count() < 3
+            || !word.stem.chars().all(char::is_alphabetic)
+            || !title(word.stem)
+            || self.saved.contains(&surface(word.stem))
+            || everyday(word.stem)
+        {
+            return None;
+        }
+        let heard = spelling(word.stem);
+        let name = only(self.names.iter().filter(|name| name.spelling == heard)).or_else(|| {
+            let heard = worn(&heard)?;
+            only(
+                self.names
+                    .iter()
+                    .filter(|name| name.worn.as_ref() == Some(&heard)),
+            )
+        })?;
+        // "John Smith" is someone else than the saved "Jon".
+        let full_name = |other: usize, gap: std::ops::Range<usize>| {
+            let other = &words[other];
+            &text[gap] == " "
+                && title(other.stem)
+                && other.stem.len() > 1
+                && !starts_sentence(other.start, text)
+                && !self.saved.contains(&surface(other.stem))
+        };
+        let beside = (at > 0 && full_name(at - 1, words[at - 1].end..word.start))
+            || (at + 1 < words.len() && full_name(at + 1, word.end..words[at + 1].start));
+        (name.worn.is_some() || !beside).then_some(name)
+    }
+}
+
+/// Starts with a capital and isn't all capitals.
+fn title(word: &str) -> bool {
+    word.starts_with(char::is_uppercase) && word.chars().any(char::is_lowercase)
+}
+
+/// Whether most of the words around `found` are English.
+fn english(words: &[Word<'_>], found: std::ops::Range<usize>) -> bool {
+    let near = found.start.saturating_sub(20)..words.len().min(found.end + 20);
+    let (mut known, mut all) = (0, 0);
+    for at in near.filter(|at| !found.contains(at)) {
+        let stem = words[at].stem;
+        if stem.chars().count() > 2 && !title(stem) || starts_lowercase(stem) {
+            all += 1;
+            known += usize::from(stem.len() < 3 || everyday(stem));
+        }
+    }
+    known * 2 >= all
+}
+
+fn starts_lowercase(word: &str) -> bool {
+    word.chars().count() > 2 && word.starts_with(char::is_lowercase)
+}
+
+/// One name, or none when two different ones fit.
+fn only<'a>(mut fits: impl Iterator<Item = &'a Name>) -> Option<&'a Name> {
+    let first = fits.next()?;
+    fits.all(|other| other.written == first.written)
+        .then_some(first)
+}
+
+/// A name's letters with the spellings that never change its sound evened
+/// out. "Kay" and "Kai", "Michel" and "Michael", "Lisa" and "Lissa" differ.
+fn spelling(word: &str) -> String {
+    let mut word = letters(word);
+    for (pair, kept) in [("ay", "aj"), ("oy", "oj"), ("uy", "uj"), ("ae", "aj")] {
+        word = word.replace(pair, kept);
+    }
+    // "Scry" rhymes with "fly", "scree" with "flee".
+    if word.ends_with("ee") && word.bytes().filter(|c| is_vowel(*c) || *c == b'y').count() == 2 {
+        word.push('j');
+    }
+    let b = word.as_bytes();
+    if let [.., a, c, v] = b
+        && a == c
+        && !is_vowel(*a)
+        && is_vowel(*v)
+    {
+        word.insert(b.len() - 1, 'q');
+    }
+    let mut same = folded(&word);
+    if let [.., before, b'l', b'e'] = same.as_bytes()
+        && !is_vowel(*before)
+    {
+        same.truncate(same.len() - 2);
+        same.push_str("el");
+    }
+    same
+}
+
+fn worn(spelling: &str) -> Option<String> {
+    let b = spelling.as_bytes();
+    if b.iter().filter(|c| !is_vowel(**c)).count() < DISTINCT {
+        return None;
+    }
+    let first = b.iter().position(|c| is_vowel(*c))?;
+    let alone = |at: usize| {
+        at > first + 1 && at + 1 < b.len() && !is_vowel(b[at - 1]) && !is_vowel(b[at + 1])
+    };
+    Some(
+        b.iter()
+            .enumerate()
+            .map(|(at, &c)| {
+                if is_vowel(c) && alone(at) {
+                    'e'
+                } else {
+                    c as char
+                }
+            })
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const STUDIO: &str = "Supercortex PitchRail Proviso Chrondle Manaburn Overmind Moku \
+        Maelstrom LineJam Parlor Frantic Scry Persephone Mirrodin";
+
+    fn spell(saved: &str, text: &str) -> String {
+        let saved: Vec<_> = saved.split_whitespace().map(String::from).collect();
+        Names::new(&saved).apply(text)
+    }
+
+    #[test]
+    fn a_saved_name_spelled_another_way_is_put_right() {
+        for (heard, written) in [
+            (
+                "Use Crondle with Sonnet 5.6.",
+                "Use Chrondle with Sonnet 5.6.",
+            ),
+            (
+                "Use Crondel with Sonnet 5.6.",
+                "Use Chrondle with Sonnet 5.6.",
+            ),
+            (
+                "Crondell's build, then Krondal",
+                "Chrondle's build, then Chrondle",
+            ),
+            ("Open Skry and Mirodin", "Open Scry and Mirrodin"),
+            ("Open Mana Burn and check", "Open Manaburn and check"),
+            ("Line Jam needs a release", "LineJam needs a release"),
+            (
+                "I told Sam that Super Cortex is up",
+                "I told Sam that Supercortex is up",
+            ),
+        ] {
+            assert_eq!(spell(STUDIO, heard), written);
+        }
+        assert_eq!(
+            spell("Stacey Jon Kris", "Chris asked Stacy and John to come."),
+            "Kris asked Stacey and Jon to come."
+        );
+    }
+
+    /// Heard from synthetic voices or written to break it.
+    #[test]
+    fn ordinary_sentences_are_never_changed() {
+        for said in [
+            "I spread lime jam on my toast this morning.",
+            "The paper mill had a line jam on Tuesday.",
+            "She sent the pitch mail to every investor.",
+            "He leaned on the pitch rail beside the field.",
+            "The man I burn candles with is my uncle.",
+            "Turn the matter over, mind you, before you answer.",
+            "She drank a mocha and a coffee.",
+            "Polar bears sleep near the harbor.",
+            "Meridian Street is closed for repairs.",
+            "Scree covered the side of the mountain.",
+            "Ronald and Kendall came for dinner.",
+            "Trundle the cart down to the shed.",
+        ] {
+            assert_eq!(spell(STUDIO, said), said);
+        }
+        for (saved, said) in [
+            ("Cary", "Carry the box to the kitchen, please."),
+            ("Phil", "Fill out the form and send it back."),
+            ("Wil", "Will you come?"),
+            ("Marc", "Mark the spot where the ball landed."),
+            ("Mae", "See you in May."),
+            ("Chyna", "We will be in China in March."),
+            ("Joon", "June is warmer than April this year."),
+            ("Kai", "I asked Kay about it."),
+            ("Jan", "I met Jane."),
+            ("Ross", "I met Rose."),
+            ("Mario", "I met Maria."),
+            ("Simon", "I met Simone."),
+            ("Jon", "I met Joan."),
+            ("Mick", "I met Mike."),
+            ("Nick", "I bought Nike shoes."),
+            ("Kristen", "I met Christian."),
+            ("Michael", "I met Michel."),
+            ("Lissa", "I met Lisa."),
+            ("Jon", "We read about John Smith in class."),
+            (
+                "OpenCode",
+                "You can open code in the editor. Open code review next.",
+            ),
+            ("HiveMind", "The ants share a hive mind."),
+            ("TypeGPU", "What type GPU do you have?"),
+            ("Mahler", "Ich glaube, der Maler kommt heute nicht."),
+        ] {
+            assert_eq!(spell(saved, said), said, "{saved}");
+        }
+    }
+
+    #[test]
+    fn two_saved_names_that_fit_leave_the_word_as_heard() {
+        assert_eq!(spell("Stacey Stacie", "Ask Stacy."), "Ask Stacy.");
+        assert_eq!(spell("Sara Sarah", "Ask Sarah."), "Ask Sarah.");
+    }
+}
