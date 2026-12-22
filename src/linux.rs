@@ -5,6 +5,7 @@ pub(crate) mod atspi;
 pub(crate) mod audio_control;
 pub(crate) mod background;
 pub(crate) mod clipboard;
+pub(crate) mod color_scheme;
 pub(crate) mod context;
 pub(crate) mod dictation;
 pub(crate) mod dictation_helpers;

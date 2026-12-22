@@ -3,6 +3,8 @@
 #[cfg(target_os = "macos")]
 mod mac;
 pub(crate) mod phone;
+#[cfg(unix)]
+mod settings;
 #[cfg(target_os = "macos")]
 pub(crate) use mac::{open_note, start};
 #[cfg(unix)]
@@ -70,6 +72,7 @@ pub(crate) fn run(op: &str, arg: &str) -> Result<Value, String> {
 #[cfg(unix)]
 fn execute(op: &str, arg: &str, key: Option<&str>) -> Result<Value, String> {
     let base = crate::app_paths::support_dir().map_err(|_| "Cannot open the Cantrip folder.")?;
+    settings::host();
     let mut result = match cantrip_account::run(&base, op, arg, key, &post) {
         Ok(result) => result,
         Err(e) => {
@@ -81,6 +84,16 @@ fn execute(op: &str, arg: &str, key: Option<&str>) -> Result<Value, String> {
     };
     if let Some(obj) = result.as_object_mut() {
         obj.remove("credentials");
+        let words = obj.remove("settings").unwrap_or_default();
+        let words = words.as_object().into_iter().flatten();
+        obj.insert(
+            "words".into(),
+            json!(
+                words
+                    .filter(|(k, v)| k.starts_with("vocab/") && !v.is_null())
+                    .count()
+            ),
+        );
     }
     let notes = result["notes"].take();
     let projected = project(&notes);

@@ -1030,6 +1030,15 @@ fn release_painter(gpu: &Arc<Mutex<GpuSlot>>) {
         });
 }
 
+/// The desktop's scheme for this frame. Rune samples it for an overlay only
+/// as it shows, so on Linux the HUD follows the portal's changes itself and a
+/// switch lands mid-recording. `shown` stands in while no portal answers.
+fn system_dark(shown: bool) -> bool {
+    #[cfg(target_os = "linux")]
+    let shown = crate::linux::color_scheme::dark().unwrap_or(shown);
+    shown
+}
+
 /// Writes the frame's dots through `painter` and draws them.
 fn paint(
     painter: &Painter,
@@ -1043,7 +1052,7 @@ fn paint(
         layout,
         target,
         crate::app_settings::indicator_style(),
-        crate::app_settings::indicator_dark(f.rt.env.system_dark),
+        crate::app_settings::indicator_dark(system_dark(f.rt.env.system_dark)),
         |buffer, data| f.write_buffer(buffer, 0, data),
     );
     painter.draw(f.encoder, f.target, &uniforms);

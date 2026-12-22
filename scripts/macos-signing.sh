@@ -50,6 +50,9 @@ hex_build_number() {
   fi
   case "$1" in
     0.0.0-dev-[0-9]*) printf '%s\n' "${1#0.0.0-dev-}" ;;
+    # Cantrip 0.y.z follows its 3.x releases. macOS opens the copy with the
+    # highest build number, so keep counting up from theirs (3.12.4 is 31204).
+    0.*) printf '%s\n' "${1%%-*}" | awk -F. '{ print 40000 + ($2 * 100) + $3 }' ;;
     *) printf '%s\n' "${1%%-*}" | awk -F. '{ print ($1 * 10000) + ($2 * 100) + $3 }' ;;
   esac
 }

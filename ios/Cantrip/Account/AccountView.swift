@@ -114,7 +114,7 @@ struct AccountView: View {
             }
             Divider()
             Text("New to Cantrip accounts?").font(.headline)
-            Text("Your notes and API keys stay local until you share them. Every connected device can manage the account.")
+            Text("Your words and preferences sync when you connect. Notes and API keys stay local until you share them. Every connected device can manage the account.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             SecureField("Private beta invitation", text: $invite).autocorrectionDisabled()
             Button("Create Cantrip account") {
@@ -299,7 +299,7 @@ struct AccountView: View {
                 Button("Delete account", role: .destructive) {
                     confirmation = Confirmation(
                         title: "Delete the account for everyone?",
-                        message: "All shared notes and keys will be deleted from the service. Local recordings and downloads remain. This can’t be undone.",
+                        message: "All shared notes, words and keys will be deleted from the service. Local recordings and downloads remain. This can’t be undone.",
                         action: "Delete account", op: "destroy", arg: "", destructive: true)
                 }
             }

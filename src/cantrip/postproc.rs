@@ -182,8 +182,8 @@ fn process_with_policy(
     let started = Instant::now();
     let stage1_out = stage1::clean(
         text,
-        &config.vocabulary.terms,
-        &config.vocabulary.replacements,
+        &config.effective_vocabulary(),
+        &config.effective_replacements(),
     );
 
     let route = edit_route(config, local_shortcut);

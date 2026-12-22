@@ -20,6 +20,8 @@ mod document;
 mod editor;
 pub(crate) use editor::{EditorSettings, load_editors, save_editors};
 mod model;
+#[cfg_attr(windows, allow(dead_code))]
+pub(crate) mod shared;
 pub(super) use access::command as access_command;
 pub use access::{CloudAccess, set_cloud_permission};
 pub(super) use model::command as model_command;
@@ -384,6 +386,16 @@ impl Config {
             );
         }
         self.deduplicated_vocabulary()
+    }
+
+    /// The file's replacement rules, then every misheard spelling saved in the
+    /// Vocabulary sheet, including those from the person's other devices.
+    pub fn effective_replacements(&self) -> Vec<ReplacementRule> {
+        #[cfg(not(test))]
+        if let Ok(settings) = crate::app_settings::AppSettings::read() {
+            return shared::with_spellings(&self.vocabulary.replacements, &settings.vocabulary);
+        }
+        shared::with_spellings(&self.vocabulary.replacements, &[])
     }
 
     /// Cached reader for Rune's 60fps UI loop: checks disk at most once per 500 ms.

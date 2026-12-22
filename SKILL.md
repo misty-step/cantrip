@@ -25,4 +25,4 @@ Run `bash scripts/test-cantrip-release.sh` for offline guards, not signature pro
 
 Follow [release checks](docs/cantrip-releases.md). With publication enabled, verify the downloaded draft before it goes public. Check the published files against the signed checksums and workflow identity as in the versioned installation notes before promoting links. Neither a source tag nor a build artifact is a download. Desktop upgrades are manual; never point Cantrip at the Hex updater.
 
-For v3.12.1, run `bash scripts/promote-cantrip-downloads.sh` from the tagged checkout after publication. It verifies the public files, updates local README and site links and checks the site build. Review the diff before deploying per `site/README.md`.
+Cantrip uses its own v0 numbers; 3.x was the upstream Hex number and v0.2.0 is newer. After publication, run `bash scripts/promote-cantrip-downloads.sh` from the tagged commit. It verifies the public files, updates the README and site links and checks the site build. Review and commit the diff, then deploy per `site/README.md`. `--preview` shows the promoted pages without a published release; never commit or deploy that.

@@ -1,6 +1,6 @@
 # Cantrip
 
-Cantrip is a voice recorder and dictation instrument for Mac and iPhone for people who think out loud. Its most important user is an engineer who speaks an entire brief in one sitting, often for 5, 10, 15, 30 or 45 minutes, sometimes much longer. They need to trust Cantrip before speaking the first word. They should be able to leave it alone until the last.
+Cantrip is a voice recorder and dictation instrument for Mac, Linux and iPhone for people who think out loud. Its most important user is an engineer who speaks an entire brief in one sitting, often for 5, 10, 15, 30 or 45 minutes, sometimes much longer. They need to trust Cantrip before speaking the first word. They should be able to leave it alone until the last.
 
 The first promise is custody. The original sound, the words as recognized, and every subsequent accepted rewrite belong to the speaker. Keep them locally and indefinitely by default. Every external service can fail. A service failure must never be a reason to lose the take or repeat it.
 
@@ -8,7 +8,7 @@ The second promise is choice. Use excellent cloud recognition and editing with v
 
 Prepare an on-device backup for speech and for each active editing mode in the background. Recover failed sections automatically without changing the speaker's preferences. Show when preparation is incomplete and which model actually did the work. A first download needs connectivity and disk space. Local inference needs compatible hardware, models and, for some edits, an installed runtime. When those are unavailable, preserve the take for retry and deliver the safest complete text available. Never present a partial transcript as complete.
 
-Record on one device and use the words on another. Keep local capture available without an account. Pairing, sending completed notes and sharing each provider key are independent choices.
+Record on one device and use the words on another. Keep local capture available without an account. Joining an account, sending completed notes and sharing each provider key are independent choices.
 
 ## Rebuild contract
 
@@ -30,4 +30,4 @@ The scope covers the desktop product, its public interfaces and a separate iPhon
 
 For each intent, exercise its verification section on the packaged product. Report the platform, build, inputs, observations and any skipped conditions. An independent reviewer must be able to repeat the exercise without real dictations or production secrets. A missing result remains unverified. The maintainer decides whether to accept a change and separately authorizes distribution. Passing an exercise confers no permission to publish.
 
-An optional [Cantrip account](intent/account.md) pairs a Mac and iPhone for end-to-end encrypted access to completed notes and selected provider keys. The invitation-only beta keeps sharing off until explicitly chosen.
+An optional [Cantrip account](intent/account.md) belongs to the person, not to a computer. It keeps shared provider keys, provider choices, preferences, vocabulary and completed notes in step across Linux, Mac and iPhone, encrypted end to end. Every device is equal and can add or remove another. The invitation-only beta keeps sending notes and sharing keys off until explicitly chosen.

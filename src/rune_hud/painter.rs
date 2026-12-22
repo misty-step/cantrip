@@ -8,6 +8,9 @@ use super::{DOT_UNIFORM_BINDING, DOT_UNIFORM_BYTES, DotUniforms, Target, bytes};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Surface {
+    /// The overlay itself, over whatever the desktop shows.
+    Overlay,
+    /// The same signal inside one of Cantrip's own windows.
     Hud,
     Meeting,
 }
@@ -21,6 +24,8 @@ pub(crate) struct Painter {
     bind: wgpu::BindGroup,
     pipeline: wgpu::RenderPipeline,
     matrix: Option<wgpu::RenderPipeline>,
+    /// The ground under Stipple in the Linux overlay.
+    veil: Option<wgpu::RenderPipeline>,
 }
 
 impl Painter {
@@ -28,7 +33,7 @@ impl Painter {
     pub(crate) const FEATURES: wgpu::Features = wgpu::Features::IMMEDIATES;
 
     pub(crate) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Painter {
-        Self::with_color_space(device, format, format.is_srgb())
+        Self::pipeline(device, format, format.is_srgb(), Surface::Overlay)
     }
 
     /// Rune's isolated layers may be linear float targets rather than sRGB
@@ -172,7 +177,9 @@ impl Painter {
             "stipple_vertex"
         };
         let pipeline = make_pipeline(vertex, "stipple_fragment", &constants);
-        let matrix = (surface == Surface::Hud)
+        let veil = (cfg!(target_os = "linux") && surface == Surface::Overlay)
+            .then(|| make_pipeline("indicator_vertex", "veil_fragment", &constants));
+        let matrix = (surface != Surface::Meeting)
             .then(|| make_pipeline("indicator_vertex", "matrix_fragment", &constants));
         Painter {
             format,
@@ -180,6 +187,7 @@ impl Painter {
             bind,
             pipeline,
             matrix,
+            veil,
         }
     }
 
@@ -220,14 +228,18 @@ impl Painter {
     }
 
     fn draw_in(&self, pass: &mut wgpu::RenderPass<'_>, uniforms: &DotUniforms) {
-        let (pipeline, instances) = match &self.matrix {
-            Some(matrix) if uniforms.matrix > 0.5 => (matrix, 1),
-            _ => (&self.pipeline, crate::stipple::COUNT),
+        let (ground, pipeline, instances) = match &self.matrix {
+            Some(matrix) if uniforms.matrix > 0.5 => (None, matrix, 1),
+            _ => (self.veil.as_ref(), &self.pipeline, crate::stipple::COUNT),
         };
-        pass.set_pipeline(pipeline);
+        pass.set_pipeline(ground.unwrap_or(pipeline));
         pass.set_bind_group(0, &self.bind, &[]);
         if self.dot_uniforms.is_none() {
             pass.set_immediates(0, bytes(uniforms));
+        }
+        if ground.is_some() {
+            pass.draw(0..3, 0..1);
+            pass.set_pipeline(pipeline);
         }
         pass.draw(0..3, 0..instances);
     }

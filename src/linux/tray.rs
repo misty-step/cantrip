@@ -32,10 +32,10 @@ const COLOR_SCHEME_TIMEOUT: Duration = Duration::from_millis(250);
 /// How long it waits for KIconLoader's reload broadcast to leave.
 const RELOAD_TIMEOUT: Duration = Duration::from_millis(250);
 const PORTAL_DESKTOP: &str = "org.freedesktop.portal.Desktop";
-const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
-const PORTAL_SETTINGS: &str = "org.freedesktop.portal.Settings";
-const APPEARANCE: &str = "org.freedesktop.appearance";
-const COLOR_SCHEME: &str = "color-scheme";
+pub(super) const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
+pub(super) const PORTAL_SETTINGS: &str = "org.freedesktop.portal.Settings";
+pub(super) const APPEARANCE: &str = "org.freedesktop.appearance";
+pub(super) const COLOR_SCHEME: &str = "color-scheme";
 const ICON_LOADER_PATH: &str = "/KIconLoader";
 const ICON_LOADER_INTERFACE: &str = "org.kde.KIconLoader";
 
@@ -112,7 +112,7 @@ fn appearance(runtime: &Runtime) -> (bool, Option<Connection>) {
         else {
             return (false, None);
         };
-        let light = tokio::time::timeout(COLOR_SCHEME_TIMEOUT, scheme(&bus))
+        let light = tokio::time::timeout(COLOR_SCHEME_TIMEOUT, light(&bus))
             .await
             .ok()
             .flatten()
@@ -123,7 +123,7 @@ fn appearance(runtime: &Runtime) -> (bool, Option<Connection>) {
 
 /// Whether the portal's `color-scheme` prefers light, or `None` when the
 /// portal does not answer.
-async fn scheme(bus: &Connection) -> Option<bool> {
+async fn light(bus: &Connection) -> Option<bool> {
     let value = match color_scheme(bus, "ReadOne").await {
         Some(value) => value,
         // Older portals have no ReadOne; Read wraps the same value in one
@@ -167,7 +167,7 @@ where
 }
 
 /// The portal's `color-scheme` value, read with `method`.
-async fn color_scheme(bus: &Connection, method: &str) -> Option<OwnedVariant> {
+pub(super) async fn color_scheme(bus: &Connection, method: &str) -> Option<OwnedVariant> {
     let reply = bus
         .call_method(
             Some(PORTAL_DESKTOP),
@@ -182,17 +182,19 @@ async fn color_scheme(bus: &Connection, method: &str) -> Option<OwnedVariant> {
 }
 
 /// Whether a portal `color-scheme` value prefers light: 2 is light, and 0 (no
-/// preference) and 1 (prefer dark) keep the white mark. The deprecated `Read`
-/// wraps the same value in one more variant.
+/// preference) and 1 (prefer dark) keep the white mark.
 fn prefers_light(value: &Variant<'_>) -> bool {
-    fn scheme(value: &Variant<'_>) -> Option<u32> {
-        match value {
-            Variant::U32(scheme) => Some(*scheme),
-            Variant::Variant(inner) => scheme(inner),
-            _ => None,
-        }
-    }
     scheme(value) == Some(2)
+}
+
+/// The number in a portal `color-scheme` value. The deprecated `Read` wraps
+/// it in one more variant.
+pub(super) fn scheme(value: &Variant<'_>) -> Option<u32> {
+    match value {
+        Variant::U32(scheme) => Some(*scheme),
+        Variant::Variant(inner) => scheme(inner),
+        _ => None,
+    }
 }
 
 fn perform(host: &HostHandle, published: &Published, command: TrayCommand) {

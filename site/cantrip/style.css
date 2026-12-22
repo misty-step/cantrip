@@ -120,10 +120,10 @@ blockquote i { font-style: normal; color: var(--mb-muted) }
 #guide label span { grid-column: 2; font-weight: 400; font-size: .9375rem; line-height: 1.4; color: var(--mb-muted) }
 #guide input:checked + label { background: var(--mb-canvas) }
 #guide input:checked + label svg { color: var(--mb-accent-text) }
-#guide figure { grid-column: 2; grid-row: 1 / 6; align-self: center }
+#guide figure { grid-column: 2; grid-row: 1 / 7; align-self: center }
 figure a { display: none }
 #general:checked ~ figure .general, #models:checked ~ figure .models, #prompts:checked ~ figure .prompts,
-#history:checked ~ figure .history, #meetings:checked ~ figure .meetings { display: block }
+#history:checked ~ figure .history, #account:checked ~ figure .account, #meetings:checked ~ figure .meetings { display: block }
 figure img, .choice img, details img { border-radius: var(--mb-card-radius); border: var(--mb-hairline) }
 #guide .text-link { margin-top: var(--mb-space-4) }
 fieldset input:focus-visible + label, label:has(input:focus-visible), .wave:focus-within { outline: 2px solid var(--mb-accent); outline-offset: 3px }
@@ -265,6 +265,10 @@ footer {
     display: block; position: absolute; inset: auto 0 0;
     font-size: .9375rem; line-height: 1.4; min-height: 4.2em;
   }
+  /* Zoom into the part each choice describes. The link opens the full screen. */
+  #guide figure a { overflow: hidden; aspect-ratio: 1; border-radius: var(--mb-card-radius); border: var(--mb-hairline) }
+  #guide figure img { width: var(--zoom, 172%); max-width: none; border: 0; border-radius: 0; margin: var(--y, 0) 0 0 var(--x, 0) }
+  #guide figure :is(.account, .models) { --x: -36% }
   #guide figure { margin-block: var(--mb-space-4) calc(4.2em + var(--mb-space-3)); width: 100% }
   .indicator, .choice { gap: var(--mb-space-6) }
   .matchups { padding-top: var(--mb-space-6) }

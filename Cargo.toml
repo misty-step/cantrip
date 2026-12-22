@@ -1,6 +1,6 @@
 [package]
 name = "hex"
-version = "3.12.4"
+version = "0.2.0"
 edition = "2024"
 default-run = "cantrip"
 license = "MIT"

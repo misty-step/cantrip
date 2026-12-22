@@ -17,9 +17,10 @@ read_source() {
 if [[ $1 == plan ]]; then
   VERSION=$(read_source Cargo.toml | python3 -c 'import sys,tomllib; print(tomllib.load(sys.stdin.buffer)["package"]["version"])')
 fi
-[[ "$VERSION" =~ ^([1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die 'Expected a stable X.Y.Z.'
-(( BASH_REMATCH[1] > 3 || (BASH_REMATCH[1] == 3 && BASH_REMATCH[2] >= 12) )) ||
-  die 'Choose a version after the v3.11.0 source release.'
+# Cantrip's own numbering continues from v0.1.15. The 3.x tags carried the
+# upstream Hex number and stay published; 1.0 needs its own decision.
+[[ "$VERSION" =~ ^0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die 'Expected a stable 0.Y.Z.'
+(( BASH_REMATCH[1] >= 2 )) || die 'Choose a version after the v0.1.15 release.'
 tag="v$VERSION"
 mac="cantrip-$tag-aarch64-apple-darwin.zip"
 linux="cantrip-$tag-x86_64-unknown-linux-gnu.tar.gz"

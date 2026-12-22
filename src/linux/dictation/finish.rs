@@ -67,6 +67,9 @@ pub(super) fn submit_capture(
                 let mut stream = clip.take_stream();
                 let pause_chunks = clip.take_pause_chunks();
                 let archived = clip.archive.take().map(crate::history::Recording::Archived);
+                // Saved audio stays as captured; recognition hears it lifted.
+                let recording =
+                    archived.or_else(|| crate::history::Recording::keep(clip.captured()));
                 let samples = clip.into_transcription_samples();
                 let language = engine
                     .held_selection()
@@ -78,7 +81,6 @@ pub(super) fn submit_capture(
                         &language,
                     ));
                 }
-                let recording = archived.or_else(|| crate::history::Recording::keep(&samples));
                 OutputJob::Dictation(Box::new(Job {
                     transcript: crate::cantrip::checkpoints::with_dir(
                         crate::history::Recording::dir(&recording),

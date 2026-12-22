@@ -91,11 +91,11 @@ import Foundation
                 let result = try await Processed.run(provider: provider) { destination in
                     try await destination.send(.transcript(raw, mode: mode))
                 } local: {
-                    try await LocalEdits.make(mode, text: raw)
+                    try await LocalEdits.make(mode, text: raw, spelling: Vocabulary.current.hint)
                 }
                 var completed = job
                 completed.notice = result.notice
-                await save(completed, result.words, note: note)
+                await save(completed, Vocabulary.current.corrected(result.words), note: note)
             } catch {
                 var failed = job
                 failed.error = (error as? EditError)?.errorDescription ?? "Couldn’t edit this version. Your transcript is still here."

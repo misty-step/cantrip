@@ -177,6 +177,10 @@ import UIKit
     private nonisolated static func save(_ text: String, for note: Take, notice: String? = nil) -> Result {
         do {
             try note.save(text)
+            // Keep what was heard as its own version. The one on top has the
+            // person's spelling.
+            let spelled = Vocabulary.current.corrected(text)
+            if spelled != text { try? note.save(spelled) }
             try? FileManager.default.removeItem(at: Receipt.url(note))
             return .saved(notice)
         } catch {

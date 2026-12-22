@@ -50,7 +50,7 @@ pub fn indicator_style() -> IndicatorStyle {
     IndicatorStyle::ALL[usize::from(INDICATOR_STYLE.load(Ordering::Relaxed))]
 }
 
-/// Follow system changes between takes unless Appearance overrides them.
+/// Follow the system, on Linux even mid-take, unless Appearance overrides it.
 pub fn indicator_dark(system_dark: bool) -> bool {
     AppearanceTheme::ALL[usize::from(INDICATOR_THEME.load(Ordering::Relaxed))].dark(system_dark)
 }

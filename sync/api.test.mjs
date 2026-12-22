@@ -201,6 +201,35 @@ test("equal administrators rotate grants atomically, deny stale writes and prese
   send(thief,"state",{},403)
 })
 
+test("every peer owns one shared settings document and a stale write never erases another", t=>{
+  const {send,enroll}=registry(t)
+  send(id,"create",grant(mac))
+  enroll(mac,phone)
+  enroll(phone,thief)
+  assert.equal(send(mac,"state").settings,undefined)
+  send(mac,"settings",{version:1,value},409)
+  for(const bad of [{version:"0",value},{version:0},{version:0,value:null},{version:0,value:"A".repeat(262_148)}]) {
+    send(mac,"settings",bad,400)
+  }
+  for(const [version,peer] of [mac,phone,thief].entries()) {
+    const latest = version % 2 ? extra : value
+    send(peer,"settings",{version,value:latest})
+    send(mac,"settings",{version,value:rotated},409)
+    for(const reader of [mac,phone,thief]) {
+      const state = send(reader,"state")
+      assert.deepEqual(state.settings,{value:latest,epoch:0,version:version+1})
+      assert.deepEqual(state.credentials,{})
+    }
+  }
+  const wraps = {[phone]:grant(phone,rotated),[thief]:grant(thief,rotated)}
+  send(phone,"revoke",{name:mac,wraps,previousCredentials:{},credentials:{}})
+  send(mac,"settings",{version:3,value,epoch:1},403)
+  send(thief,"settings",{version:3,value},409)
+  send(thief,"settings",{version:3,value:"A".repeat(262_144),epoch:1})
+  assert.deepEqual(send(phone,"state").settings.epoch,1)
+  send(phone,"destroy",{epoch:1})
+})
+
 test("either legacy bearer can migrate, disabling v1 without rewriting the existing library", t=>{
   for (const [first,second,legacy] of [[mac,phone,"ios"],[phone,mac,"mac"]]) {
     const {send,enroll}=registry(t)
@@ -225,6 +254,11 @@ test("either legacy bearer can migrate, disabling v1 without rewriting the exist
     send(second,"migrate",grant(second),403)
     enroll(second,thief)
     assert.equal(send(thief,"list").records.length,2)
+    // An upgraded account shares settings the same way as a new one.
+    assert.equal(send(thief,"state").settings,undefined)
+    send(thief,"settings",{version:0,value})
+    assert.equal(send(first,"state").settings.version,1)
+    assert.deepEqual(send(first,"state").credentials,{Gemini:value})
   }
 })
 

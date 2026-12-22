@@ -3,17 +3,20 @@
 mod crypto;
 mod ffi;
 mod library;
+mod settings;
 mod vault;
 use crypto::*;
 pub use ffi::{cantrip_peer, cantrip_peer_free};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+pub use settings::{Host, Settings, set_host};
 use std::{collections::BTreeMap, fs, path::Path};
 type Result<T> = std::result::Result<T, &'static str>;
 type Map = BTreeMap<String, String>;
 const BAD: &str = "Could not verify encrypted account data.";
 const CODE: &str = "Use a current Cantrip pairing code.";
 const DENIED: &str = "Access denied. The invitation may have expired or this device was removed.";
+const CHANGED: &str = "The device list or keys changed. Refresh and try again.";
 const OFFLINE: &str = "Sync unavailable. Your local originals are safe.";
 const UNLINKED: &str = "Create an account or join one first.";
 const KEY: &str = "Save a Gemini or OpenRouter key on this device first.";
@@ -83,6 +86,7 @@ struct State {
     waiting: Option<Device>,
     pending: bool,
     used: u64,
+    settings: Option<settings::Sealed>,
 }
 #[derive(Deserialize, Serialize)]
 struct Login {
@@ -98,6 +102,11 @@ struct Login {
     credentials: Map,
     devices: Vec<String>,
     used: u64,
+    #[serde(default)]
+    settings: settings::Document,
+    /// This device's own settings at its last sync, to tell its edits apart.
+    #[serde(default)]
+    host: Option<Settings>,
 }
 /// A repeatable name for comparing two screens, not an authorization token.
 /// No device inventory, host names or user-supplied names go to the server.
@@ -126,6 +135,8 @@ impl Login {
             credentials: Map::new(),
             devices: vec![],
             used: 0,
+            settings: Default::default(),
+            host: None,
         })
     }
     fn device(&self) -> String {
@@ -155,7 +166,7 @@ impl Login {
             200 if response.len() <= 900000 => serde_json::from_slice(&response).map_err(|_| BAD),
             202 if op == "state" && self.joining.is_some() => Ok(Value::Null),
             403 => Err(DENIED),
-            409 => Err("The device list or keys changed. Refresh and try again."),
+            409 => Err(CHANGED),
             507 => Err("Account storage is full. Originals remain on this device."),
             _ => Err(OFFLINE),
         }
@@ -261,7 +272,7 @@ impl Login {
           "devices": self.devices, "labels":labels,
           "keys": self.credentials.keys().collect::<Vec<_>>(), "credentials": self.credentials,
           "used": self.used, "send": match self.since {None=>"off",Some(0.)=>"all",_=>"new"},
-          "notes": self.notes(dir)?
+          "notes": self.notes(dir)?, "settings": self.shared_settings()
         });
         if let Some(pair) = &self.joining {
             view["fingerprint"] = json!(pair.fingerprint(&self.id, &self.device(), &self.public()));
@@ -282,7 +293,7 @@ impl Login {
     }
 }
 fn empty() -> Value {
-    json!({"enrolled":false,"joining":false,"device":"","devices":[],"labels":{},"keys":[],"send":"off","notes":[],"credentials":{},"used":0})
+    json!({"enrolled":false,"joining":false,"device":"","devices":[],"labels":{},"keys":[],"send":"off","notes":[],"credentials":{},"used":0,"settings":{}})
 }
 
 /// Does not contact the service or initiate enrollment.
@@ -292,9 +303,41 @@ pub fn shared_key(base: &Path, provider: &str) -> Option<String> {
         .credentials
         .remove(provider)
 }
+/// A desktop's settings follow each sync. Nothing changes when it is offline,
+/// signed out or can't read them.
 pub fn run(base: &Path, op: &str, arg: &str, key: Option<&str>, post: &Post) -> Result<Value> {
+    let Some(host) = settings::host().filter(|_| op == "sync") else {
+        return run_with(base, op, arg, key, None, post);
+    };
+    let local = (host.read)();
+    let result = run_with(base, op, arg, key, local.as_ref(), post);
+    // One oversized recording must not hold back the words.
+    let held = match &result {
+        Ok(view) => Some(view["settings"].clone()),
+        Err(_) => run_with(base, "local", "", None, None, post)
+            .ok()
+            .map(|mut view| view["settings"].take()),
+    };
+    if let (Some(local), Some(Value::Object(shared))) = (&local, held) {
+        (host.apply)(&shared, local);
+        // Remember what was saved, so the next change here reads as an edit.
+        let saved = (host.read)();
+        let _ = run_with(base, "note", "", None, saved.as_ref(), post);
+    }
+    result
+}
+/// `sync` takes this device's settings and returns the account's. `note` then
+/// records what the device saved, without going online.
+pub fn run_with(
+    base: &Path,
+    op: &str,
+    arg: &str,
+    key: Option<&str>,
+    settings: Option<&Settings>,
+    post: &Post,
+) -> Result<Value> {
     let dir = base.join("Account");
-    if !dir.exists() && matches!(op, "local" | "status" | "sync") {
+    if !dir.exists() && matches!(op, "local" | "status" | "sync" | "note") {
         return Ok(empty());
     }
     vault::prepare(&dir)?;
@@ -349,7 +392,7 @@ pub fn run(base: &Path, op: &str, arg: &str, key: Option<&str>, post: &Post) -> 
             vault::save(&dir, &l)?;
             return l.view(&dir, None);
         }
-        None if matches!(op, "local" | "status" | "sync") => return Ok(empty()),
+        None if matches!(op, "local" | "status" | "sync" | "note") => return Ok(empty()),
         None => return Err(UNLINKED),
         Some(l) if op == "local" => return l.view(&dir, None),
         Some(l) if op == "create" && l.creating.is_none() || op == "pair" && !arg.is_empty() => {
@@ -357,6 +400,17 @@ pub fn run(base: &Path, op: &str, arg: &str, key: Option<&str>, post: &Post) -> 
         }
         Some(l) => l,
     };
+    let settings = settings.filter(|_| matches!(op, "sync" | "note"));
+    if let Some(local) = settings.filter(|_| l.host.is_some()) {
+        let before = (l.settings.clone(), l.host.clone());
+        l.note_changes(local);
+        if (&l.settings, &l.host) != (&before.0, &before.1) {
+            vault::save(&dir, &l)?;
+        }
+    }
+    if op == "note" {
+        return l.view(&dir, None);
+    }
     if l.creating.is_some() || l.migrating {
         // Persist first so a lost response never strands the only token.
         vault::save(&dir, &l)?;
@@ -448,7 +502,13 @@ pub fn run(base: &Path, op: &str, arg: &str, key: Option<&str>, post: &Post) -> 
                 _ => return Err("Choose all, new or off."),
             };
         }
-        "sync" => l.sync(post, base, &dir)?,
+        "sync" => {
+            // Recordings keep moving even if the settings can't.
+            let shared = settings.map_or(Ok(()), |s| l.sync_settings(post, &mut state, s));
+            vault::save(&dir, &l)?;
+            l.sync(post, base, &dir)?;
+            shared?
+        }
         "audio" => path = Some(l.download(post, &dir, arg)?),
         _ => return Err("Unknown account command."),
     }

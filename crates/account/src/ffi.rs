@@ -1,4 +1,4 @@
-use crate::{Post, run};
+use crate::{Post, Settings, run, run_with};
 use serde::Deserialize;
 use serde_json::json;
 use std::{
@@ -13,11 +13,17 @@ struct Request {
     #[serde(default)]
     arg: String,
     key: Option<String>,
+    /// A phone passes its settings here. A desktop registers a host instead.
+    settings: Option<Settings>,
 }
 
 fn execute(base: &str, request: &str, post: &Post) -> crate::Result<serde_json::Value> {
     let req: Request = serde_json::from_str(request).map_err(|_| crate::BAD)?;
-    run(Path::new(base), &req.op, &req.arg, req.key.as_deref(), post)
+    let (base, key) = (Path::new(base), req.key.as_deref());
+    match &req.settings {
+        None => run(base, &req.op, &req.arg, key, post),
+        settings => run_with(base, &req.op, &req.arg, key, settings.as_ref(), post),
+    }
 }
 
 /// # Safety

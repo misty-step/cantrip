@@ -25,6 +25,12 @@ enum LocalSpeech {
         }
         try Task.checkCancellation()
         let analyzer = SpeechAnalyzer(modules: [module])
+        let terms = Vocabulary.current.words.map(\.term)
+        if !terms.isEmpty {
+            let context = AnalysisContext()
+            context.contextualStrings[.general] = terms
+            try await analyzer.setContext(context)
+        }
         let file = try AVAudioFile(forReading: url)
         try await analyzer.start(inputAudioFile: file, finishAfterFile: true)
         var transcript = ""

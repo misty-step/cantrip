@@ -134,6 +134,9 @@ import Foundation
             }
             do {
                 let state = try await Task.detached(priority: .utility) {
+                    #if os(iOS)
+                        if op == "sync" { return try client.sync(.current) }
+                    #endif
                     let key = op == "share" ? try client.savedKey(arg) : nil
                     return try client.request(op, arg, key: key)
                 }.value

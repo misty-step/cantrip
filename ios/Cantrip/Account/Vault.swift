@@ -41,6 +41,9 @@ struct PeerState: Decodable, Sendable {
     let code, fingerprint, path: String?
     let notes: [SharedNote]
     let credentials: [String: String]
+    #if os(iOS) || ACCOUNT_TEST
+        let settings: [String: Shared]?
+    #endif
 }
 
 struct PeerError: Decodable, Error {
@@ -51,17 +54,47 @@ struct PeerError: Decodable, Error {
 struct PeerClient: Sendable {
     let base: URL
 
-    // The Rust call performs blocking I/O. Run off the main actor and copy the
-    // snapshot before returning its buffer through the matching allocator.
-    func request(_ op: String, _ arg: String = "", key: String? = nil) throws -> PeerState {
-        struct Command: Encodable {
+    #if os(iOS) || ACCOUNT_TEST
+        func request(_ op: String, _ arg: String = "", key: String? = nil) throws -> PeerState {
+            try send(Command(op: op, arg: arg, key: key, settings: nil))
+        }
+
+        /// Words travel with every sync, including one that couldn't finish
+        /// the recordings. Then record what this phone saved.
+        func sync(_ vocabulary: Vocabulary) throws -> PeerState {
+            let sent = vocabulary.sending
+            let result = Result { try send(Command(op: "sync", arg: "", key: nil, settings: sent)) }
+            if let sent, let held = try? (try? result.get()) ?? request("local") {
+                vocabulary.receive(held.settings ?? [:], sent: sent)
+                _ = try? send(Command(op: "note", arg: "", key: nil, settings: vocabulary.sending))
+            }
+            return try result.get()
+        }
+
+        private struct Command: Encodable {
+            let op, arg: String
+            let key: String?
+            let settings: [String: Word]?
+        }
+    #else
+        // The desktop shares its own settings through Rust.
+        func request(_ op: String, _ arg: String = "", key: String? = nil) throws -> PeerState {
+            try send(Command(op: op, arg: arg, key: key))
+        }
+
+        private struct Command: Encodable {
             let op, arg: String
             let key: String?
         }
+    #endif
+
+    // The Rust call performs blocking I/O. Run off the main actor and copy the
+    // snapshot before returning its buffer through the matching allocator.
+    private func send(_ command: Command) throws -> PeerState {
         #if os(iOS)
             // Exclude the account cache (including requested WAVs) from
             // device backups without changing the local originals in Takes.
-            if op == "audio" {
+            if command.op == "audio" {
                 var folder = base.appending(path: "Account", directoryHint: .isDirectory)
                 guard try folder.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else {
                     throw PeerError.unavailable
@@ -71,14 +104,13 @@ struct PeerClient: Sendable {
                 try folder.setResourceValues(flags)
             }
         #endif
-        let bytes = try JSONEncoder().encode(Command(op: op, arg: arg, key: key))
-        let command = String(decoding: bytes, as: UTF8.self)
+        let request = String(decoding: try JSONEncoder().encode(command), as: UTF8.self)
         #if os(macOS) && !ACCOUNT_TEST
             guard let post = MacHooks.current.withLock({ $0?.post }) else { throw PeerError.unavailable }
         #else
             let post: VaultPost = mobilePost
         #endif
-        let result = cantrip_peer(base.path, command, post)
+        let result = cantrip_peer(base.path, request, post)
         defer { cantrip_peer_free(result) }
         let data = Data(bytes: result, count: strlen(result))
         let decoder = JSONDecoder()

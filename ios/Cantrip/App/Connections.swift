@@ -23,8 +23,16 @@ struct Connections: View {
                             .accessibilityIdentifier("account-link")
                     }.accessibilityIdentifier("account-link")
                 } footer: {
-                    Text(account.paired ? "Manage devices, encrypted notes and shared keys." :
-                        "Share notes and API keys between devices. Optional and end-to-end encrypted.")
+                    Text(account.paired ? "Manage your devices, notes, words and shared keys." :
+                        "Use the same notes, words and API keys on every device. Optional and end-to-end encrypted.")
+                }.listRowBackground(Color.surface)
+                Section {
+                    NavigationLink { VocabularyView() } label: {
+                        Label("Vocabulary", systemImage: "character.book.closed")
+                    }.accessibilityIdentifier("vocabulary-link")
+                } footer: {
+                    Text(account.enrolled ? "Names and terms spelled your way on all your devices." :
+                        "Names and terms Cantrip should spell your way.")
                 }.listRowBackground(Color.surface)
                 Section {
                     Label("Apple Speech", systemImage: "waveform")

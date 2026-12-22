@@ -19,18 +19,18 @@ Cantrip keeps the audio, transcript and edits on your computer by default, even 
 
 ## Install v3.8.2
 
-Upgrading from v3.8.1 keeps your settings and archive. **Upgrading from v0.1.x?** Back up your recordings and settings before switching. The storage layout changed. [Installation and rollback](docs/cantrip-releases.md).
+Upgrading from 3.x keeps your settings and archive. **v0.2.0 and later are newer than every 3.x release**: 3.x carried the upstream Hex number, and Cantrip now uses its own. **Upgrading from v0.1.x?** Back up your recordings and settings before switching. The storage layout changed. [Installation and rollback](docs/cantrip-releases.md).
 
 | Platform | Installation |
 | --- | --- |
 | [macOS 15+ on Apple silicon](docs/cantrip-desktop.md#mac) | Unzip the signed, notarized app and move it to Applications. Allow Microphone to record and Accessibility to paste. |
 | [Linux x86-64 preview](docs/cantrip-desktop.md#linux) | Extract the archive and run `./cantrip`. Requires AVX2, a Vulkan driver and Ubuntu 24.04 or compatible. Tested on virtual X11 and Wayland desktops. |
-| [iPhone](docs/cantrip-ios-plan.md) | iOS 26+ source preview with voice notes, Shortcuts, optional cloud models and Files copies. [Encrypted device pairing](docs/cantrip-account.md) is in private beta. |
+| [iPhone](docs/cantrip-ios-plan.md) | iOS 26+ private preview with voice notes, Shortcuts, optional cloud models and Files copies. |
 | Windows | No verified installer yet. |
 
 ## Inside the app
 
-These screenshots show the source build. The Stipple and Matrix indicators and [prompt editor and inline reasoning controls](docs/cantrip-desktop.md#customize-clean-and-elevate) are newer than v3.8.2.
+These screenshots show the current source. Customize Clean and Elevate with the [prompt editor and reasoning controls](docs/cantrip-desktop.md#customize-clean-and-elevate).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="tests/golden/rune-cantrip-settings-dark.png">
@@ -109,9 +109,9 @@ Use Audio file in a composer that accepts pasted files. Check the attachment bef
 
 ## Use one account on Linux, Mac and iPhone
 
-In the [private account beta](docs/cantrip-account.md), open Account on any connected device to add another. Compare the codes before approving. Share provider keys and completed recordings separately. Search incoming notes in History or on iPhone, copy the transcript or an edit, and download the original audio on request. Each device can remove any other. On desktop, run `cantrip account --help`.
+In the [private account beta](docs/cantrip-account.md), one account holds your shared keys, provider choices, preferences, vocabulary and notes. Every device is equal. Open Account on any of them to add another, and compare the codes before approving. Sharing provider keys and completed recordings are separate choices. Search incoming notes in History or on iPhone, copy the transcript or an edit, and download the original audio on request. Each device can remove any other. On desktop, run `cantrip account --help`.
 
-The public Mac download predates pairing. See the [iPhone source preview](docs/cantrip-ios-plan.md) and [internal distribution guide](docs/cantrip-testflight.md).
+Accounts need v0.2.0 or later on every device. See the [iPhone source preview](docs/cantrip-ios-plan.md) and [internal distribution guide](docs/cantrip-testflight.md).
 
 ## Cloud setup and commands
 

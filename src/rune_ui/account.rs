@@ -22,6 +22,7 @@ struct View {
     keys: Vec<String>,
     send: String,
     used: u64,
+    words: u64,
     code: Option<String>,
     fingerprint: Option<String>,
     joining: bool,
@@ -433,6 +434,20 @@ fn enrolled(s: &State, p: Paint) -> Vec<El> {
             preference,
         )],
     );
+    let vocabulary = controls::card(
+        p,
+        "words",
+        vec![setting_row(
+            p,
+            "vocabulary",
+            tr("Vocabulary"),
+            Some(tr("Syncs with your model choices and preferences.")),
+            text(view.words.to_string())
+                .key("word-count")
+                .font(p.k.ty.body)
+                .color(p.muted()),
+        )],
+    );
     let actions = row()
         .key("manage")
         .mx(METRICS.row_px)
@@ -460,7 +475,7 @@ fn enrolled(s: &State, p: Paint) -> Vec<El> {
                 );
             },
         ));
-    vec![peers, credentials, notes, actions]
+    vec![peers, credentials, vocabulary, notes, actions]
 }
 
 pub(super) fn modal(ui: &Ui, p: Paint) -> [El; 2] {

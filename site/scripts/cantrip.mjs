@@ -77,7 +77,7 @@ for (const file of pages) {
     ? page.replace("<!-- waveform -->", waveform(readFileSync(new URL("review.wav", out))))
     : page)
 }
-const previews = ["settings", "local", "api-keys", "cloud-picker", "prompts", "history-fallback", "meetings",
+const previews = ["settings", "local", "api-keys", "cloud-picker", "prompts", "history-fallback", "devices", "history-shared", "meetings",
   "meetings-setup", "meetings-live",
   "no-audio", "parts-transcribing", "parts-editing"]
 const previewFiles = previews.flatMap(scene => ["dark", "light"].map(theme => {

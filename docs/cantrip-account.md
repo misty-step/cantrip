@@ -9,12 +9,26 @@ You can keep using Cantrip without an account. In the private beta, **every conn
 3. Compare all 12 characters on both screens. If they match, approve on the first device. Otherwise cancel and start again. Check the names shown in Devices to identify each one.
 4. Choose **Sync now** for an immediate refresh. Open History on desktop or the notes list on iPhone. Search for shared text, copy a version or choose Recording to retrieve the WAV. Incoming notes are read-only and are never automatically transcribed or uploaded again.
 
-For a new account, choose **Create account** and use your private beta invitation. Accounts start empty. Connecting a new device grants access to **previously shared** content, but doesn’t turn on cloud processing, export local keys or upload local recordings.
+For a new account, choose **Create account** and use your private beta invitation. Accounts start empty. Connecting a new device grants access to **previously shared** content, but doesn’t turn on cloud processing, export local keys or upload local recordings. Your vocabulary and model choices do join the account; see below.
+
+## What every device shares
+
+Connecting a device merges these with the account, encrypted, with no switch to turn on. Any device can change them.
+
+- **Vocabulary.** Terms, their “sounds like” spellings and simple word replacements. Words from every device are combined. Removing a word removes it everywhere.
+- **Model choices.** Transcription and cleanup providers, models, language and reasoning effort. When a device joins, the account’s existing choices win. iPhone uses these choices but can’t edit them.
+- **Preferences on Linux and Mac.** Cleanup, Chinese script and spacing, indicator style, sounds, typing speed and vocabulary boost.
+
+If two devices change the same item, the latest change wins. Changes made offline are sent later.
+
+These stay on each device: permission to use the cloud, window context, voice editing, custom prompts, microphone, hotkeys and file paths. A shared model choice never turns on cloud processing.
+
+For names Cantrip mishears, add each once on any device: `cantrip vocabulary add Manaburn --sounds-like "mana burn"`.
 
 ## Choose what to share
 
 - **API keys.** Save Gemini or OpenRouter in Cantrip, then choose **Share key** in Account. All connected devices can spend from that provider balance. A local key takes priority. Choose **Update** after replacing the saved key. Cantrip won’t automatically export environment variables or helper credentials. **Stop sharing** prevents future retrieval. To invalidate copies, rotate the key with the provider.
-- **Notes.** Each device chooses separately: off, new recordings from now on, or all completed recordings. Sending includes the original WAV, available transcripts, titles and edits. It excludes meetings, prompts, app context, diagnostics and settings. Desktop uploads require the local archive. Removing a local note doesn’t delete the shared copy.
+- **Notes.** Each device chooses separately: off, new recordings from now on, or all completed recordings. Sending includes the original WAV, available transcripts, titles and edits. It excludes meetings, prompts, app context and diagnostics. Desktop uploads require the local archive. Removing a local note doesn’t delete the shared copy.
 - **Availability.** Keep the app open. It normally checks about every 15 seconds when idle. A large recording can take minutes. The 1 GB limit includes upload overhead. Storage limits and network outages don’t remove local originals. Previously retrieved notes can be read offline.
 
 ## Lost device or new computer?
@@ -35,6 +49,7 @@ Run `cantrip account --help` on Linux or Mac. Use `--json` for structured output
 | Check the displayed codes, approve on the inviter | `status`, then `approve FINGERPRINT` |
 | Check access or cancel a code | `devices`, `cancel` |
 | Manage keys | `keys`, `keys share Gemini`, `keys revoke OpenRouter` |
+| Share words and choices now | `sync` |
 | Upload completed notes | `send new`, `send all` or `send off`, then `sync` |
 | Search shared notes or download audio | `library QUERY`, `audio NOTE_ID` |
 | Remove access | `revoke DEVICE_ID` with the full ID from devices, or `leave` locally |
@@ -46,5 +61,7 @@ To replace a shared provider key directly, pipe it from a protected source to `k
 Apple devices use Keychain. Linux uses Secret Service where available. On a minimal desktop without it, Cantrip protects its encrypted vault and separate local key with owner-only permissions. Anyone who can read both files can unlock it. Use disk encryption and protect your login and backups. Shared recordings downloaded on request are readable WAV files.
 
 Update **all** devices before connecting to an older Mac–iPhone account. The first upgraded device moves the account to the new protocol. Older builds can’t sync afterward. Existing shared keys and notes remain. Update the second device or remove it if lost before removing anyone else. Local sending starts off again. Choose new notes to avoid publishing old takes twice.
+
+Update the sync service before the apps. An updated app on an older service still syncs recordings, but reports sync as unavailable because it can’t save vocabulary and choices. Earlier apps on the updated service keep working and ignore them.
 
 The service sees pseudonymous identifiers, device public keys, encrypted copies, sizes and timing. Older accounts retain previous provider labels. See the [service guide](../sync/README.md) for private beta setup and local tests. The packaged v3.8.2 apps predate this feature.

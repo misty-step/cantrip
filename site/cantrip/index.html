@@ -76,9 +76,9 @@
   <section id="guide" class="tour">
     <div class="wrap">
       <h2 class="mb-display">Inside <em>Cantrip.</em></h2>
-      <p class="edition">Preview the latest source build for Mac. The <a href="releases.html">published release</a> has an earlier interface.</p>
+      <p class="edition">The same app on Mac and Linux. Choose a screen to see it full size.</p>
       <fieldset>
-        <legend class="mb-sr">Explore Cantrip on Mac</legend>
+        <legend class="mb-sr">Explore the Cantrip app</legend>
         <input id="general" type="radio" name="view" checked>
         <label for="general"><!-- icon:lock --> Privacy
           <span>Start on device. Allow cloud transcription and editing separately.</span>
@@ -95,6 +95,10 @@
         <label for="history"><!-- icon:clock --> History
           <span>Recover a long take. Retry the edit from the saved transcript without recording again.</span>
         </label>
+        <input id="account" type="radio" name="view">
+        <label for="account"><!-- icon:user --> Account
+          <span>Optional. Share keys, vocabulary, preferences and notes across Mac, Linux and iPhone. Every device is equal.</span>
+        </label>
         <input id="meetings" type="radio" name="view">
         <label for="meetings"><!-- icon:calendar --> Meetings
           <span>On Mac, choose when to record a call. Follow the transcript as you talk, or let a local agent read along.</span>
@@ -104,6 +108,7 @@
           <a class="models" href="cloud-picker.png"><img width="1960" height="1520" loading="lazy" src="cloud-picker.png" alt="Enlarge the speech model picker"></a>
           <a class="prompts" href="prompts.png"><img width="1960" height="1520" loading="lazy" src="prompts.png" alt="Enlarge the prompt editor for Clean and Elevate"></a>
           <a class="history" href="history-fallback.png"><img width="1960" height="1520" loading="lazy" src="history-fallback.png" alt="Enlarge History with a saved take ready for another cleanup attempt"></a>
+          <a class="account" href="devices.png"><img width="1960" height="1520" loading="lazy" src="devices.png" alt="Enlarge Account with three equal devices, shared API keys and note sharing"></a>
           <a class="meetings" href="meetings.png"><img width="1960" height="1520" loading="lazy" src="meetings.png" alt="Enlarge Meetings with a timestamped transcript and a recording in progress"></a>
         </figure>
       </fieldset>
@@ -115,7 +120,7 @@
     <div>
       <h2 class="mb-display" id="signal-title">See what the mic <em>hears.</em></h2>
       <p>Hold Option to talk on Mac. Double-tap for hands-free dictation, or tap both Option keys together to pick a mode.</p>
-      <p>In the desktop source build, choose Stipple or Matrix in General → More settings. The signal follows your voice, shifts to blue during transcription and flashes gold on delivery.</p>
+      <p>Choose Stipple or Matrix in General → More settings. The overlay follows your light or dark desktop. The signal follows your voice, shifts to blue during transcription and flashes gold on delivery.</p>
     </div>
     <fieldset class="monitor">
       <legend class="mb-sr">Preview the Mac recording indicator</legend>
@@ -170,8 +175,8 @@
         <p>Windows x64 and ARM64 code is in the repository. There’s no verified installer yet.</p>
       </details>
       <details id="iphone">
-        <summary>iPhone <small>Source preview</small></summary>
-        <p>Record a voice note, transcribe it on device and share the audio or text. The iOS 26 preview needs device testing. There’s no app download yet.</p>
+        <summary>iPhone <small>Private preview</small></summary>
+        <p>Record a voice note, transcribe it on device and share the audio or text. With an account, your notes and vocabulary meet you on your desktop too. There’s no public app download yet.</p>
         <a href="https://github.com/misty-step/cantrip/blob/master/docs/cantrip-ios-plan.md">Explore the iPhone preview</a>
       </details>
       <details id="api-keys">
@@ -198,8 +203,16 @@
       </details>
       <details id="vocabulary">
         <summary>Vocabulary and activity</summary>
-        <p>In General, add names and pronunciations to Vocabulary. Recent activity shows how much you’ve recorded across the past week, using the takes still in History.</p>
+        <p>In General, add names and pronunciations to Vocabulary. With an account, every device learns them. Recent activity shows how much you’ve recorded across the past week, using the takes still in History.</p>
         <a class="preview" href="settings.png"><img width="1960" height="1520" loading="lazy" src="settings.png" alt="Enlarge General with vocabulary, cloud permissions and the seven-day activity chart"></a>
+      </details>
+      <details id="one-account">
+        <summary>One account, every device <small>Private beta</small></summary>
+        <p>You don’t need an account to dictate. With an invitation, one account holds the keys you share, your provider choices, preferences, vocabulary and the notes you send.</p>
+        <p>To add a device, open <strong>Account → Add device</strong> on one you already use. Check that both screens show the same code, then approve. No device is in charge: any of them can add or remove another.</p>
+        <a class="preview" href="history-shared.png"><img width="1960" height="1520" loading="lazy" src="history-shared.png" alt="Enlarge History with a note from another device beside notes recorded here"></a>
+        <p>Cantrip encrypts shared content before it leaves the device. Notes from your other devices appear in the same searchable History. Dictation keeps working offline and signed out.</p>
+        <a href="https://github.com/misty-step/cantrip/blob/master/docs/cantrip-account.md">Set up an account</a>
       </details>
       <details id="privacy">
         <summary>Storage and privacy</summary>

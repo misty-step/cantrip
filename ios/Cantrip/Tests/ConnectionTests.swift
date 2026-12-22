@@ -8,6 +8,7 @@ import Foundation
         let take = try Take.start(in: storage)
         try record(take)
         try await providers(take)
+        try vocabulary(root: storage.appending(path: "words"))
         try folders(take, root: storage)
         print("PASS opt-in request boundaries, full local fallback, audio chunks, Files archive, conflicts and restore")
     }
@@ -102,6 +103,25 @@ import Foundation
                 } catch is Provider.Failure {}
             }
         }
+    }
+
+    /// The person's words and chosen model reach the provider, and nothing else changes.
+    static func vocabulary(root: URL) throws {
+        let store = Vocabulary(base: root)
+        for word in ["Supercortex", "Overmind", "Manaburn", "Misty Step"] { precondition(store.add(word)) }
+        let speech = try Provider.gemini.request(for: .audio(Data([0])), key: "test-key", vocabulary: store)
+        let sent = try JSONSerialization.jsonObject(with: speech.httpBody!) as! [String: Any]
+        let config = (sent["generationConfig"] as! [String: Any])["audioTranscriptionConfig"] as! [String: [String]]
+        precondition(config == ["customVocabulary": ["Supercortex", "Overmind", "Manaburn", "Misty Step"]])
+        let choices = try JSONDecoder().decode([String: Shared].self,
+            from: Data(#"{"config/post_processing.clean_selection":"one/editor"}"#.utf8))
+        store.receive(choices, sent: store.sending!)
+        let edit = try Provider.router.request(for: .transcript("Example", mode: .clean), key: "test-key", vocabulary: store)
+        let body = try JSONSerialization.jsonObject(with: edit.httpBody!) as! [String: Any]
+        let prompt = (body["messages"] as! [[String: String]])[0]["content"]!
+        precondition(body["model"] as? String == "one/editor" && prompt.contains("Manaburn, Misty Step"))
+        precondition((body["provider"] as? [String: String])?["data_collection"] == "deny")
+        print("PASS vocabulary and model choices in provider requests")
     }
 
     private static func checkEditRequest(_ provider: Provider, _ mode: EditMode) throws {

@@ -86,7 +86,7 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
         case transcript(String, mode: EditMode)
     }
 
-    func request(for input: Input, key: String) throws -> URLRequest {
+    func request(for input: Input, key: String, vocabulary: Vocabulary = .current) throws -> URLRequest {
         try check(key)
         var request: URLRequest
         let body: [String: Any]
@@ -97,17 +97,22 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
             request = URLRequest(url: url)
             request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
             let audio = ["inline_data": ["mime_type": "audio/wav", "data": bytes.base64EncodedString()]]
+            let terms = vocabulary.words.map(\.term)
+            let speech: [String: [String]] = terms.isEmpty ? [:] : ["customVocabulary": terms]
             body = ["contents": [["parts": [audio]]],
-                    "generationConfig": ["audioTranscriptionConfig": [String: String]()]]
+                    "generationConfig": ["audioTranscriptionConfig": speech]]
         case (.router, .transcript(let text, let mode)):
             guard let url = URL(string: "https://openrouter.ai/api/v1/chat/completions") else {
                 throw Failure.connection
             }
             request = URLRequest(url: url)
             request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-            body = ["model": mode.cloudModel, "provider": ["data_collection": "deny"],
-                    "reasoning": ["effort": mode == .clean ? "none" : "minimal", "exclude": true] as [String: Any],
-                    "messages": [["role": "system", "content": mode.instructions],
+            let shared = vocabulary.model(for: mode.rawValue)
+            var reasoning: [String: Any] = ["exclude": true]
+            if let effort = shared.map(\.effort) ?? (mode == .clean ? "none" : "minimal") { reasoning["effort"] = effort }
+            body = ["model": shared?.name ?? mode.cloudModel, "provider": ["data_collection": "deny"],
+                    "reasoning": reasoning,
+                    "messages": [["role": "system", "content": mode.instructions(spelling: vocabulary.hint)],
                                  ["role": "user", "content": try EditMode.source(text)]]]
         case (.router, .audio), (.gemini, .transcript):
             throw Failure.unsupported

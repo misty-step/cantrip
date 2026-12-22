@@ -18,6 +18,7 @@ unsafe extern "C" fn inbox(data: *const u8, len: usize) {
     super::phone::publish(bytes);
 }
 pub(crate) fn start(show: bool) {
+    super::settings::host();
     // Swift calls these symbols via the bridging header.
     std::hint::black_box(cantrip_account::cantrip_peer as *const ());
     std::hint::black_box(cantrip_account::cantrip_peer_free as *const ());

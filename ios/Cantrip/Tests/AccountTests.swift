@@ -60,6 +60,7 @@ import Foundation
             precondition(cleared.credentials.isEmpty)
         }
         print("PASS Swift to Rust: encrypted synthetic key retrieval and removal by another device")
+        try exerciseVocabulary([first, second, third])
         try exerciseLibrary(first, second)
 
         let model = Account(base: first.base)
@@ -95,6 +96,40 @@ import Foundation
         _ = try inviter.request("approve", fingerprint)
         let active = try joining.request("sync")
         precondition(active.enrolled && !active.joining && active.send == "off")
+    }
+
+    static func exerciseVocabulary(_ peers: [PeerClient]) throws {
+        let stores = peers.map { Vocabulary(base: $0.base) }
+        let studio = [("Supercortex", "super cortex"), ("Overmind", "over mind"),
+                      ("Manaburn", "mana burn"), ("Misty Step", "misty stepp")]
+        for (at, word) in studio.enumerated() {
+            precondition(stores[at % 3].add(word.0, soundsLike: word.1))
+            _ = try peers[at % 3].sync(stores[at % 3])
+        }
+        for (peer, store) in zip(peers, stores) {
+            _ = try peer.sync(store)
+            precondition(Set(store.words.map(\.term)) == Set(studio.map(\.0)))
+            precondition(store.corrected("Over mind runs super cortex, not mana burning. MANA BURN at misty stepp.")
+                == "Overmind runs Supercortex, not mana burning. Manaburn at Misty Step.")
+            precondition(store.hint.contains("Misty Step"))
+        }
+        stores[2].remove(Word(term: "manaburn"))
+        for at in [2, 0, 1] { _ = try peers[at].sync(stores[at]) }
+        precondition(stores.allSatisfy { $0.words.count == 3 && !$0.hint.contains("Manaburn") })
+        precondition(stores[0].add("Manaburn"))
+        for at in [0, 1, 2] { _ = try peers[at].sync(stores[at]) }
+        precondition(stores.allSatisfy { $0.words.count == 4 })
+
+        // A desktop's model choice arrives here, and only for its provider.
+        let choices = try JSONDecoder().decode([String: Shared].self, from: Data(#"""
+            {"config/post_processing.model":"one/clean","config/post_processing.reasoning_effort":"low",
+             "config/post_processing.elevate_selection":"gemini:flash","pref/typing_wpm":70,"vocab/odd":7}
+            """#.utf8))
+        stores[0].receive(choices, sent: stores[0].sending!)
+        precondition(stores[0].words.count == 4)
+        let clean = stores[0].model(for: "clean")
+        precondition(clean?.name == "one/clean" && clean?.effort == "low" && stores[0].model(for: "elevate") == nil)
+        print("PASS vocabulary: added, corrected, removed and restored by any device")
     }
 
     static func exerciseLibrary(_ sender: PeerClient, _ receiver: PeerClient) throws {

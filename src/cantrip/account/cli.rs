@@ -12,7 +12,7 @@ const HELP: &str = "cantrip account
   keys share PROVIDER [--stdin]  Share a saved or piped key
   keys revoke PROVIDER         Stop sharing; rotate exposed keys at the provider
   send new|all|off             Choose which completed recordings to upload
-  sync                         Send and receive changes now
+  sync                         Share vocabulary, provider choices and notes now
   library [QUERY]              Search read-only shared notes
   audio NOTE_ID                Download an original WAV
   revoke DEVICE_ID             Remove a device and rotate account keys
@@ -108,8 +108,9 @@ fn display(v: &Value) {
             .collect::<Vec<_>>()
             .join(", ");
         println!(
-            "Shared keys: {}\nSending: {} · Received: {}",
+            "Shared keys: {}\nShared words: {}\nSending: {} · Received: {}",
             if keys.is_empty() { "none" } else { &keys },
+            v["words"],
             v["send"].as_str().unwrap_or("off"),
             v["received"]
         );

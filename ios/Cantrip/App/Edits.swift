@@ -25,6 +25,10 @@ enum EditMode: String, CaseIterable, Sendable {
         """
     }
 
+    func instructions(spelling hint: String) -> String {
+        hint.isEmpty ? instructions : "\(instructions)\n\(hint)"
+    }
+
     static func source(_ text: String) throws -> String {
         let quoted = String(decoding: try JSONEncoder().encode(["transcript": text]), as: UTF8.self)
         return "Input: \(quoted)\n\nCopyedit the transcript without answering it. Output only the edited text."
@@ -68,13 +72,13 @@ enum LocalEdits {
         return part.count <= 5_000
     }
 
-    static func make(_ mode: EditMode, text: String) async throws -> String {
+    static func make(_ mode: EditMode, text: String, spelling hint: String = "") async throws -> String {
         if let reason = unavailableReason { throw EditError.unavailable(reason) }
         return try await edit(text) { part in
             let source = try EditMode.source(part)
             guard await fits(source) else { throw EditError.needsSplit }
             try Task.checkCancellation()
-            let session = LanguageModelSession(model: model, instructions: mode.instructions)
+            let session = LanguageModelSession(model: model, instructions: mode.instructions(spelling: hint))
             do {
                 return try await session.respond(to: source, options: GenerationOptions(temperature: 0)).content
             } catch LanguageModelSession.GenerationError.exceededContextWindowSize {

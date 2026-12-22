@@ -19,7 +19,7 @@ GIT
 cat > "$work/gh" <<'GH'
 #!/usr/bin/env bash
 case "$*" in
-  api*contents/Cargo.toml*) cat Cargo.toml ;;
+  api*contents/Cargo.toml*) if [[ -n ${PLANNED:-} ]]; then printf '[package]\nversion = "%s"\n' "$PLANNED"; else cat Cargo.toml; fi ;;
   api*contents/docs/releases/*) cat "docs/releases/$VERSION.md" ;;
   api*releases?per_page=100*) echo "$EXISTING" ;;
   *) echo 'Unexpected call' >&2; exit 99 ;;
@@ -35,12 +35,16 @@ refuse() {
     exit 1
   fi
 }
+bad_version() { PLANNED=$1 refuse plan "$2"; }
 run plan
 grep -Fx "version=$VERSION" "$GITHUB_OUTPUT"
 GITHUB_REF=refs/heads/other refuse plan "from master"
 HEAD_SHA=changed refuse plan "master moved"
 TAG_SHA=changed refuse plan "must already point"
 EXISTING="v$VERSION" refuse plan "already exists"
+# Never return to the upstream number, repeat an old Cantrip one or ship a prerelease.
+for bad in 3.12.5 1.0.0 0.2 0.2.0-beta.1 00.2.0 0.02.0; do bad_version "$bad" "stable 0.Y.Z"; done
+bad_version 0.1.16 "after the v0.1.15"
 if env -u CANTRIP_DEVELOPER_ID_P12 bash .github/release/cantrip-sign-mac.sh >"$work/log" 2>&1; then exit 1; fi
 grep -Fq "Missing certificate" "$work/log"
 

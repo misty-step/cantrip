@@ -48,6 +48,8 @@ pub(crate) mod service;
 pub(crate) mod short_terms;
 pub(crate) mod signature;
 pub(crate) mod sound_alike;
+#[cfg(any(target_os = "linux", test))]
+mod speech_level;
 pub(crate) mod spoken_formatting;
 pub(crate) mod spoken_symbols;
 pub(crate) mod stop_phrase;
@@ -318,6 +320,10 @@ pub struct DictationClip {
     /// Background pause-chunk encoder active during capture when no live
     /// stream ran, if any.
     pause_chunks: Option<Box<PauseChunks>>,
+    /// What a quiet Linux microphone gains before recognition. `samples` and
+    /// the archive stay as captured.
+    #[cfg(target_os = "linux")]
+    lift: speech_level::Lift,
     /// Keeps background work deferring until the clip is submitted.
     #[cfg(target_os = "macos")]
     capture: Option<crate::audio::recording_environment::CaptureMarker>,
@@ -367,9 +373,17 @@ impl DictationClip {
             source: None,
             stream: None,
             pause_chunks: None,
+            #[cfg(target_os = "linux")]
+            lift: speech_level::Lift::default(),
             #[cfg(target_os = "macos")]
             capture: None,
         }
+    }
+
+    /// The samples as the microphone delivered them.
+    #[cfg(target_os = "linux")]
+    pub fn captured(&self) -> &[f32] {
+        &self.samples
     }
 
     /// The captured audio through the release (before the tail and any
@@ -455,7 +469,10 @@ impl DictationClip {
         }
         let released = self.samples.len().saturating_sub(self.tail_samples);
         let started = std::time::Instant::now();
-        match crate::transcription::speech_detector::contains_speech(&self.samples[..released]) {
+        let heard = &self.samples[..released];
+        #[cfg(target_os = "linux")]
+        let heard = &*self.lift.heard(heard);
+        match crate::transcription::speech_detector::contains_speech(heard) {
             Some(false) => {
                 let peak = self.samples[..released]
                     .iter()
@@ -479,6 +496,9 @@ impl DictationClip {
                 );
                 false
             }
+            // Speech lifted over the cutoff needs no detector to vouch for it.
+            #[cfg(target_os = "linux")]
+            None if level_dbfs + self.lift.gain_db() >= SILENCE_THRESHOLD_DBFS => false,
             None if !gate.reaches_fixed_threshold() => {
                 let (noise_floor_dbfs, relative_threshold_dbfs) = gate.logged_levels();
                 tracing::info!(
@@ -503,7 +523,15 @@ impl DictationClip {
         samples
     }
 
+    /// The samples recognition hears.
     pub fn into_transcription_samples(self) -> Vec<f32> {
+        #[cfg(target_os = "linux")]
+        {
+            let mut samples = self.samples;
+            self.lift.apply(&mut samples);
+            samples
+        }
+        #[cfg(not(target_os = "linux"))]
         self.samples
     }
 
@@ -743,6 +771,8 @@ struct Recording {
     /// ends (macOS follows its recording environment instead).
     #[cfg(target_os = "linux")]
     voice_filter: Option<crate::audio::hex_microphone::Dictation>,
+    #[cfg(target_os = "linux")]
+    live_lift: speech_level::LiveLift,
 }
 
 impl Recording {
@@ -806,6 +836,8 @@ impl Recording {
             apple_warmth: None,
             #[cfg(target_os = "linux")]
             voice_filter: None,
+            #[cfg(target_os = "linux")]
+            live_lift: speech_level::LiveLift::default(),
         })
     }
 
@@ -960,9 +992,12 @@ impl Recording {
             .feed_limit
             .map_or(recorded.len(), |limit| limit.min(recorded.len()));
         if let Some(stream) = &mut self.stream {
-            let fresh = &recorded[stream.fed().min(available)..available];
-            if fresh.len() >= STREAM_FEED_SAMPLES {
-                stream.feed(fresh);
+            let from = stream.fed().min(available);
+            if available - from >= STREAM_FEED_SAMPLES {
+                #[cfg(target_os = "linux")]
+                stream.feed(&self.live_lift.heard(&recorded[..available], from));
+                #[cfg(not(target_os = "linux"))]
+                stream.feed(&recorded[from..available]);
             }
         } else if let Some(chunks) = &mut self.pause_chunks {
             chunks.observe(&recorded[..available]);
@@ -1519,9 +1554,12 @@ impl DictationCapture {
             }
         });
         let samples = recording.finish(Some(ended_at + tail));
+        let tail_samples = samples_for(kept_tail, PARAKEET_SAMPLE_RATE).min(samples.len());
         Finish::Transcribe(DictationClip {
             archive: tape.and_then(|tape| tape.finish(&samples)),
-            tail_samples: samples_for(kept_tail, PARAKEET_SAMPLE_RATE).min(samples.len()),
+            #[cfg(target_os = "linux")]
+            lift: speech_level::Lift::measure(&samples[..samples.len() - tail_samples]),
+            tail_samples,
             press_samples: samples_for(pre_press, PARAKEET_SAMPLE_RATE).min(samples.len()),
             timeline,
             source: None,

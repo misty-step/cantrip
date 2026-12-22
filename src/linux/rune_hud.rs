@@ -139,6 +139,7 @@ impl Drop for LinuxIndicator {
 
 /// Adds the HUD overlay to the window's app.
 pub(crate) fn install<S: 'static>(app: &mut rune::App<S>) {
+    crate::linux::color_scheme::follow();
     let sender = crate::rune_hud::install(app);
     sender.set_position(*POSITION.lock().unwrap_or_else(|error| error.into_inner()));
     let _ = HUD.set(sender);

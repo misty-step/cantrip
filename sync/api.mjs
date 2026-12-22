@@ -8,6 +8,8 @@ export const hash = async text => [...new Uint8Array(await crypto.subtle.digest(
 
 const denied = [403, {}], invalid = [400, {}], conflict = [409, {}], ok = [200, {}]
 const providers = ["Gemini","OpenRouter"]
+// One encrypted document for vocabulary, provider choices and preferences.
+export const settingsLimit = 262_144
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value)
 const validWrap = entry => object(entry) && hex(entry.proof) && box(entry.envelope, 131072)
 const validCredentials = (values, slots) => object(values) &&
@@ -81,7 +83,7 @@ function peers(store, auth, request) {
     if (op === "state" && invitations().some(([,p]) => p.waiting?.id === auth && p.until > now)) return [202,{}]
     return denied
   }
-  if (["pair","cancel","approve","revoke","destroy","share","reserve","chunk","put"].includes(op) &&
+  if (["pair","cancel","approve","revoke","destroy","share","reserve","chunk","put","settings"].includes(op) &&
       request.epoch !== epoch) return conflict
 
   const key = "pair:"+auth
@@ -97,8 +99,18 @@ function peers(store, auth, request) {
   }
   if (op === "state") return [200, {
     epoch, legacy, devices:devices(), used:Number(get("used") || 0), credentials:credentials(),
-    envelope:get("envelope:"+auth), pending, waiting:pending ? invite.waiting : undefined
+    envelope:get("envelope:"+auth), pending, waiting:pending ? invite.waiting : undefined,
+    settings:JSON.parse(get("settings") ?? "null") ?? undefined
   }]
+  // Any member replaces the settings it last read. A competing write changes
+  // the version first, so the loser merges and retries instead of erasing it.
+  if (op === "settings") {
+    const current = JSON.parse(get("settings") ?? "null")?.version ?? 0
+    if (!Number.isSafeInteger(request.version) || !box(value,settingsLimit)) return invalid
+    if (request.version !== current) return conflict
+    set("settings", JSON.stringify({value, epoch, version:current+1}))
+    return ok
+  }
   if (op === "pair") {
     if (!unused(tokenHash)) return denied
     set("issued:"+tokenHash, "1")

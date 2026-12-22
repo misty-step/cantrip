@@ -3,6 +3,10 @@ const PEARL: vec3f = vec3f(0.953, 0.937, 0.898);
 const FIRE: vec3f = vec3f(0.910, 0.357, 0.227);
 const GOLD: vec3f = vec3f(1.0, 0.744, 0.389);
 const SLATE_BLUE: vec3f = vec3f(0.494, 0.635, 1.0);
+const PAPER_FIRE: vec3f = vec3f(0.824, 0.247, 0.118);
+const PAPER_GOLD: vec3f = vec3f(0.675, 0.341, 0.110);
+const PAPER_BLUE: vec3f = vec3f(0.251, 0.361, 0.624);
+const CHARCOAL: vec3f = vec3f(0.227, 0.220, 0.200);
 // Stipple — the three filaments from the 288 × 46 Current Studio proof.
 // A grain travels with its filament for the entire take. Draw one triangle
 // per grain, so the cost of a pixel is local even on high-density displays.
@@ -65,6 +69,13 @@ struct Grain {
 }
 
 fn stream(i: u32, t: f32, voice: f32, still: bool) -> Grain {
+    // The family's slate and paper inks, as in scripts/stipple.py. On paper
+    // the pale highlight becomes charcoal, so every mode stays legible.
+    let night = u.dark > 0.5;
+    let fire = select(PAPER_FIRE, FIRE, night);
+    let gold = select(PAPER_GOLD, GOLD, night);
+    let blue = select(PAPER_BLUE, SLATE_BLUE, night);
+    let pearl = select(CHARCOAL, PEARL, night);
 
     let work = sstep(0.0, 1.0, u.work);
     let save = work * f32(u.saving > 0.5);
@@ -90,15 +101,15 @@ fn stream(i: u32, t: f32, voice: f32, still: bool) -> Grain {
     let power = 0.10 + voice*1.10;
     let height = dot(mode, vec4f(0.91, 0.92, 0.8, 1.1));
     let scatter = dot(mode, vec4f(0.86, 1.35, 0.52, 0.95));
-    let warm = select(GOLD, FIRE, i % 3u == 1u);
-    let cool = select(SLATE_BLUE, PEARL, i % 4u == 0u);
-    let raw = select(SLATE_BLUE, FIRE, i % 5u == 1u);
-    let clean = select(PEARL, SLATE_BLUE, i % 5u == 1u);
-    let full = array<vec3f, 3>(FIRE, SLATE_BLUE, GOLD)[i % 3u];
+    let warm = select(gold, fire, i % 3u == 1u);
+    let cool = select(blue, pearl, i % 4u == 0u);
+    let raw = select(blue, fire, i % 5u == 1u);
+    let clean = select(pearl, blue, i % 5u == 1u);
+    let full = array<vec3f, 3>(fire, blue, gold)[i % 3u];
 
     // Begin stream treatment
     let listen_ink = warm * mode.x + raw * mode.y + clean * mode.z + full * mode.w;
-    let edit_ink = array<vec3f, 3>(FIRE, GOLD, PEARL)[i % 3u];
+    let edit_ink = array<vec3f, 3>(fire, gold, pearl)[i % 3u];
     // Three loose threads. Keep the live texture of the listening
     // print. During recognition, draw them closer around a moving waist.
     let wind = sin(6.0*x - 1.45*t + k);
@@ -124,14 +135,14 @@ fn stream(i: u32, t: f32, voice: f32, still: bool) -> Grain {
     // editing, without changing the phase or origin of an individual dot.
     let light = speech*cos(x*6.6 - t*3.8 + noise) + edit*cos(x*10.8 - t*7.2 + 0.5*wave)
         + save*cos(6.2*x - t*7.7);
-    let ink = listen_ink*talk + cool*speech + edit_ink*edit + mix(GOLD, PEARL, salt*0.49)*save;
+    let ink = listen_ink*talk + cool*speech + edit_ink*edit + mix(gold, pearl, salt*0.49)*save;
     var color = ink;
     var energy = 1.0 + 0.22*light;
     if (u.delivery > 0.0) {
         // Delivery ripples through the existing particles. The warm front
         // leaves a thinning, lifted wake. Never wait to paste for this.
         if (still) {
-            color = mix(GOLD, PEARL, 0.4*salt);
+            color = mix(gold, pearl, 0.4*salt);
             energy = 1.18;
         } else {
             let progress = u.delivery;
@@ -139,14 +150,14 @@ fn stream(i: u32, t: f32, voice: f32, still: bool) -> Grain {
             let crest = 1.0 - sstep(0.0, 0.38, abs(distance));
             let wake = sstep(-0.12, 0.85, distance);
             let heat = sstep(0.0, 0.48, progress);
-            color = mix(mix(ink, GOLD, heat), PEARL, 0.85*crest);
+            color = mix(mix(ink, gold, heat), pearl, 0.85*crest);
             pos += envelope*wake*vec2f(6.0 + 8.0*salt, lift*0.83 - 6.0*seed);
             energy = (energy + 0.7*crest)*(1.0 - wake*(0.9 - 0.35*seed));
         }
     } else if (u.failed > 0.5) {
         // Broken trails mark failure. Details appear separately.
         pos = vec2f(119.0*x, envelope*((k - 1.0)*10.0 + 0.36*lift));
-        color = FIRE;
+        color = fire;
         energy = sstep(37.0, 51.0, abs(pos.x));
     }
 
@@ -208,8 +219,21 @@ fn stipple(vertex: u32, index: u32, meeting: bool) -> StippleVaryings {
 fn stipple_fragment(grain: StippleVaryings) -> @location(0) vec4f {
     let d = length(grain.offset) - grain.radius;
     var result = vec4f(0.0);
-    // A fine keyline keeps the lightest grains visible over a white document.
-    composite(&result, INK, 0.50*coverage(d - 0.54, 0.6));
+    // A fine keyline of the ground separates each grain from what is behind.
+    composite(&result, select(PEARL, INK, u.dark > 0.5), 0.50*coverage(d - 0.54, 0.6));
     composite(&result, grain.color.rgb, coverage(d, 0.6));
     return for_target(result * grain.color.a);
+}
+
+// Linux: a feathered pool of paper or slate behind the filaments. It quiets
+// text underneath and keeps the inks legible when a window's own theme
+// disagrees with the desktop's. No edge or shadow; Matrix is the capsule.
+@fragment
+fn veil_fragment(in: Varyings) -> @location(0) vec4f {
+    let scale = max(0.01, u.scale * u.backing_scale);
+    let p = ((in.uv - 0.5) * u.resolution - u.center * u.backing_scale) / scale;
+    let edge = rounded_box(p, vec2f(140.0, 21.0), 21.0);
+    let ground = select(PEARL, INK, u.dark > 0.5);
+    let alpha = 0.88 * sstep(9.0, -11.0, edge) * u.opacity;
+    return for_target(vec4f(ground * alpha, alpha));
 }

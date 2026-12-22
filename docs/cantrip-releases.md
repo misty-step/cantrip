@@ -1,5 +1,13 @@
 # Cantrip releases
 
+Cantrip has its own version numbers. v0.1.x came first, 3.x carried the upstream Hex number, and v0.2.0 returns to Cantrip’s. **v0.2.0 is newer than every 3.x release.** Old tags and downloads stay where they are.
+
+## v0.2.0 · One account, every device equal
+
+One account holds your shared keys, provider choices, preferences, vocabulary and notes across Linux, Mac and iPhone. Quiet microphones record clearly on Linux, and the overlay follows the desktop’s light or dark theme. See [installation and rollback](releases/0.2.0.md). Only install from a [published release](https://github.com/misty-step/cantrip/releases) after checking signatures and checksums.
+
+Technical changes: Mac clipboard restore uses one AppKit write on the handle its readers use. Restoring through a second Carbon reference left AppKit with a stale format list under load, which failed the v3.12.4 release check. Release tests start with the builds, and signing still waits for every check. The release guard accepts only 0.Y.Z from 0.2.0. The v3.12.x tags have no published packages.
+
 ## v3.12.4 · Mac signing repair
 
 Same app as 3.12.2. See [installation and rollback](releases/3.12.4.md). Only install from a [published release](https://github.com/misty-step/cantrip/releases) after checking signatures and checksums.
@@ -26,7 +34,7 @@ Choose a recording indicator, customize editing prompts and retry edits without 
 
 - **Linux:** manually replace the extracted executable with the verified Linux download.
 - **Mac:** quit and replace the app in Applications with the verified, notarized Mac build.
-- Neither desktop package automatically follows GitHub releases. The inherited Anomaly updater is off by default (`Updater::start` in `src/updater.rs`). Automatic delivery needs a Cantrip feed and a verified installer on each OS, not the upstream switch.
+- Neither desktop package automatically follows GitHub releases, so no update check compares 0.2.0 with 3.x. The inherited Anomaly updater is off by default (`Updater::start` in `src/updater.rs`). Automatic delivery needs a Cantrip feed and a verified installer on each OS, not the upstream switch.
 - **iPhone:** [internal TestFlight](cantrip-testflight.md) can install eligible builds automatically when Automatic Updates is enabled. Uploading is manual: use Organizer or dispatch `cantrip-testflight.yml` on master with a fresh build number and upload enabled. Check processing and internal group access before checking the phone.
 
 ## v3.12.0 · Desktop packaging and website
