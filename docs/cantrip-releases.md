@@ -2,6 +2,12 @@
 
 Cantrip has its own version numbers. v0.1.x came first, 3.x carried the upstream Hex number, and v0.2.0 returns to Cantrip’s. **v0.2.0 is newer than every 3.x release.** Old tags and downloads stay where they are.
 
+## v0.2.1 · Your versions and names stay yours
+
+Editing can no longer change a version, model name or saved word you said, and every word Cantrip knows is in one Vocabulary list. Includes everything in v0.2.0, which has no published packages. See [installation and rollback](releases/0.2.1.md). Only install from a [published release](https://github.com/misty-step/cantrip/releases) after checking signatures and checksums.
+
+Technical changes: every editing route, cloud or on device, passes one check that compares versions, numbered names and vocabulary with the transcript, and falls back to the transcript when one was changed or lost. Vocabulary spelling runs before and after editing in a single longest-first pass, outside code, quotes and links. The Vocabulary sheet, General’s count, the tray and `cantrip vocabulary` read and edit `config.toml` and the desktop’s own words as one list; new words stay with the desktop’s, so account sync is unchanged. The `vocabulary-menu` lab is now always on.
+
 ## v0.2.0 · One account, every device equal
 
 One account holds your shared keys, provider choices, preferences, vocabulary and notes across Linux, Mac and iPhone. Quiet microphones record clearly on Linux, and the overlay follows the desktop’s light or dark theme. See [installation and rollback](releases/0.2.0.md). Only install from a [published release](https://github.com/misty-step/cantrip/releases) after checking signatures and checksums.
