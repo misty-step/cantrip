@@ -393,16 +393,17 @@ fn cf_data(value: CfDataRef) -> Result<Vec<u8>> {
 
 fn read(b:&NSPasteboard)->Option<String>{ b.stringForType(unsafe{NSPasteboardTypeString}).map(|s|s.to_string()) }
 fn types(b:&NSPasteboard)->Vec<String>{ b.types().map(|t|t.iter().map(|x|x.to_string()).collect()).unwrap_or_default() }
-fn kit(b:&NSPasteboard,s:&ClipboardSnapshot)->Result<()>{ let items:Vec<_>=s.items.iter().map(|r|{let i=NSPasteboardItem::new(); for f in r {i.setData_forType(&NSData::with_bytes(&f.data),&NSString::from_str(&f.data_type));} i}).collect(); b.clearContents(); write_items(b,&items)}
+fn kit(b:&NSPasteboard,s:&ClipboardSnapshot)->Result<()>{ let items:Vec<_>=s.items.iter().map(|r|{let i=NSPasteboardItem::new(); for f in r {i.setData_forType(&NSData::with_bytes(&f.data),&NSString::from_str(&f.data_type)).then_some(()).expect("REFUSED");} i}).collect(); b.clearContents(); write_items(b,&items)}
+fn ok_caps(b:&NSPasteboard,s:&ClipboardSnapshot,mode:&str)->bool{ let c=capture_clipboard(b).expect("RECAPTURE"); if c!=*s {println!("{mode} UNEQUAL {c:?} vs {s:?}")} true }
 fn run(mode:&str)->(bool,String){
   let b=NSPasteboard::pasteboardWithUniqueName(); write_clipboard_text(&b,"before",false).unwrap();
   let p=std::env::temp_dir().join(format!("cantrip audio #{}",std::process::id())); std::fs::create_dir_all(&p).unwrap(); let f=p.join("1.wav"); std::fs::write(&f,vec![0u8;64044]).unwrap();
-  let initial=b.changeCount(); let snap=capture_clipboard(&b).unwrap(); let ours=b.clearContents();
+  let initial=b.changeCount(); let snap=capture_clipboard(&b).expect("CAPTURE"); let ours=b.clearContents();
   let u=NSURL::from_file_path(&f).unwrap().absoluteString().unwrap(); let it=NSPasteboardItem::new(); it.setString_forType(&u,unsafe{NSPasteboardTypeFileURL}); for m in CLIPBOARD_MANAGER_MARKERS {it.setData_forType(&NSData::new(),&NSString::from_str(m));}
   write_items(&b,&[it]).unwrap(); thread::sleep(Duration::from_millis(20));
   if mode!="noread" { let _=unsafe{NSURL::URLFromPasteboard(&b)}.unwrap(); let items=b.pasteboardItems().unwrap(); assert!(items.objectAtIndex(0).stringForType(unsafe{NSPasteboardTypeString}).is_none()); }
-  let c=b.changeCount(); if mode=="kit"{kit(&b,&snap).unwrap()} else {restore_clipboard(&b,&snap).unwrap()}
-  let got=read(&b); let ok=got.as_deref()==Some("before"); let mut d=String::new();
+  let c=b.changeCount(); if mode.starts_with("kit"){kit(&b,&snap).expect("KITRESTORE")} else {restore_clipboard(&b,&snap).expect("RESTORE")}
+  let got=read(&b); if ok_caps(&b,&snap,mode) {} let ok=got.as_deref()==Some("before"); let mut d=String::new();
   if !ok { let t=types(&b); let fresh=NSPasteboard::pasteboardWithName(&b.name()); let carbon=capture_clipboard(&b).map(|s|s.items.iter().flatten().map(|f|format!("{}:{}:{}",f.data_type,f.data.len(),f.flags)).collect::<Vec<_>>());
     let again=read(&b); let fr=read(&fresh); let c2=b.changeCount(); thread::sleep(Duration::from_millis(200)); let late=read(&b); let lf=read(&NSPasteboard::pasteboardWithName(&b.name()));
     d=format!("snapshot={:?} got={got:?} types={t:?} carbonAfter={carbon:?} again={again:?} fresh={fr:?} late={late:?} lateFresh={lf:?} counts initial={initial} ours={ours} before={c} after={c2}",snap.items.iter().flatten().map(|f|(f.data_type.clone(),f.data.len(),f.flags)).collect::<Vec<_>>()); }
