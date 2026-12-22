@@ -77,6 +77,8 @@ fn decode(data: &[u8]) -> Option<Vec<Note>> {
 }
 
 /// Swap the entire view atomically, including on account revocation.
+// Windows has no account host to publish notes.
+#[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn publish(data: &[u8]) {
     let next = decode(data).unwrap_or_default();
     let mut notes = INBOX.write().unwrap_or_else(|e| e.into_inner());
