@@ -45,10 +45,9 @@ const STATUS_ICON_POINTS: f64 = 18.0;
 pub enum StatusItemAction {
     OpenSettings,
     OpenModels,
-    /// Labs › Vocabulary menu: the Vocabulary sheet, with a new focused term
-    /// row at its end.
+    /// The Vocabulary sheet, with a new focused term row at its end.
     AddVocabularyTerm,
-    /// Labs › Vocabulary menu: the Vocabulary sheet alone.
+    /// The Vocabulary sheet alone.
     OpenVocabulary,
     /// Labs › Dictate from menu bar: start a dictation, or stop the one recording.
     ToggleDictation,
@@ -395,7 +394,7 @@ enum Row {
     /// Labs › Screenshots: hidden until the menu opens with it on.
     RestoreCapture,
     SpeechModel,
-    /// Labs › Vocabulary menu: hidden until the menu opens with it on.
+    /// Add a term, or open the sheet.
     Vocabulary,
     Separator,
     Settings,
@@ -552,7 +551,6 @@ impl Row {
                 | Row::CopyRecentDictation
                 | Row::CopyLastMeetingTranscript
                 | Row::RestoreCapture
-                | Row::Vocabulary
         )
     }
 }
@@ -627,9 +625,7 @@ struct StatusItemController {
     /// The call links behind the slots now, by slot; `None` is informational.
     upcoming_meetings: RefCell<Vec<Option<CalendarMeeting>>>,
     restore_capture: Retained<NSMenuItem>,
-    /// The row and the term items its menu-open refresh rebuilds
-    /// (Labs › Vocabulary menu).
-    vocabulary: Retained<NSMenuItem>,
+    /// The term items its menu-open refresh rebuilds.
     vocabulary_menu: Retained<NSMenu>,
     update: Option<Retained<NSMenuItem>>,
     #[cfg_attr(not(test), allow(dead_code))]
@@ -849,7 +845,6 @@ pub fn install() -> Result<Receiver<StatusItemAction>> {
             upcoming_labels: RefCell::new(Vec::new()),
             upcoming_meetings: RefCell::new(Vec::new()),
             restore_capture: row(Row::RestoreCapture),
-            vocabulary: row(Row::Vocabulary),
             vocabulary_menu: vocabulary,
             update: (!update_managed).then(|| row(Row::Update)),
             update_title: RefCell::new(Row::Update.title().unwrap_or_default()),

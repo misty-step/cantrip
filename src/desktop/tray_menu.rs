@@ -1,6 +1,6 @@
 //! What the tray menu offers: the downloaded models the macOS menu bar and
 //! the Linux and Windows trays list, and the tray menu those two share
-//! (status, Show Hex, Paste last dictation, the meeting items, the model
+//! (status, Show Hex, Paste last dictation, Add to vocabulary, the meeting items, the model
 //! picker, the update, Enable / Disable Hex, Quit Hex). Each tray maps a picked [`TrayCommand`]
 //! onto its own runtime.
 
@@ -71,6 +71,8 @@ mod tray {
     pub(crate) enum TrayCommand {
         Show,
         PasteLast,
+        /// The Vocabulary sheet, with a new row to type into.
+        AddTerm,
         /// Labs › Copy dictation audio: the newest kept recording as a file
         /// on the clipboard.
         CopyLastDictationAudio,
@@ -91,6 +93,7 @@ mod tray {
             Some(match id {
                 "show" => Self::Show,
                 "paste-last" => Self::PasteLast,
+                "add-term" => Self::AddTerm,
                 "copy-last-dictation-audio" => Self::CopyLastDictationAudio,
                 "update" => Self::Update,
                 "toggle" => Self::ToggleListening,
@@ -192,6 +195,7 @@ mod tray {
                         .enabled(has_audio),
                 );
             }
+            menu.push(TrayItem::action("add-term", tr("Add to vocabulary…")));
             if let Some(meetings) = self.meetings {
                 menu.push(TrayItem::Separator);
                 // The disabled states take ids of their own: some tray hosts
@@ -326,6 +330,7 @@ mod tests {
                 "status",
                 "show",
                 "paste-last",
+                "add-term",
                 "models",
                 model_id.as_str(),
                 "update",
@@ -341,6 +346,7 @@ mod tests {
             TrayCommand::from_id("paste-last"),
             Some(TrayCommand::PasteLast)
         );
+        assert_eq!(TrayCommand::from_id("add-term"), Some(TrayCommand::AddTerm));
         assert_eq!(TrayCommand::from_id("status"), None);
         assert_eq!(view.tooltip(), "Hex Dictation: recording");
         // Meetings on adds its items after Paste last dictation.
@@ -357,8 +363,13 @@ mod tests {
             })
             .collect();
         assert_eq!(
-            ids[2..5],
-            ["paste-last", "meeting-stop", "meeting-copy-last"]
+            ids[2..6],
+            [
+                "paste-last",
+                "add-term",
+                "meeting-stop",
+                "meeting-copy-last"
+            ]
         );
         assert_eq!(
             TrayCommand::from_id("meeting-stop"),

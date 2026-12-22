@@ -13,11 +13,13 @@ use crate::dictation::numbers::numbers_only;
 use crate::dictation::text_replacements::ReplacementSet;
 use crate::dictation::vocabulary::VocabularyEntry;
 
+mod finish;
 mod generation;
 mod processed;
 mod short_rewrite;
 mod voice_prompt;
 
+use self::finish::{keep_names, with_style};
 pub use self::processed::{Processed, ProcessingObservation};
 use self::voice_prompt::voice_prompt_processed;
 #[cfg(test)]
@@ -644,6 +646,13 @@ impl Profiles {
             source,
             &profile.transformations,
         ) {
+            let (text, observation) =
+                keep_names(&corrected, (processed.text, processed.observation));
+            let processed = Processed {
+                text,
+                observation,
+                ..processed
+            };
             return with_style(processed, style, is_dictation, language, tech_terms);
         }
         // An empty voice command stays local. Denied rewrites leave the words intact.
@@ -667,7 +676,7 @@ impl Profiles {
         }
         // Run speech corrections before Apple Intelligence or a mode rewrite.
         let (corrected, tagged) = if source == Source::Dictation {
-            let (cleaned, tagged) = crate::dictation::cleanup::stage(
+            let tagged = crate::dictation::cleanup::stage(
                 labs.clean_up_what_i_say,
                 &corrected,
                 &crate::dictation::cleanup::Dictation {
@@ -680,6 +689,7 @@ impl Profiles {
                     screen_terms: &context.screen_terms,
                 },
             );
+            let (cleaned, tagged) = keep_names(&corrected, tagged);
             (
                 crate::dictation::english_casing::apply_if(
                     &cleaned,
@@ -702,14 +712,17 @@ impl Profiles {
             profile.prompt_rewrite,
             source,
         ) {
+            let (text, observation) = keep_names(&corrected, (outcome.text, outcome.observation));
+            // Words that went back to what was said take the usual style.
+            let rewritten = outcome.rewritten && text != corrected;
             return with_style(
                 Processed {
-                    text: outcome.text,
+                    text,
                     nothing: false,
-                    observation: outcome.observation.or(tagged),
+                    observation: observation.or(tagged),
                     transformations: profile.transformations.clone(),
                 },
-                style.filter(|_| !outcome.rewritten),
+                style.filter(|_| !rewritten),
                 is_dictation,
                 language,
                 tech_terms,
@@ -763,7 +776,10 @@ impl Profiles {
             let (text, observation) = if profile.ai_enabled || source != Source::Dictation {
                 (corrected, None)
             } else {
-                crate::dictation::apple_cleanup::stage(&corrected, numbers_only, cancelled)
+                keep_names(
+                    &corrected,
+                    crate::dictation::apple_cleanup::stage(&corrected, numbers_only, cancelled),
+                )
             };
             return with_style(
                 Processed {
@@ -798,6 +814,11 @@ impl Profiles {
             &profile.name,
             Instant::now(),
         );
+        let (text, observation) = match text {
+            Some(text) => keep_names(&corrected, (text, Some(observation))),
+            None => (corrected, Some(observation)),
+        };
+        let observation = observation.expect("a generation is always observed");
         let model = model_label(&observation);
         match &observation.fallback {
             None => tracing::info!(
@@ -816,7 +837,7 @@ impl Profiles {
         }
         with_style(
             Processed {
-                text: text.unwrap_or(corrected),
+                text,
                 nothing: false,
                 observation: Some(observation),
                 transformations: profile.transformations.clone(),
@@ -827,25 +848,6 @@ impl Profiles {
             tech_terms,
         )
     }
-}
-
-fn with_style(
-    mut processed: Processed,
-    style: Option<DictationStyle>,
-    is_dictation: bool,
-    language: &str,
-    tech_terms: Option<&[String]>,
-) -> Processed {
-    processed.text =
-        crate::dictation::style::format_dictation(&processed.text, style, is_dictation, language);
-    // Verbatim keeps the model's words exactly as heard.
-    if let Some(terms) = tech_terms
-        && style != Some(DictationStyle::Verbatim)
-    {
-        processed.text =
-            crate::dictation::tech_words::apply_if(&processed.text, language, true, terms);
-    }
-    processed
 }
 
 /// One generation's text and the model that wrote it, when Hex named one

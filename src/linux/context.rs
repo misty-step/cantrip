@@ -123,6 +123,28 @@ pub(crate) fn begin_capture(read_page: bool) -> PendingContext {
     }
 }
 
+/// Whether Cantrip came to the front after a dictation ended in another app,
+/// as when someone opens Vocabulary to fix a word while it is processing.
+pub(crate) fn cantrip_took_over(ended_in: Option<&str>) -> bool {
+    let own = process_name(std::process::id());
+    ended_in.is_some()
+        && took_over(ended_in, own.as_deref(), || {
+            begin_capture(false).snapshot.application
+        })
+}
+
+fn took_over(
+    ended_in: Option<&str>,
+    own: Option<&str>,
+    in_front: impl FnOnce() -> Option<String>,
+) -> bool {
+    let ours = |app: Option<&str>| {
+        app.zip(own)
+            .is_some_and(|(app, own)| app.eq_ignore_ascii_case(own))
+    };
+    !ours(ended_in) && ours(in_front().as_deref())
+}
+
 fn x11_focused_window() -> Option<FocusedWindow> {
     let (connection, screen) = x11rb::connect(None).ok()?;
     let root = connection.setup().roots.get(screen)?.root;
@@ -342,6 +364,16 @@ mod tests {
     #[test]
     fn the_current_process_has_a_name() {
         assert!(super::process_name(std::process::id()).is_some());
+    }
+
+    #[test]
+    fn only_a_dictation_from_another_app_stays_out_of_cantrip() {
+        let over =
+            |ended: &str, now: &str| took_over(Some(ended), Some("cantrip"), || Some(now.into()));
+        assert!(over("mousepad", "cantrip"));
+        assert!(!over("mousepad", "mousepad"));
+        assert!(!over("mousepad", "firefox"));
+        assert!(!over("Cantrip", "cantrip"), "dictated into Cantrip");
     }
 
     /// Manual probe: `cargo test linux_context_reads_the_focused_window --

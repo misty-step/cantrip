@@ -77,16 +77,6 @@ pub(super) fn channels(
         picker::open(ui);
         tx.focus("input", true);
     });
-    let mut terms = cfg
-        .deduplicated_vocabulary()
-        .into_iter()
-        .collect::<std::collections::HashSet<_>>();
-    terms.extend(
-        ui.settings
-            .vocabulary
-            .iter()
-            .map(|entry| entry.term.trim().to_owned()),
-    );
     let mut rows = if expanded {
         super::super::microphone_rows(ui, p, layer)
     } else {
@@ -102,7 +92,7 @@ pub(super) fn channels(
                 p,
                 "vocabulary-control",
                 tr("Vocabulary"),
-                &tr_fill("{} terms", &terms.len().to_string()),
+                &vocabulary::summary(ui),
                 &rune_theme_opencode::icons::CHEVRON_RIGHT,
                 vocabulary::open,
             ),

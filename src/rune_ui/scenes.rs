@@ -474,6 +474,7 @@ pub(super) const SCENES: &[Scene] = &[
         cantrip_fixture(ui);
         ui.cantrip_preview = CantripPreview::Recovery;
     }),
+    ("cantrip-vocabulary", vocabulary::unified_fixture),
     ("cantrip-advanced", |ui| {
         cantrip_fixture(ui);
         ui.advanced.push(Pane::General);
