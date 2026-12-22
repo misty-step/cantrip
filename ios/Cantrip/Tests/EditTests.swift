@@ -34,6 +34,7 @@ import NaturalLanguage
             precondition(!EditMode.keepsVersions(edit, from: said))
         }
         precondition(EditMode.keepsVersions("Use Sonnet 5.6.", from: "use Sonnet 5.5, no, 5.6"))
+        precondition(EditMode.keepsVersions("Use Sonnet 5.6.", from: "use Sonnet 5.5 no wait 5.6"))
         precondition(EditMode.keepsVersions("It took 2.5 hours.", from: "it took two and a half hours"))
         print("PASS spoken versions are never swapped for another")
     }

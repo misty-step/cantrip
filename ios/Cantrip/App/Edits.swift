@@ -34,15 +34,19 @@ enum EditMode: String, CaseIterable, Sendable {
     }
 
     /// An editor may drop or spell out a number. It may not give a name the
-    /// speaker numbered, such as "Sonnet 5.6", a number they never said.
+    /// speaker numbered, such as "Sonnet 5.6", a number they never said or
+    /// one they gave another name. A correction ("5.5, no wait 5.6") counts.
     static func keepsVersions(_ edit: String, from source: String) -> Bool {
         func numbered(_ text: String) -> [(name: String, number: String)] {
             text.matches(of: /(\p{L}{2,})[ -]v?(\d+(?:\.\d+)*)/).map { ($0.1.lowercased(), String($0.2)) }
         }
-        let said = numbered(source)
-        let numbers = Set(source.matches(of: /\d+(?:\.\d+)*/).map { String($0.0) })
+        let corrections: Set = ["no", "wait", "actually", "sorry", "mean", "rather"]
+        let said = numbered(source).filter { !corrections.contains($0.name) }
+        var loose = source.matches(of: /\d+(?:\.\d+)*/).map { String($0.0) }
+        for taken in said { loose.firstIndex(of: taken.number).map { _ = loose.remove(at: $0) } }
         return numbered(edit).allSatisfy { new in
-            numbers.contains(new.number) || !said.contains { $0.name == new.name }
+            let own = said.filter { $0.name == new.name }.map(\.number)
+            return own.isEmpty || own.contains(new.number) || loose.contains(new.number)
         }
     }
 
