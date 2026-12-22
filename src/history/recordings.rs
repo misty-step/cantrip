@@ -218,6 +218,7 @@ pub fn retranscribe(path: &Path, selection: TranscriptionSelection) -> Result<St
             &config,
             provider,
         )
+        .map(|text| crate::dictation::vocabulary::spell(&text))
         .map_err(|err| format!("{err:#}"));
     }
     let file = fs::File::open(path).map_err(|_| "The recording is gone.".to_string())?;
@@ -247,7 +248,7 @@ pub fn retranscribe(path: &Path, selection: TranscriptionSelection) -> Result<St
     // keeping it would make the shutdown wait forever after the result.
     drop(handle);
     service.shutdown();
-    result.map(|transcript| transcript.text.trim().to_string())
+    result.map(|transcript| crate::dictation::vocabulary::spell(transcript.text.trim()))
 }
 
 fn describe(error: TranscriptionServiceError) -> String {

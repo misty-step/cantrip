@@ -736,6 +736,26 @@ pub(crate) fn apply(entries: &[VocabularyEntry], boost: VocabularyBoost) {
     BOOST.store(boost as u8, Ordering::Relaxed);
 }
 
+/// Writes the saved words in `text` with the capitals the person gave them.
+/// Recognition may hear a word exactly and still write it lowercase. Short
+/// everyday words such as "it" and "go" stay as heard, and so does everything
+/// while the boost is off.
+pub(crate) fn spell(text: &str) -> String {
+    if VocabularyBoost::from_index(BOOST.load(Ordering::Relaxed)) == VocabularyBoost::Off {
+        return text.to_owned();
+    }
+    let mut words = crate::cantrip::config::Config::load_for_runtime_hook()
+        .map(|config| config.deduplicated_vocabulary())
+        .unwrap_or_default();
+    for term in terms() {
+        if !words.iter().any(|word| same(word, &term)) {
+            words.push(term);
+        }
+    }
+    words.retain(|word| !crate::dictation::short_terms::is_short_english_stopword(word));
+    crate::cantrip::stage1::spell(text, &words)
+}
+
 /// The entries saved in `root/settings.json`, read without loading
 /// `AppSettings` (which migrates and writes), for read-only commands. Empty
 /// when the file is missing or unreadable.

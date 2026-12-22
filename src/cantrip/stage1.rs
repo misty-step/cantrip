@@ -32,16 +32,8 @@ pub fn clean(text: &str, vocabulary: &[String], replacements: &[ReplacementRule]
         return text.to_owned();
     }
 
-    let lit = literals_regex();
-    let mut out = String::with_capacity(text.len());
-    let mut cursor = 0;
-
     // Precompute literal-safe vocabulary & replacement matchers once per call.
-    let vocab_map: HashMap<String, &str> = vocabulary
-        .iter()
-        .filter(|t| !t.trim().is_empty())
-        .map(|t| (t.to_lowercase(), t.as_str()))
-        .collect();
+    let vocab_map = spellings(vocabulary);
     let vocab_re = build_vocab_regex(vocabulary);
     let custom_re: Vec<(Regex, &str)> = replacements
         .iter()
@@ -52,27 +44,53 @@ pub fn clean(text: &str, vocabulary: &[String], replacements: &[ReplacementRule]
         })
         .collect();
 
-    for m in lit.find_iter(text) {
+    outside_literals(text, |span| {
+        clean_prose_span(span, vocab_re.as_ref(), &vocab_map, &custom_re)
+    })
+}
+
+/// Writes each vocabulary term with its own capitals and changes nothing else.
+pub fn spell(text: &str, vocabulary: &[String]) -> String {
+    let Some(re) = build_vocab_regex(vocabulary) else {
+        return text.to_owned();
+    };
+    let map = spellings(vocabulary);
+    outside_literals(text, |span| respell(span, &re, &map))
+}
+
+fn outside_literals(text: &str, edit: impl Fn(&str) -> String) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
+    for m in literals_regex().find_iter(text) {
         if m.start() > cursor {
-            out.push_str(&clean_prose_span(
-                &text[cursor..m.start()],
-                vocab_re.as_ref(),
-                &vocab_map,
-                &custom_re,
-            ));
+            out.push_str(&edit(&text[cursor..m.start()]));
         }
         out.push_str(m.as_str());
         cursor = m.end();
     }
     if cursor < text.len() {
-        out.push_str(&clean_prose_span(
-            &text[cursor..],
-            vocab_re.as_ref(),
-            &vocab_map,
-            &custom_re,
-        ));
+        out.push_str(&edit(&text[cursor..]));
     }
     out
+}
+
+fn spellings(vocabulary: &[String]) -> HashMap<String, &str> {
+    vocabulary
+        .iter()
+        .filter(|t| !t.trim().is_empty())
+        .map(|t| (t.to_lowercase(), t.as_str()))
+        .collect()
+}
+
+fn respell(span: &str, re: &Regex, map: &HashMap<String, &str>) -> String {
+    re.replace_all(span, |caps: &regex::Captures<'_>| {
+        let matched = &caps[0];
+        map.get(&matched.to_lowercase())
+            .copied()
+            .unwrap_or(matched)
+            .to_owned()
+    })
+    .into_owned()
 }
 
 fn build_vocab_regex(vocabulary: &[String]) -> Option<Regex> {
@@ -126,16 +144,7 @@ fn clean_prose_span(
     s = versus_re.replace_all(&s, "$1\n\n$2").into_owned();
 
     if let Some(re) = vocab_re {
-        s = re
-            .replace_all(&s, |caps: &regex::Captures<'_>| {
-                let matched = &caps[0];
-                vocab_map
-                    .get(&matched.to_lowercase())
-                    .copied()
-                    .unwrap_or(matched)
-                    .to_owned()
-            })
-            .into_owned();
+        s = respell(&s, re, vocab_map);
     }
 
     // Collapse stuttered filler phrases ("I mean, I mean" -> "I mean").

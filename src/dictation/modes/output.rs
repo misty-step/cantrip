@@ -136,7 +136,8 @@ pub(crate) enum PreparedTranscript {
 }
 
 /// Strips any trailing stop phrase that ended the capture and classifies empty
-/// or whitespace-only model output consistently across every OS.
+/// or whitespace-only model output consistently across every OS. Saved words
+/// get their capitals here, so a take keeps them whether or not it is edited.
 pub(crate) fn prepare_transcript(
     raw_text: String,
     stop_phrase: Option<&str>,
@@ -159,7 +160,7 @@ pub(crate) fn prepare_transcript(
     {
         return PreparedTranscript::StopPhraseOnly;
     }
-    PreparedTranscript::Ready(trimmed.to_string())
+    PreparedTranscript::Ready(crate::dictation::vocabulary::spell(trimmed))
 }
 
 /// Replaces each spoken clipboard phrase with the clipboard's text in quotes
@@ -630,6 +631,47 @@ mod tests {
         assert_eq!(
             prepare_transcript("  hi  ".into(), None, OutputTarget::Service),
             PreparedTranscript::Ready("  hi  ".into())
+        );
+    }
+
+    #[test]
+    fn saved_words_keep_their_capitals_with_or_without_editing() {
+        use crate::dictation::vocabulary::{VocabularyBoost, VocabularyEntry, apply};
+        let words = ["Supercortex", "Overmind", "Manaburn", "Misty Step", "IT"].map(|term| {
+            VocabularyEntry {
+                term: term.into(),
+                sounds_like: Vec::new(),
+            }
+        });
+        let heard = "Today, supercortex and overmind work together. misty step made manaburn, \
+            and it runs `overmind serve` from ./overmind/bin.";
+        let spelled = "Today, Supercortex and Overmind work together. Misty Step made Manaburn, \
+            and it runs `overmind serve` from ./overmind/bin.";
+        let ready = |target| prepare_transcript(heard.into(), None, target);
+        apply(&words, VocabularyBoost::Normal);
+        for target in [
+            OutputTarget::Paste,
+            OutputTarget::CopyOnlyPaste,
+            OutputTarget::RawPaste,
+            OutputTarget::RawCopyOnlyPaste,
+            OutputTarget::Print,
+            OutputTarget::RawPrint,
+        ] {
+            assert_eq!(
+                ready(target),
+                PreparedTranscript::Ready(spelled.into()),
+                "{target:?}"
+            );
+        }
+        // An app reading the API gets the recognizer's own text.
+        assert_eq!(
+            ready(OutputTarget::Service),
+            PreparedTranscript::Ready(heard.into())
+        );
+        apply(&words, VocabularyBoost::Off);
+        assert_eq!(
+            ready(OutputTarget::RawPaste),
+            PreparedTranscript::Ready(heard.into())
         );
     }
 

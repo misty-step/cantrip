@@ -6,7 +6,7 @@ Cantrip has its own version numbers. v0.1.x came first, 3.x carried the upstream
 
 One account holds your shared keys, provider choices, preferences, vocabulary and notes across Linux, Mac and iPhone. Quiet microphones record clearly on Linux, and the overlay follows the desktop’s light or dark theme. See [installation and rollback](releases/0.2.0.md). Only install from a [published release](https://github.com/misty-step/cantrip/releases) after checking signatures and checksums.
 
-Technical changes: Mac clipboard restore uses one AppKit write on the handle its readers use. Restoring through a second Carbon reference left AppKit with a stale format list under load, which failed the v3.12.4 release check. Release tests start with the builds, and signing still waits for every check. The release guard accepts only 0.Y.Z from 0.2.0. The v3.12.x tags have no published packages.
+Technical changes: Mac clipboard restore uses one AppKit write on the handle its readers use. Restoring through a second Carbon reference left AppKit with a stale format list under load, which failed the v3.12.4 release check. Saved vocabulary gets its capitals in the shared step before delivery, so Raw and unedited takes match edited ones; `raw.txt` in the archive keeps the recognizer’s own text. Release tests start with the builds, and signing still waits for every check. The release guard accepts only 0.Y.Z from 0.2.0. The v3.12.x tags have no published packages.
 
 ## v3.12.4 · Mac signing repair
 
