@@ -1,4 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -8 144 144">
-  <rect id="tile" x="-8" y="-8" width="144" height="144" rx="32" fill="#0E1115"/>
-  <path id="currents" fill="#E85B3A" d="M116 25C57 7 -3 101 68 119C-36 102 19 -41 116 25ZM118 44C87 32 34 98 99 104C56 118 31 80 57 48C77 24 102 36 118 44ZM118 58C108 79 92 89 73 82C95 80 97 56 118 58Z"/>
-</svg>
