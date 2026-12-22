@@ -432,7 +432,6 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Add mode", "Mod ekle"),
     ("Add correction", "Düzeltme ekle"),
     ("Add to vocabulary…", "Kelime listesine ekle…"),
-    ("Saved in", "Kaydedildiği yer"),
     ("Not shown here: {} longer entries in config.toml.", "Burada gösterilmeyen: config.toml içindeki {} uzun girdi."),
     ("Couldn’t save to config.toml. Check the file, then try again.", "config.toml dosyasına kaydedilemedi. Dosyayı denetleyip yeniden deneyin."),
     ("Vocabulary", "Kelime listesi"),

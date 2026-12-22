@@ -316,6 +316,20 @@ fn settle(
     PostProcOutcome::basic(window, &reason)
 }
 
+/// The same check for the rewriters a mode or a Lab adds outside Clean and
+/// Elevate. A mode may translate or restructure, so only the names, versions
+/// and saved words are held to what was said.
+pub(crate) fn keep_names(said: &str, edited: &str) -> std::result::Result<String, &'static str> {
+    let config = Config::load_for_runtime_hook().unwrap_or_default();
+    let vocabulary = config.effective_vocabulary();
+    let edited =
+        stage1::Spellings::new(&vocabulary, &config.effective_replacements()).apply(edited);
+    match grounding::changed_names(said, &edited, &grounding::terms(&vocabulary)) {
+        None => Ok(edited),
+        Some(reason) => Err(reason),
+    }
+}
+
 // Only the target changes on failure. The caller keeps the prompt and input
 // fixed, and the provider returns text only after a completed generation.
 fn run_with_fallback(

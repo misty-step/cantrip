@@ -14,14 +14,23 @@ use crate::dictation::text_replacements::phrase_boundary;
 
 /// Why `candidate` can't stand in for `source`, or `None` when it can.
 pub(super) fn objection(source: &str, candidate: &str, terms: &[String]) -> Option<&'static str> {
-    let source = &respelled(source, candidate, terms);
-    if !recognizable(source, candidate) {
+    if !recognizable(&respelled(source, candidate, terms), candidate) {
         Some("Editor departed from transcript")
-    } else if !keeps_terms(source, candidate, terms) || !keeps_numbers(source, candidate) {
-        Some(super::CHANGED_NAMES)
     } else {
-        None
+        changed_names(source, candidate, terms)
     }
+}
+
+/// The part of [`objection`] that holds whatever a mode was told to do with
+/// the words. A translation shares few of them, but keeps "Sonnet 5.6".
+pub(super) fn changed_names(
+    source: &str,
+    candidate: &str,
+    terms: &[String],
+) -> Option<&'static str> {
+    let source = &respelled(source, candidate, terms);
+    (!keeps_terms(source, candidate, terms) || !keeps_numbers(source, candidate))
+        .then_some(super::CHANGED_NAMES)
 }
 
 /// Saved terms worth guarding, in the form both texts are compared in.

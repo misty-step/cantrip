@@ -32,9 +32,6 @@ const ROWS_HEIGHT: f32 = 8.0 * ROW_HEIGHT + FADES.0 + FADES.1;
 /// aren't cut at its left.
 const SIDE_ROOM: f32 = 2.0;
 const TERM_WIDTH: f32 = 200.0;
-const SAVED_IN_WIDTH: f32 = 76.0;
-/// The remove button and the gap before it.
-const REMOVE_ROOM: f32 = 32.0;
 /// From the column labels to the first row; with the row's own padding,
 /// the labels sit `METRICS.label_gap` above the first field.
 const LABEL_GAP: f32 = 4.0;
@@ -735,21 +732,7 @@ fn fail(ui: &mut Ui, message: String) {
     });
 }
 
-/// Whether to say where each word is saved: once config.toml holds any.
-fn shows_place(ui: &Ui) -> bool {
-    let file = &ui.vocabulary.file;
-    !file.terms.is_empty() || !file.replacements.is_empty()
-}
-
-fn saved_in(ui: &Ui, term: &str) -> Option<&'static str> {
-    shows_place(ui).then(|| match term.trim() {
-        "" => "",
-        word if shared::in_file(&ui.vocabulary.file, word) => "config.toml",
-        _ => "Cantrip",
-    })
-}
-
-fn term_row(p: Paint, entry: &TermRow, added: bool, saved_in: Option<&'static str>) -> El {
+fn term_row(p: Paint, entry: &TermRow, added: bool) -> El {
     let id = entry.id;
     let term_row = row()
         .key(row_key(id))
@@ -780,13 +763,6 @@ fn term_row(p: Paint, entry: &TermRow, added: bool, saved_in: Option<&'static st
                 .grow(1.0)
                 .shrink(),
         )
-        .children(saved_in.map(|place| {
-            text(place)
-                .key("saved-in")
-                .font(p.label())
-                .color(p.muted())
-                .w(SAVED_IN_WIDTH)
-        }))
         .child(remove_button(
             p,
             ControlSize::Regular,
@@ -801,7 +777,7 @@ fn term_row(p: Paint, entry: &TermRow, added: bool, saved_in: Option<&'static st
 
 /// The two columns' names, over the fields they name. They stay while rows
 /// are filled in, when no placeholder is left to say which column is which.
-fn column_labels(p: Paint, saved_in: bool) -> El {
+fn column_labels(p: Paint) -> El {
     let label = |key: &str, copy: &str, color| text(copy).key(key).font(p.label()).color(color);
     row()
         .key("columns")
@@ -811,14 +787,6 @@ fn column_labels(p: Paint, saved_in: bool) -> El {
         .child(label("term-label", tr("Spell as"), p.muted()).w(TERM_WIDTH))
         .child(label("sounds-like-label", tr("Misheard as"), p.muted()))
         .child(label("optional", tr("optional"), p.faint()))
-        .children(saved_in.then(|| {
-            row()
-                .key("saved-in")
-                .grow(1.0)
-                .child(el().key("spacer").grow(1.0))
-                .child(label("saved-in-label", tr("Saved in"), p.muted()).w(SAVED_IN_WIDTH))
-                .pr(METRICS.row_px + REMOVE_ROOM)
-        }))
 }
 
 pub(super) fn modal(ui: &Ui, p: Paint) -> [El; 2] {
@@ -828,7 +796,7 @@ pub(super) fn modal(ui: &Ui, p: Paint) -> [El; 2] {
         .pr(METRICS.row_px)
         .children(ui.vocabulary.rows.iter().map(|entry| {
             let added = ui.vocabulary.added == Some(entry.id);
-            term_row(p, entry, added, saved_in(ui, &entry.term.text))
+            term_row(p, entry, added)
         }));
     let height = ui.vocabulary.rows.len() as f32 * ROW_HEIGHT + FADES.0 + FADES.1;
     // The list reaches the panel's card edge on the right, so its scroll bar
@@ -838,7 +806,7 @@ pub(super) fn modal(ui: &Ui, p: Paint) -> [El; 2] {
         .shrink()
         .min_h(0.0)
         .pl(METRICS.row_px - SIDE_ROOM)
-        .child(column_labels(p, shows_place(ui)))
+        .child(column_labels(p))
         .child(
             col()
                 .key("term-list")
@@ -1099,21 +1067,6 @@ mod tests {
         assert_eq!(ui.settings.vocabulary, ui.vocabulary.project());
         assert_eq!(ui.settings.vocabulary.len(), 1);
         assert_eq!(ui.settings.vocabulary[0].term, "Rune");
-    }
-
-    #[test]
-    fn each_word_says_where_it_is_saved_once_the_file_holds_any() {
-        let mut ui = ui();
-        assert_eq!(saved_in(&ui, "Moku"), None);
-        unified_fixture(&mut ui);
-        for (term, place) in [
-            ("supercortex", "config.toml"),
-            ("PitchRail", "config.toml"),
-            ("Moku", "Cantrip"),
-            ("", ""),
-        ] {
-            assert_eq!(saved_in(&ui, term), Some(place), "{term}");
-        }
     }
 
     #[test]

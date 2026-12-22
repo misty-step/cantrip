@@ -215,13 +215,6 @@ fn retain(list: &mut toml_edit::Array, keep: impl FnMut(&toml_edit::Value) -> bo
     }
 }
 
-/// Whether the file holds this word, as a term or as what a rule writes.
-pub(crate) fn in_file(file: &VocabularyConfig, word: &str) -> bool {
-    let rules = file.replacements.iter().map(|rule| &rule.to);
-    let word = key(word);
-    !word.is_empty() && file.terms.iter().chain(rules).any(|w| key(w) == word)
-}
-
 fn key(word: &str) -> String {
     vocabulary::clean(word).to_lowercase()
 }

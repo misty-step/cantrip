@@ -644,6 +644,13 @@ impl Profiles {
             source,
             &profile.transformations,
         ) {
+            let (text, observation) =
+                keep_names(&corrected, (processed.text, processed.observation));
+            let processed = Processed {
+                text,
+                observation,
+                ..processed
+            };
             return with_style(processed, style, is_dictation, language, tech_terms);
         }
         // An empty voice command stays local. Denied rewrites leave the words intact.
@@ -667,7 +674,7 @@ impl Profiles {
         }
         // Run speech corrections before Apple Intelligence or a mode rewrite.
         let (corrected, tagged) = if source == Source::Dictation {
-            let (cleaned, tagged) = crate::dictation::cleanup::stage(
+            let tagged = crate::dictation::cleanup::stage(
                 labs.clean_up_what_i_say,
                 &corrected,
                 &crate::dictation::cleanup::Dictation {
@@ -680,6 +687,7 @@ impl Profiles {
                     screen_terms: &context.screen_terms,
                 },
             );
+            let (cleaned, tagged) = keep_names(&corrected, tagged);
             (
                 crate::dictation::english_casing::apply_if(
                     &cleaned,
@@ -702,14 +710,17 @@ impl Profiles {
             profile.prompt_rewrite,
             source,
         ) {
+            let (text, observation) = keep_names(&corrected, (outcome.text, outcome.observation));
+            // Words that went back to what was said take the usual style.
+            let rewritten = outcome.rewritten && text != corrected;
             return with_style(
                 Processed {
-                    text: outcome.text,
+                    text,
                     nothing: false,
-                    observation: outcome.observation.or(tagged),
+                    observation: observation.or(tagged),
                     transformations: profile.transformations.clone(),
                 },
-                style.filter(|_| !outcome.rewritten),
+                style.filter(|_| !rewritten),
                 is_dictation,
                 language,
                 tech_terms,
@@ -763,7 +774,10 @@ impl Profiles {
             let (text, observation) = if profile.ai_enabled || source != Source::Dictation {
                 (corrected, None)
             } else {
-                crate::dictation::apple_cleanup::stage(&corrected, numbers_only, cancelled)
+                keep_names(
+                    &corrected,
+                    crate::dictation::apple_cleanup::stage(&corrected, numbers_only, cancelled),
+                )
             };
             return with_style(
                 Processed {
@@ -798,6 +812,11 @@ impl Profiles {
             &profile.name,
             Instant::now(),
         );
+        let (text, observation) = match text {
+            Some(text) => keep_names(&corrected, (text, Some(observation))),
+            None => (corrected, Some(observation)),
+        };
+        let observation = observation.expect("a generation is always observed");
         let model = model_label(&observation);
         match &observation.fallback {
             None => tracing::info!(
@@ -816,7 +835,7 @@ impl Profiles {
         }
         with_style(
             Processed {
-                text: text.unwrap_or(corrected),
+                text,
                 nothing: false,
                 observation: Some(observation),
                 transformations: profile.transformations.clone(),
@@ -826,6 +845,29 @@ impl Profiles {
             language,
             tech_terms,
         )
+    }
+}
+
+/// Every rewriter outside Clean and Elevate hands its text through here, as
+/// they do through `settle`. One that changed a version or a saved word gives
+/// way to what was `said`.
+fn keep_names(
+    said: &str,
+    (text, observation): (String, Option<ProcessingObservation>),
+) -> (String, Option<ProcessingObservation>) {
+    if text == said {
+        return (text, observation);
+    }
+    match crate::cantrip::postproc::keep_names(said, &text) {
+        Ok(text) => (text, observation),
+        Err(reason) => {
+            tracing::warn!(reason, "dictation rewrite set aside");
+            let observation = observation.map(|seen| ProcessingObservation {
+                fallback: Some(reason.into()),
+                ..seen
+            });
+            (said.to_owned(), observation)
+        }
     }
 }
 
@@ -1517,6 +1559,45 @@ mod tests {
     use std::thread;
 
     use url::Url;
+
+    /// Neutral voice, Rewrite as a prompt, both cleanups and a mode's own
+    /// rewrite share this step. Clean and Elevate have theirs in `postproc`.
+    #[test]
+    fn a_rewrite_that_changes_a_version_gives_way_to_what_was_said() {
+        let said = "ask Sonnet 5.6 to review the plan then ship it";
+        let seen = |fallback: Option<&str>| {
+            Some(ProcessingObservation {
+                profile: "Mode".into(),
+                latency_ms: 7,
+                model: None,
+                fallback: fallback.map(String::from),
+            })
+        };
+        for kept in [
+            "Ask Sonnet 5.6 to review the plan, then ship it.",
+            "Goal: ship the plan\nDone when:\n- Sonnet 5.6 has reviewed it",
+            "Pide a Sonnet 5.6 que revise el plan y publícalo.",
+        ] {
+            assert_eq!(
+                keep_names(said, (kept.into(), seen(None))),
+                (kept.to_owned(), seen(None))
+            );
+        }
+        for changed in [
+            "Ask Sonnet 3.5 to review the plan, then ship it.",
+            "Pide a Sonnet 3.5 que revise el plan y publícalo.",
+            "Ask Claude to review the plan, then ship it.",
+        ] {
+            assert_eq!(
+                keep_names(said, (changed.into(), seen(None))),
+                (
+                    said.to_owned(),
+                    seen(Some("editor changed a name or number"))
+                ),
+                "{changed}"
+            );
+        }
+    }
 
     #[test]
     fn managed_locks_drop_the_rewrite_and_transformations() {
