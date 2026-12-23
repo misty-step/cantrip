@@ -11,7 +11,7 @@ use toml_edit::Item;
 use super::{
     Config, PostProcMode, ReplacementRule, TranscriptionProvider, document, update_ui_cache,
 };
-use crate::dictation::vocabulary::VocabularyEntry;
+use crate::dictation::vocabulary::{self, VocabularyEntry};
 
 const CHOICES: &[(&str, &str)] = &[
     ("transcription", "provider"),
@@ -225,6 +225,38 @@ fn forget(text: &str, term: &str) -> Result<String> {
     Ok(doc.to_string())
 }
 
+/// The words in the config file, each with how it is misheard, added to `words`.
+pub(crate) fn add_words(config: &Config, words: &mut Vec<VocabularyEntry>) {
+    for term in &config.vocabulary.terms {
+        let _ = vocabulary::add(words, term, &[]);
+    }
+    // A replacement is a word and how it is misheard. One too long to be
+    // a word, such as a snippet, stays in this device's file.
+    for rule in &config.vocabulary.replacements {
+        let _ = vocabulary::add(words, &rule.to, std::slice::from_ref(&rule.from));
+    }
+}
+
+/// Removes a word from the config file; whether it was there.
+pub(crate) fn remove_word(term: &str) -> Result<bool> {
+    match Config::path() {
+        Some(path) if path.try_exists()? => remove_word_at(&path, term),
+        _ => Ok(false),
+    }
+}
+
+fn remove_word_at(path: &Path, term: &str) -> Result<bool> {
+    let config = Config::parse(&fs::read_to_string(path)?)?;
+    let mut words = vec![];
+    add_words(&config, &mut words);
+    if !vocabulary::contains(&words, term) {
+        return Ok(false);
+    }
+    let key = format!("vocab/{}", term.trim().to_lowercase());
+    apply_at(path, &Map::from_iter([(key, Value::Null)]))?;
+    Ok(true)
+}
+
 /// Misheard spellings saved with a word, on any device, correct a transcript
 /// exactly like the file's own rules. Those come first.
 pub(super) fn with_spellings(
@@ -357,6 +389,23 @@ mod tests {
         assert!(!edit.clean.reasoning.contains_key("one/editor-1.2"));
         assert_eq!(edit.clean.reasoning["two/editor"], "minimal");
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_word_is_removed_from_the_file_with_its_spellings_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let text = "# Mine\n[vocabulary]\nterms = [\"Teapot\", \"Kettle\"]\nreplacements = [{ from = \"tea pot\", to = \"Teapot\" }, { from = \"ladel\", to = \"Ladle\" }]\n";
+        fs::write(&path, text).unwrap();
+        assert!(!remove_word_at(&path, "Saucer").unwrap());
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        assert!(remove_word_at(&path, " teapot ").unwrap());
+        let left = fs::read_to_string(&path).unwrap();
+        assert!(left.starts_with("# Mine"));
+        let mut words = vec![];
+        add_words(&Config::parse(&left).unwrap(), &mut words);
+        let terms: Vec<_> = words.iter().map(|word| word.term.as_str()).collect();
+        assert_eq!(terms, ["Kettle", "Ladle"]);
     }
 
     #[test]

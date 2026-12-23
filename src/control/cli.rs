@@ -182,12 +182,16 @@ pub enum ControlCli {
         #[command(subcommand)]
         command: crate::control::transcript_cli::MeetingsCommand,
     },
-    /// Serve recorded meetings to agents over MCP (stdio). Read-only.
+    /// Serve your dictations, meetings, vocabulary and settings to agents over
+    /// MCP (stdio).
     Mcp {
-        /// Read meetings from this folder instead of Application Support, such
-        /// as a mirrored copy on another computer.
+        /// Read only meetings, from this folder instead of Application Support,
+        /// such as a mirrored copy on another computer.
         #[arg(long)]
         meetings_dir: Option<std::path::PathBuf>,
+        /// Leave out the tools that change vocabulary and settings.
+        #[arg(long)]
+        read_only: bool,
     },
     /// Manage the ~/.config/cantrip personal transformations workspace.
     Commands {
@@ -562,7 +566,10 @@ pub fn run(command: ControlCli, top_level: impl FnOnce() -> clap::Command) -> u8
         }) => clear_history(yes, output),
         ControlCli::History(args) => report(crate::control::transcript_cli::history(&args)),
         ControlCli::Meetings { command } => meetings(command),
-        ControlCli::Mcp { meetings_dir } => report(mcp(meetings_dir)),
+        ControlCli::Mcp {
+            meetings_dir,
+            read_only,
+        } => report(mcp(meetings_dir, read_only)),
         ControlCli::Commands { command } => report(match command {
             CommandsCommand::Init => crate::personal_commands::initialize_workspace()
                 .map(|workspace| println!("{}", workspace.display())),
@@ -819,9 +826,9 @@ fn meetings(command: crate::control::transcript_cli::MeetingsCommand) -> u8 {
     }
 }
 
-/// `cantrip mcp`: logs to stderr only (stdout carries MCP messages) and touches
-/// no app state.
-fn mcp(meetings_dir: Option<std::path::PathBuf>) -> color_eyre::Result<()> {
+/// `cantrip mcp`: logs to stderr only (stdout carries MCP messages). Changes go
+/// to the running app.
+fn mcp(meetings_dir: Option<std::path::PathBuf>, read_only: bool) -> color_eyre::Result<()> {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_ansi(false)
@@ -830,11 +837,11 @@ fn mcp(meetings_dir: Option<std::path::PathBuf>) -> color_eyre::Result<()> {
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn")),
         )
         .init();
-    let root = match meetings_dir {
-        Some(directory) => directory,
-        None => crate::meeting::root()?,
-    };
-    crate::meeting::mcp::run(root)
+    use crate::meeting::mcp::MeetingServer;
+    crate::meeting::mcp::run(match meetings_dir {
+        Some(directory) => MeetingServer::new(directory),
+        None => MeetingServer::with_everything(crate::meeting::root()?, read_only),
+    })
 }
 
 /// `cantrip annotate` (alias `cantrip capture`).
@@ -1226,6 +1233,11 @@ pub fn send(command: ControlCommand, output: Output) -> u8 {
 /// discovery file and bearer-authenticated `POST /control`.
 fn running() -> bool {
     crate::local_api::running_pid().is_some()
+}
+
+/// The running Cantrip's reply to `command`.
+pub(crate) fn ask(command: ControlCommand) -> ControlReply {
+    call(ControlRequest::new(command)).map_or_else(|reply| reply, |response| response.reply)
 }
 
 /// `cantrip settings set key value` in the running Cantrip, which saves and applies

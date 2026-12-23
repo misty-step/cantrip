@@ -494,11 +494,14 @@ mod tests {
         };
         assert!(matches!(
             parse(&["/Users/alex/.local/bin/hex-meetings-mcp"]),
-            Some(Command::Control(ControlCli::Mcp { meetings_dir: None }))
+            Some(Command::Control(ControlCli::Mcp {
+                meetings_dir: None,
+                ..
+            }))
         ));
         assert!(matches!(
             parse(&["hex-meetings-mcp", "--meetings-dir", "/tmp/mirror"]),
-            Some(Command::Control(ControlCli::Mcp { meetings_dir: Some(directory) })) if directory.ends_with("mirror")
+            Some(Command::Control(ControlCli::Mcp { meetings_dir: Some(directory), .. })) if directory.ends_with("mirror")
         ));
         assert!(matches!(
             parse(&["hex-meetings-mcp", "mcp"]),
