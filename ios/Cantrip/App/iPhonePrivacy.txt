@@ -22,19 +22,19 @@ These requests go from the phone to the chosen service, separate from Cantrip sy
 
 # Keys and your Cantrip account
 
-Keys entered on iPhone are stored in the device Keychain. Remove them in Connections. A local key takes priority over a shared key. Removing it may make the shared key available again. Shared keys are decrypted in memory and cleared when the app enters the background.
+Keys entered on iPhone are stored in the device Keychain. Remove them in Connections. A local key takes priority over a shared key. Removing it may make the shared key available again. Cantrip stores shared keys in an encrypted local vault protected by Keychain. It clears the active provider copies from memory when the app enters the background.
 
-A Cantrip account is optional and needs an invitation. A new device joins with your sign-in key, or with a temporary code that a connected device approves. The scanner uses the camera for pairing. Cantrip does not save or send camera frames.
+An invitation lets you create an account on iPhone, Mac or Linux. To add a device, use your sign-in key, or use a temporary code and approve the matching fingerprint on a connected device. Anyone with the sign-in key can join the account. Every connected device can manage the account. The scanner uses the camera for pairing. Cantrip does not save or send camera frames.
 
-Every connected device can read shared notes, use shared keys, remove devices and delete the account. Words and preferences sync when you connect. Sharing keys and sending completed notes are separate choices on each device. You can send new notes or include existing ones. Sync can include original audio, titles, transcripts and edits. Incoming text syncs automatically and audio downloads on request.
+Your connected devices check the account for changes. Vocabulary, preferences and provider choices sync between them. You can receive previously shared notes and keys. Sharing keys and sending completed notes are separate choices. You can send new notes or include existing ones. Sync can include original audio, titles, transcripts and edits. Incoming text syncs automatically and audio downloads on request.
 
-Cantrip encrypts shared notes, words, preferences and provider keys on the sending device. Our sync service runs on Cloudflare. It stores encrypted copies and account metadata such as a pseudonymous account ID, device token hashes, sharing state, provider names and storage usage. Network infrastructure also processes connection details such as IP addresses. We use this information to authorize devices, deliver updates and manage storage. We cannot recover a lost account encryption key.
+Cantrip encrypts shared notes, vocabulary, preferences and provider keys on the sending device. Our sync service runs on Cloudflare. It stores encrypted copies and account metadata such as a pseudonymous account ID, device token hashes, sharing state, public keys, storage usage and, for older accounts, provider names. Network infrastructure also processes connection details such as IP addresses. We use this information to authorize devices, deliver updates and manage storage. We cannot recover a lost account encryption key.
 
 # Copies and deletion
 
-Delete note removes the local note and its versions. Account copies remain until you delete the account. Stop sending notes prevents future uploads from that device. Stop sharing a key prevents future retrieval. Rotate it with the provider to invalidate existing copies.
+Delete note removes the local note and its versions. Account copies remain until a connected device deletes the account. Stop sending notes prevents future uploads from that device. Stop sharing a key prevents future retrieval. Rotate it with the provider to invalidate existing copies.
 
-In Connections, open Cantrip account. Remove this device ends this phone’s access. Forget account here clears local account access only. Neither deletes the account. Delete account, on any connected device, removes the account and its shared content from the sync service. The separate beta invitation can remain valid. Local recordings, downloaded copies and data already sent to other services can remain.
+In Connections, open Cantrip account. Remove this device revokes its access when another device remains. Forget account here clears local access only. On any connected device, choose Delete account to remove the active account and its shared content from the sync service. The separate beta invitation can remain valid. Local recordings, downloaded copies and data already sent to other services can remain.
 
 If you choose a folder in Files, Cantrip copies completed notes there, including audio and text, without adding encryption. The folder provider may upload them. Disconnecting stops future copies. Delete existing copies in Files. People with folder access and apps you share with can keep their own copies.
 
