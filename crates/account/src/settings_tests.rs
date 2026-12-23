@@ -15,6 +15,8 @@ struct Service {
     notes: BTreeMap<(String, String), Value>,
     audio: BTreeMap<(String, String), Value>,
     offline: bool,
+    /// None is a service from before it reported one.
+    limit: Option<u64>,
     /// Runs once, just before the next settings write is judged.
     rival: Option<Value>,
     writes: usize,
@@ -81,6 +83,9 @@ impl Service {
                 }
                 if let Some(settings) = &self.settings {
                     reply["settings"] = settings.clone();
+                }
+                if let Some(limit) = self.limit {
+                    reply["limit"] = json!(limit);
                 }
             }
             "pair" => {
@@ -461,10 +466,24 @@ fn an_account_from_before_shared_settings_still_opens() {
     let mut old = serde_json::to_value(&login).unwrap();
     old.as_object_mut().unwrap().remove("settings");
     old.as_object_mut().unwrap().remove("host");
+    old.as_object_mut().unwrap().remove("limit");
     let old: crate::Login = serde_json::from_value(old).unwrap();
     crate::vault::save(&dir, &old).unwrap();
+    assert_eq!(linux.act("local", "")["limit"], 1_000_000_000);
     assert_eq!(linux.act("sync", "")["enrolled"], true);
     assert!(service.borrow().settings.is_none());
+}
+
+#[test]
+fn the_account_limit_comes_from_the_service_or_is_1_gb() {
+    let service = RefCell::default();
+    let linux = Peer::new(&service);
+    assert_eq!(linux.act("local", "")["limit"], 1_000_000_000);
+    assert_eq!(linux.act("create", "")["limit"], 1_000_000_000);
+    service.borrow_mut().limit = Some(100_000_000_000);
+    linux.act("sync", "");
+    service.borrow_mut().offline = true;
+    assert_eq!(linux.act("local", "")["limit"], 100_000_000_000_u64);
 }
 
 #[test]

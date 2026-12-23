@@ -38,13 +38,13 @@ For names Cantrip mishears, add each once on any device: `cantrip vocabulary add
 
 - **API keys.** Save Gemini or OpenRouter in Cantrip, then choose **Share key** in Account. All connected devices can spend from that provider balance. A local key takes priority. Choose **Update** after replacing the saved key. Cantrip won’t automatically export environment variables or helper credentials. **Stop sharing** prevents future retrieval. To invalidate copies, rotate the key with the provider.
 - **Notes.** Each device chooses separately: off, new recordings from now on, or all completed recordings. Sending includes the original WAV, available transcripts, titles and edits. It excludes meetings, prompts, app context and diagnostics. Desktop uploads require the local archive. Removing a local note doesn’t delete the shared copy.
-- **Availability.** Keep the app open. It normally checks about every 15 seconds when idle. A large recording can take minutes. The 1 GB limit includes upload overhead. Storage limits and network outages don’t remove local originals. Previously retrieved notes can be read offline.
+- **Availability.** Keep the app open. It normally checks about every 15 seconds when idle. A large recording can take minutes. Account shows the space used and your limit, which includes upload overhead. Storage limits and network outages don’t remove local originals. Previously retrieved notes can be read offline.
 
 ## Lost device or new computer?
 
 Check its name against the Devices list. Choose **Remove** on a remaining device. This cuts off future requests and changes the encryption key. It cannot erase prior downloads or credentials. Replace any exposed keys at the provider, then share the replacements.
 
-Leaving or forgetting the account locally works offline and only clears access here. It doesn’t revoke a lost device. **Delete account** removes the active service data for everyone, not local originals or exports. The hosting provider may retain recovery snapshots. Your sign-in key still lets you back in after every device is gone. Without the key or a connected device, nobody can recover the account, including us.
+Leaving or forgetting the account locally works offline and only clears access here. It doesn’t revoke a lost device. **Delete account** cuts off every device at once, then removes the active service data for everyone, not local originals or exports. The hosting provider may retain recovery snapshots. Your sign-in key still lets you back in after every device is gone. Without the key or a connected device, nobody can recover the account, including us.
 
 ## From the terminal
 
@@ -73,5 +73,7 @@ Apple devices use Keychain. Linux uses Secret Service where available. On a mini
 Update **all** devices before connecting to an older Mac–iPhone account. The first upgraded device moves the account to the new protocol. Older builds can’t sync afterward. Existing shared keys and notes remain. Update the second device or remove it if lost before removing anyone else. Local sending starts off again. Choose new notes to avoid publishing old takes twice.
 
 Update the sync service before the apps. An updated app on an older service still syncs recordings, but reports sync as unavailable because it can’t save vocabulary and choices. Earlier apps on the updated service keep working and ignore them.
+
+Your device encrypts recordings, transcripts, settings and keys before sharing them. Recordings are kept in Cloudflare R2, and the rest in the account’s own database at Cloudflare. Only invited accounts can store anything there. Without an account, Cantrip sends nothing to this service.
 
 The service sees pseudonymous identifiers, device public keys, encrypted copies, sizes and timing. Older accounts retain previous provider labels. See the [service guide](../sync/README.md) for private beta setup and local tests. The packaged v3.8.2 apps predate this feature.

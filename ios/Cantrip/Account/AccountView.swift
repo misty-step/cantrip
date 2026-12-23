@@ -189,9 +189,9 @@ struct AccountView: View {
     @ViewBuilder private var status: some View {
         Label("End-to-end encrypted", systemImage: "lock.shield").font(.headline)
         VStack(alignment: .leading, spacing: 6) {
-            ProgressView(value: Double(account.used), total: 1_000_000_000)
+            ProgressView(value: Double(account.used), total: Double(account.limit))
             HStack {
-                Text("\(account.used.formatted(.byteCount(style: .decimal))) of 1 GB")
+                Text("\(account.used.formatted(.byteCount(style: .decimal))) of \(account.limit.formatted(.byteCount(style: .decimal)))")
                 Spacer()
                 if let date = account.lastSync { Text("Synced \(date, style: .time)") }
             }.font(.caption).foregroundStyle(.secondary)

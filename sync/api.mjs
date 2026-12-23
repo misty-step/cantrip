@@ -1,36 +1,67 @@
 // Each invocation runs in one synchronous transaction inside a single-account DO.
 export const limit = 1_000_000_000
+// The Worker's variable is a whole number of GB. Anything else means 1 GB.
+export const accountLimit = gb => /^[1-9]\d{0,5}$/.test(gb) ? gb * 1_000_000_000 : limit
 export const hex = s => typeof s === "string" && /^[0-9a-f]{64}$/.test(s)
 const box = (s, max = 820_000) => typeof s === "string" && s.length >= 40 &&
   s.length <= max && s.length % 4 === 0 && /^[a-zA-Z0-9+/]+={0,2}$/.test(s)
 export const hash = async text => [...new Uint8Array(await crypto.subtle.digest(
   "SHA-256", new TextEncoder().encode(text)))].map(x => x.toString(16).padStart(2,"0")).join("")
 
+// Whether the account was created here and not deleted since. This only reads,
+// so asking about an account that never existed stores nothing.
+export const exists = sql =>
+  Array.from(sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'vault'")).length > 0 &&
+  Array.from(sql.exec("SELECT 1 FROM vault WHERE key IN ('epoch','owner')")).length > 0
+
 const denied = [403, {}], invalid = [400, {}], conflict = [409, {}], ok = [200, {}]
 const providers = ["Gemini","OpenRouter"]
 // One encrypted document for vocabulary, provider choices and preferences.
 export const settingsLimit = 262_144
+// Audio blocks an account can send to R2 in a month, about twice what 100 GB
+// holds. Each one costs money, even if it is refused or deleted afterwards.
+export const uploadLimit = 400_000
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value)
 const validWrap = entry => object(entry) && hex(entry.proof) && box(entry.envelope, 131072)
 const validCredentials = (values, slots) => object(values) &&
   Object.keys(values).length === slots.length && slots.every(k => box(values[k],8192))
 
-export function handle(sql, auth, request, now = Date.now(), cap = limit) {
+// An answer about an audio block in R2 has a third item, the object's key, for
+// the caller to write or read. After writing, it calls again with the key as
+// `written` and gets it back if the block is now recorded.
+export function handle(sql, auth, request, now = Date.now(), cap = limit, written) {
   const exec = (...args) => Array.from(sql.exec(...args))
   exec("CREATE TABLE IF NOT EXISTS vault (key TEXT PRIMARY KEY, val TEXT, rev TEXT) WITHOUT ROWID")
+  // Devices list notes every few seconds. Without this, each time would also
+  // read a row for every audio block.
+  exec("CREATE INDEX IF NOT EXISTS notes ON vault(key, rev) WHERE key GLOB '*:note:*'")
+  // What to delete from R2, by the start of its key, and when. The account's
+  // own prefix waits here with no time until the account is deleted. Every
+  // request looks up the earliest time, so that has an index.
+  exec("CREATE TABLE IF NOT EXISTS purge (prefix TEXT PRIMARY KEY, due INTEGER) WITHOUT ROWID")
+  exec("CREATE INDEX IF NOT EXISTS due ON purge(due)")
+  // Blocks sent to R2 in each month. Deleting the account keeps this, so that
+  // creating it again doesn't start the count again.
+  exec("CREATE TABLE IF NOT EXISTS uploads (month TEXT PRIMARY KEY, n INTEGER) WITHOUT ROWID")
   const get = key => exec("SELECT val FROM vault WHERE key = ?", key)[0]?.val
   const set = (key, val, rev = "") => exec("INSERT OR REPLACE INTO vault VALUES (?,?,?)",key,val,rev)
   const del = key => exec("DELETE FROM vault WHERE key = ?",key)
   const all = prefix => exec("SELECT key,val FROM vault WHERE key GLOB ? ORDER BY key",prefix+"*")
   const credentials = () => Object.fromEntries(providers.filter(k => get(k)).map(k => [k,get(k)]))
-  const store = {exec, get, set, del, all, credentials, now, cap}
-  if (request.protocol === 2) return peers(store, auth, request)
-  if (get("epoch") != null) return denied
-  return legacy(store, auth, request)
+  const abandon = () => exec("UPDATE purge SET due = ? WHERE due IS NULL", now)
+  // A Worker from before R2 deletes an account by emptying `vault` alone.
+  if (!get("prefix")) abandon()
+  const store = {exec, get, set, del, all, credentials, abandon, now, cap, written}
+  const answer = request.protocol === 2 ? peers(store, auth, request)
+    : get("epoch") != null ? denied
+    : legacy({...store, cap:Math.min(cap,limit)}, auth, request)
+  // Refused since the upload began, or another upload stored this block first.
+  if (written && !answer[2]) exec("INSERT OR REPLACE INTO purge VALUES (?,?)", written, now)
+  return answer
 }
 
 function peers(store, auth, request) {
-  const {exec, get, set, del, all, now} = store
+  const {exec, get, set, del, all, abandon, now, cap} = store
   const {id, op, name, tokenHash, publicKey, value, wraps, previousCredentials} = request
   const epoch = Number(get("epoch") ?? -1)
   const device = key => JSON.parse(get("device:"+key) ?? "null")
@@ -46,6 +77,7 @@ function peers(store, auth, request) {
     if (!hex(publicKey) || !validWrap(request)) return invalid
     register(tokenHash, publicKey, request)
     set("epoch", "0")
+    del("deleted")
     return ok
   }
   if (op === "migrate") {
@@ -66,7 +98,8 @@ function peers(store, auth, request) {
     register(auth, publicKey, request)
     return ok
   }
-  if (epoch < 0) return denied
+  // Refusing a device makes it forget its keys, so missing data is an outage.
+  if (epoch < 0) return get("deleted") ? denied : [503, {}]
 
   // Each member can issue one outstanding invitation, bound to that member.
   // Never reuse a challenge, including cancelled and expired invitations.
@@ -98,7 +131,7 @@ function peers(store, auth, request) {
     for (const k of providers) values[k] ? set(k,values[k]) : del(k)
   }
   if (op === "state") return [200, {
-    epoch, legacy, devices:devices(), used:Number(get("used") || 0), credentials:credentials(),
+    epoch, legacy, devices:devices(), used:Number(get("used") || 0), limit:cap, credentials:credentials(),
     envelope:get("envelope:"+auth), pending, waiting:pending ? invite.waiting : undefined,
     settings:JSON.parse(get("settings") ?? "null") ?? undefined
   }]
@@ -150,6 +183,8 @@ function peers(store, auth, request) {
   }
   if (op === "destroy") {
     exec("DELETE FROM vault")
+    set("deleted", "1")
+    abandon()
     return ok
   }
   if (op === "share") {
@@ -234,7 +269,7 @@ function legacy(store, auth, request) {
   return library(store, request, mine, other)
 }
 
-function library({exec,get,set,del,all,now,cap}, request, mine, legacy, epoch) {
+function library({exec,get,set,del,all,now,cap,written}, request, mine, legacy, epoch) {
   const {op,name,value,version,cursor,source} = request
   const peers = epoch != null
   const used = Number(get("used") || "0")
@@ -267,7 +302,9 @@ function library({exec,get,set,del,all,now,cap}, request, mine, legacy, epoch) {
     if (!record) return [404, {}]
     if (!peers) return [200, {value:record.val}]
     const [version,epoch] = record.rev.split(":")
-    return [200, {value:record.val, epoch:Number(epoch || 0), ...(version && {version})}]
+    // Blocks from before R2 are here in full. Base64 never has a colon.
+    const data = {value:record.val, epoch:Number(epoch || 0), ...(version && {version})}
+    return data.value.startsWith("r2:") ? [200, data, data.value.split(":")[1]] : [200, data]
   }
   // Preflight an entire recording. Concurrent uploads must honor the
   // unconsumed portion of every other active reservation.
@@ -287,6 +324,25 @@ function library({exec,get,set,del,all,now,cap}, request, mine, legacy, epoch) {
     reserve(value)
     return ok
   }
+  // Keys in R2 are random, so they say nothing about the account and are never
+  // used again after it is deleted. An upload has an hour to finish.
+  const claim = () => {
+    const month = new Date(now).toISOString().slice(0,7)
+    const sent = exec("SELECT n FROM uploads WHERE month = ?", month)[0]?.n ?? 0
+    if (sent >= uploadLimit) return [507, {}]
+    exec("INSERT OR REPLACE INTO uploads VALUES (?,?)", month, sent+1)
+    if (!get("prefix")) {
+      set("prefix", crypto.randomUUID()+"/")
+      exec("INSERT INTO purge VALUES (?,NULL)", get("prefix"))
+    }
+    const key = get("prefix")+crypto.randomUUID()
+    exec("INSERT INTO purge VALUES (?,?)", key, now+3_600_000)
+    return [200, {}, key]
+  }
+  // It must have begun in this account, not one deleted since, and within the
+  // hour: later, the alarm may already be deleting it.
+  const accept = () => written.split("/")[0]+"/" === get("prefix") &&
+    exec("DELETE FROM purge WHERE prefix = ? AND due > ? RETURNING prefix", written, now).length === 1
   if (op === "put" || op === "chunk") {
     if (!box(value) || (op === "put" && !hex(version))) return invalid
     const key = mine + (op === "put" ? ":note:" : ":wav:") + name
@@ -295,12 +351,16 @@ function library({exec,get,set,del,all,now,cap}, request, mine, legacy, epoch) {
     // Charge decoded ciphertext and reserved per-object overhead, including its index.
     const next = used + (value.length - (prev?.length || 0)) * 0.75 + (prev ? 0 : 512)
     if (next + otherBytes() > cap) return [507, {}]
+    const remote = peers && op === "chunk"
+    if (remote && !written) return claim()
+    if (remote && !accept()) return conflict
     if (op === "put") del(own)
     else reserve(Math.max(0, reserved(own) - (next-used)))
     const rev = op === "put" ? version : ""
-    set(key,value,peers ? rev+":"+epoch : rev)
+    // The size charged lets a later deletion give the space back.
+    set(key,remote ? `r2:${written}:${value.length*0.75}` : value,peers ? rev+":"+epoch : rev)
     set("used", String(next))
-    return ok
+    return remote ? [200, {}, written] : ok
   }
   return denied
 }

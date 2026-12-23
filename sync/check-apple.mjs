@@ -7,6 +7,7 @@ import {join} from "node:path"
 import {localServer} from "./local.mjs"
 
 const scratch = await mkdtemp(join(tmpdir(), "cantrip-pair-"))
+process.env.ACCOUNT_LIMIT_GB = "100"
 const server = localServer()
 try {
   server.listen(0, "127.0.0.1")
