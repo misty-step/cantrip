@@ -60,28 +60,63 @@ pub(super) fn offered() -> bool {
     crate::linux::paste::wayland_offers(MANAGER)
 }
 
-/// The compositor's answer for one shortcut.
-#[derive(Clone, Debug, PartialEq)]
-enum Answer {
-    Bound,
-    /// Denied, revoked, or never asked for (a key the protocol can't name).
-    Refused,
+/// Whether this session is Wayland and the compositor offers `xx-hotkey-v1`.
+pub(crate) fn active() -> bool {
+    crate::linux::session::LinuxSession::detect().is_wayland() && offered()
+}
+
+/// Left and right keysyms for a lone modifier shortcut (tap triggers in
+/// `xx-hotkey-v1`).
+pub(crate) fn lone_modifier_keysyms(key: &LinuxHotkey) -> Option<&'static [u32]> {
+    if !key.key.trim().is_empty() {
+        return None;
+    }
+    match (key.alt, key.super_key, key.control, key.shift) {
+        (true, false, false, false) => Some(&[0xffe9, 0xffea]),
+        (false, true, false, false) => Some(&[0xffeb, 0xffec]),
+        (false, false, true, false) => Some(&[0xffe3, 0xffe4]),
+        (false, false, false, true) => Some(&[0xffe1, 0xffe2]),
+        _ => None,
+    }
+}
+
+/// Validates a Wayland shortcut, permitting a lone modifier when
+/// `xx-hotkey-v1` is active (except for Cancel, which is not a tap).
+pub(crate) fn validate_for_wayland(is_cancel: bool, key: &LinuxHotkey) -> Result<()> {
+    if !is_cancel && active() && lone_modifier_keysyms(key).is_some() {
+        return Ok(());
+    }
+    key.validate()?;
+    if !is_cancel {
+        key.portal_trigger()?;
+    }
+    Ok(())
+}
+
+/// What the compositor has answered across all objects for one shortcut.
+/// A lone modifier creates one `xx_hotkey_v1` per side (left and right).
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Slot {
+    expected: usize,
+    bound: usize,
+    refused: usize,
+    reason: Option<String>,
 }
 
 /// What the compositor has told this connection.
 #[derive(Default)]
 struct Hotkeys {
-    answers: [Option<Answer>; Shortcut::ALL.len()],
+    slots: [Slot; Shortcut::ALL.len()],
     held: [bool; Shortcut::ALL.len()],
     inputs: Vec<Input>,
 }
 
 impl Hotkeys {
     fn answered(&self, requested: &[Option<(Shortcut, &LinuxHotkey)>]) -> bool {
-        requested
-            .iter()
-            .flatten()
-            .all(|(shortcut, _)| self.answers[shortcut.index()].is_some())
+        requested.iter().flatten().all(|(shortcut, _)| {
+            let slot = &self.slots[shortcut.index()];
+            slot.bound + slot.refused >= slot.expected
+        })
     }
 
     /// What Settings shows for each requested shortcut, in request order.
@@ -93,11 +128,14 @@ impl Hotkeys {
             .iter()
             .flatten()
             .map(|(shortcut, key)| {
-                let answer = &self.answers[shortcut.index()];
+                let slot = &self.slots[shortcut.index()];
+                let trigger = (slot.bound > 0).then(|| key.label());
+                let refused = slot.bound == 0 && slot.refused > 0;
                 DesktopGrantedShortcut {
                     name: shortcut.portal_id().1.into(),
-                    trigger: (answer == &Some(Answer::Bound)).then(|| key.label()),
-                    unconfirmed: answer.is_none(),
+                    trigger,
+                    unconfirmed: slot.bound == 0 && !refused,
+                    reason: refused.then(|| slot.reason.clone()).flatten(),
                 }
             })
             .collect()
@@ -120,6 +158,19 @@ fn trigger(key: &LinuxHotkey) -> Result<(u32, Modifiers)> {
         }
     }
     Ok((key.keysym()?.value, modifiers))
+}
+
+/// All `(keysym, modifiers)` triggers a shortcut asks `xx-hotkey-v1` for.
+/// A lone modifier maps to both its left and right keysyms with empty
+/// modifiers so tapping either side triggers without consuming modifier chords.
+fn triggers(key: &LinuxHotkey) -> Result<Vec<(u32, Modifiers)>> {
+    if let Some(keysyms) = lone_modifier_keysyms(key) {
+        return Ok(keysyms
+            .iter()
+            .map(|&keysym| (keysym, Modifiers::empty()))
+            .collect());
+    }
+    Ok(vec![trigger(key)?])
 }
 
 fn has_modifiers(key: &LinuxHotkey) -> bool {
@@ -148,13 +199,16 @@ impl Backend {
         let mut state = Hotkeys::default();
         let mut hotkeys = Vec::new();
         for (shortcut, key) in requested.iter().flatten() {
-            match trigger(key) {
-                Ok((keysym, modifiers)) => {
-                    let hotkey = manager.create_hotkey(&handle, *shortcut);
-                    hotkey.set_description(shortcut.portal_id().1.into());
-                    hotkey.set_key_trigger(keysym, modifiers);
-                    hotkey.commit();
-                    hotkeys.push(hotkey);
+            match triggers(key) {
+                Ok(list) => {
+                    state.slots[shortcut.index()].expected = list.len();
+                    for (keysym, modifiers) in list {
+                        let hotkey = manager.create_hotkey(&handle, *shortcut);
+                        hotkey.set_description(shortcut.portal_id().1.into());
+                        hotkey.set_key_trigger(keysym, modifiers);
+                        hotkey.commit();
+                        hotkeys.push(hotkey);
+                    }
                 }
                 Err(error) => {
                     tracing::warn!(
@@ -162,7 +216,10 @@ impl Backend {
                         error = format!("{error:#}"),
                         "the compositor can't bind this Cantrip shortcut"
                     );
-                    state.answers[shortcut.index()] = Some(Answer::Refused);
+                    let slot = &mut state.slots[shortcut.index()];
+                    slot.expected = 1;
+                    slot.refused = 1;
+                    slot.reason = Some(error.to_string());
                 }
             }
         }
@@ -310,7 +367,7 @@ impl Hotkeys {
         let index = shortcut.index();
         let name = shortcut.portal_id().1;
         match event {
-            xx_hotkey_v1::Event::Bound => self.answers[index] = Some(Answer::Bound),
+            xx_hotkey_v1::Event::Bound => self.slots[index].bound += 1,
             xx_hotkey_v1::Event::Denied { reason, message } => {
                 let reason = match reason {
                     WEnum::Value(DenyReason::AlreadyBound) => "another shortcut holds this key",
@@ -322,12 +379,26 @@ impl Hotkeys {
                     message,
                     "the compositor refused a Cantrip shortcut"
                 );
-                self.answers[index] = Some(Answer::Refused);
+                let detail = (!message.trim().is_empty())
+                    .then(|| message.trim().to_owned())
+                    .or_else(|| Some(reason.to_owned()));
+                let slot = &mut self.slots[index];
+                slot.refused += 1;
+                slot.reason = detail;
             }
             xx_hotkey_v1::Event::Revoked { message } => {
                 tracing::warn!(name, message, "the compositor withdrew a Cantrip shortcut");
-                self.answers[index] = Some(Answer::Refused);
-                self.release(shortcut);
+                let detail = (!message.trim().is_empty()).then(|| message.trim().to_owned());
+                let release = {
+                    let slot = &mut self.slots[index];
+                    slot.bound = slot.bound.saturating_sub(1);
+                    slot.refused += 1;
+                    slot.reason = detail;
+                    slot.bound == 0
+                };
+                if release {
+                    self.release(shortcut);
+                }
             }
             xx_hotkey_v1::Event::Triggered { .. } => {
                 self.held[index] = true;
@@ -374,6 +445,108 @@ mod tests {
         assert!(trigger(&key(false, false, "escape")).is_err());
     }
 
+    /// A lone modifier expands to both left and right keysyms with empty
+    /// modifiers so `xx-hotkey-v1` binds them as non-consuming taps.
+    #[test]
+    fn lone_modifiers_expand_to_left_and_right_tap_triggers() {
+        let cases = [
+            (
+                LinuxHotkey {
+                    alt: true,
+                    key: String::new(),
+                    ..key(false, false, "")
+                },
+                vec![(0xffe9, Modifiers::empty()), (0xffea, Modifiers::empty())],
+            ),
+            (
+                LinuxHotkey {
+                    super_key: true,
+                    key: String::new(),
+                    ..key(false, false, "")
+                },
+                vec![(0xffeb, Modifiers::empty()), (0xffec, Modifiers::empty())],
+            ),
+            (
+                key(true, false, ""),
+                vec![(0xffe3, Modifiers::empty()), (0xffe4, Modifiers::empty())],
+            ),
+            (
+                key(false, true, ""),
+                vec![(0xffe1, Modifiers::empty()), (0xffe2, Modifiers::empty())],
+            ),
+        ];
+        for (hotkey, expected) in cases {
+            assert_eq!(triggers(&hotkey).unwrap(), expected);
+        }
+        // Multiple modifiers without a key are not a lone-modifier tap.
+        let both = LinuxHotkey {
+            control: true,
+            alt: true,
+            key: String::new(),
+            ..key(false, false, "")
+        };
+        assert_eq!(lone_modifier_keysyms(&both), None);
+        assert!(triggers(&both).is_err());
+    }
+
+    /// A lone modifier with two objects stays granted while at least one side
+    /// is bound, and becomes refused only once no side remains bound.
+    #[test]
+    fn multi_object_slot_tracks_partial_bind_and_revoke() {
+        let alt = LinuxHotkey {
+            alt: true,
+            key: String::new(),
+            ..key(false, false, "")
+        };
+        let requested = [Some((Shortcut::Dictation, &alt))];
+        let mut state = Hotkeys::default();
+        state.slots[Shortcut::Dictation.index()].expected = 2;
+        assert!(!state.answered(&requested));
+        assert!(state.granted(&requested)[0].unconfirmed);
+
+        state.apply(Shortcut::Dictation, xx_hotkey_v1::Event::Bound);
+        assert!(!state.answered(&requested));
+        let shown = state.granted(&requested);
+        assert_eq!(shown[0].trigger.as_deref(), Some(alt.label().as_str()));
+        assert!(!shown[0].unconfirmed);
+
+        state.apply(
+            Shortcut::Dictation,
+            xx_hotkey_v1::Event::Denied {
+                reason: WEnum::Value(DenyReason::AlreadyBound),
+                message: "right alt held".into(),
+            },
+        );
+        assert!(state.answered(&requested));
+        assert_eq!(
+            state.granted(&requested)[0].trigger.as_deref(),
+            Some(alt.label().as_str())
+        );
+        assert_eq!(state.granted(&requested)[0].reason, None);
+
+        state.apply(
+            Shortcut::Dictation,
+            xx_hotkey_v1::Event::Triggered { serial: 1, time: 1 },
+        );
+        state.apply(
+            Shortcut::Dictation,
+            xx_hotkey_v1::Event::Revoked {
+                message: "left alt withdrawn".into(),
+            },
+        );
+        assert_eq!(
+            state.inputs,
+            [
+                Input::Pressed(Shortcut::Dictation),
+                Input::Released(Shortcut::Dictation)
+            ]
+        );
+        let shown = state.granted(&requested);
+        assert_eq!(shown[0].trigger, None);
+        assert!(!shown[0].unconfirmed);
+        assert_eq!(shown[0].reason.as_deref(), Some("left alt withdrawn"));
+    }
+
     /// Settings shows what the compositor answered: the key when bound, a
     /// refusal when denied or revoked, and an unconfirmed key before any
     /// answer. A press revoked while held is released.
@@ -386,6 +559,8 @@ mod tests {
             Some((Shortcut::PasteLast, &paste)),
         ];
         let mut state = Hotkeys::default();
+        state.slots[Shortcut::Dictation.index()].expected = 1;
+        state.slots[Shortcut::PasteLast.index()].expected = 1;
         assert!(!state.answered(&requested));
         assert!(
             state
@@ -411,6 +586,35 @@ mod tests {
         assert!(!shown[0].unconfirmed);
         assert_eq!(shown[1].trigger, None);
         assert!(!shown[1].unconfirmed);
+        assert_eq!(
+            shown[1].reason.as_deref(),
+            Some("another shortcut holds this key")
+        );
+
+        state.apply(
+            Shortcut::PasteLast,
+            xx_hotkey_v1::Event::Denied {
+                reason: WEnum::Value(DenyReason::AlreadyBound),
+                message: "the trigger is reserved by a compositor keybind (Toggle raw dictation)"
+                    .into(),
+            },
+        );
+        assert_eq!(
+            state.granted(&requested)[1].reason.as_deref(),
+            Some("the trigger is reserved by a compositor keybind (Toggle raw dictation)")
+        );
+
+        state.apply(
+            Shortcut::PasteLast,
+            xx_hotkey_v1::Event::Denied {
+                reason: WEnum::Value(DenyReason::NotPermitted),
+                message: String::new(),
+            },
+        );
+        assert_eq!(
+            state.granted(&requested)[1].reason.as_deref(),
+            Some("the compositor does not allow this key")
+        );
 
         state.apply(
             Shortcut::Dictation,
@@ -430,5 +634,6 @@ mod tests {
             ]
         );
         assert_eq!(state.granted(&requested)[0].trigger, None);
+        assert_eq!(state.granted(&requested)[0].reason, None);
     }
 }

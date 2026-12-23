@@ -325,6 +325,9 @@ pub(crate) fn run(
                     }
                     PreparedTranscript::Ready(text) => text,
                 };
+                let mut context = job.context.finish();
+                let is_terminal =
+                    crate::linux::context::is_terminal_app(context.application.as_deref());
                 let clipboard = paster.as_ref().ok().map(LinuxPaster::clipboard);
                 let mut insert = |text: &str, plan: InsertPlan| -> Result<InsertResult> {
                     let paster = paster.as_mut().map_err(|error| eyre!("{error:#}"))?;
@@ -339,7 +342,7 @@ pub(crate) fn run(
                         InsertPlan::Paste { send, standalone } => {
                             paster.paste_dictation(
                                 text,
-                                job.flavour.terminal_paste(),
+                                job.flavour.terminal_paste() || is_terminal,
                                 standalone,
                             )?;
                             if send {
@@ -352,7 +355,6 @@ pub(crate) fn run(
                         }
                     }
                 };
-                let mut context = job.context.finish();
                 context.flavour = job.flavour;
                 context.transcription_model = transcribed.model;
                 context.stt_fallback = transcribed.stt_fallback;

@@ -319,7 +319,8 @@
       "groupTitle": "Shortcuts",
       "id": "double-tap-modifiers",
       "oses": [
-        "macos"
+        "macos",
+        "linux"
       ],
       "summary": "In Double-tap mode, tap a shortcut made only of Option, Command, Shift, Control, or Globe, with no letter or number key, twice to dictate",
       "title": "Double-tap Option, Command, or Globe"

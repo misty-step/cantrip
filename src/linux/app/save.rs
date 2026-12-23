@@ -55,7 +55,16 @@ pub(super) fn save_shortcut(
 ) -> Result<AppSettings> {
     use super::ShortcutTarget;
     save_with(|settings| match target {
-        ShortcutTarget::Dictation => settings.dictation_hotkey = binding,
+        ShortcutTarget::Dictation => {
+            if binding.key.is_none() && !binding.modifiers.is_empty() {
+                settings.labs.double_tap_modifiers = true;
+                if settings.shortcut_mode == crate::dictation::ShortcutMode::Hold {
+                    settings.double_tap_lock = true;
+                    settings.double_tap_only = true;
+                }
+            }
+            settings.dictation_hotkey = binding;
+        }
         ShortcutTarget::PasteLast => settings.paste_last_hotkey = Some(binding),
         ShortcutTarget::Capture => settings.capture.hotkey = binding,
         ShortcutTarget::RawDictation => settings.raw_dictation_hotkey = Some(binding),
