@@ -3,6 +3,7 @@
 mod crypto;
 mod ffi;
 mod library;
+mod meetings;
 mod settings;
 mod signin;
 mod vault;

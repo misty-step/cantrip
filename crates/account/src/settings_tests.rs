@@ -4,6 +4,9 @@ use crate::{Settings, run_with};
 use serde_json::{Value, json};
 use std::{cell::RefCell, collections::BTreeMap, path::Path};
 
+#[path = "meeting_tests.rs"]
+mod meetings;
+
 type Rows = BTreeMap<String, Value>;
 #[derive(Default)]
 struct Service {

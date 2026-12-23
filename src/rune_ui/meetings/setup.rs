@@ -322,8 +322,7 @@ pub(super) fn kept_note(ui: &Ui, p: Paint) -> El {
         .retention
         .unwrap_or(MeetingRetention::DEFAULT);
     let copy = match (mac, kept) {
-        (true, MeetingRetention::Forever) => tr("Meetings stay on this Mac.").to_owned(),
-        (false, MeetingRetention::Forever) => tr("Meetings stay on this computer.").to_owned(),
+        (_, MeetingRetention::Forever) => tr("Kept forever").to_owned(),
         (true, kept) => tr_fill(
             "Transcripts stay on this Mac for {}, then move to the Trash.",
             tr(kept.label()),

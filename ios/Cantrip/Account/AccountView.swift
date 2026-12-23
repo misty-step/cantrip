@@ -285,7 +285,7 @@ struct AccountView: View {
         } header: {
             Text("From this device")
         } footer: {
-            Text("Sends completed dictation audio and text. Meetings stay local. Stopping leaves shared copies in your account.")
+            Text("Sends the audio and text of completed dictations, and of meetings recorded on a computer. Stopping leaves shared copies in your account.")
         }.disabled(account.busy != nil)
     }
 
