@@ -22,6 +22,8 @@ use crate::desktop::events::now_ms;
 use crate::meeting::query::{Library, ListQuery, OffsetRange, SearchQuery, TranscriptQuery};
 
 mod everything;
+#[cfg(unix)]
+pub(crate) use everything::recording;
 
 const RESOURCE_SCHEME: &str = "hex-meeting://";
 
@@ -154,6 +156,7 @@ pub struct MeetingServer {
     library: Arc<Library>,
     tool_router: ToolRouter<Self>,
     everything: bool,
+    remote: bool,
 }
 
 impl std::fmt::Debug for MeetingServer {
@@ -197,6 +200,15 @@ impl MeetingServer {
     }
 }
 
+#[cfg(unix)]
+impl MeetingServer {
+    /// For an agent on another computer, which can't open files here.
+    pub(crate) fn remote(mut self) -> Self {
+        self.remote = true;
+        self
+    }
+}
+
 #[tool_router]
 impl MeetingServer {
     pub fn new(root: PathBuf) -> Self {
@@ -204,6 +216,7 @@ impl MeetingServer {
             library: Arc::new(Library::new(root)),
             tool_router: Self::tool_router(),
             everything: false,
+            remote: false,
         }
     }
 

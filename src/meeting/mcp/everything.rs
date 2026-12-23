@@ -276,6 +276,15 @@ fn files(note: &Note) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
+/// The file behind a download path from get_recording: a note's id and a number.
+#[cfg(unix)]
+pub(crate) fn recording(place: &str) -> Result<PathBuf> {
+    let (id, number) = place.split_once('/').ok_or_else(|| eyre!("No recording"))?;
+    let number: usize = number.parse()?;
+    let mut files = files(&pick(notes()?.0, id)?)?.into_iter();
+    files.nth(number).ok_or_else(|| eyre!("No recording"))
+}
+
 /// The words every device shares: the app's own list and the config file's.
 fn vocabulary() -> Result<String> {
     let mut words = crate::app_settings::AppSettings::read()?.vocabulary;
@@ -338,7 +347,8 @@ differs. Long notes return next_start to continue.",
     }
 
     #[tool(
-        description = "Get the paths of a note's WAV files on this computer. A recording from \
+        description = "Get a note's WAV files: paths on this computer, or downloads for an agent \
+elsewhere. A recording from \
 another device is downloaded first. A meeting made here has one file for each side.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -347,7 +357,19 @@ another device is downloaded first. A meeting made here has one file for each si
         Parameters(args): Parameters<RecordingArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         reply(notes().and_then(|(notes, _)| {
-            Ok(json!({"files":files(&pick(notes, &args.id)?)?}).to_string())
+            let files = files(&pick(notes, &args.id)?)?;
+            if self.remote {
+                let places = 0..files.len();
+                let places: Vec<_> = places
+                    .map(|n| format!("recordings/{}/{n}", args.id))
+                    .collect();
+                return Ok(
+                    json!({"download":places, "how":"GET each path from the address \
+that serves /mcp, with the same Authorization header. Each is a WAV file."})
+                    .to_string(),
+                );
+            }
+            Ok(json!({"files":files}).to_string())
         }))
     }
 
