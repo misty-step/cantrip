@@ -1,0 +1,170 @@
+//! Meetings and recordings without words, as another device receives them.
+use super::*;
+use std::fs;
+
+const START: u64 = 1_797_000_000_000;
+
+fn wav(path: &Path, samples: &[i16], float: bool, stale: bool) {
+    let width: u16 = if float { 4 } else { 2 };
+    let body: Vec<u8> = if float {
+        let loud = samples.iter().map(|s| f32::from(*s) / f32::from(i16::MAX));
+        loud.flat_map(f32::to_le_bytes).collect()
+    } else {
+        samples.iter().flat_map(|s| s.to_le_bytes()).collect()
+    };
+    let size = if stale { 0 } else { body.len() as u32 };
+    let mut out = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0".to_vec();
+    out.extend(if float { 3_u16 } else { 1 }.to_le_bytes());
+    out.extend(1_u16.to_le_bytes());
+    out.extend(16_000_u32.to_le_bytes());
+    out.extend((16_000 * u32::from(width)).to_le_bytes());
+    out.extend(width.to_le_bytes());
+    out.extend((width * 8).to_le_bytes());
+    out.extend(b"data");
+    out.extend(size.to_le_bytes());
+    out.extend(body);
+    fs::write(path, out).unwrap();
+}
+fn meeting(root: &Path, start: u64, status: &str, words: &str, call: &[i16], mic: &[i16]) {
+    let id = format!("{start}-42");
+    let folder = root.join("meetings").join(&id);
+    fs::create_dir_all(&folder).unwrap();
+    // The microphone began a quarter of a second after the call.
+    let details = json!({"id":id,"status":status,"created_at_ms":start,"export_path":"/home/private",
+        "system":{"samples":call.len(),"first_arrival_us":1_500_000},
+        "microphone":{"samples":mic.len(),"first_arrival_us":1_750_000}});
+    fs::write(folder.join("manifest.json"), details.to_string()).unwrap();
+    fs::write(folder.join("transcript.md"), words).unwrap();
+    wav(&folder.join("system.wav"), call, true, true);
+    wav(&folder.join("microphone.wav"), mic, false, false);
+}
+fn pair(service: &RefCell<Service>) -> [Peer<'_>; 2] {
+    let [one, mut two] = [(); 2].map(|()| Peer::new(service));
+    one.act("create", "");
+    one.invite(&mut two);
+    one.act("send", "all");
+    [one, two]
+}
+fn received(peer: &Peer) -> Vec<Value> {
+    peer.act("sync", "")["notes"].as_array().unwrap().clone()
+}
+fn sound(peer: &Peer, note: &Value) -> Vec<u8> {
+    let view = peer.act("audio", note["id"].as_str().unwrap());
+    fs::read(view["path"].as_str().unwrap()).unwrap()
+}
+
+#[test]
+fn a_meeting_arrives_as_a_note_with_both_sides_in_one_sound_file() {
+    let service = RefCell::default();
+    let [one, two] = pair(&service);
+    let call: Vec<i16> = (0..9000).map(|i| (i % 300) * 20).collect();
+    let mic: Vec<i16> = (0..8000).map(|i| (i % 170) * -30).collect();
+    let words = "# Budget review\n\n**00:00 Priya**  Shall we begin?\n**00:04 You**  Yes.\n";
+    meeting(one.dir.path(), START, "complete", words, &call, &mic);
+    meeting(
+        one.dir.path(),
+        START + 1,
+        "transcribing",
+        words,
+        &call,
+        &mic,
+    );
+    one.act("sync", "");
+    let notes = received(&two);
+    assert_eq!(notes.len(), 1, "one that isn't finished waits");
+    assert_eq!(
+        notes[0]["texts"],
+        json!({"title.txt":"Budget review",
+            "final.txt":"**00:00 Priya**  Shall we begin?\n**00:04 You**  Yes."})
+    );
+    assert_eq!(notes[0]["date"], START as f64 / 1000. - 978_307_200.);
+    let file = sound(&two, &notes[0]);
+    let heard: Vec<i16> = file[44..]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|s| i16::from_le_bytes(*s))
+        .collect();
+    let at = |side: &[i16], i: usize| side.get(i).copied().unwrap_or(0);
+    let expected: Vec<i16> = (0..12_000)
+        .map(|i: usize| at(&call, i) + i.checked_sub(4000).map_or(0, |i| at(&mic, i)))
+        .collect();
+    assert_eq!(heard, expected);
+    assert_eq!(u32::from_le_bytes(file[40..44].try_into().unwrap()), 24_000);
+
+    // A correction replaces it. Audio that expired here stays there.
+    let folder = one.dir.path().join(format!("meetings/{START}-42"));
+    fs::write(
+        folder.join("transcript.md"),
+        words.replace("Priya", "Priya N."),
+    )
+    .unwrap();
+    fs::remove_file(folder.join("system.wav")).unwrap();
+    fs::remove_file(folder.join("microphone.wav")).unwrap();
+    for _ in 0..2 {
+        one.act("sync", "");
+        let notes = received(&two);
+        assert_eq!(notes.len(), 1);
+        assert!(
+            notes[0]["texts"]["final.txt"]
+                .to_string()
+                .contains("Priya N.")
+        );
+        assert_eq!(sound(&two, &notes[0]), file);
+    }
+}
+
+#[test]
+fn a_meeting_without_audio_still_arrives() {
+    let service = RefCell::default();
+    let [one, two] = pair(&service);
+    meeting(one.dir.path(), START, "complete", "# Plan\n\nHi", &[], &[]);
+    one.act("sync", "");
+    let notes = received(&two);
+    assert_eq!(notes[0]["texts"]["final.txt"], "Hi");
+    assert_eq!(sound(&two, &notes[0]).len(), 3244);
+}
+
+#[test]
+fn a_recording_without_words_goes_once_it_has_clearly_finished() {
+    let service = RefCell::default();
+    let [one, two] = pair(&service);
+    record(one.dir.path(), "");
+    one.act("sync", "");
+    assert!(received(&two).is_empty(), "its words may be on the way");
+    let captured = one.dir.path().join("archive/1697445513059-1-0/captured");
+    let file = fs::File::options().write(true).open(captured).unwrap();
+    file.set_modified(std::time::UNIX_EPOCH).unwrap();
+    one.act("sync", "");
+    let notes = received(&two);
+    assert_eq!(notes[0]["texts"], json!({"title.txt":"Audio recording"}));
+    assert_eq!(sound(&two, &notes[0]).len(), 64_044);
+}
+
+#[test]
+fn a_new_dictation_does_not_wait_for_a_long_upload() {
+    let service = RefCell::default();
+    let [one, two] = pair(&service);
+    record(one.dir.path(), "Old and long");
+    let old = one.dir.path().join("archive/1697445513059-1-0");
+    let mut long = fs::read(old.join("audio.wav")).unwrap();
+    long.resize(2_000_000, 9);
+    fs::write(old.join("audio.wav"), &long).unwrap();
+    one.act("sync", "");
+    assert!(received(&two).is_empty(), "a turn ends before the upload");
+    let new = one.dir.path().join("archive/1797445513059-1-0");
+    fs::create_dir(&new).unwrap();
+    for name in ["audio.wav", "raw.txt", "captured"] {
+        fs::copy(old.join(name), new.join(name)).unwrap();
+    }
+    fs::write(new.join("audio.wav"), &long[..64_044]).unwrap();
+    fs::write(new.join("raw.txt"), "New and short").unwrap();
+    one.act("sync", "");
+    assert_eq!(received(&two)[0]["texts"]["raw.txt"], "New and short");
+    for _ in 0..3 {
+        one.act("sync", "");
+    }
+    let notes = received(&two);
+    assert_eq!(notes.len(), 2);
+    assert_eq!(sound(&two, &notes[1]), long);
+}

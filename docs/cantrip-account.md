@@ -37,8 +37,8 @@ For names Cantrip mishears, add each once on any device: `cantrip vocabulary add
 ## Choose what to share
 
 - **API keys.** Save Gemini or OpenRouter in Cantrip, then choose **Share key** in Account. All connected devices can spend from that provider balance. A local key takes priority. Choose **Update** after replacing the saved key. Cantrip won’t automatically export environment variables or helper credentials. **Stop sharing** prevents future retrieval. To invalidate copies, rotate the key with the provider.
-- **Notes.** Each device chooses separately: off, new recordings from now on, or all completed recordings. Sending includes the original WAV, available transcripts, titles and edits. It excludes meetings, prompts, app context and diagnostics. Desktop uploads require the local archive. Removing a local note doesn’t delete the shared copy.
-- **Availability.** Keep the app open. It normally checks about every 15 seconds when idle. A large recording can take minutes. Account shows the space used and your limit, which includes upload overhead. Storage limits and network outages don’t remove local originals. Previously retrieved notes can be read offline.
+- **Notes.** Each device chooses separately: off, new recordings from now on, or all completed recordings. Sending includes the original WAV, available transcripts, titles and edits. A finished meeting recorded on a computer goes as one note: its title, its transcript with names and times, its summary if it has one, and both sides of the call in one WAV. Sending excludes prompts, app context and diagnostics. Desktop uploads require the local archive. Removing a local note doesn’t delete the shared copy.
+- **Availability.** Keep the app open. It normally checks about every 15 seconds when idle. A large recording can take minutes. Newer notes go first, and audio is sent for about 20 seconds at a time, so a long upload doesn’t hold up the rest. Account shows the space used and your limit, which includes upload overhead. Storage limits and network outages don’t remove local originals. Previously retrieved notes can be read offline.
 
 ## Lost device or new computer?
 

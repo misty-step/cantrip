@@ -3,7 +3,7 @@
 use crate::{
     BAD, Login, Map, Post, Result,
     crypto::*,
-    string,
+    meetings, string,
     vault::{self, STORAGE},
 };
 use serde::{Deserialize, Serialize};
@@ -13,12 +13,16 @@ use std::{
     fs,
     io::{Read, Seek, Write},
     path::{Path, PathBuf},
-    time::UNIX_EPOCH,
+    time::{Duration, Instant, UNIX_EPOCH},
 };
 
 const BLOCK: usize = 512 * 1024;
 const REFERENCE: f64 = 978307200.;
 const LARGE: &str = "A recording is too large to share.";
+/// Ends a pass that has sent audio for a while, so that new notes, words and
+/// commands don't wait for a long upload. The next pass goes on from there.
+const LATER: &str = "More to send.";
+const TURN: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 20 });
 #[derive(Serialize, Deserialize)]
 struct Note {
     id: String,
@@ -45,6 +49,67 @@ struct Progress {
     audio: Vec<String>,
     revision: String,
 }
+impl Progress {
+    /// The length of the audio, once all of it is in the account.
+    fn sent(&self) -> Option<usize> {
+        let size: usize = self.stamp.split('/').next()?.parse().ok()?;
+        (!self.revision.is_empty() && self.audio.len() == size.div_ceil(BLOCK)).then_some(size)
+    }
+}
+enum Audio {
+    File(fs::File),
+    Meeting(meetings::Mix),
+}
+impl Audio {
+    fn read(&mut self, start: usize, length: usize) -> Result<Vec<u8>> {
+        match self {
+            Self::File(file) => {
+                let mut data = vec![0; length];
+                file.seek(std::io::SeekFrom::Start(start as u64))
+                    .map_err(|_| STORAGE)?;
+                file.read_exact(&mut data).map_err(|_| STORAGE)?;
+                Ok(data)
+            }
+            Self::Meeting(mix) => mix.read(start, length),
+        }
+    }
+}
+/// Changes when the audio does.
+fn stamp(size: usize, files: &[PathBuf]) -> Result<String> {
+    let mut stamp = size.to_string();
+    for file in files {
+        let modified = file.metadata().and_then(|m| m.modified());
+        stamp += &format!("/{:?}", modified.map_err(|_| STORAGE)?);
+    }
+    Ok(stamp)
+}
+/// The words of a dictation. One that never got any, such as an audio file,
+/// goes with a name once it has clearly finished.
+fn words(folder: &Path) -> Result<Map> {
+    let mut texts = Map::new();
+    for file in fs::read_dir(folder).map_err(|_| STORAGE)? {
+        let file = file.map_err(|_| STORAGE)?;
+        let name = file.file_name().to_string_lossy().to_string();
+        if !include(&name) || !regular(&file.path()) {
+            continue;
+        }
+        if file.metadata().map_err(|_| STORAGE)?.len() > 580_000 {
+            return Err(LARGE);
+        }
+        let text = fs::read_to_string(file.path()).map_err(|_| STORAGE)?;
+        if !text.is_empty() {
+            texts.insert(name, text);
+        }
+    }
+    let captured = folder.join("captured").metadata();
+    let captured = captured.and_then(|m| m.modified()).ok();
+    let settled = captured.is_some_and(|at| at.elapsed().is_ok_and(|age| age > SETTLED));
+    if texts.is_empty() && !cfg!(target_os = "ios") && settled {
+        texts.insert("title.txt".into(), "Audio recording".into());
+    }
+    Ok(texts)
+}
+const SETTLED: Duration = Duration::from_secs(600);
 
 fn regular(path: &Path) -> bool {
     path.symlink_metadata().is_ok_and(|m| m.is_file())
@@ -177,81 +242,103 @@ impl Login {
         let Some(since) = self.since else {
             return Ok(());
         };
-        let root = base.join(if cfg!(target_os = "ios") {
+        let own = if cfg!(target_os = "ios") {
             "Takes"
         } else {
             "archive"
-        });
-        if !root.exists() || root.is_symlink() {
-            return Ok(());
-        }
-        let mut issue = Ok(());
-        for item in fs::read_dir(root).map_err(|_| STORAGE)? {
-            let folder = item.map_err(|_| STORAGE)?.path();
-            if !folder.is_symlink()
-                && folder.is_dir()
-                && regular(&folder.join("captured"))
-                && let Some(date) = source(&folder)
-                && date >= since
-            {
-                match self.upload(post, dir, &folder, date) {
-                    Err(e @ (LARGE | STORAGE)) => issue = Err(e),
-                    other => other?,
+        };
+        let mut found = vec![];
+        for (name, meeting) in [(own, false), ("meetings", true)] {
+            let root = base.join(name);
+            if !root.exists() || root.is_symlink() {
+                continue;
+            }
+            for item in fs::read_dir(root).map_err(|_| STORAGE)? {
+                let folder = item.map_err(|_| STORAGE)?.path();
+                if folder.is_symlink() || !folder.is_dir() {
+                    continue;
                 }
+                let date = if meeting {
+                    meetings::started(&folder)
+                } else {
+                    source(&folder).filter(|_| regular(&folder.join("captured")))
+                };
+                if let Some(date) = date.filter(|date| *date >= since) {
+                    found.push((date, folder, meeting));
+                }
+            }
+        }
+        found.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let (mut issue, end) = (Ok(()), Instant::now() + TURN);
+        for (date, folder, meeting) in found {
+            match self.upload(post, dir, &folder, date, meeting, end) {
+                Err(LATER) => break,
+                Err(e @ (LARGE | STORAGE)) => issue = Err(e),
+                other => other?,
             }
         }
         issue
     }
-    fn upload(&self, post: &Post, dir: &Path, folder: &Path, date: f64) -> Result<()> {
+    fn upload(
+        &self,
+        post: &Post,
+        dir: &Path,
+        folder: &Path,
+        date: f64,
+        meeting: bool,
+        end: Instant,
+    ) -> Result<()> {
         let path = folder.join("audio.wav");
-        if !regular(&path) {
-            return Ok(());
-        }
-        let metadata = path.metadata().map_err(|_| STORAGE)?;
-        let size = metadata.len() as usize;
-        if size <= 44 {
-            return Ok(());
-        }
+        let (texts, mut audio, files, mut size) = if meeting {
+            let mix = meetings::Mix::open(folder)?;
+            let (files, size) = (mix.files(), mix.size());
+            (meetings::texts(folder)?, Audio::Meeting(mix), files, size)
+        } else {
+            if !regular(&path) {
+                return Ok(());
+            }
+            let mut wav = fs::File::open(&path).map_err(|_| STORAGE)?;
+            let size = wav.metadata().map_err(|_| STORAGE)?.len() as usize;
+            if size <= 44 {
+                return Ok(());
+            }
+            let mut header = [0; 12];
+            wav.read_exact(&mut header).map_err(|_| STORAGE)?;
+            if &header[..4] != b"RIFF" || &header[8..] != b"WAVE" {
+                return Err(STORAGE);
+            }
+            (words(folder)?, Audio::File(wav), vec![path], size)
+        };
         if size >= 1_000_000_000 {
             return Err(LARGE);
+        }
+        let total: usize = texts.values().map(String::len).sum();
+        if total > 580_000 {
+            return Err(LARGE);
+        }
+        if texts.is_empty() {
+            return Ok(());
         }
         let seal = self.seal()?;
         let device = self.device();
         // Identity survives key rotation, but future chunk tags and revisions do not.
         let id =
             Seal(&self.id, &self.private).tag(folder.file_name().ok_or(BAD)?.as_encoded_bytes());
-        let mut texts = Map::new();
-        let mut total = 0;
-        for file in fs::read_dir(folder).map_err(|_| STORAGE)? {
-            let file = file.map_err(|_| STORAGE)?;
-            let name = file.file_name().to_string_lossy().to_string();
-            if !include(&name) || !regular(&file.path()) {
-                continue;
-            }
-            total += file.metadata().map_err(|_| STORAGE)?.len();
-            if total > 580_000 {
-                return Err(LARGE);
-            }
-            let text = fs::read_to_string(file.path()).map_err(|_| STORAGE)?;
-            if !text.is_empty() {
-                texts.insert(name, text);
-            }
-        }
-        if texts.is_empty() {
-            return Ok(());
-        }
         let sidecar = dir.join(format!("{id}.sent"));
-        let modified = metadata.modified().map_err(|_| STORAGE)?;
-        let stamp = format!("{size}/{modified:?}");
+        let current = stamp(size, &files)?;
         let mut progress = fs::read(&sidecar)
             .ok()
             .and_then(|b| Seal(&self.id, &self.private).decrypt(&id, &b).ok())
             .and_then(|b| serde_json::from_slice::<Progress>(&b).ok())
-            .filter(|p| p.stamp == stamp)
-            .unwrap_or(Progress {
-                stamp,
+            // Audio that has expired here stays in the account.
+            .filter(|p| p.stamp == current || (files.is_empty() && p.sent().is_some()))
+            .unwrap_or_else(|| Progress {
+                stamp: current.clone(),
                 ..Default::default()
             });
+        if progress.stamp != current {
+            size = progress.sent().ok_or(BAD)?;
+        }
         let checkpoint = |p: &Progress| {
             vault::write(
                 &sidecar,
@@ -259,31 +346,24 @@ impl Login {
                     .encrypt(&id, &serde_json::to_vec(p).map_err(|_| BAD)?)?,
             )
         };
-        let mut wav = fs::File::open(&path).map_err(|_| STORAGE)?;
-        let mut header = [0; 12];
-        wav.read_exact(&mut header).map_err(|_| STORAGE)?;
-        if &header[..4] != b"RIFF" || &header[8..] != b"WAVE" {
-            return Err(STORAGE);
-        }
         let offset = progress.audio.len() * BLOCK;
         if offset < size {
-            wav.seek(std::io::SeekFrom::Start(offset as u64))
-                .map_err(|_| STORAGE)?;
-            let estimate = (size - offset) + size.div_ceil(BLOCK) * 620 + total as usize + 2048;
+            let estimate = (size - offset) + size.div_ceil(BLOCK) * 620 + total + 2048;
             self.call(post, "reserve", json!({"name":id,"amount":estimate}))?;
             for start in (offset..size).step_by(BLOCK) {
-                let mut data = vec![0; BLOCK.min(size - start)];
-                wav.read_exact(&mut data).map_err(|_| STORAGE)?;
+                let data = audio.read(start, BLOCK.min(size - start))?;
                 let tag = seal.tag(&data);
                 let value = encode(seal.encrypt(&format!("{device}/audio/{tag}"), &data)?);
                 self.call(post, "chunk", json!({"name":tag,"value":value}))?;
                 progress.audio.push(tag);
                 checkpoint(&progress)?;
+                if start + BLOCK < size && Instant::now() >= end {
+                    return Err(LATER);
+                }
             }
         }
-        if !regular(&folder.join("captured"))
-            || path.metadata().and_then(|m| m.modified()).ok() != Some(modified)
-        {
+        let captured = meeting || regular(&folder.join("captured"));
+        if !captured || (!files.is_empty() && stamp(size, &files).ok() != Some(current)) {
             return Ok(());
         }
         let note = Note {

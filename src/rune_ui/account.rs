@@ -459,9 +459,9 @@ fn enrolled(s: &State, p: Paint) -> Vec<El> {
                     if i == 1 { "new" } else { "all" },
                     tr("Continue"),
                     if i == 1 {
-                        tr("Share future transcripts, edits and recordings?")
+                        tr("Share future transcripts, edits, recordings and meetings?")
                     } else {
-                        tr("Share all transcripts, edits and recordings, including older ones?")
+                        tr("Share all transcripts, edits, recordings and meetings, including older ones?")
                     }
                     .into(),
                 );
