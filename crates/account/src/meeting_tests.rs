@@ -142,6 +142,22 @@ fn a_recording_without_words_goes_once_it_has_clearly_finished() {
 }
 
 #[test]
+fn a_dictation_kept_from_history_goes_too() {
+    let service = RefCell::default();
+    let [one, two] = pair(&service);
+    record(one.dir.path(), "From before the archive");
+    let archive = one.dir.path().join("archive");
+    let kept = archive.join("history-1697445513059-7");
+    fs::rename(archive.join("1697445513059-1-0"), kept).unwrap();
+    one.act("sync", "");
+    let notes = received(&two);
+    assert_eq!(notes[0]["texts"]["raw.txt"], "From before the archive");
+    let date = notes[0]["date"].as_f64().unwrap();
+    assert!((date - 719_138_313.059).abs() < 0.001);
+    assert_eq!(sound(&two, &notes[0]).len(), 64_044);
+}
+
+#[test]
 fn a_new_dictation_does_not_wait_for_a_long_upload() {
     let service = RefCell::default();
     let [one, two] = pair(&service);

@@ -135,10 +135,13 @@ fn source(path: &Path) -> Option<f64> {
         );
     }
     let parts: Vec<_> = name.split('-').collect();
-    let [stamp, a, b] = parts.as_slice() else {
-        return None;
+    let (stamp, rest) = match parts.as_slice() {
+        // Kept from History when the archive was first turned on.
+        ["history", stamp, id] => (stamp, [id, id]),
+        [stamp, a, b] => (stamp, [a, b]),
+        _ => return None,
     };
-    if !digits(stamp, 13) || [a, b].iter().any(|v| v.is_empty() || !digits(v, v.len())) {
+    if !digits(stamp, 13) || rest.iter().any(|v| v.is_empty() || !digits(v, v.len())) {
         return None;
     }
     Some(stamp.parse::<f64>().ok()? / 1000.)
