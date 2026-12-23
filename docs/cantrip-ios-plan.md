@@ -149,7 +149,7 @@ If the warning recurs, record the exact message and the stop action. When storag
 | Interrupt recognition and editing, retry offline with downloaded assets | Audio and previous versions survive. Reopening restores pending recognition. No duplicate saved result |
 | Simulate storage pressure, upgrade and restore | Check write failures, remaining files, backup exclusion, export and confirmed single-note deletion |
 | Save a restricted test key and explicitly transcribe or edit synthetic content | Only the selected input leaves the device. Test a revoked key and an offline retry. Verify prior versions and remove the key |
-| With both choices on under **New recordings**, lock the phone while recording, stop from the Lock Screen and open Cantrip a minute later | The note waits while the phone is locked. After opening, it shows the Gemini transcript and a Clean edit without another tap |
+| Turn on both choices under **New recordings** with keys shared from another device and none saved on this iPhone. Lock the phone while recording, stop from the Lock Screen and open Cantrip a minute later | Without another tap, **Raw** says “Gemini completed this version.” and **Clean** says “OpenRouter completed this version.” |
 | Connect a private test folder, open the files from another device, then restore on a fresh installation | Verify the recording checksum, every version and the title. Disconnect and check that new notes remain local |
 | Enable VoiceOver, larger text, reduced motion and Dark Mode | Readable recording controls, elapsed time, errors and accessible actions |
 

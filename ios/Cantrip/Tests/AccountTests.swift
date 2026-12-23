@@ -97,6 +97,11 @@ import Foundation
         broken.start()
         await broken.waitForWork()
         precondition(broken.loaded && broken.problem != nil)
+        // A failure that arrives after leaving the app changes nothing.
+        broken.start()
+        broken.suspend()
+        await broken.waitForWork()
+        precondition(!broken.loaded)
         print("PASS Swift presentation knows when shared keys are away")
         _ = try second.request("share", "Gemini", key: UUID().uuidString)
         model.start()
