@@ -4,6 +4,8 @@ import UIKit
 @main struct CantripApp: App {
     init() {
         Manaburn.register()
+        TranscriptionQueue.shared.keysLoaded = { Account.shared.loaded }
+        TranscriptionQueue.shared.clean = { Notebook.shared.cleanNew($0) }
         #if DEBUG && targetEnvironment(simulator)
         if CommandLine.arguments.contains("--sample-notes") { SampleNotes.install() }
         #endif
@@ -32,7 +34,7 @@ private struct NotesView: View {
     @State private var selectedShared: String?
     @ObservedObject private var recorder = Recorder.shared
     @ObservedObject private var queue = TranscriptionQueue.shared
-    @StateObject private var book = Notebook()
+    @ObservedObject private var book = Notebook.shared
     @StateObject private var folder = FolderLink()
     @State private var showConnections = false
     @State private var query = ""
@@ -141,6 +143,7 @@ private struct NotesView: View {
                 folder.revision += 1
             } else if phase == .background { Account.shared.suspend() }
         }
+        .onChange(of: account.loaded) { _, loaded in if loaded { queue.resume(recorder.notes) } }
         .onChange(of: recorder.recording) { _, active in
             if active { closeSearch(); showConnections = false; selectedShared = nil }
         }

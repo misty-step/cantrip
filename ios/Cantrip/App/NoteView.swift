@@ -342,7 +342,8 @@ struct NoteView: View {
         do {
             versions = try note.versions()
             raw = job?.source ?? versions.first
-            mode = job?.mode
+            let cleaned = try raw.map { try note.edits(for: $0, mode: .clean) } ?? []
+            mode = job?.mode ?? (inference.cleaning && !cleaned.isEmpty ? .clean : nil)
             loadFiles()
         } catch { message = "Can’t list saved transcripts." }
     }

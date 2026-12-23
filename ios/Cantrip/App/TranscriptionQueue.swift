@@ -5,7 +5,7 @@ import UIKit
 
 /// A little time to finish short takes after a Lock Screen stop. Long takes
 /// may be suspended. The receipt, not this assertion, guarantees a retry.
-@MainActor private final class ProcessingTime {
+@MainActor final class ProcessingTime {
     private var id = UIBackgroundTaskIdentifier.invalid
 
     init() {
@@ -28,6 +28,12 @@ import UIKit
 @MainActor final class TranscriptionQueue: ObservableObject {
     static let shared = TranscriptionQueue(recognize: LocalSpeech.recognize)
     typealias Recognize = @Sendable (URL) async throws -> String
+    typealias Cloud = @Sendable (Provider, URL) async throws -> String
+
+    /// False while the phone is locked or the account is still opening its shared keys.
+    var keysLoaded: @MainActor () -> Bool = { true }
+    /// Starts the edit a person chose for every new recording.
+    var clean: @MainActor (Take) -> Void = { _ in }
 
     @Published private(set) var unsaved: [URL: String] = [:]
     @Published private(set) var revision = 0
@@ -38,15 +44,19 @@ import UIKit
     }
 
     @Published private var stages: [URL: Stage] = [:]
-    // An explicit cloud request lives for one attempt. Relaunch always resumes locally.
+    // An explicit cloud request lives for one attempt. Relaunch resumes locally,
+    // or with the automatic choices this recording finished with.
     private var requests: [URL: Provider] = [:]
     @Published private(set) var notices: [URL: String] = [:]
     private var pending: [Take] = []
     private var running = false
     private let recognize: Recognize
+    private let cloud: Cloud
 
-    init(recognize: @escaping Recognize) {
+    init(recognize: @escaping Recognize,
+         cloud: @escaping Cloud = { try await Provider.transcribe($1, send: $0.send) }) {
         self.recognize = recognize
+        self.cloud = cloud
     }
 
     func status(_ note: Take) -> String? {
@@ -96,15 +106,16 @@ import UIKit
     }
 
     /// A completed recording or a user-requested retry. Only an explicit
-    /// request can start work on an interrupted recording.
-    func enqueue(_ note: Take, provider: Provider? = nil) {
+    /// request can start work on an interrupted recording. Only a recording
+    /// that just finished carries the automatic choices.
+    func enqueue(_ note: Take, provider: Provider? = nil, automatic: Automatic = Automatic()) {
         guard unsaved[note.id] == nil else { return }
         switch stages[note.id] {
         case .queued, .transcribing, .saving: return
         default: break
         }
         do {
-            try Receipt.write(note, failure: nil)
+            try Receipt.write(note, failure: nil, automatic: automatic)
             stages[note.id] = .queued
             requests[note.id] = provider
             notices[note.id] = nil
@@ -133,8 +144,16 @@ import UIKit
 
     private func advance() {
         guard !running, !pending.isEmpty else { return }
-        running = true
         let note = pending.removeFirst()
+        // A request for one note replaces the automatic choices.
+        let automatic = requests[note.id] == nil ? Receipt.automatic(note).allowed : Automatic()
+        guard automatic.hasKeys || keysLoaded() else {
+            // Opening Cantrip brings the keys back and resumes this note.
+            stages[note.id] = .paused
+            return advance()
+        }
+        running = true
+        if automatic.speech { requests[note.id] = .gemini }
         let provider = requests[note.id]
         stages[note.id] = .transcribing
         #if os(iOS)
@@ -144,11 +163,17 @@ import UIKit
             #if os(iOS)
             defer { time.end() }
             #endif
-            let result = await Task.detached(priority: .userInitiated) { [recognize] in
+            let result = await Task.detached(priority: .userInitiated) { [recognize, cloud] in
                 do {
                     let audio = try note.playable()
                     let result = try await Processed.run(provider: provider) { destination in
-                        try await Provider.transcribe(audio, send: destination.send)
+                        do {
+                            return try await cloud(destination, audio)
+                        } catch Provider.Failure.keychain where automatic.speech {
+                            // Locking the phone partway removes the keys. Start again when they return.
+                            guard await self.keysLoaded() else { throw CancellationError() }
+                            throw Provider.Failure.keychain
+                        }
                     } local: {
                         try await recognize(audio)
                     }
@@ -165,6 +190,7 @@ import UIKit
                 }
             }.value
             finish(note, result)
+            if case .saved = result, automatic.allowed.clean { clean(note) }
             running = false
             advance()
         }
@@ -235,13 +261,21 @@ import UIKit
     private struct Receipt: Codable, Sendable {
         let previous: String
         let failure: Problem?
+        // The choices this recording finished with. Later ones never reach back to it.
+        let automatic: Automatic?
 
         static func url(_ note: Take) -> URL {
             note.folder.appending(path: "transcription.json")
         }
 
-        static func write(_ note: Take, failure: Problem?) throws {
-            let receipt = Receipt(previous: try note.versions().first?.lastPathComponent ?? "", failure: failure)
+        static func automatic(_ note: Take) -> Automatic {
+            let receipt = try? JSONDecoder().decode(Self.self, from: Data(contentsOf: url(note)))
+            return receipt?.automatic ?? Automatic()
+        }
+
+        static func write(_ note: Take, failure: Problem?, automatic: Automatic = Automatic()) throws {
+            let receipt = Receipt(previous: try note.versions().first?.lastPathComponent ?? "", failure: failure,
+                                  automatic: automatic == Automatic() ? nil : automatic)
             try JSONEncoder().encode(receipt).write(to: url(note), options: .atomic)
         }
 

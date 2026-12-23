@@ -36,8 +36,9 @@ private actor Recognizer {
         try await publicationBoundary(root)
         try await pausedAndCorrupt(root)
         try await explicitFailures(root)
+        try await newRecordings(root)
         try await saveFailure(root)
-        print("PASS automatic transcription, FIFO, deduplication, interruption, process death, publication, explicit retry and storage recovery")
+        print("PASS automatic transcription, cloud choices for new recordings, FIFO, deduplication, interruption, process death, publication, explicit retry and storage recovery")
     }
 
     static func identity(_ root: URL) async throws {
@@ -163,6 +164,109 @@ private actor Recognizer {
         try check(unavailable, ["Synthetic result 1"])
         resumed.forget(silent)
         precondition(resumed.status(silent) == nil)
+    }
+
+    /// The choices for new recordings, with a pretend provider and key.
+    static func newRecordings(_ root: URL) async throws {
+        let settings = UserDefaults.standard
+        let names = [Automatic.speechKey, Automatic.cleanKey, Provider.localOnlyKey]
+        defer {
+            names.forEach(settings.removeObject)
+            Provider.replaceShared([:])
+        }
+        names.forEach(settings.removeObject)
+        Provider.replaceShared(["Gemini": "synthetic", "OpenRouter": "synthetic"])
+        let cloud = Recognizer()
+        var cleaned = [URL]()
+        func queue(_ send: @escaping TranscriptionQueue.Cloud) -> TranscriptionQueue {
+            let queue = TranscriptionQueue(recognize: { _ in "On this iPhone" }, cloud: send)
+            queue.clean = { cleaned.append($0.id) }
+            return queue
+        }
+        func result(_ queue: TranscriptionQueue, _ expected: [String], during: () -> Void = {}) async throws -> Take {
+            let take = try note(in: root)
+            queue.enqueue(take, automatic: .current)
+            during()
+            try await wait(queue, [take])
+            try check(take, expected)
+            return take
+        }
+
+        // Off, or a key alone, sends nothing.
+        let never = queue { _, _ in fatalError("Nothing may be sent") }
+        _ = try await result(never, ["On this iPhone"])
+        precondition(cleaned.isEmpty)
+
+        // Text only. The recording itself stays on the phone.
+        settings.set(true, forKey: Automatic.cleanKey)
+        let edited = try await result(never, ["On this iPhone"])
+        precondition(cleaned == [edited.id])
+
+        settings.set(true, forKey: Automatic.speechKey)
+        let on = queue { provider, url in
+            precondition(provider == .gemini)
+            return try await cloud.recognize(url)
+        }
+        let sent = try await result(on, ["Synthetic result 1"])
+        precondition(cleaned == [edited.id, sent.id] && on.notices[sent.id]!.contains("Gemini"))
+        // Asking for one note again uses the phone and starts no edit.
+        on.enqueue(sent)
+        try await wait(on, [sent])
+        try check(sent, ["On this iPhone", "Synthetic result 1"])
+        precondition(cleaned.count == 2)
+
+        // A failed provider finishes on the phone. The chosen edit still runs.
+        let failing = queue { _, _ in throw Provider.Failure.quota }
+        let local = try await result(failing, ["On this iPhone"])
+        precondition(cleaned.last == local.id && failing.notices[local.id]!.contains("Gemini failed"))
+
+        // On-device only also stops a recording that is already waiting.
+        let blocked = queue { _, url in
+            UserDefaults.standard.set(true, forKey: Provider.localOnlyKey)
+            return try await cloud.recognize(url)
+        }
+        let first = try note(in: root)
+        let second = try note(in: root)
+        for take in [first, second] { blocked.enqueue(take, automatic: .current) }
+        try await wait(blocked, [first, second])
+        try check(first, ["Synthetic result 2"])
+        try check(second, ["On this iPhone"])
+        precondition(cleaned.last == local.id)
+        settings.removeObject(forKey: Provider.localOnlyKey)
+
+        // Without keys on a locked phone, wait. Then use the choices from the
+        // recording. An older note never joins them.
+        settings.set(false, forKey: Automatic.speechKey)
+        settings.set(false, forKey: Automatic.cleanKey)
+        let older = try note(in: root)
+        let stopped = TranscriptionQueue { _ in throw CancellationError() }
+        stopped.enqueue(older, automatic: .current)
+        try await wait(stopped, [older])
+        settings.set(true, forKey: Automatic.speechKey)
+        Provider.replaceShared([:])
+        on.keysLoaded = { false }
+        let locked = try note(in: root)
+        on.enqueue(locked, automatic: .current)
+        try await wait(on, [locked])
+        try check(locked, [])
+        precondition(on.status(locked)!.contains("paused"))
+        // The keys can also go partway through a long recording.
+        let partway = queue { _, _ in throw Provider.Failure.keychain }
+        partway.keysLoaded = { false }
+        Provider.replaceShared(["Gemini": "synthetic"])
+        partway.enqueue(locked, automatic: .current)
+        try await wait(partway, [locked])
+        try check(locked, [])
+        on.keysLoaded = { true }
+        on.resume([locked, older])
+        try await wait(on, [locked, older])
+        try check(locked, ["Synthetic result 3"])
+        try check(older, ["On this iPhone"])
+
+        // No key at all must not hold a note back.
+        Provider.replaceShared([:])
+        let missing = queue { _, _ in throw Provider.Failure.keychain }
+        _ = try await result(missing, ["On this iPhone"])
     }
 
     static func saveFailure(_ root: URL) async throws {

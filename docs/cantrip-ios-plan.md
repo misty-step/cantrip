@@ -29,7 +29,7 @@ Open the note and tap **Copy**, then paste into the destination. Only an explici
 
 Open Cantrip on your iPhone, return to the notes list and finish recording or searching. Tap the **person icon at the top left** to open **Connections**. **Cantrip account** is the first row. You can still use Apple Speech and Apple Intelligence without pairing.
 
-If you see sliders or a list starting with Apple Speech, check which project Xcode ran. Older kits used the same app name, bundle identifier and version as the first account preview. The current build is **0.5.0 (8)**. Look for the build at the bottom of Connections. Close the older Cantrip project, open the project inside the newly extracted kit and run the Cantrip scheme on your phone. Keep the same signing team and bundle identifier. You do not need to delete the app or its notes.
+If you see sliders or a list starting with Apple Speech, check which project Xcode ran. Older kits used the same app name, bundle identifier and version as the first account preview. The current build is **0.5.0 (9)**. Look for the build at the bottom of Connections. Close the older Cantrip project, open the project inside the newly extracted kit and run the Cantrip scheme on your phone. Keep the same signing team and bundle identifier. You do not need to delete the app or its notes.
 
 <p align="center">
   <img src="images/iphone-record.png" width="260" alt="Cantrip on first launch with the Stipple print and a single Record button">
@@ -42,7 +42,18 @@ In **Connections**, turn on **On-device processing only** to block new cloud inf
 
 - For a new transcript, open **Note options → Transcribe with Gemini** and confirm **Send audio**. Cantrip sends up to three minutes per request to Gemini Transcribe 1. OpenRouter never receives a recording from this app.
 - For an edit, select the desired raw version and choose **Clean** or **Elevate**. Under **Connections → Cloud edits via OpenRouter**, Clean and Elevate start on **Automatic**, which uses the model from your other devices, or Gemini Helium. Choose Gemini Helium or GPT-6.1 Terra to set either one on this phone. Both use your OpenRouter key. On the note, **Send transcript to OpenRouter** shows the selected model. **Send text once** shares only the selected raw transcript and editing instructions. Requests ask OpenRouter to deny data collection.
-- If the request fails, Cantrip tries the entire input locally. An unsuccessful edit leaves the original and all prior versions available. Cancellation or relaunch never replays an upload. Note titles are generated locally.
+- If the request fails, Cantrip tries the entire input locally. An unsuccessful edit leaves the original and all prior versions available. Cancellation or relaunch never replays a request you confirmed for one note. Note titles are generated locally.
+
+### Use your models for every new recording
+
+In **Connections → New recordings**, turn on **Transcribe with Gemini**, **Clean with OpenRouter** or both. Each needs a key saved on this iPhone or shared by another device. Cantrip explains what is sent and asks once. After that:
+
+- Each recording you finish on this iPhone goes to the provider without another question. Notes you already have are never sent.
+- If a provider fails, Cantrip finishes on the phone and says so on the note.
+- A recording you stop while the phone is locked waits until you open Cantrip, because the keys are unavailable until then.
+- A note with an automatic edit opens on **Clean**. **Raw** is still there.
+
+Both start off, and another device can’t turn them on. Turning one off, or turning on **On-device processing only**, also applies to recordings that are still waiting.
 
 ### Connect your devices
 

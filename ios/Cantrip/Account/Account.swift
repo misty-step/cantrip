@@ -16,6 +16,8 @@ import Foundation
     private var poll: Task<Void, Never>?
     private var refreshPending = false
     private var suspended = false
+    /// Whether shared keys are in memory, or known to be unavailable.
+    private(set) var loaded = false
     var requestedNote: String?
     private(set) var enrolled = false
     private(set) var device = ""
@@ -72,6 +74,7 @@ import Foundation
         refreshPending = false
         poll?.cancel()
         newKey = nil
+        loaded = false
         clearCredentials()
     }
 
@@ -124,6 +127,7 @@ import Foundation
             Provider.replaceShared(state.credentials)
         #endif
         keys = Set(state.keys)
+        loaded = true
     }
 
     func perform(_ op: String, _ arg: String = "", message: String) {
@@ -164,6 +168,7 @@ import Foundation
                     apply(local)
                 }
                 clearCredentials()
+                loaded = !suspended
                 problem = (error as? PeerError ?? .unavailable).error
             }
         }

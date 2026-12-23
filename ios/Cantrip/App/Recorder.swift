@@ -431,7 +431,7 @@ private actor AudioSession {
             if let issue {
                 message = issue.message
             } else {
-                TranscriptionQueue.shared.enqueue(note)
+                TranscriptionQueue.shared.enqueue(note, automatic: .current)
                 open = note
             }
         }

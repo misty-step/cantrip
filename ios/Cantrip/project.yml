@@ -7,7 +7,7 @@ settings:
     SWIFT_VERSION: 6.0
     CANTRIP_BUNDLE_ID: io.mistystep.cantrip.mobile
     CANTRIP_REVISION: development
-    CURRENT_PROJECT_VERSION: 8
+    CURRENT_PROJECT_VERSION: 9
     MARKETING_VERSION: 0.5.0
 targetTemplates:
   Manaburn:

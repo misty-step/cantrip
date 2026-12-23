@@ -46,6 +46,26 @@ final class CantripUITests: XCTestCase {
         }
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["Connections"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Connections"].waitForExistence(timeout: 5))
+        // Nothing is sent for new recordings until a person agrees on this phone.
+        let automatic = app.switches["automatic-OpenRouter"].firstMatch
+        for _ in 0..<3 where !automatic.exists || !automatic.isHittable { app.swipeUp() }
+        XCTAssertFalse(app.switches["automatic-Gemini"].firstMatch.isEnabled)
+        let agree = app.buttons["Send new transcripts"].firstMatch
+        let knob = automatic.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5))
+        for (button, value) in [("Cancel", "0"), ("Send new transcripts", "1")] {
+            XCTAssertEqual(automatic.value as? String, "0")
+            knob.tap()
+            XCTAssertTrue(agree.waitForExistence(timeout: 5))
+            capture("New recordings permission")
+            app.buttons[button].firstMatch.tap()
+            XCTAssertTrue(agree.waitForNonExistence(timeout: 5))
+            XCTAssertEqual(automatic.value as? String, value)
+        }
+        capture("New recordings")
+        knob.tap()
+        XCTAssertFalse(agree.waitForExistence(timeout: 1))
+        XCTAssertEqual(automatic.value as? String, "0")
         let clean = app.buttons["model-Clean"].firstMatch
         let elevate = app.buttons["model-Elevate"].firstMatch
         XCTAssertTrue(app.navigationBars["Connections"].waitForExistence(timeout: 5))

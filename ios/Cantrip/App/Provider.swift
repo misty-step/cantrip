@@ -3,7 +3,33 @@ import Foundation
 import Security
 import os
 
-/// A credential makes a destination available. Only a per-note gesture selects it.
+/// What this iPhone sends to a provider for each new recording without asking
+/// again. Both are off until a person turns them on here. Sync never does.
+struct Automatic: Codable, Equatable, Sendable {
+    static let speechKey = "inference.automatic.speech"
+    static let cleanKey = "inference.automatic.clean"
+    var speech = false
+    var clean = false
+
+    static var current: Automatic {
+        let settings = UserDefaults.standard
+        guard !settings.bool(forKey: Provider.localOnlyKey) else { return Automatic() }
+        return Automatic(speech: settings.bool(forKey: speechKey), clean: settings.bool(forKey: cleanKey))
+    }
+
+    /// A recording keeps the choices it finished with, minus any turned off since.
+    var allowed: Automatic {
+        let now = Self.current
+        return Automatic(speech: speech && now.speech, clean: clean && now.clean)
+    }
+
+    var hasKeys: Bool {
+        (!speech || (try? Provider.gemini.key()) != nil) && (!clean || (try? Provider.router.key()) != nil)
+    }
+}
+
+/// A credential makes a destination available. A person selects it for one note,
+/// or for every new recording.
 enum Provider: String, CaseIterable, Sendable, Identifiable {
     static let localOnlyKey = "inference.onDeviceOnly"
     case gemini = "Gemini"
@@ -274,6 +300,10 @@ struct CloudEditModel: Hashable, Sendable {
         if let chosenEffort { return chosenEffort }
         guard rawValue == Self.terra.rawValue else { return nil }
         return mode == .clean ? "none" : "minimal"
+    }
+
+    static func chosen(for mode: EditMode) -> CloudEditModel {
+        resolve(UserDefaults.standard.string(forKey: "inference.\(mode.rawValue)") ?? "", for: mode)
     }
 
     /// A model picked on this iPhone wins. Otherwise use the one chosen on another device.
