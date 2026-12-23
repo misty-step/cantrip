@@ -353,6 +353,10 @@ pub fn run_with(
     if !dir.exists() && matches!(op, "local" | "status" | "sync" | "note") {
         return Ok(empty());
     }
+    // Works while a sync is running, and offline.
+    if op == "forget" {
+        return library::forget(base, arg).map(|()| empty());
+    }
     vault::prepare(&dir)?;
     let lock = fs::OpenOptions::new()
         .create(true)

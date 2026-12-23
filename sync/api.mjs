@@ -116,7 +116,7 @@ function peers(store, auth, request) {
     if (op === "state" && invitations().some(([,p]) => p.waiting?.id === auth && p.until > now)) return [202,{}]
     return denied
   }
-  if (["pair","cancel","approve","revoke","destroy","share","reserve","chunk","put","settings"].includes(op) &&
+  if (["pair","cancel","approve","revoke","destroy","share","reserve","chunk","put","remove","settings"].includes(op) &&
       request.epoch !== epoch) return conflict
 
   const key = "pair:"+auth
@@ -305,6 +305,23 @@ function library({exec,get,set,del,all,now,cap,written}, request, mine, legacy, 
     // Blocks from before R2 are here in full. Base64 never has a colon.
     const data = {value:record.val, epoch:Number(epoch || 0), ...(version && {version})}
     return data.value.startsWith("r2:") ? [200, data, data.value.split(":")[1]] : [200, data]
+  }
+  // The device names the blocks, because the service can't tell which belong to
+  // a note. Repeating a removal changes nothing.
+  if (op === "remove" && peers) {
+    const {audio} = request
+    if (!Array.isArray(audio) || audio.length > 2000 || !audio.every(hex)) return invalid
+    let freed = 0
+    for (const key of [mine+":note:"+name, ...audio.map(tag => mine+":wav:"+tag)]) {
+      const val = get(key)
+      if (val == null) continue
+      const [, object, size] = val.startsWith("r2:") ? val.split(":") : []
+      if (object) exec("INSERT OR REPLACE INTO purge VALUES (?,?)", object, now)
+      freed += (object ? Number(size) : val.length * 0.75) + 512
+      del(key)
+    }
+    set("used", String(Math.max(0, used-freed)))
+    return ok
   }
   // Preflight an entire recording. Concurrent uploads must honor the
   // unconsumed portion of every other active reservation.

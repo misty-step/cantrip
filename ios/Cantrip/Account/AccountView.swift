@@ -278,7 +278,7 @@ struct AccountView: View {
                 Button("Include existing notes…") {
                     confirmation = Confirmation(
                         title: "Send existing and future notes?",
-                        message: "This includes original audio and text. Removing a local note won’t delete its account copy.",
+                        message: "This includes original audio and text. Deleting a note on this iPhone also deletes its account copy.",
                         action: "Include all completed notes", op: "send", arg: "all")
                 }
             }

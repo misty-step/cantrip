@@ -141,6 +141,13 @@ impl Service {
                     json!({"value":r["value"],"epoch":self.epoch,"version":r["version"]}),
                 );
             }
+            "remove" => {
+                self.notes.remove(&(me.into(), name));
+                for tag in r["audio"].as_array().unwrap() {
+                    let tag = tag.as_str().unwrap().to_owned();
+                    self.audio.remove(&(me.into(), tag));
+                }
+            }
             "list" => {
                 let records: Vec<_> = self
                     .notes

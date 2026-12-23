@@ -200,3 +200,94 @@ fn a_new_dictation_does_not_wait_for_a_long_upload() {
         assert_eq!(received(&two).len(), sent);
     }
 }
+
+#[test]
+fn deleting_a_recording_removes_its_account_copy_and_nothing_else() {
+    let service = RefCell::default();
+    let [one, two] = pair(&service);
+    record(one.dir.path(), "Kept");
+    let archive = one.dir.path().join("archive");
+    let gone = archive.join("1797445513059-1-0");
+    fs::create_dir(&gone).unwrap();
+    for name in ["audio.wav", "raw.txt", "captured"] {
+        fs::copy(
+            archive.join("1697445513059-1-0").join(name),
+            gone.join(name),
+        )
+        .unwrap();
+    }
+    fs::write(gone.join("raw.txt"), "Deleted").unwrap();
+    meeting(
+        one.dir.path(),
+        START,
+        "complete",
+        "# Call\n\nHello",
+        &[100; 900],
+        &[50; 900],
+    );
+    for _ in 0..4 {
+        one.act("sync", "");
+    }
+    let notes = received(&two);
+    assert_eq!(notes.len(), 3);
+    let copies: Vec<_> = notes
+        .iter()
+        .map(|note| {
+            sound(&two, note);
+            two.dir
+                .path()
+                .join(format!("Account/{}.wav", note["id"].as_str().unwrap()))
+        })
+        .collect();
+    assert!(copies.iter().all(|copy| copy.exists()));
+
+    // A folder that is only missing keeps its copy.
+    let aside = one.dir.path().join("aside");
+    fs::rename(&gone, &aside).unwrap();
+    one.act("sync", "");
+    assert_eq!(received(&two).len(), 3);
+
+    // Deleted offline, while sharing is off. Both dictations have the same audio.
+    one.act("send", "off");
+    service.borrow_mut().offline = true;
+    one.act("forget", "1797445513059-1-0");
+    assert!(one.call("sync", "", None).is_err());
+    service.borrow_mut().offline = false;
+    one.act("sync", "");
+    let left = received(&two);
+    assert_eq!(left.len(), 2);
+    assert!(
+        left.iter()
+            .all(|note| note["texts"]["raw.txt"] != "Deleted")
+    );
+    let kept = left
+        .iter()
+        .find(|n| n["texts"]["raw.txt"] == "Kept")
+        .unwrap();
+    assert_eq!(sound(&two, kept).len(), 64_044);
+    let there = copies.iter().filter(|copy| copy.exists()).count();
+    assert_eq!(there, 2, "the other device drops its download too");
+
+    // The meeting's own audio goes with it, and a deletion that was undone doesn't count.
+    let blocks = service.borrow().audio.len();
+    fs::remove_dir_all(one.dir.path().join(format!("meetings/{START}-42"))).unwrap();
+    one.act("forget", &format!("{START}-42"));
+    one.act("forget", "1697445513059-1-0");
+    one.act("sync", "");
+    assert_eq!(received(&two).len(), 1);
+    assert!(service.borrow().audio.len() < blocks);
+
+    // Putting it back sends it again.
+    fs::rename(&aside, &gone).unwrap();
+    one.act("send", "all");
+    for _ in 0..2 {
+        one.act("sync", "");
+    }
+    assert_eq!(received(&two).len(), 2);
+    let marks = fs::read_dir(one.dir.path().join("Account")).unwrap();
+    let mut marks = marks.map(|f| f.unwrap().file_name().into_string().unwrap());
+    assert!(!marks.any(|name| name.ends_with(".deleted")));
+    for bad in ["", "../archive", "a/b", ".hidden"] {
+        assert!(one.call("forget", bad, None).is_err());
+    }
+}

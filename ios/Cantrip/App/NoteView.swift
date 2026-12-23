@@ -82,7 +82,7 @@ struct NoteView: View {
         .confirmationDialog("Delete this voice note?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete recording and text", role: .destructive) { deleteNote() }
         } message: {
-            Text("This deletes the recording, transcripts and edits from this iPhone. Copies in Files stay there.")
+            Text("This deletes the recording, transcripts and edits from this iPhone\(account.enrolled ? " and its copy in your account" : ""). Copies in Files stay there.")
         }
         .task {
             loadVersions()
@@ -332,6 +332,7 @@ struct NoteView: View {
         do {
             recorder.stopPlayback()
             try note.deleteConfirmed(in: URL.applicationSupportDirectory.appending(path: "Takes", directoryHint: .isDirectory))
+            account.forget(note.folder.lastPathComponent)
             queue.forget(note)
             book.forget(note)
             recorder.open = nil

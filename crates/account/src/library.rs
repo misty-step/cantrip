@@ -111,6 +111,20 @@ fn words(folder: &Path) -> Result<Map> {
 }
 const SETTLED: Duration = Duration::from_secs(600);
 
+/// Notes that the person deleted this recording, so that the next sync removes
+/// its account copy. A folder that is only missing never counts as deleted.
+pub(super) fn forget(base: &Path, folder: &str) -> Result<()> {
+    let dir = base.join("Account");
+    if folder.is_empty() || folder.starts_with('.') || folder.contains(['/', '\\', ':']) {
+        return Err(BAD);
+    }
+    if !dir.exists() {
+        return Ok(());
+    }
+    fs::write(dir.join(format!("{folder}{DELETED}")), "").map_err(|_| STORAGE)
+}
+const DELETED: &str = ".deleted";
+
 fn regular(path: &Path) -> bool {
     path.symlink_metadata().is_ok_and(|m| m.is_file())
 }
@@ -181,6 +195,45 @@ impl Login {
                 .collect(),
         ))
     }
+    fn progress(&self, dir: &Path, id: &str) -> Option<Progress> {
+        let bytes = fs::read(dir.join(format!("{id}.sent"))).ok()?;
+        let clear = Seal(&self.id, &self.private).decrypt(id, &bytes).ok()?;
+        serde_json::from_slice(&clear).ok()
+    }
+    /// Removes the account copies of recordings the person deleted here.
+    fn remove(&self, post: &Post, base: &Path, dir: &Path) -> Result<()> {
+        let names = || -> Result<Vec<String>> {
+            let files = fs::read_dir(dir).map_err(|_| STORAGE)?;
+            Ok(files
+                .filter_map(|f| f.ok()?.file_name().into_string().ok())
+                .collect())
+        };
+        for name in names()? {
+            let Some(folder) = name.strip_suffix(DELETED) else {
+                continue;
+            };
+            let id = Seal(&self.id, &self.private).tag(folder.as_bytes());
+            let sidecar = dir.join(format!("{id}.sent"));
+            // It may be back, such as a meeting taken out of the Trash.
+            let back = ["archive", "Takes", "meetings"]
+                .iter()
+                .any(|root| base.join(root).join(folder).exists());
+            if !back && sidecar.exists() {
+                // Identical audio is stored once, so another note may use it.
+                let mut audio = self.progress(dir, &id).unwrap_or_default().audio;
+                for other in names()? {
+                    let other = other.strip_suffix(".sent").filter(|o| *o != id);
+                    if let Some(kept) = other.and_then(|o| self.progress(dir, o)) {
+                        audio.retain(|tag| !kept.audio.contains(tag));
+                    }
+                }
+                self.call(post, "remove", json!({"name":id,"audio":audio}))?;
+                fs::remove_file(sidecar).map_err(|_| STORAGE)?;
+            }
+            fs::remove_file(dir.join(&name)).map_err(|_| STORAGE)?;
+        }
+        Ok(())
+    }
     fn receive(&self, post: &Post, dir: &Path) -> Result<()> {
         let old = self.copies(dir)?;
         let mut cached: BTreeMap<_, _> =
@@ -233,6 +286,10 @@ impl Login {
             }
             cursor = next.to_owned();
         }
+        // What is left was removed from the account.
+        for name in cached.keys() {
+            let _ = fs::remove_file(dir.join(format!("{name}.wav")));
+        }
         copies.sort_by(|a, b| b.note.date.total_cmp(&a.note.date));
         let raw = serde_json::to_vec(&copies).map_err(|_| BAD)?;
         vault::write(
@@ -242,6 +299,12 @@ impl Login {
     }
     pub(super) fn sync(&self, post: &Post, base: &Path, dir: &Path) -> Result<()> {
         self.receive(post, dir)?;
+        // A removal that fails is tried again later and doesn't hold up notes.
+        let removed = self.remove(post, base, dir);
+        self.send(post, base, dir)?;
+        removed
+    }
+    fn send(&self, post: &Post, base: &Path, dir: &Path) -> Result<()> {
         let Some(since) = self.since else {
             return Ok(());
         };
@@ -329,10 +392,8 @@ impl Login {
             Seal(&self.id, &self.private).tag(folder.file_name().ok_or(BAD)?.as_encoded_bytes());
         let sidecar = dir.join(format!("{id}.sent"));
         let current = stamp(size, &files)?;
-        let mut progress = fs::read(&sidecar)
-            .ok()
-            .and_then(|b| Seal(&self.id, &self.private).decrypt(&id, &b).ok())
-            .and_then(|b| serde_json::from_slice::<Progress>(&b).ok())
+        let mut progress = self
+            .progress(dir, &id)
             // Audio that has expired here stays in the account.
             .filter(|p| p.stamp == current || (files.is_empty() && p.sent().is_some()))
             .unwrap_or_else(|| Progress {
