@@ -1,7 +1,7 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
 import {DatabaseSync} from "node:sqlite"
-import {accountLimit, handle, limit} from "./api.mjs"
+import {accountLimit, handle, limit, uploadLimit} from "./api.mjs"
 import {memoryBucket, memoryStorage} from "./local.mjs"
 import {alarm, apply} from "./recordings.mjs"
 
@@ -459,18 +459,18 @@ test("an alarm leaves an upload that is still under way alone", async t=>{
 test("an upload that outlives its hour is refused, because its block may be gone", async t=>{
   const {send,call,bucket,settle}=registry(t)
   send(id,"create",grant(mac))
-  // The write ends while the alarm is waiting to hear that there is nothing to delete.
-  let finish
+  // The write ends just after the alarm deleted what was there, which was nothing.
+  let finish, late
   once(bucket,"put",(put,...args)=>new Promise(resolve=>finish=()=>resolve(put(...args))))
   const upload=call(mac,"chunk",{name,value},409)
-  once(bucket,"list",async(list,...args)=>{
-    const found=await list(...args)
+  once(bucket,"delete",async(remove,...args)=>{
+    await remove(...args)
     finish()
     await upload
-    assert.equal(bucket.objects.size,1)
-    return found
+    late=bucket.objects.size
   })
   await settle(3_600_001)
+  assert.equal(late,1)
   assert.equal(bucket.objects.size,0)
   await call(mac,"chunk",{name,value})
   await call(mac,"audio",{name,source:mac})
@@ -529,6 +529,41 @@ test("the same block sent twice at once is stored and counted once", async t=>{
   assert.equal((await call(mac,"audio",{name,source:phone})).value,extra)
 })
 
+test("refused copies are deleted together, and again if that fails", async t=>{
+  const {send,call,storage,bucket,ring,settle}=registry(t)
+  send(id,"create",grant(mac))
+  const calls={list:0,delete:0}
+  for(const method of Object.keys(calls)) {
+    const original=bucket[method]
+    bucket[method]=(...args)=>{calls[method]++; return original(...args)}
+  }
+  await Promise.all(Array.from({length:1500},()=>call(mac,"chunk",{name,value})))
+  assert.equal(bucket.objects.size,1500)
+  once(bucket,"delete",unavailable)
+  await assert.rejects(ring())
+  assert.equal(bucket.objects.size,1500)
+  await settle(60_000)
+  assert.equal(bucket.objects.size,1)
+  assert.equal((await call(mac,"audio",{name,source:mac})).value,value)
+  assert.deepEqual(storage.sql.exec("SELECT * FROM purge WHERE due IS NOT NULL"),[])
+  // R2 deletes at most 1,000 at a time. Listing costs money, deleting doesn't.
+  assert.deepEqual(calls,{list:0,delete:2})
+})
+
+test("refused copies don't hold up the deletion of an account", async t=>{
+  const {send,call,bucket,ring}=registry(t)
+  send(id,"create",grant(mac))
+  await call(mac,"chunk",{name,value})
+  await call(mac,"destroy")
+  send(id,"create",grant(mac))
+  // Another copy is refused before each alarm.
+  for(let i=0;i<2;i++) {
+    await Promise.all([1,2].map(()=>call(mac,"chunk",{name:token(i),value})))
+    await ring()
+  }
+  assert.equal(bucket.objects.size,2)
+})
+
 test("several devices writing at once stay within the limit", async t=>{
   const {send,call,enroll,bucket,settle}=registry(t,2000)
   send(id,"create",grant(mac))
@@ -569,6 +604,38 @@ test("the account limit is a whole number of GB, or 1 GB when it is missing or i
   send(mac,"reserve",{name,value:100_000_000_000})
 })
 
+test("an account can send only so many blocks a month, even if it is deleted and created again", async t=>{
+  const {send,call,storage,bucket,settle}=registry(t)
+  const count=() => storage.sql.exec("SELECT n FROM uploads").map(({n})=>n)
+  send(id,"create",grant(mac))
+  // Each copy is a write to R2, including one that is then refused.
+  await Promise.all([1,2,3].map(()=>call(mac,"chunk",{name,value})))
+  await call(mac,"chunk",{name,value})
+  assert.deepEqual(count(),[3])
+  await settle()
+  storage.sql.exec("UPDATE uploads SET n = ?",uploadLimit-1)
+  await call(mac,"chunk",{name:phone,value})
+  await call(mac,"chunk",{name:thief,value},507)
+  assert.deepEqual(count(),[uploadLimit])
+  assert.equal(bucket.objects.size,2)
+  // Transcripts are still accepted, and stored audio still plays.
+  await call(mac,"put",{name,value,version:name})
+  assert.equal((await call(mac,"audio",{name,source:mac})).value,value)
+  await call(mac,"destroy")
+  send(id,"create",grant(mac))
+  await call(mac,"chunk",{name,value},507)
+})
+
+test("the count of blocks sent starts again each month", async t=>{
+  const {send,call,storage,settle}=registry(t)
+  send(id,"create",grant(mac))
+  await call(mac,"chunk",{name,value})
+  storage.sql.exec("UPDATE uploads SET n = ?",uploadLimit)
+  await call(mac,"chunk",{name:phone,value},507)
+  await settle(31*86_400_000)
+  await call(mac,"chunk",{name:phone,value})
+})
+
 test("the first protocol still stores in SQLite, up to 1 GB, with the same answers", async t=>{
   const {call,bucket}=registry(t,accountLimit(100))
   const v1={protocol:1,tokenHash:phone}
@@ -602,6 +669,25 @@ test("listing notes does not read a row for every audio block", t=>{
     assert.match(detail,/USING COVERING INDEX notes/)
   }
   assert.equal(queries.length,1)
+})
+
+test("no request reads every name that is waiting to be deleted", async t=>{
+  const {send,call,storage,ring}=registry(t)
+  const queries=new Map(), {exec}=storage.sql
+  storage.sql.exec=(query,...args)=>{
+    if(/ purge\b/.test(query) && !query.startsWith("CREATE")) queries.set(query,args)
+    return exec(query,...args)
+  }
+  send(id,"create",grant(mac))
+  await Promise.all([1,2].map(()=>call(mac,"chunk",{name,value})))
+  await ring()
+  await call(mac,"destroy")
+  for(let i=0;i<2;i++) await ring()
+  assert.ok(queries.size>5)
+  for(const [query,args] of queries) {
+    const plan=exec("EXPLAIN QUERY PLAN "+query,...args).map(({detail})=>detail)
+    assert.ok(!plan.some(step=>step.startsWith("SCAN")),query+": "+plan)
+  }
 })
 
 test("a refused device forgets its keys, so only a removed device, a deleted account or a stranger is refused", async () => {

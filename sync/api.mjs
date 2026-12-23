@@ -18,6 +18,9 @@ const denied = [403, {}], invalid = [400, {}], conflict = [409, {}], ok = [200, 
 const providers = ["Gemini","OpenRouter"]
 // One encrypted document for vocabulary, provider choices and preferences.
 export const settingsLimit = 262_144
+// Audio blocks an account can send to R2 in a month, about twice what 100 GB
+// holds. Each one costs money, even if it is refused or deleted afterwards.
+export const uploadLimit = 400_000
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value)
 const validWrap = entry => object(entry) && hex(entry.proof) && box(entry.envelope, 131072)
 const validCredentials = (values, slots) => object(values) &&
@@ -33,8 +36,13 @@ export function handle(sql, auth, request, now = Date.now(), cap = limit, writte
   // read a row for every audio block.
   exec("CREATE INDEX IF NOT EXISTS notes ON vault(key, rev) WHERE key GLOB '*:note:*'")
   // What to delete from R2, by the start of its key, and when. The account's
-  // own prefix waits here with no time until the account is deleted.
+  // own prefix waits here with no time until the account is deleted. Every
+  // request looks up the earliest time, so that has an index.
   exec("CREATE TABLE IF NOT EXISTS purge (prefix TEXT PRIMARY KEY, due INTEGER) WITHOUT ROWID")
+  exec("CREATE INDEX IF NOT EXISTS due ON purge(due)")
+  // Blocks sent to R2 in each month. Deleting the account keeps this, so that
+  // creating it again doesn't start the count again.
+  exec("CREATE TABLE IF NOT EXISTS uploads (month TEXT PRIMARY KEY, n INTEGER) WITHOUT ROWID")
   const get = key => exec("SELECT val FROM vault WHERE key = ?", key)[0]?.val
   const set = (key, val, rev = "") => exec("INSERT OR REPLACE INTO vault VALUES (?,?,?)",key,val,rev)
   const del = key => exec("DELETE FROM vault WHERE key = ?",key)
@@ -319,13 +327,17 @@ function library({exec,get,set,del,all,now,cap,written}, request, mine, legacy, 
   // Keys in R2 are random, so they say nothing about the account and are never
   // used again after it is deleted. An upload has an hour to finish.
   const claim = () => {
+    const month = new Date(now).toISOString().slice(0,7)
+    const sent = exec("SELECT n FROM uploads WHERE month = ?", month)[0]?.n ?? 0
+    if (sent >= uploadLimit) return [507, {}]
+    exec("INSERT OR REPLACE INTO uploads VALUES (?,?)", month, sent+1)
     if (!get("prefix")) {
       set("prefix", crypto.randomUUID()+"/")
       exec("INSERT INTO purge VALUES (?,NULL)", get("prefix"))
     }
     const key = get("prefix")+crypto.randomUUID()
     exec("INSERT INTO purge VALUES (?,?)", key, now+3_600_000)
-    return key
+    return [200, {}, key]
   }
   // It must have begun in this account, not one deleted since, and within the
   // hour: later, the alarm may already be deleting it.
@@ -340,7 +352,7 @@ function library({exec,get,set,del,all,now,cap,written}, request, mine, legacy, 
     const next = used + (value.length - (prev?.length || 0)) * 0.75 + (prev ? 0 : 512)
     if (next + otherBytes() > cap) return [507, {}]
     const remote = peers && op === "chunk"
-    if (remote && !written) return [200, {}, claim()]
+    if (remote && !written) return claim()
     if (remote && !accept()) return conflict
     if (op === "put") del(own)
     else reserve(Math.max(0, reserved(own) - (next-used)))
