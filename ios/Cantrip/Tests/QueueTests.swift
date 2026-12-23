@@ -196,7 +196,7 @@ private actor Recognizer {
         var cleaned = [URL]()
         func queue(_ send: @escaping TranscriptionQueue.Send) -> TranscriptionQueue {
             let queue = TranscriptionQueue(recognize: { _ in "On this iPhone" }, send: send)
-            queue.clean = { cleaned.append($0.id); return Task { true } }
+            queue.clean = { note, _ in cleaned.append(note.id); return Task { true } }
             return queue
         }
         func result(_ queue: TranscriptionQueue, _ expected: [String]) async throws -> Take {
@@ -236,7 +236,7 @@ private actor Recognizer {
         try check(sent, ["Asked once", "On this iPhone", "Synthetic result 1"])
         for (cause, now) in [(Provider.Failure.keychain, ["On this iPhone"]), (CancellationError(), [])] as [(any Error, [String])] {
             let failed = queue { _, _ in throw cause }
-            failed.keysLoaded = { false }
+            failed.session = { nil }
             let once = try note(in: root)
             failed.enqueue(once, provider: .gemini)
             try await wait(failed, [once])
@@ -274,7 +274,7 @@ private actor Recognizer {
         try await wait(stopped, [older])
         choose(speech: true, clean: true)
         Provider.replaceShared([:])
-        on.keysLoaded = { false }
+        on.session = { nil }
         let locked = try note(in: root)
         on.enqueue(locked, automatic: .current)
         try await wait(on, [locked])
@@ -302,12 +302,12 @@ private actor Recognizer {
         choose(speech: true)
         // The keys can also go partway through a long recording.
         let partway = queue { _, _ in throw Provider.Failure.keychain }
-        partway.keysLoaded = { false }
+        partway.session = { nil }
         Provider.replaceShared(["Gemini": "synthetic"])
         partway.enqueue(locked, automatic: .current)
         try await wait(partway, [locked])
         try check(locked, [])
-        on.keysLoaded = { true }
+        on.session = { 1 }
         on.resume([locked, older])
         try await wait(on, [locked, older])
         try check(locked, ["Synthetic result 3"])
@@ -354,7 +354,7 @@ private actor Recognizer {
             if await parts.calls.count % 2 == 0 { Provider.replaceShared([:]) }
             return words
         })
-        queue.keysLoaded = { (try? Provider.gemini.key()) != nil }
+        queue.session = { (try? Provider.gemini.key()) == nil ? nil : 0 }
         queue.enqueue(long, automatic: .current)
         try await wait(queue, [long])
         precondition(queue.status(long)!.contains("paused"))
@@ -368,24 +368,39 @@ private actor Recognizer {
         try check(long, [(1...expected).map { "Synthetic result \($0)" }.joined(separator: "\n")])
     }
 
-    /// iOS cuts off a request when it suspends Cantrip, so the recording waits
-    /// and goes again. If Cantrip was open, the phone finishes it.
+    /// iOS cuts off a request when it suspends Cantrip and reports it after the
+    /// person returns. The recording goes again, whether its keys are back by
+    /// then or not. If nobody left, the phone finishes it.
     static func cutOff(_ root: URL) async throws {
-        for open in [false, true] {
+        for (back, words) in [(nil, "Synthetic result 2"), (1, "Synthetic result 2"), (0, "On this iPhone")] {
             let take = try note(in: root)
             let parts = Recognizer()
+            let opening = Opening()
             let queue = TranscriptionQueue(recognize: { _ in "On this iPhone" }, send: { _, _ in
                 let words = try await parts.recognize(root)
-                if await parts.calls.count == 1 { throw URLError(.networkConnectionLost) }
+                if await parts.calls.count == 1 {
+                    await opening.become(back)
+                    throw URLError(.networkConnectionLost)
+                }
                 return words
             })
-            queue.keysLoaded = { open }
+            queue.session = { opening.number }
             queue.enqueue(take, automatic: .current)
             try await wait(queue, [take])
-            queue.resume([take])
-            try await wait(queue, [take])
-            try check(take, [open ? "On this iPhone" : "Synthetic result 2"])
+            if back == nil {
+                try check(take, [])
+                opening.become(1)
+                queue.resume([take])
+                try await wait(queue, [take])
+            }
+            try check(take, [words])
         }
+    }
+
+    /// Which opening of Cantrip has the keys.
+    @MainActor final class Opening {
+        private(set) var number: Int? = 0
+        func become(_ number: Int?) { self.number = number }
     }
 
     /// The chosen edit waits for its key. It starts again if the person leaves
@@ -398,8 +413,8 @@ private actor Recognizer {
                 Provider.replaceShared([:])
                 return "Gemini"
             })
-            queue.keysLoaded = { false }
-            queue.clean = { edits.append($0.id); return Task { await edit() } }
+            queue.session = { nil }
+            queue.clean = { note, _ in edits.append(note.id); return Task { await edit() } }
             return queue
         }
         func open(_ queue: TranscriptionQueue, _ notes: [Take]) async throws {
@@ -445,6 +460,22 @@ private actor Recognizer {
         precondition(edits.count == 4)
         try await open(ends, [here])
         precondition(edits.count == 5 && edits.last == here.id)
+
+        // They can also be back before iOS reports that it cut off the edit.
+        let opening = Opening()
+        let returns = TranscriptionQueue { _ in "On this iPhone" }
+        returns.session = { opening.number }
+        returns.clean = { note, left in
+            edits.append(note.id)
+            precondition(!left())
+            if edits.count == 6 { opening.become(1) }
+            return Task { !left() }
+        }
+        let quick = try note(in: root)
+        returns.enqueue(quick, automatic: .current)
+        try await wait(returns, [quick])
+        try await Task.sleep(for: .milliseconds(20))
+        precondition(edits.count == 7 && edits.last == quick.id)
     }
 
     static func saveFailure(_ root: URL) async throws {
@@ -455,7 +486,7 @@ private actor Recognizer {
         // Nothing was saved, so there is nothing to edit.
         choose(clean: true)
         defer { choose() }
-        queue.clean = { _ in fatalError("Edited a transcript that wasn’t saved") }
+        queue.clean = { _, _ in fatalError("Edited a transcript that wasn’t saved") }
         // Limit only this temporary process. Keep space for the small receipt.
         signal(SIGXFSZ, SIG_IGN)
         var original = rlimit()

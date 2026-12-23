@@ -4,8 +4,8 @@ import UIKit
 @main struct CantripApp: App {
     init() {
         Manaburn.register()
-        TranscriptionQueue.shared.keysLoaded = { Account.shared.loaded }
-        TranscriptionQueue.shared.clean = { Notebook.shared.cleanNew($0) { !Account.shared.loaded } }
+        TranscriptionQueue.shared.session = { Account.shared.session }
+        TranscriptionQueue.shared.clean = { Notebook.shared.cleanNew($0, left: $1) }
         #if DEBUG && targetEnvironment(simulator)
         if CommandLine.arguments.contains("--sample-notes") { SampleNotes.install() }
         #endif

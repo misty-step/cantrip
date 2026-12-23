@@ -18,6 +18,9 @@ import Foundation
     private var suspended = false
     /// Whether shared keys are in memory, or known to be unavailable.
     private(set) var loaded = false
+    /// Which opening of Cantrip has them. Nil while they are away.
+    var session: Int? { loaded ? departures : nil }
+    private var departures = 0
     var requestedNote: String?
     private(set) var enrolled = false
     private(set) var device = ""
@@ -77,6 +80,7 @@ import Foundation
 
     func suspend() {
         suspended = true
+        departures += 1
         refreshPending = false
         poll?.cancel()
         newKey = nil

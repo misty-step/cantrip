@@ -30,11 +30,12 @@ import UIKit
     typealias Recognize = @Sendable (URL) async throws -> String
     typealias Send = @Sendable (Provider, Provider.Input) async throws -> String
 
-    /// False while the phone is locked or the account is still opening its shared keys.
-    var keysLoaded: @MainActor () -> Bool = { true }
-    /// Starts the edit a person chose for every new recording. False means they
-    /// left Cantrip before the reply.
-    var clean: @MainActor (Take) -> Task<Bool, Never> = { _ in Task { true } }
+    /// Which opening of Cantrip has the keys. Nil while the phone is locked or
+    /// the account is still opening its shared keys.
+    var session: @MainActor () -> Int? = { 0 }
+    /// Starts the edit a person chose for every new recording. False means that
+    /// `left` cut it off.
+    var clean: @MainActor (Take, _ left: @escaping @MainActor () -> Bool) -> Task<Bool, Never> = { _, _ in Task { true } }
 
     @Published private(set) var unsaved: [URL: String] = [:]
     @Published private(set) var revision = 0
@@ -164,6 +165,7 @@ import UIKit
         running = true
         if automatic.speech { requests[note.id] = .gemini }
         let provider = requests[note.id]
+        let opened = session()
         stages[note.id] = .transcribing
         #if os(iOS)
         let time = ProcessingTime()
@@ -173,12 +175,12 @@ import UIKit
             defer { time.end() }
             #endif
             let start = progress[note.id] ?? Provider.Progress()
-            let result = await Task.detached(priority: .userInitiated) { [recognize, send, keysLoaded] in
+            let result = await Task.detached(priority: .userInitiated) { [recognize, send, left = left(since: opened)] in
                 do {
                     let audio = try note.playable()
                     let result = try await Processed.run(provider: provider, left: {
                         guard automatic.speech else { return false }
-                        return await !keysLoaded()
+                        return await left()
                     }) { destination in
                         try await Provider.transcribe(audio, from: start) { part in
                             // Turning the choice off also stops a long recording at its next part.
@@ -205,6 +207,10 @@ import UIKit
             }.value
             finish(note, result)
             running = false
+            if case .paused = result, returned(since: opened) {
+                stages[note.id] = .queued
+                pending.insert(note, at: 0)
+            }
             advance()
         }
     }
@@ -212,7 +218,18 @@ import UIKit
     /// False while the phone or a closed app keeps the key away. True without
     /// one, so that a note never waits for a key that doesn't exist.
     private func hasKey(_ provider: Provider) -> Bool {
-        (try? provider.key()) != nil || keysLoaded()
+        (try? provider.key()) != nil || session() != nil
+    }
+
+    /// Leaving Cantrip can cut off a request. iOS reports that only after the
+    /// person returns, when the keys can already be back.
+    private func left(since opened: Int?) -> @MainActor () -> Bool {
+        { [session] in session() == nil || session() != opened }
+    }
+
+    /// Then nothing else starts the work again.
+    private func returned(since opened: Int?) -> Bool {
+        session() != nil && session() != opened
     }
 
     private func keep(_ done: Provider.Progress, for note: Take) {
@@ -230,10 +247,12 @@ import UIKit
         }
         guard hasKey(.router) else { return }
         stages[note.id] = .ready
-        let work = clean(note)
+        let opened = session()
+        let work = clean(note, left(since: opened))
         Task {
             if await !work.value {
                 stages[note.id] = .transcribed
+                if returned(since: opened) { edit(note) }
             } else if Receipt.automatic(note).clean {
                 // Asking for this note again has written a receipt without it.
                 try? FileManager.default.removeItem(at: Receipt.url(note))

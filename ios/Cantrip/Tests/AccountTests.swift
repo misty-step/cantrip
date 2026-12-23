@@ -75,16 +75,20 @@ import Foundation
         try exerciseLibrary(first, second)
 
         let model = Account(base: first.base)
-        precondition(!model.loaded)
+        precondition(!model.loaded && model.session == nil)
         model.start()
         await model.waitForWork()
         precondition(model.enrolled && model.paired && model.problem == nil && model.loaded)
+        let opened = model.session!
         // Leaving the app forgets the keys, even when a sync finishes afterwards.
         model.start()
         model.suspend()
         precondition(!model.loaded)
         await model.waitForWork()
-        precondition(!model.loaded && model.keys.isEmpty)
+        precondition(!model.loaded && model.session == nil && model.keys.isEmpty)
+        model.start()
+        await model.waitForWork()
+        precondition(model.loaded && model.session != opened)
         // Storage that can't be opened has no keys. A recording must not wait for them.
         let unreadable = first.base.appending(path: "unreadable", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: unreadable, withIntermediateDirectories: true)
