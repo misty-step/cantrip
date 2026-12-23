@@ -131,6 +131,12 @@ import Foundation
         precondition(shared.label == "one/editor" && shared.effort(for: .clean) == nil)
         precondition(CloudEditModel.resolve("openai/gpt-6.1-terra", for: .clean, vocabulary: store) == .terra)
         precondition(CloudEditModel.resolve("", for: .elevate, vocabulary: store) == .helium)
+        for (level, sent) in [("low", "low"), ("default", nil)] as [(String, String?)] {
+            let level = try JSONDecoder().decode([String: Shared].self,
+                from: Data(#"{"config/post_processing.clean.reasoning/one/editor":"\#(level)"}"#.utf8))
+            store.receive(level, sent: store.sending!)
+            precondition(CloudEditModel.resolve("", for: .clean, vocabulary: store).effort(for: .clean) == sent)
+        }
         let edit = try Provider.router.request(for: .transcript("Example", mode: .clean, model: shared), key: "test-key", vocabulary: store)
         let body = try JSONSerialization.jsonObject(with: edit.httpBody!) as! [String: Any]
         let prompt = (body["messages"] as! [[String: String]])[0]["content"]!
@@ -154,11 +160,8 @@ import Foundation
         precondition(request.url?.absoluteString == "https://openrouter.ai/api/v1/chat/completions")
         precondition(body["provider"] as? [String:String] == ["data_collection": "deny"])
         let reasoning = body["reasoning"] as! [String: Any]
-        if model == .helium {
-            precondition(reasoning["effort"] == nil)
-        } else {
-            precondition(reasoning["effort"] as? String == (mode == .clean ? "none" : "minimal"))
-        }
+        let effort = model == .terra && mode == .clean ? "none" : "minimal"
+        precondition(reasoning["effort"] as? String == effort)
         precondition(reasoning["exclude"] as? Bool == true)
         precondition(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
         let messages = body["messages"] as! [[String: String]]

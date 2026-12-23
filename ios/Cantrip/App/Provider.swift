@@ -295,11 +295,15 @@ struct CloudEditModel: Hashable, Sendable {
 
     var label: String { name.map { "\($0) (\(rawValue))" } ?? rawValue }
 
-    /// Terra's effort values are model-specific. Let other models use their own default.
+    /// Edits need little reasoning, and these two models do a lot of it unless
+    /// told otherwise. "default" is another device leaving it to the model.
     func effort(for mode: EditMode) -> String? {
-        if let chosenEffort { return chosenEffort }
-        guard rawValue == Self.terra.rawValue else { return nil }
-        return mode == .clean ? "none" : "minimal"
+        if let chosenEffort { return chosenEffort == "default" ? nil : chosenEffort }
+        switch rawValue {
+        case Self.helium.rawValue: return "minimal"
+        case Self.terra.rawValue: return mode == .clean ? "none" : "minimal"
+        default: return nil
+        }
     }
 
     static func chosen(for mode: EditMode) -> CloudEditModel {

@@ -127,7 +127,9 @@ struct Vocabulary: Sendable {
         let picked = choice("\(style)_selection")
         guard let name = picked ?? choice(prefix + "model"), name.contains("/"), !name.hasPrefix("gemini:")
         else { return nil }
-        return (name, picked == nil ? choice(prefix + "reasoning_effort") : nil)
+        // A level saved for this model wins over the older one for the style.
+        let level = choice("\(style).reasoning/\(name)") ?? (picked == nil ? choice(prefix + "reasoning_effort") : nil)
+        return (name, level)
     }
 
     var hint: String {
