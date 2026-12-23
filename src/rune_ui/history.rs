@@ -55,6 +55,8 @@ pub(super) struct HistoryPane {
     /// The shown entry whose Delete… was pressed, waiting for its
     /// confirmation.
     pub(super) delete_armed: Option<u64>,
+    /// Whether what the armed Delete… names has an original to lose.
+    pub(super) originals: bool,
     pub(super) copied: Option<u64>,
     error: Option<String>,
     pub(super) activity: crate::history::stats::RecentActivity,
@@ -198,6 +200,12 @@ impl HistoryPane {
     pub(super) fn arm_delete(&mut self, id: u64) {
         self.clear_armed = false;
         self.delete_armed = Some(id);
+        self.find_originals(&[id]);
+    }
+
+    fn find_originals(&mut self, ids: &[u64]) {
+        let store = self.store.as_ref();
+        self.originals = store.is_some_and(|store| store.has_originals(ids));
     }
 
     /// Sums up every retained entry and reads the daily rollup, only while
@@ -755,10 +763,21 @@ fn restore(ui: &mut Ui, id: u64, index: usize) {
     }
 }
 
+/// What confirming Delete… also takes away.
+fn erases(p: Paint) -> El {
+    text(tr(
+        "Also deletes original recordings and account copies. This can’t be undone.",
+    ))
+    .key("erases")
+    .font(super::controls::DESCRIPTION)
+    .color(p.muted())
+    .wrap()
+}
+
 fn delete(ui: &mut Ui, id: u64) {
     ui.history.delete_armed = None;
     if let Some(store) = &ui.history.store {
-        if let Err(error) = store.delete(id) {
+        if let Err(error) = store.erase(&[id]) {
             ui.history.error = Some(error.to_string());
         }
         ui.history.reload(ui.settings.labs.history_stats);
@@ -1038,10 +1057,9 @@ fn detail(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
     let armed = pane.delete_armed == Some(id);
     let mut actions = Vec::new();
     let confirm = armed.then(|| {
-        row()
-            .key("delete-confirm")
+        let buttons = row()
+            .key("buttons")
             .gap(8.0)
-            .pt(12.0)
             .child(button(
                 p,
                 "history-confirm-delete",
@@ -1057,7 +1075,13 @@ fn detail(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
                 |ui: &mut Ui, tx| {
                     ui.history.cancel_delete(tx);
                 },
-            ))
+            ));
+        col()
+            .key("delete-confirm")
+            .gap(8.0)
+            .pt(12.0)
+            .children(pane.originals.then(|| erases(p)))
+            .child(buttons)
     });
     if !armed {
         // Labs › History actions: the cleaned text beside the transcript it

@@ -68,18 +68,19 @@ fn answered(status: u16, body: Vec<u8>) -> (u16, Vec<u8>) {
 /// The person deleted this recording, so the next sync removes its account
 /// copy. Expiry doesn't come here: what expires locally stays in the account.
 pub(crate) fn forget(folder: &str) {
+    if let Ok(base) = crate::app_paths::support_dir() {
+        forget_in(&base, folder);
+    }
+}
+
+pub(crate) fn forget_in(base: &std::path::Path, folder: &str) {
+    // Not `run`, which also publishes the notes it gets back.
     #[cfg(unix)]
-    {
-        // Not `run`, which also publishes the notes it gets back.
-        let marked = crate::app_paths::support_dir()
-            .map_err(|_| "Cannot open the Cantrip folder.")
-            .and_then(|base| cantrip_account::run_with(&base, "forget", folder, None, None, &post));
-        if let Err(error) = marked {
-            tracing::warn!(%error, "could not mark a deleted recording for the account");
-        }
+    if let Err(error) = cantrip_account::run_with(base, "forget", folder, None, None, &post) {
+        tracing::warn!(%error, "could not mark a deleted recording for the account");
     }
     #[cfg(not(unix))]
-    let _ = folder;
+    let _ = (base, folder);
 }
 
 #[cfg(unix)]

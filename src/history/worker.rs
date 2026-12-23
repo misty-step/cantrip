@@ -252,13 +252,14 @@ impl History {
         save_unsaved(&self.store, &self.io);
     }
 
-    pub fn delete(&self, id: u64) -> io::Result<bool> {
-        self.synced().delete(id)
+    /// Delete every entry in `ids` and its original ([`HistoryStore::erase`]).
+    pub fn erase(&self, ids: &[u64]) -> io::Result<usize> {
+        self.synced().erase(ids)
     }
 
-    /// Delete every entry in `ids` with one save ([`HistoryStore::delete_many`]).
-    pub fn delete_many(&self, ids: &[u64]) -> io::Result<usize> {
-        self.synced().delete_many(ids)
+    /// Whether deleting `ids` also deletes an original from the local archive.
+    pub fn has_originals(&self, ids: &[u64]) -> bool {
+        !self.synced().originals(ids).is_empty()
     }
 
     pub fn clear(&self) -> io::Result<()> {

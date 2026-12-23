@@ -663,6 +663,7 @@ impl HistoryStore {
 
     /// Delete one entry. Returns whether it existed.
     /// A failed save keeps the entry, so the deletion can be retried.
+    #[cfg(test)]
     pub fn delete(&mut self, id: u64) -> io::Result<bool> {
         let Some(index) = self.entries.iter().position(|entry| entry.id == id) else {
             return Ok(false);
@@ -750,6 +751,23 @@ impl HistoryStore {
             return Err(error);
         }
         Ok(true)
+    }
+
+    /// The originals of `ids` that the local archive still has.
+    pub(crate) fn originals(&self, ids: &[u64]) -> Vec<crate::cantrip::archive::Original> {
+        let kept = self.entries.iter().filter(|entry| ids.contains(&entry.id));
+        let kept = kept.filter_map(|entry| {
+            let audio = self.recording_path(entry.id)?;
+            Some((entry.id, entry.timestamp_ms, audio))
+        });
+        crate::cantrip::archive::originals(&self.path, kept.collect())
+    }
+
+    /// Delete every entry in `ids` with its original. An original that can't
+    /// be deleted keeps every entry, so the deletion can be retried.
+    pub fn erase(&mut self, ids: &[u64]) -> io::Result<usize> {
+        crate::cantrip::archive::erase(&self.path, self.originals(ids))?;
+        self.delete_many(ids)
     }
 
     /// Where entry `id`'s recording is, if it kept one.
@@ -1702,6 +1720,54 @@ mod tests {
                 .join(format!("history-1000-{id}/audio.wav"))
                 .is_file()
         );
+    }
+
+    #[test]
+    fn erasing_an_entry_deletes_its_original_and_no_other() {
+        let path = temp_path("erase");
+        let base = path.parent().unwrap().to_owned();
+        let archive = base.join("archive");
+        let mut store = HistoryStore::open(path.clone(), HistoryRetention::Forever, 0);
+        // The same sound each time: only the file itself tells them apart.
+        let ids = [1_000, 2_000, 3_000].map(|at| {
+            let mut source = draft("same words");
+            source.recording = Some(Recording::from_samples(vec![0.25; 32_000]));
+            store.record(source, at).unwrap().unwrap()
+        });
+        crate::cantrip::archive::preserve_history(&path, &store.entries).unwrap();
+        let [first, second, copied] = ids;
+        let dir = |at: u64, id: u64| archive.join(format!("history-{at}-{id}"));
+        // A copy instead of a link can't be matched, so it stays.
+        let audio = dir(3_000, copied).join("audio.wav");
+        let bytes = fs::read(&audio).unwrap();
+        fs::remove_file(&audio).unwrap();
+        fs::write(&audio, bytes).unwrap();
+        let retries = archive.join("retries");
+        fs::create_dir_all(&retries).unwrap();
+        let older = retries.join(format!("{first}-999-7-0.json"));
+        let own = retries.join(format!("{first}-1500-7-1.json"));
+        let other = retries.join(format!("{second}-2500-7-2.json"));
+        for file in [&older, &own, &other] {
+            fs::write(file, "{}").unwrap();
+        }
+        fs::create_dir_all(base.join("Account")).unwrap();
+
+        assert_eq!(store.originals(&[first]).len(), 1);
+        assert_eq!(store.originals(&[copied]).len(), 0);
+        assert_eq!(store.erase(&[first, copied]).unwrap(), 2);
+        assert!(store.entry(first).is_none() && store.entry(copied).is_none());
+        assert!(!dir(1_000, first).exists());
+        assert!(dir(2_000, second).join("audio.wav").is_file());
+        assert!(dir(3_000, copied).join("audio.wav").is_file());
+        assert!(older.exists() && !own.exists() && other.exists());
+        let marker = |at: u64, id: u64| base.join(format!("Account/history-{at}-{id}.deleted"));
+        assert_eq!(marker(1_000, first).exists(), cfg!(unix));
+        assert!(!marker(2_000, second).exists() && !marker(3_000, copied).exists());
+
+        // Clear only empties the list.
+        store.clear().unwrap();
+        assert!(dir(2_000, second).join("audio.wav").is_file());
+        assert!(!marker(2_000, second).exists());
     }
 
     #[test]

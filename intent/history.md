@@ -4,7 +4,7 @@ History opens on recent work with time, type, destination, duration and outcome.
 
 For each take offer playback, original recognition, the edited result, actual speech and edit models, timings, fallback reasons, copy, and the relevant retry. Retry cleanup sends the saved text alone to the chosen editor after an explicit action. Re-transcription uses the original recording and requested model and language. Show work in progress and let the user compare, copy, replace and restore versions. Preserve the old text if the new request fails, the response is incomplete or saving fails. Never overwrite the raw recognition with an edit.
 
-Keep the navigable recent index independent of durable storage. Provide direct access to archived and interrupted takes even after rebuilding or clearing the index. Before deletion state exactly which copies remain. Recover malformed data without overwriting the original.
+Keep the navigable recent index independent of durable storage. Provide direct access to archived and interrupted takes even after rebuilding or clearing the index. Deleting a take from History also deletes its original and its account copy, once the person confirms that this can’t be undone. Clearing History keeps originals. Before deletion state exactly which copies remain. Recover malformed data without overwriting the original.
 
 ## Verification
 

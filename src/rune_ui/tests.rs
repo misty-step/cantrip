@@ -1705,6 +1705,13 @@ fn history_selects_deletes_and_clears_in_two_steps() {
     assert_eq!(rt.state.history.delete_armed, Some(3));
     assert!(rt.find("history-confirm-delete").is_some());
     assert!(rt.find("history-delete").is_none());
+    // It says so when an original goes too.
+    let warning = "Also deletes original recordings and account copies. This can’t be undone.";
+    assert!(!texts(&rt).iter().any(|text| text == warning));
+    rt.state.history.originals = true;
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(texts(&rt).iter().any(|text| text == warning));
     tap(&mut rt, "history-cancel-delete");
     assert!(rt.state.history.delete_armed.is_none());
     assert!(rt.state.history.entries.iter().any(|entry| entry.id == 3));
@@ -2505,6 +2512,11 @@ fn history_selection_deletes_in_two_steps() {
 
     tap(&mut rt, "history-selection-delete");
     assert!(texts(&rt).iter().any(|text| text == "Delete 2 dictations"));
+    rt.state.history.originals = true;
+    rt.invalidate();
+    settle(&mut rt);
+    let warning = "Also deletes original recordings and account copies.";
+    assert!(texts(&rt).iter().any(|text| text.starts_with(warning)));
     tap(&mut rt, "history-selection-confirm-delete");
     assert_eq!(rt.state.history.entries.len(), 1);
     assert_eq!(rt.state.history.entries[0].id, 1);

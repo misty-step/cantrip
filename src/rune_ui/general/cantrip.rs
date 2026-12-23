@@ -747,7 +747,7 @@ fn app_section(ui: &Ui, p: Paint, layer: &mut Vec<El>, problems: &SetupProblems)
         };
         let disclosure = format!(
             "{}\n{location}",
-            tr("Local archive keeps audio and text until you delete it separately")
+            tr("Local archive keeps audio and text until you delete them")
         );
         rows.push(
             icon_row(

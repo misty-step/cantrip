@@ -345,7 +345,7 @@ fn copy(ui: &mut Ui, tx: &mut Tx) {
 fn delete(ui: &mut Ui) {
     let ids = ui.history.selection.ids.clone();
     if let Some(store) = &ui.history.store {
-        if let Err(error) = store.delete_many(&ids) {
+        if let Err(error) = store.erase(&ids) {
             ui.history.error = Some(error.to_string());
             ui.history.reload(ui.settings.labs.history_stats);
             return;
@@ -396,7 +396,11 @@ pub(super) fn card(ui: &Ui, p: Paint) -> El {
             "history-selection-delete",
             tr("Delete…"),
             ButtonKind::Secondary,
-            |ui: &mut Ui, _| ui.history.selection.delete_armed = true,
+            |ui: &mut Ui, _| {
+                let ids = ui.history.selection.ids.clone();
+                ui.history.find_originals(&ids);
+                ui.history.selection.delete_armed = true;
+            },
         ))
     };
     col()
@@ -421,6 +425,7 @@ pub(super) fn card(ui: &Ui, p: Paint) -> El {
                         .color(p.muted())
                         .wrap(),
                 )
+                .children((selection.delete_armed && ui.history.originals).then(|| super::erases(p)))
                 .child(actions),
         ))
 }
