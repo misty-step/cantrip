@@ -13,7 +13,8 @@ struct InferencePreferences: DynamicProperty {
 }
 
 struct Connections: View {
-    private var inference = InferencePreferences()
+    // Not private: before Swift 6.4 that would make this view's initializer private too.
+    var inference = InferencePreferences()
     @ObservedObject var folder: FolderLink
     @ObservedObject private var recorder = Recorder.shared
     @Environment(\.dismiss) private var dismiss

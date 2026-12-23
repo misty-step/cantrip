@@ -8,7 +8,8 @@ struct NoteView: View {
     @ObservedObject private var recorder = Recorder.shared
     @ObservedObject private var queue = TranscriptionQueue.shared
     private let account = Account.shared
-    private var inference = InferencePreferences()
+    // Not private: before Swift 6.4 that would make this view's initializer private too.
+    var inference = InferencePreferences()
     @State private var providers = Provider.connected
     @State private var upload: Provider?
     @State private var pendingEdit: EditRequest?
