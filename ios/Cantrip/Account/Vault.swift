@@ -201,6 +201,9 @@ public typealias VaultPost = @convention(c) @Sendable (
             result.data = data
         }.resume()
         result.ready.wait()
+        // A refused device forgets its keys. Only the service answers in JSON,
+        // so a page from a network in between is an outage.
+        if result.status == 403, (try? JSONSerialization.jsonObject(with: result.data ?? Data())) == nil { return 0 }
         guard result.status == 200 else { return -result.status }
         guard let data = result.data, data.count <= capacity else { return 0 }
         data.copyBytes(to: output.assumingMemoryBound(to: UInt8.self), count: data.count)

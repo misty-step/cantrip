@@ -107,12 +107,15 @@ import Foundation
         model.start()
         await model.waitForWork()
         precondition(model.keys == ["Gemini"])
-        let port = ProcessInfo.processInfo.environment["CANTRIP_TEST_PORT"]!
-        setenv("CANTRIP_TEST_PORT", "1", 1)
-        model.start()
-        await model.waitForWork()
-        precondition(model.problem != nil && model.enrolled && model.keys == ["Gemini"])
-        setenv("CANTRIP_TEST_PORT", port, 1)
+        // Nothing answers, then a page from a network in between.
+        let environment = ProcessInfo.processInfo.environment
+        for port in ["1", environment["CANTRIP_BLOCKED_PORT"]!] {
+            setenv("CANTRIP_TEST_PORT", port, 1)
+            model.start()
+            await model.waitForWork()
+            precondition(model.problem != nil && model.enrolled && model.keys == ["Gemini"])
+        }
+        setenv("CANTRIP_TEST_PORT", environment["CANTRIP_TEST_PORT"]!, 1)
         print("PASS Swift presentation keeps shared keys through an outage")
         let remaining = try second.request("revoke", start.device)
         precondition(remaining.devices.count == 2 && !remaining.devices.contains(start.device))

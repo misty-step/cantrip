@@ -52,7 +52,17 @@ fn post(token: &str, data: &[u8]) -> (u16, Vec<u8>) {
         .limit(900000)
         .read_to_vec()
         .unwrap_or_default();
-    (status, bytes)
+    answered(status, bytes)
+}
+
+/// A refused device forgets its keys. Only the service answers in JSON, so a
+/// page from a network in between is an outage.
+#[cfg(unix)]
+fn answered(status: u16, body: Vec<u8>) -> (u16, Vec<u8>) {
+    if status == 403 && serde_json::from_slice::<serde::de::IgnoredAny>(&body).is_err() {
+        return (0, vec![]);
+    }
+    (status, body)
 }
 
 #[cfg(unix)]
@@ -172,3 +182,17 @@ pub(crate) fn open_note(id: &str) {
 }
 #[cfg(windows)]
 pub(crate) fn open_note(_: &str) {}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::answered;
+
+    #[test]
+    fn only_the_service_can_refuse_this_device() {
+        assert_eq!(answered(403, b"{}".to_vec()), (403, b"{}".to_vec()));
+        for page in [&b"<html><title>Blocked</title></html>"[..], b""] {
+            assert_eq!(answered(403, page.to_vec()), (0, vec![]));
+        }
+        assert_eq!(answered(507, vec![]), (507, vec![]));
+    }
+}
