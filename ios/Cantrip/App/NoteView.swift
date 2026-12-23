@@ -99,6 +99,7 @@ struct NoteView: View {
             }
         }
         .onChange(of: mode) { _, _ in message = nil; loadFiles() }
+        .onChange(of: activeJob?.error) { _, _ in loadFiles() }
         .onDisappear { recorder.stopPlayback() }
     }
 
@@ -184,7 +185,7 @@ struct NoteView: View {
                             titleVisibility: .visible, presenting: upload) { provider in
             Button("Send audio to \(provider.rawValue)") { queue.enqueue(note, provider: provider) }
         } message: { _ in
-            Text("This sends the recording for transcription once. If it fails, Cantrip tries Apple Speech.")
+            Text("This sends the recording and your vocabulary for transcription once. If it fails, Cantrip tries Apple Speech.")
         }
     }
 
@@ -274,7 +275,7 @@ struct NoteView: View {
                         Button("Send text once") { confirmEdit(request) }
                         Button("Cancel", role: .cancel) { pendingEdit = nil }
                     } message: { request in
-                        Text("\(request.mode.rawValue.capitalized) uses \(request.model.label). OpenRouter and the host it selects receive the selected raw transcript and editing instructions. Audio stays out of this request. Fees and provider retention policies apply.")
+                        Text("\(request.mode.rawValue.capitalized) uses \(request.model.label). OpenRouter and the host it selects receive the selected raw transcript, your vocabulary and editing instructions. Audio stays out of this request. Fees and provider retention policies apply.")
                     }
                 }
             }
@@ -342,7 +343,8 @@ struct NoteView: View {
         do {
             versions = try note.versions()
             raw = job?.source ?? versions.first
-            mode = job?.mode
+            let cleaned = try raw.map { try note.edits(for: $0, mode: .clean) } ?? []
+            mode = job?.mode ?? (inference.cleaning && !cleaned.isEmpty ? .clean : nil)
             loadFiles()
         } catch { message = "Can’t list saved transcripts." }
     }
@@ -353,7 +355,8 @@ struct NoteView: View {
             do { files = try note.edits(for: raw, mode: mode) }
             catch { message = "Can’t list saved edits." }
         }
-        file = mode == nil ? raw : files.first
+        // Below the reason an edit failed, keep the transcript readable.
+        file = files.first ?? (mode == nil || activeJob?.error != nil ? raw : nil)
         read()
     }
 

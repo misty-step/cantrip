@@ -7,7 +7,7 @@ settings:
     SWIFT_VERSION: 6.0
     CANTRIP_BUNDLE_ID: io.mistystep.cantrip.mobile
     CANTRIP_REVISION: development
-    CURRENT_PROJECT_VERSION: 8
+    CURRENT_PROJECT_VERSION: 9
     MARKETING_VERSION: 0.5.0
 targetTemplates:
   Manaburn:
@@ -56,7 +56,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSCameraUsageDescription: Scan a Cantrip sign-in key or pairing code.
-        NSMicrophoneUsageDescription: Record voice notes and keep the audio on this iPhone.
+        NSMicrophoneUsageDescription: Record voice notes and save them on this iPhone.
         NSSpeechRecognitionUsageDescription: Transcribe your saved recordings on this iPhone.
         NSSupportsLiveActivities: true
         UIBackgroundModes: [audio]

@@ -2,6 +2,7 @@ import Combine
 import Foundation
 
 @MainActor final class Notebook: ObservableObject {
+    static let shared = Notebook()
     @Published private(set) var entries = [URL: NoteSummary]()
     @Published private(set) var edit = [URL: Edit]()
     @Published private(set) var revision = 0
@@ -79,17 +80,33 @@ import Foundation
         entries[note.id] = nil
     }
 
+    /// The edit a person chose for every new recording. False if they left
+    /// Cantrip before the reply, so it has to start again.
+    func cleanNew(_ note: Take, left: @escaping @MainActor () -> Bool) -> Task<Bool, Never> {
+        guard let source = try? note.versions().first,
+              (try? note.edits(for: source, mode: .clean))?.isEmpty == true else { return Task { true } }
+        return generate(.clean, note: note, source: source, cloudModel: .chosen(for: .clean), left: left)
+    }
+
     // Outlive navigation. Each try always reads the chosen raw revision, even
     // if an earlier edit is on screen or a new transcription finishes meanwhile.
-    func generate(_ mode: EditMode, note: Take, source: URL, cloudModel: CloudEditModel? = nil) {
-        guard !protected(note) else { return }
+    @discardableResult
+    func generate(_ mode: EditMode, note: Take, source: URL, cloudModel: CloudEditModel? = nil,
+                  left: (@MainActor () -> Bool)? = nil) -> Task<Bool, Never> {
+        guard !protected(note) else { return Task { true } }
         let provider: Provider? = cloudModel == nil ? nil : .router
         let job = Edit(source: source, mode: mode, provider: provider)
         edit[note.id] = job
-        Task {
+        #if os(iOS)
+        let time = ProcessingTime()
+        #endif
+        return Task {
+            #if os(iOS)
+            defer { time.end() }
+            #endif
             do {
                 let raw = try String(contentsOf: source, encoding: .utf8)
-                let result = try await Processed.run(provider: provider) { destination in
+                let result = try await Processed.run(provider: provider, left: { await left?() ?? false }) { destination in
                     guard let cloudModel else { throw Provider.Failure.unsupported }
                     return try await destination.send(.transcript(raw, mode: mode, model: cloudModel))
                 } local: {
@@ -98,11 +115,15 @@ import Foundation
                 var completed = job
                 completed.notice = result.notice
                 await save(completed, Vocabulary.current.corrected(result.words), note: note)
+            } catch is CancellationError where left != nil {
+                edit[note.id] = nil
+                return false
             } catch {
                 var failed = job
                 failed.error = (error as? EditError)?.errorDescription ?? "Couldn’t edit this version. Your transcript is still here."
                 edit[note.id] = failed
             }
+            return true
         }
     }
 

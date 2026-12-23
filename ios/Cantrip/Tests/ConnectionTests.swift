@@ -39,7 +39,15 @@ import Foundation
             precondition(provider == .gemini)
             throw Provider.Failure.quota
         } local: { "full local result" }
-        precondition(fallback.words == "full local result" && fallback.notice!.contains("Gemini"))
+        precondition(fallback.words == "full local result" && fallback.notice!.contains("Gemini failed"))
+        do {
+            // When the phone can't finish either, say why the provider failed too.
+            _ = try await Processed.run(provider: .router, remote: { _ in throw Provider.Failure.quota },
+                                        local: { throw EditError.unavailable("No local model.") })
+            fatalError("Two failures became success")
+        } catch let error as EditError {
+            precondition(error.errorDescription == "OpenRouter failed. Check your balance or rate limit. No local model.")
+        }
         do {
             _ = try await Processed.run(provider: .router, remote: { _ in throw CancellationError() },
                                         local: { fatalError("Cancelled") })
@@ -54,6 +62,26 @@ import Foundation
         let bytes = result.split(separator: "\n").compactMap { Int($0) }
         precondition(bytes.count == 2 && bytes.allSatisfy { $0 <= 5_760_000 })
         precondition(bytes.reduce(0, +) == 181 * 32_000)
+
+        // Silence at the end keeps the words before it. Silence alone, or a
+        // reply that only looks like it, goes to the phone.
+        let quiet = #"{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":32,"totalTokenCount":32}}"#
+        let ended = try await Provider.transcribe(take.audio) { input in
+            guard case .audio(let part) = input else { fatalError("expected WAV") }
+            return part.count > 1_000_000 ? "Words" : try Provider.gemini.read(Data(quiet.utf8), status: 200)
+        }
+        precondition(ended == "Words")
+        do {
+            _ = try await Provider.transcribe(take.audio) { _ in "" }
+            fatalError("Accepted a recording without words")
+        } catch Provider.Failure.incomplete {}
+        for (part, other) in [(#""STOP""#, #""SAFETY""#), (#""totalTokenCount":32"#, #""totalTokenCount":40"#),
+                              (#"{"candidates""#, #"{"promptFeedback":{},"candidates""#)] {
+            do {
+                _ = try Provider.gemini.read(Data(quiet.replacingOccurrences(of: part, with: other).utf8), status: 200)
+                fatalError("Accepted a blocked or shortened reply as silence")
+            } catch Provider.Failure.incomplete {}
+        }
 
         for body in [
             #"{"choices":[{"finish_reason":"stop","message":{"content":"bad","refusal":"declined"}}]}"#,
@@ -131,6 +159,12 @@ import Foundation
         precondition(shared.label == "one/editor" && shared.effort(for: .clean) == nil)
         precondition(CloudEditModel.resolve("openai/gpt-6.1-terra", for: .clean, vocabulary: store) == .terra)
         precondition(CloudEditModel.resolve("", for: .elevate, vocabulary: store) == .helium)
+        for (level, sent) in [("low", "low"), ("default", nil)] as [(String, String?)] {
+            let level = try JSONDecoder().decode([String: Shared].self,
+                from: Data(#"{"config/post_processing.clean.reasoning/one/editor":"\#(level)"}"#.utf8))
+            store.receive(level, sent: store.sending!)
+            precondition(CloudEditModel.resolve("", for: .clean, vocabulary: store).effort(for: .clean) == sent)
+        }
         let edit = try Provider.router.request(for: .transcript("Example", mode: .clean, model: shared), key: "test-key", vocabulary: store)
         let body = try JSONSerialization.jsonObject(with: edit.httpBody!) as! [String: Any]
         let prompt = (body["messages"] as! [[String: String]])[0]["content"]!
@@ -154,11 +188,8 @@ import Foundation
         precondition(request.url?.absoluteString == "https://openrouter.ai/api/v1/chat/completions")
         precondition(body["provider"] as? [String:String] == ["data_collection": "deny"])
         let reasoning = body["reasoning"] as! [String: Any]
-        if model == .helium {
-            precondition(reasoning["effort"] == nil)
-        } else {
-            precondition(reasoning["effort"] as? String == (mode == .clean ? "none" : "minimal"))
-        }
+        let effort = model == .terra && mode == .clean ? "none" : "minimal"
+        precondition(reasoning["effort"] as? String == effort)
         precondition(reasoning["exclude"] as? Bool == true)
         precondition(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
         let messages = body["messages"] as! [[String: String]]
