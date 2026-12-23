@@ -12,6 +12,7 @@ plutil -lint "$app/PrivacyInfo.xcprivacy"
 test -f "$app/PrivacyInfo.xcprivacy"
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = io.mistystep.cantrip.mobile
 test -f "$app/PlugIns/CantripWidgets.appex/Info.plist"
+python3 Tests/check-privacy.py "$app"
 python3 - "$app/Info.plist" <<'PYTHON'
 import plistlib, sys
 with open(sys.argv[1], "rb") as info:
