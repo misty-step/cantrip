@@ -160,14 +160,16 @@ import Foundation
                     refreshPending = true
                 }
             } catch {
-                // On rejection Rust discards the device's vault. Clear its
-                // projections immediately, but retain them through outages.
+                // On rejection Rust discards the device's vault, so reading it
+                // again clears everything here. An outage keeps it all, shared
+                // keys included. Drop those if the vault can't be read.
                 if op != "local", let local = try? await Task.detached(priority: .utility, operation: {
                     try client.request("local")
                 }).value {
                     apply(local)
+                } else {
+                    clearCredentials()
                 }
-                clearCredentials()
                 loaded = !suspended
                 problem = (error as? PeerError ?? .unavailable).error
             }
