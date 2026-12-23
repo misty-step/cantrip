@@ -132,6 +132,21 @@ fn execute(op: &str, arg: &str, key: Option<&str>) -> Result<Value, String> {
     }
     Ok(result)
 }
+/// Which kind of device recorded a note. The service doesn't know it, but the
+/// phone numbers its texts (`raw-00000001.txt`) and a computer never does.
+#[cfg(unix)]
+fn source(texts: &serde_json::Map<String, Value>) -> &'static str {
+    let numbered = |name: &String| {
+        ["raw-", "clean-", "elevate-"]
+            .iter()
+            .any(|mode| name.starts_with(mode))
+    };
+    if texts.keys().any(numbered) {
+        "iPhone"
+    } else {
+        "Computer"
+    }
+}
 #[cfg(unix)]
 fn project(notes: &Value) -> Vec<Value> {
     let mut output = Vec::new();
@@ -163,9 +178,10 @@ fn project(notes: &Value) -> Vec<Value> {
             .take(10)
             .collect::<Vec<_>>()
             .join(" ");
+        let source = source(texts);
         let timestamp = ((note["date"].as_f64().unwrap_or_default() + 978307200.) * 1000.) as u64;
         output.push(
-            json!({"id":note["id"], "title":title, "versions":versions, "timestamp":timestamp}),
+            json!({"id":note["id"], "title":title, "source":source, "versions":versions, "timestamp":timestamp}),
         );
     }
     output
@@ -203,7 +219,26 @@ pub(crate) fn open_note(_: &str) {}
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::answered;
+    use super::{answered, project};
+    use serde_json::json;
+
+    #[test]
+    fn a_note_says_whether_the_phone_recorded_it() {
+        let note = |texts| json!({"id": "a", "date": 0., "texts": texts});
+        let notes = json!([
+            note(json!({"raw-00000001.txt": "Hello"})),
+            note(
+                json!({"title.txt": "Hello", "raw-00000001.txt": "Hello", "clean-00000001-00000001.txt": "Hello."})
+            ),
+            note(json!({"raw.txt": "Hello"})),
+            note(json!({"title.txt": "A meeting", "final.txt": "Hello"})),
+        ]);
+        let sources: Vec<_> = project(&notes)
+            .iter()
+            .map(|n| n["source"].clone())
+            .collect();
+        assert_eq!(sources, ["iPhone", "iPhone", "Computer", "Computer"]);
+    }
 
     #[test]
     fn only_the_service_can_refuse_this_device() {
