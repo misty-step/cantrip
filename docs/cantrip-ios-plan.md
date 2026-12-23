@@ -32,8 +32,8 @@ Open Cantrip on your iPhone, return to the notes list and finish recording or se
 If you see sliders or a list starting with Apple Speech, check which project Xcode ran. Older kits used the same app name, bundle identifier and version as the first account preview. The current build is **0.5.0 (9)**. Look for the build at the bottom of Connections. Close the older Cantrip project, open the project inside the newly extracted kit and run the Cantrip scheme on your phone. Keep the same signing team and bundle identifier. You do not need to delete the app or its notes.
 
 <p align="center">
-  <img src="images/iphone-record.png" width="260" alt="Cantrip on first launch with the Stipple print and a single Record button">
-  <img src="images/iphone-connections.png" width="260" alt="Connections shows the Cantrip account, on-device models, cloud keys and Files">
+  <img src="images/iphone-record.png" width="260" alt="The Cantrip home screen with the Stipple print, a Record button and one voice note">
+  <img src="images/iphone-connections.png" width="260" alt="Connections shows the Cantrip account, vocabulary, on-device models and API keys">
 </p>
 
 ### Use a cloud model for one version
@@ -50,7 +50,8 @@ In **Connections → New recordings**, turn on **Transcribe with Gemini**, **Cle
 
 - Each recording you finish on this iPhone goes to the provider without another question. Notes you already have are never sent.
 - If a provider fails, Cantrip tries on the phone and says so on the note.
-- A recording you stop while the phone is locked waits until you open Cantrip, because the keys are unavailable until then. So does an edit that hasn’t started when you leave Cantrip.
+- With **Transcribe with Gemini** on, a recording you stop while the phone is locked waits until you open Cantrip, because the keys are unavailable until then. If you leave during a long recording, Cantrip goes on from the last part Gemini returned.
+- An edit waits for its key in the same way. If you leave before the reply, it starts again when you return.
 - A note with an automatic edit opens on **Clean**. **Raw** is still there.
 
 Both start off, and another device or a restored backup can’t turn them on. Turning one off, or turning on **On-device processing only**, also applies to recordings that are still waiting.
