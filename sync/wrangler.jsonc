@@ -6,6 +6,8 @@
   "preview_urls": false,
   "observability": { "enabled": false },
   "routes": [{ "pattern": "cantrip-sync.mistystep.io", "custom_domain": true }],
+  "vars": { "ACCOUNT_LIMIT_GB": 100 },
   "durable_objects": { "bindings": [{ "name": "VAULT", "class_name": "Vault" }] },
+  "r2_buckets": [{ "binding": "RECORDINGS", "bucket_name": "cantrip-recordings" }],
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Vault"] }]
 }

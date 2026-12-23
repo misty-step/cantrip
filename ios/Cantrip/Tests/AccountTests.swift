@@ -175,7 +175,7 @@ import Foundation
         let before = try sender.request("status")
         _ = try sender.request("sync")
         let after = try sender.request("status")
-        precondition(before.used == after.used)
+        precondition(before.used == after.used && before.limit == 100_000_000_000)
         let notes = try receiver.request("sync").notes
         precondition(notes.count == 1 && notes[0].title == "Raw words" && notes[0].texts.count == 1)
         guard let path = try receiver.request("audio", notes[0].id).path else { fatalError("Missing WAV") }

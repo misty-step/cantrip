@@ -31,6 +31,7 @@ import Foundation
     var newKey: String?
     private(set) var keys = Set<String>()
     private(set) var used = 0
+    private(set) var limit = 1_000_000_000
     private(set) var notes: [SharedNote] = [] {
         didSet {
             #if os(macOS) && !ACCOUNT_TEST
@@ -111,6 +112,7 @@ import Foundation
         labels = state.labels
         enrolled = state.enrolled
         used = state.used
+        limit = state.limit
         send = state.send
         code = state.code
         joining = state.joining

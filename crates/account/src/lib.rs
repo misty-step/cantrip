@@ -76,6 +76,10 @@ struct Device {
     public_key: Option<String>,
     proof: Option<String>,
 }
+/// What an account could hold before the service reported a limit.
+fn limit() -> u64 {
+    1_000_000_000
+}
 #[derive(Deserialize, Serialize)]
 struct State {
     #[serde(default)]
@@ -87,6 +91,8 @@ struct State {
     waiting: Option<Device>,
     pending: bool,
     used: u64,
+    #[serde(default = "limit")]
+    limit: u64,
     settings: Option<settings::Sealed>,
 }
 #[derive(Deserialize, Serialize)]
@@ -103,6 +109,8 @@ struct Login {
     credentials: Map,
     devices: Vec<String>,
     used: u64,
+    #[serde(default = "limit")]
+    limit: u64,
     #[serde(default)]
     settings: settings::Document,
     /// This device's own settings at its last sync, to tell its edits apart.
@@ -136,6 +144,7 @@ impl Login {
             credentials: Map::new(),
             devices: vec![],
             used: 0,
+            limit: limit(),
             settings: Default::default(),
             host: None,
         })
@@ -221,6 +230,7 @@ impl Login {
         }
         self.credentials = keys;
         self.used = s.used;
+        self.limit = s.limit;
         self.devices = s.devices.iter().map(|d| d.id.clone()).collect();
         self.joining = None;
         self.migrating = false;
@@ -273,7 +283,7 @@ impl Login {
           "joining": self.joining.is_some(), "device": self.device(),
           "devices": self.devices, "labels":labels, "signin":signin,
           "keys": self.credentials.keys().collect::<Vec<_>>(), "credentials": self.credentials,
-          "used": self.used, "send": match self.since {None=>"off",Some(0.)=>"all",_=>"new"},
+          "used": self.used, "limit": self.limit, "send": match self.since {None=>"off",Some(0.)=>"all",_=>"new"},
           "notes": self.notes(dir)?, "settings": self.shared_settings()
         });
         if let Some(pair) = &self.joining {
@@ -295,7 +305,7 @@ impl Login {
     }
 }
 fn empty() -> Value {
-    json!({"enrolled":false,"joining":false,"device":"","devices":[],"labels":{},"keys":[],"send":"off","notes":[],"credentials":{},"used":0,"settings":{}})
+    json!({"enrolled":false,"joining":false,"device":"","devices":[],"labels":{},"keys":[],"send":"off","notes":[],"credentials":{},"used":0,"limit":limit(),"settings":{}})
 }
 
 /// Does not contact the service or initiate enrollment.

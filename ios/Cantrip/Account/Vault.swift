@@ -41,7 +41,7 @@ struct PeerState: Decodable, Sendable {
     let device, send: String
     let devices, keys: [String]
     let labels: [String: String]
-    let used: Int
+    let used, limit: Int
     let code, fingerprint, path, signin, key: String?
     let notes: [SharedNote]
     let credentials: [String: String]

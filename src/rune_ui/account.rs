@@ -22,6 +22,7 @@ struct View {
     keys: Vec<String>,
     send: String,
     used: u64,
+    limit: u64,
     words: u64,
     code: Option<String>,
     /// The member that is a sign-in key rather than a device.
@@ -486,7 +487,11 @@ fn enrolled(s: &State, p: Paint) -> Vec<El> {
                 p,
                 "send",
                 tr("Send notes"),
-                Some(&format!("{:.1} MB / 1 GB", view.used as f64 / 1e6)),
+                Some(&format!(
+                    "{} / {}",
+                    storage_label(view.used),
+                    storage_label(view.limit)
+                )),
                 preference,
             ),
         ],
@@ -681,6 +686,15 @@ pub(super) fn modal(ui: &Ui, p: Paint) -> [El; 2] {
     controls::modal_sheet(p, "account", panel, close)
 }
 
+/// An amount as the account counts it: `86.2 MB`, `1 GB`, `53.2 GB`.
+fn storage_label(bytes: u64) -> String {
+    if bytes < 1_000_000_000 {
+        format!("{:.1} MB", bytes as f64 / 1e6)
+    } else {
+        format!("{} GB", (bytes as f64 / 1e8).round() / 10.)
+    }
+}
+
 /// Only for isolated renders. No part of this fixture reaches a service.
 pub(super) fn fixture(ui: &mut Ui, pairing: bool) {
     super::scenes::cantrip_fixture(ui);
@@ -698,6 +712,7 @@ pub(super) fn fixture(ui: &mut Ui, pairing: bool) {
         keys: vec!["Gemini".to_owned()],
         send: "new".to_owned(),
         used: 86_210_000,
+        limit: 1_000_000_000,
         words: 4,
         code: pairing.then(|| {
             format!(
@@ -709,4 +724,20 @@ pub(super) fn fixture(ui: &mut Ui, pairing: bool) {
         }),
         ..Default::default()
     };
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn storage_reads_in_mb_then_gb() {
+        for (bytes, shown) in [
+            (0, "0.0 MB"),
+            (86_210_000, "86.2 MB"),
+            (1_000_000_000, "1 GB"),
+            (53_210_000_000, "53.2 GB"),
+            (100_000_000_000, "100 GB"),
+        ] {
+            assert_eq!(super::storage_label(bytes), shown);
+        }
+    }
 }
