@@ -805,5 +805,6 @@ test("HTTP boundary isolates protocols, account namespaces, and invitation allow
   await post(thief,{...chunk,id:await hash(thief)},403)
   await post(mac,{op:"state",id:"synthetic"},400)
   assert.deepEqual(await post(mac,chunk,200),{})
-  assert.deepEqual(await post(mac,{op:"audio",name,source},200),{value:extra,epoch:0})
+  assert.deepEqual(await post(mac,{op:"audio",name,source},200),{value:extra,epoch:0})  assert.deepEqual(await post(mac,{op:"remove",name,audio:[name],epoch:0},200),{})
+  await post(mac,{op:"audio",name,source},404)
 })
