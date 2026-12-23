@@ -40,7 +40,7 @@ pub(super) const SCENES: &[Scene] = &[
                 DesktopShortcuts::Portal(vec![crate::desktop::host::DesktopGrantedShortcut {
                     name: "Dictation".into(),
                     trigger: None,
-                    unconfirmed: false,
+                    ..Default::default()
                 }]);
         }
     }),
@@ -1402,12 +1402,12 @@ pub(super) fn portal_fixture() -> Ui {
         DesktopGrantedShortcut {
             name: "Dictation".into(),
             trigger: Some("F12".into()),
-            unconfirmed: false,
+            ..Default::default()
         },
         DesktopGrantedShortcut {
             name: "Paste last dictation".into(),
             trigger: Some("Ctrl+Alt+V".into()),
-            unconfirmed: false,
+            ..Default::default()
         },
     ]))
 }

@@ -1,6 +1,122 @@
 import XCTest
 
 final class CantripUITests: XCTestCase {
+    @MainActor func testReviewPrivacyAndPermission() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "--sample-notes", "--sample-openrouter"]
+        app.launch()
+        let note = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Weekend walk")).firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 15))
+        app.buttons["Connections"].firstMatch.tap()
+        let link = app.buttons["privacy-link"].firstMatch
+        XCTAssertTrue(app.navigationBars["Connections"].waitForExistence(timeout: 8))
+        for _ in 0..<3 where !link.exists || !link.isHittable { app.swipeUp() }
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        link.tap()
+        XCTAssertTrue(app.staticTexts["Cantrip for iPhone"].firstMatch.waitForExistence(timeout: 5))
+        capture("Offline privacy")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Done"].firstMatch.tap()
+        note.tap()
+        let send = app.buttons["Send transcript to OpenRouter"].firstMatch
+        let approve = app.buttons["Send text once"].firstMatch
+        for mode in ["Clean", "Elevate"] {
+            let model = "google/gemini-helium"
+            let tab = app.buttons[mode].firstMatch
+            XCTAssertTrue(tab.waitForExistence(timeout: 5))
+            tab.tap()
+            XCTAssertTrue(send.waitForExistence(timeout: 5))
+            if !send.isHittable { app.swipeUp() }
+            send.tap()
+            let content = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", mode + " uses Gemini Helium (" + model + ")")).firstMatch
+            XCTAssertTrue(content.waitForExistence(timeout: 5))
+            XCTAssertTrue(content.label.contains("raw transcript"))
+            XCTAssertTrue(content.label.contains("host it selects"))
+            capture(mode + " permission")
+            app.buttons["Cancel"].firstMatch.tap()
+            XCTAssertTrue(approve.waitForNonExistence(timeout: 5))
+            let simulated = app.staticTexts["Simulated approval for " + model].firstMatch
+            XCTAssertFalse(simulated.exists)
+            send.tap()
+            XCTAssertTrue(approve.waitForExistence(timeout: 5))
+            approve.tap()
+            XCTAssertTrue(simulated.waitForExistence(timeout: 5))
+        }
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Connections"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Connections"].waitForExistence(timeout: 5))
+        // Nothing is sent for new recordings until a person agrees on this phone.
+        let automatic = app.switches["automatic-OpenRouter"].firstMatch
+        for _ in 0..<3 where !automatic.exists || !automatic.isHittable { app.swipeUp() }
+        XCTAssertFalse(app.switches["automatic-Gemini"].firstMatch.isEnabled)
+        let agree = app.buttons["Send new transcripts"].firstMatch
+        let knob = automatic.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5))
+        for (button, value) in [("Cancel", "0"), ("Send new transcripts", "1")] {
+            XCTAssertEqual(automatic.value as? String, "0")
+            knob.tap()
+            XCTAssertTrue(agree.waitForExistence(timeout: 5))
+            capture("New recordings permission")
+            app.buttons[button].firstMatch.tap()
+            XCTAssertTrue(agree.waitForNonExistence(timeout: 5))
+            XCTAssertEqual(automatic.value as? String, value)
+            XCTAssertEqual(app.switches["automatic-Gemini"].firstMatch.value as? String, "0")
+        }
+        capture("New recordings")
+        knob.tap()
+        XCTAssertFalse(agree.waitForExistence(timeout: 1))
+        XCTAssertEqual(automatic.value as? String, "0")
+        let clean = app.buttons["model-Clean"].firstMatch
+        let elevate = app.buttons["model-Elevate"].firstMatch
+        XCTAssertTrue(app.navigationBars["Connections"].waitForExistence(timeout: 5))
+        if !elevate.exists || !elevate.isHittable { app.swipeUp() }
+        XCTAssertTrue(clean.waitForExistence(timeout: 5))
+        XCTAssertTrue(elevate.waitForExistence(timeout: 5))
+        capture("Model choices")
+        clean.tap()
+        app.buttons["GPT-6.1 Terra"].firstMatch.tap()
+        app.buttons["Done"].firstMatch.tap()
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(note.waitForExistence(timeout: 15))
+        note.tap()
+        for (mode, model) in [("Clean", "openai/gpt-6.1-terra"), ("Elevate", "google/gemini-helium")] {
+            app.buttons[mode].firstMatch.tap()
+            XCTAssertTrue(send.waitForExistence(timeout: 5))
+            send.tap()
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", model))
+                .firstMatch.waitForExistence(timeout: 5))
+            app.buttons["Cancel"].firstMatch.tap()
+        }
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Connections"].firstMatch.tap()
+        let local = app.switches["local-only"].firstMatch
+        XCTAssertTrue(local.waitForExistence(timeout: 5))
+        local.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertEqual(local.value as? String, "1")
+        capture("On device only")
+        app.buttons["Done"].firstMatch.tap()
+        note.tap()
+        app.buttons["Clean"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["note-text"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(send.exists)
+        app.buttons["Elevate"].firstMatch.tap()
+        XCTAssertFalse(send.exists)
+
+        // Restore defaults so another run on this simulator starts independently.
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Connections"].firstMatch.tap()
+        XCTAssertTrue(local.waitForExistence(timeout: 5))
+        local.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertEqual(local.value as? String, "0")
+        if !elevate.exists || !elevate.isHittable { app.swipeUp() }
+        clean.tap()
+        app.buttons["Gemini Helium"].firstMatch.tap()
+        app.buttons["Done"].firstMatch.tap()
+        app.terminate()
+    }
+
     @MainActor func testReviewSavedTake() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

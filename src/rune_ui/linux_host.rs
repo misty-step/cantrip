@@ -203,15 +203,12 @@ pub(super) fn validate_hotkey(
         ));
     }
     let hotkey = LinuxHotkey::from(binding);
-    hotkey
-        .validate()
-        // The cancel key is never asked of the portal.
-        .and_then(|()| match target {
-            ShortcutTarget::Cancel => Ok(()),
-            _ if wayland => hotkey.portal_trigger().map(drop),
-            _ => Ok(()),
-        })
-        .map_err(|_| tr("Add a key Linux can register"))
+    let result = if wayland {
+        crate::linux::input::validate_for_wayland(target == ShortcutTarget::Cancel, &hotkey)
+    } else {
+        hotkey.validate()
+    };
+    result.map_err(|_| tr("Add a key Linux can register"))
 }
 
 /// Wayland never says which application is focused.

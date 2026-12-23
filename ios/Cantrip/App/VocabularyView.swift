@@ -36,7 +36,7 @@ struct VocabularyView: View {
                         changed()
                     }
                 } footer: {
-                    Text(account.enrolled ? "These words are on all your devices." : "These words stay on this iPhone.")
+                    Text(account.enrolled ? "These words are on all your devices." : "These words are saved on this iPhone.")
                 }.listRowBackground(Color.surface)
             }
         }

@@ -8,8 +8,26 @@ struct NoteView: View {
     @ObservedObject private var recorder = Recorder.shared
     @ObservedObject private var queue = TranscriptionQueue.shared
     private let account = Account.shared
+    // Not private: before Swift 6.4 that would make this view's initializer private too.
+    var inference = InferencePreferences()
     @State private var providers = Provider.connected
     @State private var upload: Provider?
+    @State private var pendingEdit: EditRequest?
+
+    private struct EditRequest {
+        let noteID: URL
+        let source: URL
+        let mode: EditMode
+        let model: CloudEditModel
+    }
+
+    private var canRequestEdit: Bool {
+        guard !inference.localOnly else { return false }
+        #if DEBUG && targetEnvironment(simulator)
+        if CommandLine.arguments.contains("--sample-openrouter") { return true }
+        #endif
+        return providers.contains(.router)
+    }
     @State private var source: URL?
     @State private var versions = [URL]()
     @State private var raw: URL?
@@ -81,6 +99,7 @@ struct NoteView: View {
             }
         }
         .onChange(of: mode) { _, _ in message = nil; loadFiles() }
+        .onChange(of: activeJob?.error) { _, _ in loadFiles() }
         .onDisappear { recorder.stopPlayback() }
     }
 
@@ -166,7 +185,7 @@ struct NoteView: View {
                             titleVisibility: .visible, presenting: upload) { provider in
             Button("Send audio to \(provider.rawValue)") { queue.enqueue(note, provider: provider) }
         } message: { _ in
-            Text("This sends the recording for transcription once. If it fails, Cantrip tries Apple Speech.")
+            Text("This sends the recording and your vocabulary for transcription once. If it fails, Cantrip tries Apple Speech.")
         }
     }
 
@@ -177,7 +196,7 @@ struct NoteView: View {
                 Button("Transcribe again", systemImage: "waveform") { queue.enqueue(note) }
                     .disabled(busy)
             }
-            if source != nil, providers.contains(.gemini) {
+            if !inference.localOnly, source != nil, providers.contains(.gemini) {
                 Button("Transcribe with Gemini", systemImage: "cloud") {
                     upload = .gemini
                 }.disabled(busy)
@@ -228,7 +247,7 @@ struct NoteView: View {
                     Text(error).font(.detail).foregroundStyle(Color.cantrip)
                 }
                 if let reason = LocalEdits.unavailableReason {
-                    if files.isEmpty && !providers.contains(.router) { Text(reason).font(.detail).foregroundStyle(Color.muted) }
+                    if files.isEmpty && !canRequestEdit { Text(reason).font(.detail).foregroundStyle(Color.muted) }
                 } else {
                     if files.isEmpty {
                         Text(mode == .clean ? "Remove filler words and repetitions. Keep your phrasing."
@@ -243,12 +262,21 @@ struct NoteView: View {
                     .buttonStyle(CantripButton(primary: files.isEmpty))
                     .disabled(busy)
                 }
-                if providers.contains(.router) {
-                    let provider = Provider.router
-                    Button("Send transcript to \(provider.rawValue)", systemImage: "cloud") {
-                        message = nil
-                        book.generate(mode, note: note, source: raw, provider: provider)
-                    }.disabled(busy)
+                if canRequestEdit {
+                    Button("Send transcript to OpenRouter", systemImage: "cloud") {
+                        pendingEdit = EditRequest(noteID: note.id, source: raw, mode: mode,
+                                                  model: inference.model(for: mode))
+                    }
+                    .disabled(busy)
+                    .alert("Send this transcript to OpenRouter?",
+                        isPresented: Binding(get: { pendingEdit != nil }, set: { if !$0 { pendingEdit = nil } }),
+                        presenting: pendingEdit
+                    ) { request in
+                        Button("Send text once") { confirmEdit(request) }
+                        Button("Cancel", role: .cancel) { pendingEdit = nil }
+                    } message: { request in
+                        Text("\(request.mode.rawValue.capitalized) uses \(request.model.label). OpenRouter and the host it selects receive the selected raw transcript, your vocabulary and editing instructions. Audio stays out of this request. Fees and provider retention policies apply.")
+                    }
                 }
             }
         }
@@ -282,6 +310,23 @@ struct NoteView: View {
         #endif
     }
 
+    private func confirmEdit(_ request: EditRequest) {
+        pendingEdit = nil
+        guard !busy, request.noteID == note.id, request.source == raw, request.mode == mode,
+              canRequestEdit, request.model == inference.model(for: request.mode) else {
+            message = "The selection or connection changed. Review the transcript and try again."
+            return
+        }
+        #if DEBUG && targetEnvironment(simulator)
+        if CommandLine.arguments.contains("--sample-openrouter") {
+            message = "Simulated approval for \(request.model.rawValue)"
+            return
+        }
+        #endif
+        message = nil
+        book.generate(request.mode, note: note, source: request.source, cloudModel: request.model)
+    }
+
     private func deleteNote() {
         guard !busy, recorder.activeID != note.id else { return }
         do {
@@ -298,7 +343,8 @@ struct NoteView: View {
         do {
             versions = try note.versions()
             raw = job?.source ?? versions.first
-            mode = job?.mode
+            let cleaned = try raw.map { try note.edits(for: $0, mode: .clean) } ?? []
+            mode = job?.mode ?? (inference.cleaning && !cleaned.isEmpty ? .clean : nil)
             loadFiles()
         } catch { message = "Can’t list saved transcripts." }
     }
@@ -309,7 +355,8 @@ struct NoteView: View {
             do { files = try note.edits(for: raw, mode: mode) }
             catch { message = "Can’t list saved edits." }
         }
-        file = mode == nil ? raw : files.first
+        // Below the reason an edit failed, keep the transcript readable.
+        file = files.first ?? (mode == nil || activeJob?.error != nil ? raw : nil)
         read()
     }
 

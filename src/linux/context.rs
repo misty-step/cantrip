@@ -278,6 +278,52 @@ pub(crate) fn wayland_audio_target() -> Option<(String, String)> {
     Some((window.app_id?, window.title?))
 }
 
+/// Known Linux terminal app IDs and executable names so paste sends
+/// `Ctrl+Shift+V` automatically instead of `Ctrl+V`.
+const TERMINAL_APPS: &[&str] = &[
+    "ghostty",
+    "foot",
+    "footclient",
+    "kitty",
+    "alacritty",
+    "wezterm",
+    "wezterm-gui",
+    "rex-rune",
+    "konsole",
+    "gnome-terminal",
+    "gnome-terminal-server",
+    "kgx",
+    "ptyxis",
+    "tilix",
+    "terminator",
+    "xfce4-terminal",
+    "mate-terminal",
+    "lxterminal",
+    "urxvt",
+    "rxvt",
+    "xterm",
+    "st",
+    "rio",
+    "contour",
+    "blackbox",
+    "warp",
+    "tabby",
+    "hyper",
+];
+
+/// Whether `application` names a Linux terminal emulator (accepts both short
+/// names like `"ghostty"` and reverse-DNS app IDs like `"com.mitchellh.ghostty"`).
+pub(crate) fn is_terminal_app(application: Option<&str>) -> bool {
+    let Some(raw) = application.map(|name| name.trim().to_ascii_lowercase()) else {
+        return false;
+    };
+    if raw.is_empty() {
+        return false;
+    }
+    let last = raw.rsplit('.').next().unwrap_or(&raw);
+    TERMINAL_APPS.contains(&raw.as_str()) || TERMINAL_APPS.contains(&last)
+}
+
 /// The process's executable name, lowercased, as the application catalog
 /// names applications ("code", "firefox").
 fn process_name(pid: u32) -> Option<String> {
@@ -337,6 +383,33 @@ mod tests {
         let context = pending.finish();
         assert_eq!(context.application.as_deref(), Some("editor"));
         assert_eq!(context.browser_host(), None);
+    }
+
+    #[test]
+    fn recognizes_linux_terminal_applications() {
+        for name in [
+            "ghostty",
+            "Ghostty",
+            "com.mitchellh.ghostty",
+            "dev.shuv.rex-rune",
+            "org.wezfurlong.wezterm",
+            "org.codeberg.dnkl.foot",
+            "foot",
+            "kitty",
+            "alacritty",
+        ] {
+            assert!(
+                super::is_terminal_app(Some(name)),
+                "expected terminal: {name}"
+            );
+        }
+        for name in ["google-chrome", "firefox", "plain", ""] {
+            assert!(
+                !super::is_terminal_app(Some(name)),
+                "expected non-terminal: {name}"
+            );
+        }
+        assert!(!super::is_terminal_app(None));
     }
 
     #[test]

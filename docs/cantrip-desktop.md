@@ -112,7 +112,7 @@ Open **General → More settings → Edit prompts** under the editing styles. Sw
 
 The prompt replaces the instructions sent to generative editors, including local ones. Cantrip appends vocabulary hints and sends the transcript separately. Keep any instructions you care about, such as returning only the edited text. Raw and the fixed Cleanup v3 model skip these prompts.
 
-Select **Clean** or **Elevate**, then choose **Reasoning effort** beside **Cleanup model**. The choice saves immediately. A configured backup can have a separate level. Each style remembers the choice for each model. **Default** leaves the decision to the provider. Higher levels can take longer and cost more. With cloud editing off, you can still edit the prompts.
+Select **Clean** or **Elevate**, then choose **Reasoning effort** beside **Cleanup model**. The choice saves immediately. A configured backup can have a separate level. Each style remembers the choice for each model. **Default** leaves the decision to the provider. Many models then reason at a medium level, which can make a short edit take 20 seconds. A lower level is often enough. Higher levels can take longer and cost more. With cloud editing off, you can still edit the prompts.
 
 For configuration files, set `prompt` in `[post_processing.clean]` or `[post_processing.elevate]`. An absent prompt inherits the original shared `prompt_override`. An empty string explicitly restores the built-in instructions. A style’s `reasoning` table maps full model IDs to levels and takes precedence over the older route settings.
 

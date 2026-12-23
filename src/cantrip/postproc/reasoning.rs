@@ -9,6 +9,15 @@ pub(super) fn supported<'a>(model: &str, effort: &'a str) -> &'a str {
     }
 }
 
+/// The level a request really uses. Without a choice the model applies its own,
+/// and that spends the answer's tokens and time just the same.
+pub(super) fn expected<'a>(model: &str, effort: &'a str) -> &'a str {
+    match supported(model, effort) {
+        "" => catalog::default_level(model),
+        chosen => chosen,
+    }
+}
+
 pub(super) fn gemini_config(model: &str, effort: &str) -> Option<serde_json::Value> {
     if supported(model, effort).is_empty() {
         return None;

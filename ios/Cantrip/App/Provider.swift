@@ -3,8 +3,40 @@ import Foundation
 import Security
 import os
 
-/// A credential makes a destination available. Only a per-note gesture selects it.
+/// What this iPhone sends to a provider for each new recording without asking
+/// again. Both are off until a person turns them on here. Sync never does.
+struct Automatic: Codable, Equatable, Sendable {
+    static let speechKey = "inference.automatic.speech"
+    static let cleanKey = "inference.automatic.clean"
+    var speech = false
+    var clean = false
+
+    static var current: Automatic {
+        let settings = UserDefaults.standard
+        guard !settings.bool(forKey: Provider.localOnlyKey) else { return Automatic() }
+        return Automatic(speech: settings.bool(forKey: speechKey), clean: settings.bool(forKey: cleanKey))
+    }
+
+    /// A backup carries settings to another iPhone, but not the folder of notes.
+    /// Without this mark there, ask again before sending anything from it.
+    static func keepHere(_ notes: URL) {
+        let mark = notes.appending(path: "asked-here")
+        guard !FileManager.default.fileExists(atPath: mark.path) else { return }
+        for key in [speechKey, cleanKey] { UserDefaults.standard.removeObject(forKey: key) }
+        try? Data().write(to: mark)
+    }
+
+    /// A recording keeps the choices it finished with, minus any turned off since.
+    var allowed: Automatic {
+        let now = Self.current
+        return Automatic(speech: speech && now.speech, clean: clean && now.clean)
+    }
+}
+
+/// A credential makes a destination available. A person selects it for one note,
+/// or for every new recording.
 enum Provider: String, CaseIterable, Sendable, Identifiable {
+    static let localOnlyKey = "inference.onDeviceOnly"
     case gemini = "Gemini"
     case router = "OpenRouter"
     var id: Self { self }
@@ -68,9 +100,11 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
     static var connected: [Provider] { allCases.filter { (try? $0.key()) != nil } }
 
     enum Failure: Error {
-        case keychain, rejected, quota, incomplete, connection, unsupported
+        case keychain, rejected, quota, incomplete, connection, unsupported, localOnly, off
         var detail: String {
             switch self {
+            case .localOnly: "On-device processing only is enabled."
+            case .off: "You turned off “Transcribe with Gemini”."
             case .unsupported: "Use Gemini for transcription or OpenRouter for editing."
             case .keychain: "Unlock your phone and check your key."
             case .rejected: "Check your API key."
@@ -83,7 +117,7 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
 
     enum Input: Sendable {
         case audio(Data)
-        case transcript(String, mode: EditMode)
+        case transcript(String, mode: EditMode, model: CloudEditModel)
     }
 
     func request(for input: Input, key: String, vocabulary: Vocabulary = .current) throws -> URLRequest {
@@ -101,16 +135,15 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
             let speech: [String: [String]] = terms.isEmpty ? [:] : ["customVocabulary": terms]
             body = ["contents": [["parts": [audio]]],
                     "generationConfig": ["audioTranscriptionConfig": speech]]
-        case (.router, .transcript(let text, let mode)):
+        case (.router, .transcript(let text, let mode, let model)):
             guard let url = URL(string: "https://openrouter.ai/api/v1/chat/completions") else {
                 throw Failure.connection
             }
             request = URLRequest(url: url)
             request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-            let shared = vocabulary.model(for: mode.rawValue)
             var reasoning: [String: Any] = ["exclude": true]
-            if let effort = shared.map(\.effort) ?? (mode == .clean ? "none" : "minimal") { reasoning["effort"] = effort }
-            body = ["model": shared?.name ?? mode.cloudModel, "provider": ["data_collection": "deny"],
+            if let effort = model.effort(for: mode) { reasoning["effort"] = effort }
+            body = ["model": model.rawValue, "provider": ["data_collection": "deny"],
                     "reasoning": reasoning,
                     "messages": [["role": "system", "content": mode.instructions(spelling: vocabulary.hint)],
                                  ["role": "user", "content": try EditMode.source(text)]]]
@@ -141,6 +174,7 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
             throw Failure.incomplete
         }
         guard json["error"] == nil || json["error"] is NSNull else { throw Failure.incomplete }
+        if self == .gemini, Self.silent(json) { return "" }
         let text: String
         switch self {
         case .gemini:
@@ -163,6 +197,16 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
         return words
     }
 
+    /// Gemini answers silence with one finished candidate, no content, and only
+    /// the audio counted. A blocked or shortened reply looks different.
+    private static func silent(_ json: [String: Any]) -> Bool {
+        guard json["promptFeedback"] == nil, let candidates = json["candidates"] as? [[String: Any]],
+              candidates.count == 1, candidates[0]["finishReason"] as? String == "STOP",
+              candidates[0]["content"] == nil, let usage = json["usageMetadata"] as? [String: Any],
+              let audio = usage["promptTokenCount"] as? Int, audio > 0 else { return false }
+        return usage["totalTokenCount"] as? Int == audio && (usage["candidatesTokenCount"] as? Int ?? 0) == 0
+    }
+
     private final class DirectOnly: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask,
                         willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
@@ -180,21 +224,32 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
 
     func send(_ input: Input) async throws -> String {
         try Task.checkCancellation()
+        // Recheck queued work and each audio chunk before accessing credentials.
+        guard !UserDefaults.standard.bool(forKey: Self.localOnlyKey) else { throw Failure.localOnly }
         let request = try request(for: input, key: key())
         let (data, response) = try await Self.session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw Failure.connection }
         return try read(data, status: http.statusCode)
     }
 
+    /// What came back for the parts sent so far, and the sample to continue from.
+    struct Progress: Sendable {
+        var words = [String]()
+        var position: AVAudioFramePosition = 0
+    }
+
     /// Each request carries at most three minutes of the recorder's mono PCM.
     /// Rewrap only the samples, excluding source file metadata and trailing chunks.
-    static func transcribe(_ url: URL, send: (Input) async throws -> String) async throws -> String {
+    static func transcribe(_ url: URL, from start: Progress = Progress(),
+                           send: (Input) async throws -> String,
+                           sent: (Progress) async -> Void = { _ in }) async throws -> String {
         let input = try AVAudioFile(forReading: url, commonFormat: .pcmFormatInt16, interleaved: true)
         let format = input.processingFormat
         guard format.sampleRate == 16_000, format.channelCount == 1, input.length > 0,
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 180 * 16_000)
         else { throw Failure.incomplete }
-        var parts: [String] = []
+        var progress = start
+        input.framePosition = start.position
         while input.framePosition < input.length {
             try Task.checkCancellation()
             try input.read(into: buffer)
@@ -216,9 +271,13 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
             wav.append(Data("data".utf8))
             append(size)
             wav.append(Data(bytes: samples[0], count: Int(size)))
-            parts.append(try await send(.audio(wav)))
+            progress.words.append(try await send(.audio(wav)))
+            progress.position = input.framePosition
+            await sent(progress)
         }
-        return parts.joined(separator: "\n")
+        let words = progress.words.filter { !$0.isEmpty }
+        guard !words.isEmpty else { throw Failure.incomplete }
+        return words.joined(separator: "\n")
     }
 }
 
@@ -228,7 +287,10 @@ struct Processed: Sendable {
     let words: String
     let notice: String?
 
-    static func run(provider: Provider?, remote: @Sendable (Provider) async throws -> String,
+    /// Leaving Cantrip takes the keys away and can cut off a request. If `left`
+    /// says so, an automatic request ends as cancelled and starts again later.
+    static func run(provider: Provider?, left: @Sendable () async -> Bool = { false },
+                    remote: @Sendable (Provider) async throws -> String,
                     local: @Sendable () async throws -> String) async throws -> Processed {
         try Task.checkCancellation()
         guard let provider else { return Processed(words: try await local(), notice: nil) }
@@ -240,15 +302,57 @@ struct Processed: Sendable {
             throw CancellationError()
         } catch {
             try Task.checkCancellation()
-            let reason = (error as? Provider.Failure ?? .connection).detail
-            let words = try await local()
-            return Processed(words: words, notice: "Finished on this iPhone. \(provider.rawValue) failed. \(reason)")
+            if error is URLError || error as? Provider.Failure == .keychain, await left() { throw CancellationError() }
+            let reason = error as? Provider.Failure ?? .connection
+            let stopped = reason == .off || reason == .localOnly
+            let failure = "\(provider.rawValue) \(stopped ? "stopped" : "failed"). \(reason.detail)"
+            do {
+                return Processed(words: try await local(), notice: "Finished on this iPhone. \(failure)")
+            } catch let error as EditError {
+                throw EditError.unavailable("\(failure) \(error.localizedDescription)")
+            }
         }
     }
 }
 
-extension EditMode {
-    var cloudModel: String {
-        self == .clean ? "openai/gpt-6.1-terra" : "thinkingmachines/inkling-2-small"
+/// The OpenRouter model for one edit. The permission alert names exactly what is sent.
+struct CloudEditModel: Hashable, Sendable {
+    let rawValue: String
+    var chosenEffort: String?
+
+    static let helium = CloudEditModel(rawValue: "google/gemini-helium")
+    static let terra = CloudEditModel(rawValue: "openai/gpt-6.1-terra")
+    static let choices = [helium, terra]
+
+    var name: String? {
+        switch rawValue {
+        case Self.helium.rawValue: "Gemini Helium"
+        case Self.terra.rawValue: "GPT-6.1 Terra"
+        default: nil
+        }
+    }
+
+    var label: String { name.map { "\($0) (\(rawValue))" } ?? rawValue }
+
+    /// Edits need little reasoning, and these two models do a lot of it unless
+    /// told otherwise. "default" is another device leaving it to the model.
+    func effort(for mode: EditMode) -> String? {
+        if let chosenEffort { return chosenEffort == "default" ? nil : chosenEffort }
+        switch rawValue {
+        case Self.helium.rawValue: return "minimal"
+        case Self.terra.rawValue: return mode == .clean ? "none" : "minimal"
+        default: return nil
+        }
+    }
+
+    static func chosen(for mode: EditMode) -> CloudEditModel {
+        resolve(UserDefaults.standard.string(forKey: "inference.\(mode.rawValue)") ?? "", for: mode)
+    }
+
+    /// A model picked on this iPhone wins. Otherwise use the one chosen on another device.
+    static func resolve(_ picked: String, for mode: EditMode, vocabulary: Vocabulary = .current) -> CloudEditModel {
+        if let own = choices.first(where: { $0.rawValue == picked }) { return own }
+        guard let shared = vocabulary.model(for: mode.rawValue) else { return .helium }
+        return CloudEditModel(rawValue: shared.name, chosenEffort: shared.effort)
     }
 }

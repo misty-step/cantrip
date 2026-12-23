@@ -32,6 +32,14 @@ import Foundation
         precondition(NoteSummary(note).title == "**Mi título**")
         try note.rename("Saturday")
         try Data("Late automatic title".utf8).write(to: note.generatedTitle(for: latest))
+        // A restored backup brings the settings, but not this folder.
+        let settings = UserDefaults.standard
+        for kept in [false, true] {
+            settings.set(true, forKey: Automatic.speechKey)
+            Automatic.keepHere(root)
+            precondition(settings.bool(forKey: Automatic.speechKey) == kept)
+        }
+        settings.removeObject(forKey: Automatic.speechKey)
         let all = try Take.list(in: root)
         precondition(all.count == 2, "A missing WAV must never hide existing text")
         let book = Notebook()
@@ -41,6 +49,23 @@ import Foundation
             let found = await book.find(query, in: all)
             precondition(found == [note.id])
         }
+
+        // The edit for a new recording reads the newest transcript with the model
+        // picked here. Leaving before the reply shows no error and keeps the edit
+        // for later. A note that already has it needs no other.
+        Provider.replaceShared([:])
+        UserDefaults.standard.register(defaults: ["inference.clean": CloudEditModel.terra.rawValue])
+        precondition(CloudEditModel.chosen(for: .clean) == .terra)
+        try neighbor.save("Keep this newer note")
+        let newest = try neighbor.versions()[0]
+        let edit = book.cleanNew(neighbor) { true }
+        let job = book.edit[neighbor.id]
+        precondition(job?.source == newest && job?.mode == .clean && job?.provider == .router)
+        let finished = await edit.value
+        precondition(!finished && book.edit[neighbor.id] == nil)
+        try neighbor.saveEdit("Keep this", for: neighbor.versions()[0], mode: .clean)
+        let done = await book.cleanNew(neighbor) { true }.value
+        precondition(done && book.edit[neighbor.id] == nil)
 
         // With a preflight check and regular rename, two saves could both
         // succeed while the second replaced the first. Read every byte back.

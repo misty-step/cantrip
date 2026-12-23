@@ -16,6 +16,11 @@ import Foundation
     private var poll: Task<Void, Never>?
     private var refreshPending = false
     private var suspended = false
+    /// Whether shared keys are in memory, or known to be unavailable.
+    private(set) var loaded = false
+    /// Which opening of Cantrip has them. Nil while they are away.
+    var session: Int? { loaded ? departures : nil }
+    private var departures = 0
     var requestedNote: String?
     private(set) var enrolled = false
     private(set) var device = ""
@@ -60,19 +65,27 @@ import Foundation
     }
 
     func start() {
+        #if os(iOS)
+            // Work that began before the person left can end after it. Keep the
+            // keys out of memory until Cantrip opens again.
+            guard UIApplication.shared.applicationState != .background else { return }
+        #endif
         suspended = false
         guard work == nil else { refreshPending = true; return }
         #if DEBUG && targetEnvironment(simulator)
             if CommandLine.arguments.contains("--sample-pair") { return }
         #endif
-        perform(pairing || (!device.isEmpty && !enrolled) ? "status" : enrolled ? "sync" : "local", message: "")
+        // Read the keys on this device first, so that nothing waits for the network.
+        perform(pairing || (!device.isEmpty && !enrolled) ? "status" : enrolled && loaded ? "sync" : "local", message: "")
     }
 
     func suspend() {
         suspended = true
+        departures += 1
         refreshPending = false
         poll?.cancel()
         newKey = nil
+        loaded = false
         clearCredentials()
     }
 
@@ -126,6 +139,7 @@ import Foundation
             Provider.replaceShared(state.credentials)
         #endif
         keys = Set(state.keys)
+        loaded = true
     }
 
     func perform(_ op: String, _ arg: String = "", message: String) {
@@ -158,14 +172,17 @@ import Foundation
                     refreshPending = true
                 }
             } catch {
-                // On rejection Rust discards the device's vault. Clear its
-                // projections immediately, but retain them through outages.
+                // On rejection Rust discards the device's vault, so reading it
+                // again clears everything here. An outage keeps it all, shared
+                // keys included. Drop those if the vault can't be read.
                 if op != "local", let local = try? await Task.detached(priority: .utility, operation: {
                     try client.request("local")
                 }).value {
                     apply(local)
+                } else {
+                    clearCredentials()
                 }
-                clearCredentials()
+                loaded = !suspended
                 problem = (error as? PeerError ?? .unavailable).error
             }
         }

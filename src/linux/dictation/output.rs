@@ -63,10 +63,13 @@ pub(super) fn paste_last(
     last: Option<&LastDictation>,
 ) -> Result<()> {
     let last = resolve_paste_last(last, None).map_err(|error| eyre!(error))?;
+    let is_terminal = crate::linux::context::is_terminal_app(
+        crate::linux::context::capture(false).application.as_deref(),
+    );
     paster
         .as_mut()
         .map_err(|error| eyre!("{error:#}"))?
-        .paste_dictation(last.text(), false, last.standalone())
+        .paste_dictation(last.text(), is_terminal, last.standalone())
 }
 
 struct LinuxOutputAdapter<'a, 'b> {
