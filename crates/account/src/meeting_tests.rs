@@ -139,11 +139,19 @@ fn a_recording_without_words_goes_once_it_has_clearly_finished() {
     let notes = received(&two);
     assert_eq!(notes[0]["texts"], json!({"title.txt":"Audio recording"}));
     assert_eq!(sound(&two, &notes[0]).len(), 64_044);
-    // The words come later, into the same note.
-    let raw = one.dir.path().join("archive/1697445513059-1-0/raw.txt");
-    fs::write(raw, "Late words").unwrap();
-    assert!(unsent(&one));
+    // The words come later, into the same note. Until then they are missed.
+    let folder = one.dir.path().join("archive/1697445513059-1-0");
+    assert_eq!(one.act("unsent", "")["unsent"], "words");
+    let receipt = folder.join("transcription.json");
+    fs::write(&receipt, r#"{"previous":""}"#).unwrap();
+    assert_eq!(one.act("unsent", "")["unsent"], "words");
+    fs::write(folder.join("raw.txt"), "Late words").unwrap();
+    assert_eq!(one.act("unsent", "")["unsent"], "ready");
     one.act("sync", "");
+    // The receipt stays while the chosen edit is on its way.
+    assert_eq!(one.act("unsent", "")["unsent"], "words");
+    fs::remove_file(receipt).unwrap();
+    assert!(!unsent(&one));
     let notes = received(&two);
     assert_eq!(notes.len(), 1);
     assert_eq!(notes[0]["texts"], json!({"raw.txt":"Late words"}));
@@ -171,6 +179,31 @@ fn a_recording_in_which_nobody_spoke_stays_on_the_phone() {
     assert_eq!(one.act("unsent", "")["unsent"], "ready");
     one.act("sync", "");
     assert!(received(&two).len() == 1 && !unsent(&one));
+    // It had gone before the phone listened to it. Then its copy goes away,
+    // but not the sound another note shares with it.
+    let twin = one.dir.path().join("archive/1697445513060-1-0");
+    fs::create_dir(&twin).unwrap();
+    fs::copy(folder.join("audio.wav"), twin.join("audio.wav")).unwrap();
+    fs::write(twin.join("captured"), "").unwrap();
+    fs::write(twin.join("raw.txt"), "Spoken").unwrap();
+    one.act("sync", "");
+    assert_eq!(received(&two).len(), 2);
+    let receipt = r#"{"previous":"","failure":"noWords"}"#;
+    fs::write(folder.join("transcription.json"), receipt).unwrap();
+    service.borrow_mut().offline = true;
+    assert_eq!(one.act("unsent", "")["unsent"], "ready");
+    assert!(one.call("sync", "", None).is_err() && unsent(&one));
+    service.borrow_mut().offline = false;
+    one.act("sync", "");
+    assert!(!unsent(&one) && folder.join("audio.wav").exists());
+    let notes = received(&two);
+    assert!(notes.len() == 1 && notes[0]["texts"]["raw.txt"] == "Spoken");
+    assert_eq!(sound(&two, &notes[0]).len(), 64_044);
+    // Words found by a later try bring it back.
+    fs::write(folder.join("raw.txt"), "Whispered").unwrap();
+    fs::remove_file(folder.join("transcription.json")).unwrap();
+    one.act("sync", "");
+    assert!(!unsent(&one) && received(&two).len() == 2);
 }
 
 fn unsent(peer: &Peer) -> bool {

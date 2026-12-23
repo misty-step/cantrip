@@ -48,7 +48,7 @@ import Foundation
     private(set) var busy: String?
     private(set) var problem: String?
     private(set) var lastSync: Date?
-    /// The last sync ended with more to send.
+    /// The last sync got further, but not to the end.
     private(set) var more = false
     /// Whether Cantrip is off the screen, where nothing may poll.
     var closed: @MainActor () -> Bool = {
@@ -122,7 +122,10 @@ import Foundation
         guard !suspended else { return false }
         perform("sync", message: "")
         await work?.value
-        return await waiting() == nil
+        let after = await waiting()
+        // The connection is back, so missing words needn't wait for hours.
+        if after == "words" { more = true }
+        return after == nil
     }
 
     /// What the account still lacks from here. Compares only files on this

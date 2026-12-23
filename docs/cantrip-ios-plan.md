@@ -17,7 +17,7 @@ Record a thought, find it later and share the recording or the words. The iOS 26
 
 ### Record from another app
 
-After allowing microphone access in Cantrip, assign **Toggle recording** in Shortcuts to the Action Button or add **Record with Cantrip** to Control Center. Press once to start and again to finish. You can also use **Stop** on the Lock Screen. The [Live Activity](https://developer.apple.com/documentation/appintents/audiorecordingintent) shows status and elapsed time without exposing your note. Enable Live Activities for shortcut recording. You can still use Record inside Cantrip if they’re off.
+Tap **Record** in Cantrip once and allow the microphone. Opening Cantrip alone doesn’t ask for it. Then assign **Toggle recording** in Shortcuts to the Action Button or add **Record with Cantrip** to Control Center. Press once to start and again to finish. You can also use **Stop** on the Lock Screen. The [Live Activity](https://developer.apple.com/documentation/appintents/audiorecordingintent) shows status and elapsed time without exposing your note. Enable Live Activities for shortcut recording. You can still use Record inside Cantrip if they’re off.
 
 Open the note and tap **Copy**, then paste into the destination. Only an explicit copy puts text on the clipboard. **Share WAV** and **Share** let you choose a destination for the audio or the selected text.
 
@@ -62,13 +62,13 @@ With **Connections → Cantrip account → Send new notes only**, or **Include e
 
 1. When you stop, iOS gives Cantrip about half a minute. It transcribes the note and sends it. A short note is usually gone within that time.
 2. If something is still missing, such as a connection, Cantrip leaves one tiny request with iOS. iOS holds it until there is a connection, then wakes Cantrip for the rest. Two scheduled tasks are a second way in. iOS chooses the moment. Starting another recording or opening Cantrip also sends whatever is waiting.
-3. If the words aren’t ready after 10 minutes, as with a very long recording, the sound goes first with the name “Audio recording”. The words follow into the same note. A recording in which nobody spoke stays on the phone.
+3. If the words aren’t ready after 10 minutes, as with a very long recording, the sound goes first with the name “Audio recording”. The words follow into the same note, and Cantrip keeps asking iOS for time until they are there. A recording in which nobody spoke stays on the phone. If its sound had already gone, Cantrip removes it from the account.
 
 A note has one name in the account, so sending it again replaces it. Cantrip counts a part as sent only after the service confirms it. When nothing is waiting, Cantrip asks iOS for nothing and never wakes. While something is, it tries again after 1, 5, 15 and 60 minutes, then every four hours.
 
 It can’t leave by itself in these cases:
 
-- **The first time.** Open Cantrip once after updating, with the phone unlocked. This lets it read its keys from a locked phone.
+- **The first time.** Open Cantrip once after updating, with the phone unlocked. This lets it read its keys from a locked phone. If you have never recorded on this phone, tap **Record** once and allow the microphone. iOS can’t ask from the Lock Screen.
 - After you swipe Cantrip away in the app switcher, or with **Background App Refresh** or the battery’s Low Power Mode in the way, iOS doesn’t wake it. The half minute after a recording still counts.
 - After a restart, until you unlock the phone once.
 - A recording that a call or another app interrupted. Open it, check where it ends and transcribe it yourself.

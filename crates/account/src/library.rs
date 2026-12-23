@@ -162,9 +162,20 @@ const SETTLED: Duration = Duration::from_secs(600);
 /// The iPhone listened to all of it and heard nobody, as when a pocket pressed
 /// the button. That stays there.
 fn silent(folder: &Path) -> bool {
-    let receipt = fs::read(folder.join("transcription.json")).ok();
-    let receipt = receipt.and_then(|r| serde_json::from_slice::<Value>(&r).ok());
-    receipt.is_some_and(|r| r["failure"] == "noWords")
+    receipt(folder).is_some_and(|r| r["failure"] == "noWords")
+}
+/// The iPhone still has to transcribe this or finish its edit. It keeps a
+/// receipt until then, and writes a failure into it when it gives up.
+fn unfinished(folder: &Path, texts: &Map) -> bool {
+    match receipt(folder) {
+        Some(receipt) => receipt["failure"].is_null(),
+        None => texts.keys().all(|name| name == "title.txt"),
+    }
+}
+fn receipt(folder: &Path) -> Option<Value> {
+    let receipt = fs::read(folder.join("transcription.json")).ok()?;
+    // One that can't be read stops the iPhone too, until the person retries.
+    Some(serde_json::from_slice(&receipt).unwrap_or_else(|_| json!({"failure":"storage"})))
 }
 
 /// Notes that the person deleted this recording, so that the next sync removes
@@ -181,6 +192,12 @@ pub(super) fn forget(base: &Path, folder: &str) -> Result<()> {
 }
 const DELETED: &str = ".deleted";
 
+fn names(dir: &Path) -> Result<Vec<String>> {
+    let files = fs::read_dir(dir).map_err(|_| STORAGE)?;
+    Ok(files
+        .filter_map(|f| f.ok()?.file_name().into_string().ok())
+        .collect())
+}
 fn regular(path: &Path) -> bool {
     path.symlink_metadata().is_ok_and(|m| m.is_file())
 }
@@ -256,39 +273,41 @@ impl Login {
         let clear = Seal(&self.id, &self.private).decrypt(id, &bytes).ok()?;
         serde_json::from_slice(&clear).ok()
     }
-    /// Removes the account copies of recordings the person deleted here.
+    /// Removes the account copies of recordings the person deleted here, and of
+    /// those in which nobody spoke.
     fn remove(&self, post: &Post, base: &Path, dir: &Path) -> Result<()> {
-        let names = || -> Result<Vec<String>> {
-            let files = fs::read_dir(dir).map_err(|_| STORAGE)?;
-            Ok(files
-                .filter_map(|f| f.ok()?.file_name().into_string().ok())
-                .collect())
-        };
-        for name in names()? {
+        for (_, folder, meeting) in self.finished(base)? {
+            if !meeting && let Some(id) = self.withdrawn(dir, &folder)? {
+                self.withdraw(post, dir, &id)?;
+            }
+        }
+        for name in names(dir)? {
             let Some(folder) = name.strip_suffix(DELETED) else {
                 continue;
             };
             let id = Seal(&self.id, &self.private).tag(folder.as_bytes());
-            let sidecar = dir.join(format!("{id}.sent"));
             // It may be back, such as a meeting taken out of the Trash.
             let back = ["archive", "Takes", "meetings"]
                 .iter()
                 .any(|root| base.join(root).join(folder).exists());
-            if !back && sidecar.exists() {
-                // Identical audio is stored once, so another note may use it.
-                let mut audio = self.progress(dir, &id).unwrap_or_default().audio;
-                for other in names()? {
-                    let other = other.strip_suffix(".sent").filter(|o| *o != id);
-                    if let Some(kept) = other.and_then(|o| self.progress(dir, o)) {
-                        audio.retain(|tag| !kept.audio.contains(tag));
-                    }
-                }
-                self.call(post, "remove", json!({"name":id,"audio":audio}))?;
-                fs::remove_file(sidecar).map_err(|_| STORAGE)?;
+            if !back && dir.join(format!("{id}.sent")).exists() {
+                self.withdraw(post, dir, &id)?;
             }
             fs::remove_file(dir.join(&name)).map_err(|_| STORAGE)?;
         }
         Ok(())
+    }
+    fn withdraw(&self, post: &Post, dir: &Path, id: &str) -> Result<()> {
+        // Identical audio is stored once, so another note may use it.
+        let mut audio = self.progress(dir, id).unwrap_or_default().audio;
+        for other in names(dir)? {
+            let other = other.strip_suffix(".sent").filter(|o| *o != id);
+            if let Some(kept) = other.and_then(|o| self.progress(dir, o)) {
+                audio.retain(|tag| !kept.audio.contains(tag));
+            }
+        }
+        self.call(post, "remove", json!({"name":id,"audio":audio}))?;
+        fs::remove_file(dir.join(format!("{id}.sent"))).map_err(|_| STORAGE)
     }
     fn receive(&self, post: &Post, dir: &Path) -> Result<()> {
         let old = self.copies(dir)?;
@@ -396,8 +415,8 @@ impl Login {
         Ok(found)
     }
     /// What the account still lacks from this device: something `ready` to go,
-    /// or only `words` on their way. Reads only what is here, so that a phone
-    /// knows offline if it has to wake again.
+    /// or only `words` on their way, also after the sound has gone. Reads only
+    /// what is here, so that a phone knows offline if it has to wake again.
     pub(super) fn unsent(&self, base: &Path, dir: &Path) -> Result<Option<&'static str>> {
         let mut words = None;
         for file in fs::read_dir(dir).map_err(|_| STORAGE)?.flatten() {
@@ -408,6 +427,7 @@ impl Login {
         for (date, folder, meeting) in self.finished(base)? {
             let local = match Local::open(&folder, meeting) {
                 Ok(Some(local)) => local,
+                Ok(None) if self.withdrawn(dir, &folder)?.is_some() => return Ok(Some("ready")),
                 // It goes without them if they take too long.
                 Ok(None) if !meeting && regular(&folder.join("audio.wav")) && !silent(&folder) => {
                     words = Some("words");
@@ -416,6 +436,7 @@ impl Login {
                 // Trying again wouldn't change these.
                 Ok(None) | Err(_) => continue,
             };
+            let more = !meeting && unfinished(&folder, &local.texts);
             let id = self.name(&folder)?;
             let current = stamp(local.size, &local.files)?;
             let progress = self.resume(dir, &id, &current, &local);
@@ -429,8 +450,19 @@ impl Login {
             if !done {
                 return Ok(Some("ready"));
             }
+            if more {
+                words = Some("words");
+            }
         }
         Ok(words)
+    }
+    /// The account name of a recording that went before the iPhone had listened
+    /// to it, and in which it then heard nobody. The account copy has to go.
+    fn withdrawn(&self, dir: &Path, folder: &Path) -> Result<Option<String>> {
+        let id = self.name(folder)?;
+        let gone =
+            silent(folder) && words(folder)?.is_empty() && dir.join(format!("{id}.sent")).exists();
+        Ok(gone.then_some(id))
     }
     /// Identity survives key rotation, but chunk tags and revisions do not. The
     /// same recording always has the same name, so sending it again replaces it.

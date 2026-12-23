@@ -72,8 +72,11 @@ import Foundation
         proceed()
     }
 
-    /// Opening Cantrip sends everything by itself.
-    func opened() { settings.removeObject(forKey: Self.triesKey) }
+    /// Opening Cantrip sends everything by itself. What iOS was asked for stays
+    /// until a look finds nothing left.
+    func opened() { if asked { settings.set(0, forKey: Self.triesKey) } }
+
+    private var asked: Bool { settings.object(forKey: Self.triesKey) != nil }
 
     /// Whether something still has to go. Nil if nobody looked.
     private func pass() async -> Bool? {
@@ -133,7 +136,7 @@ import Foundation
     }
 
     private func rest() {
-        guard settings.integer(forKey: Self.triesKey) > 0 else { return }
+        guard asked else { return }
         settings.removeObject(forKey: Self.triesKey)
         phone.rest()
     }

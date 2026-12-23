@@ -257,8 +257,59 @@ import Foundation
         pocket.closed = true
         try await turn()
         try expect("Later", 1)
+
+        // The sound goes after an outage, but transcription pauses again. Then
+        // it still wakes for the words, soon, and not only hours later.
+        setenv("CANTRIP_TEST_PORT", "1", 1)
+        let walk = try record(1_797_000_000_007, nil)
+        try Data(#"{"previous":""}"#.utf8).write(to: walk.appending(path: "transcription.json"))
+        func settle(_ folder: URL) throws {
+            let old = [FileAttributeKey.modificationDate: Date(timeIntervalSinceNow: -900)]
+            try FileManager.default.setAttributes(old, ofItemAtPath: folder.appending(path: "captured").path)
+        }
+        try settle(walk)
+        for _ in 0..<5 { try await turn() }
+        setenv("CANTRIP_TEST_PORT", port, 1)
+        let rests = pocket.rests
+        pocket.wakes = []
+        try await turn()
+        try expect("Audio recording", 1)
+        precondition(pocket.wakes == [0] && pocket.rests == rests)
+        for _ in 0..<2 { try await turn() }
+        precondition(pocket.wakes == [0, 60, 300] && pocket.rests == rests)
+        try Data("Words of the walk".utf8).write(to: walk.appending(path: "raw.txt"))
+        try FileManager.default.removeItem(at: walk.appending(path: "transcription.json"))
+        try await turn()
+        try expect("Words of the walk", 1)
+        try expect("Audio recording", 0)
+        precondition(pocket.wakes.count == 3 && pocket.rests == rests + 1)
+
+        // A silent one that went before anyone listened goes away again.
+        let quiet = try record(1_797_000_000_008, nil)
+        try settle(quiet)
+        try await turn()
+        try expect("Audio recording", 1)
+        try Data(#"{"previous":"","failure":"noWords"}"#.utf8).write(to: quiet.appending(path: "transcription.json"))
+        try await turn()
+        try expect("Audio recording", 0)
+        precondition(pocket.rests == rests + 2)
+
+        // What iOS was asked for ends once an open Cantrip has sent it all.
+        setenv("CANTRIP_TEST_PORT", "1", 1)
+        _ = try record(1_797_000_000_009, "Sent by hand")
+        try await turn()
+        setenv("CANTRIP_TEST_PORT", port, 1)
+        pocket.closed = false
+        courier.opened()
+        account.start()
+        await account.waitForWork()
+        try expect("Sent by hand", 1)
+        pocket.closed = true
+        account.suspend()
+        try await turn()
+        precondition(pocket.rests == rests + 3)
         let all = try other.request("sync").notes
-        precondition(Set(all.map(\.id)).count == all.count && all.count == 7)
+        precondition(Set(all.map(\.id)).count == all.count && all.count == 9)
         print("PASS courier: closed, locked, offline, woken, cut off and recording. Each note arrives once")
     }
 
