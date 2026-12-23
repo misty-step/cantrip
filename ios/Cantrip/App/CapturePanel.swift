@@ -24,7 +24,7 @@ struct CapturePanel: View {
             return linked ? "New notes sync to your account and copy to Files." : "New notes sync to your account."
         }
         if linked { return "Completed notes also copy to Files." }
-        return paired ? "New notes stay on this iPhone." : "Notes stay on this iPhone. Share a copy to keep a backup."
+        return paired ? "New notes are saved on this iPhone." : "Notes are saved on this iPhone. Share a copy to keep a backup."
     }
 
     var body: some View {

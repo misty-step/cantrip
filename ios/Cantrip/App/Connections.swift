@@ -63,7 +63,7 @@ struct Connections: View {
                 } footer: {
                     Text(inference.localOnly
                          ? "New cloud requests are blocked, even with shared keys. Account sync and Files are separate."
-                         : "Cantrip starts with Apple Speech. Local edits use Apple Intelligence when available. Cloud actions ask every time, except those you turn on for new recordings.")
+                         : "Cantrip uses these unless you choose a provider. Cloud actions ask every time, except those you turn on for new recordings.")
                 }.listRowBackground(Color.surface)
                 Section {
                     ForEach(Provider.allCases) { provider in
@@ -93,15 +93,15 @@ struct Connections: View {
                 } header: {
                     Text("New recordings").font(.heading)
                 } footer: {
-                    Text("Uses your saved or shared key without asking each time. Existing notes aren’t sent. If a provider fails, Cantrip finishes on this iPhone.")
-                }.disabled(inference.localOnly).listRowBackground(Color.surface)
+                    Text("Uses your saved or shared key without asking each time. Existing notes aren’t sent. If a provider fails, Cantrip tries on this iPhone.")
+                }.listRowBackground(Color.surface)
                 Section {
                     modelPicker("Clean", selection: inference.$clean)
                     modelPicker("Elevate", selection: inference.$elevate)
                 } header: {
                     Text("Cloud edits via OpenRouter").font(.heading)
                 } footer: {
-                    Text("Automatic uses the model from your other devices, or Gemini Helium. Only the selected transcript and editing instructions are sent. Changing a model sends nothing.")
+                    Text("Automatic uses the model from your other devices, or Gemini Helium. Changing a model sends nothing.")
                 }.disabled(inference.localOnly).listRowBackground(Color.surface)
                 Section {
                     if folder.enabled {
@@ -152,7 +152,7 @@ struct Connections: View {
             } message: { provider in
                 Text(provider == .gemini
                      ? "Google receives the audio of each recording you finish on this iPhone, and your vocabulary, until you turn this off. Fees and provider retention policies apply."
-                     : "Clean uses \(inference.model(for: .clean).label). OpenRouter and the host it selects receive the text of each recording you finish on this iPhone, your vocabulary and editing instructions, until you turn this off. Fees and provider retention policies apply.")
+                     : "Clean uses \(inference.model(for: .clean).label), or the model you choose later. OpenRouter and the host it selects receive the text of each recording you finish on this iPhone, your vocabulary and editing instructions, until you turn this off. Fees and provider retention policies apply.")
             }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
                 do { selection = try result.get(); confirm = true }
@@ -180,7 +180,7 @@ struct Connections: View {
         return Toggle(title, isOn: Binding(get: { choice.wrappedValue }, set: { on in
             if on { permission = provider } else { choice.wrappedValue = false }
         }))
-        .disabled(!available && !choice.wrappedValue)
+        .disabled((inference.localOnly || !available) && !choice.wrappedValue)
         .accessibilityIdentifier("automatic-" + provider.rawValue)
     }
 

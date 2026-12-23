@@ -28,7 +28,7 @@ import UIKit
 @MainActor final class TranscriptionQueue: ObservableObject {
     static let shared = TranscriptionQueue(recognize: LocalSpeech.recognize)
     typealias Recognize = @Sendable (URL) async throws -> String
-    typealias Cloud = @Sendable (Provider, URL) async throws -> String
+    typealias Send = @Sendable (Provider, Provider.Input) async throws -> String
 
     /// False while the phone is locked or the account is still opening its shared keys.
     var keysLoaded: @MainActor () -> Bool = { true }
@@ -40,6 +40,8 @@ import UIKit
 
     private enum Stage {
         case checking, ready, queued, transcribing, saving, paused
+        // The transcript is saved. The chosen edit still has to start.
+        case transcribed
         case failed(Problem)
     }
 
@@ -51,17 +53,16 @@ import UIKit
     private var pending: [Take] = []
     private var running = false
     private let recognize: Recognize
-    private let cloud: Cloud
+    private let send: Send
 
-    init(recognize: @escaping Recognize,
-         cloud: @escaping Cloud = { try await Provider.transcribe($1, send: $0.send) }) {
+    init(recognize: @escaping Recognize, send: @escaping Send = { try await $0.send($1) }) {
         self.recognize = recognize
-        self.cloud = cloud
+        self.send = send
     }
 
     func status(_ note: Take) -> String? {
         switch stages[note.id] {
-        case .checking, .ready, nil: nil
+        case .checking, .ready, .transcribed, nil: nil
         case .queued: "Waiting to transcribe…"
         case .transcribing: requests[note.id].map { "Transcribing with \($0.rawValue)…" } ?? "Transcribing on this iPhone…"
         case .saving: "Saving transcript…"
@@ -82,7 +83,7 @@ import UIKit
     func resume(_ notes: [Take]) {
         let unchecked = notes.reversed().filter {
             switch stages[$0.id] {
-            case nil, .paused: true
+            case nil, .paused, .transcribed: true
             default: false
             }
         }
@@ -101,6 +102,9 @@ import UIKit
                 if case .queued = stage { pending.append(note) }
             }
             stages = scanned
+            for (note, _) in restored {
+                if case .transcribed = stages[note.id] { edit(note) }
+            }
             advance()
         }
     }
@@ -163,12 +167,17 @@ import UIKit
             #if os(iOS)
             defer { time.end() }
             #endif
-            let result = await Task.detached(priority: .userInitiated) { [recognize, cloud] in
+            let result = await Task.detached(priority: .userInitiated) { [recognize, send] in
                 do {
                     let audio = try note.playable()
                     let result = try await Processed.run(provider: provider) { destination in
                         do {
-                            return try await cloud(destination, audio)
+                            return try await Provider.transcribe(audio) { part in
+                                // Turning the choice off also stops a long recording at its next part.
+                                guard !automatic.speech || UserDefaults.standard.bool(forKey: Automatic.speechKey)
+                                else { throw Provider.Failure.off }
+                                return try await send(destination, part)
+                            }
                         } catch Provider.Failure.keychain where automatic.speech {
                             // Locking the phone partway removes the keys. Start again when they return.
                             guard await self.keysLoaded() else { throw CancellationError() }
@@ -190,10 +199,19 @@ import UIKit
                 }
             }.value
             finish(note, result)
-            if case .saved = result, automatic.allowed.clean { clean(note) }
             running = false
             advance()
         }
+    }
+
+    /// Starts the edit chosen for a new recording. While its key is away, the
+    /// receipt stays, and opening Cantrip tries again.
+    private func edit(_ note: Take) {
+        let choice = Automatic(clean: Receipt.automatic(note).allowed.clean)
+        guard choice.hasKeys || keysLoaded() else { return }
+        try? FileManager.default.removeItem(at: Receipt.url(note))
+        stages[note.id] = .ready
+        if choice.clean { clean(note) }
     }
 
     private enum Result: Sendable {
@@ -207,7 +225,6 @@ import UIKit
             // person's spelling.
             let spelled = Vocabulary.current.corrected(text)
             if spelled != text { try? note.save(spelled) }
-            try? FileManager.default.removeItem(at: Receipt.url(note))
             return .saved(notice)
         } catch {
             _ = Receipt.recordFailure(note, .save)
@@ -223,8 +240,9 @@ import UIKit
         case .saved(let notice):
             notices[note.id] = notice
             unsaved[note.id] = nil
-            stages[note.id] = .ready
+            stages[note.id] = .transcribed
             revision += 1
+            edit(note)
         case .unsaved(let text):
             unsaved[note.id] = text
             stages[note.id] = .failed(.save)
@@ -293,7 +311,9 @@ import UIKit
                 let latest = try note.versions().first?.lastPathComponent
                 if FileManager.default.fileExists(atPath: url(note).path) {
                     let receipt = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url(note)))
-                    guard receipt.previous == (latest ?? "") else { return .ready }
+                    guard receipt.previous == (latest ?? "") else {
+                        return receipt.automatic?.clean == true ? .transcribed : .ready
+                    }
                     if let problem = receipt.failure { return .failed(problem) }
                     return .queued
                 }

@@ -17,6 +17,15 @@ struct Automatic: Codable, Equatable, Sendable {
         return Automatic(speech: settings.bool(forKey: speechKey), clean: settings.bool(forKey: cleanKey))
     }
 
+    /// A backup carries settings to another iPhone, but not the folder of notes.
+    /// Without this mark there, ask again before sending anything from it.
+    static func keepHere(_ notes: URL) {
+        let mark = notes.appending(path: "asked-here")
+        guard !FileManager.default.fileExists(atPath: mark.path) else { return }
+        for key in [speechKey, cleanKey] { UserDefaults.standard.removeObject(forKey: key) }
+        try? Data().write(to: mark)
+    }
+
     /// A recording keeps the choices it finished with, minus any turned off since.
     var allowed: Automatic {
         let now = Self.current
@@ -95,10 +104,11 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
     static var connected: [Provider] { allCases.filter { (try? $0.key()) != nil } }
 
     enum Failure: Error {
-        case keychain, rejected, quota, incomplete, connection, unsupported, localOnly
+        case keychain, rejected, quota, incomplete, connection, unsupported, localOnly, off
         var detail: String {
             switch self {
             case .localOnly: "On-device processing only is enabled."
+            case .off: "You turned off “Transcribe with Gemini”."
             case .unsupported: "Use Gemini for transcription or OpenRouter for editing."
             case .keychain: "Unlock your phone and check your key."
             case .rejected: "Check your API key."
@@ -269,9 +279,14 @@ struct Processed: Sendable {
             throw CancellationError()
         } catch {
             try Task.checkCancellation()
-            let reason = (error as? Provider.Failure ?? .connection).detail
-            let words = try await local()
-            return Processed(words: words, notice: "Finished on this iPhone. \(provider.rawValue) failed. \(reason)")
+            let reason = error as? Provider.Failure ?? .connection
+            let stopped = reason == .off || reason == .localOnly
+            let failure = "\(provider.rawValue) \(stopped ? "stopped" : "failed"). \(reason.detail)"
+            do {
+                return Processed(words: try await local(), notice: "Finished on this iPhone. \(failure)")
+            } catch let error as EditError {
+                throw EditError.unavailable("\(failure) \(error.localizedDescription)")
+            }
         }
     }
 }

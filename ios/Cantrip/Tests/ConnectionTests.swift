@@ -39,7 +39,15 @@ import Foundation
             precondition(provider == .gemini)
             throw Provider.Failure.quota
         } local: { "full local result" }
-        precondition(fallback.words == "full local result" && fallback.notice!.contains("Gemini"))
+        precondition(fallback.words == "full local result" && fallback.notice!.contains("Gemini failed"))
+        do {
+            // When the phone can't finish either, say why the provider failed too.
+            _ = try await Processed.run(provider: .router, remote: { _ in throw Provider.Failure.quota },
+                                        local: { throw EditError.unavailable("No local model.") })
+            fatalError("Two failures became success")
+        } catch let error as EditError {
+            precondition(error.errorDescription == "OpenRouter failed. Check your balance or rate limit. No local model.")
+        }
         do {
             _ = try await Processed.run(provider: .router, remote: { _ in throw CancellationError() },
                                         local: { fatalError("Cancelled") })

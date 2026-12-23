@@ -160,6 +160,7 @@ private actor AudioSession {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try directory.setResourceValues(values)
+        Automatic.keepHere(directory)
         return directory
     }
 

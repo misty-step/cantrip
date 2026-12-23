@@ -184,7 +184,7 @@ struct NoteView: View {
                             titleVisibility: .visible, presenting: upload) { provider in
             Button("Send audio to \(provider.rawValue)") { queue.enqueue(note, provider: provider) }
         } message: { _ in
-            Text("This sends the recording for transcription once. If it fails, Cantrip tries Apple Speech.")
+            Text("This sends the recording and your vocabulary for transcription once. If it fails, Cantrip tries Apple Speech.")
         }
     }
 
@@ -274,7 +274,7 @@ struct NoteView: View {
                         Button("Send text once") { confirmEdit(request) }
                         Button("Cancel", role: .cancel) { pendingEdit = nil }
                     } message: { request in
-                        Text("\(request.mode.rawValue.capitalized) uses \(request.model.label). OpenRouter and the host it selects receive the selected raw transcript and editing instructions. Audio stays out of this request. Fees and provider retention policies apply.")
+                        Text("\(request.mode.rawValue.capitalized) uses \(request.model.label). OpenRouter and the host it selects receive the selected raw transcript, your vocabulary and editing instructions. Audio stays out of this request. Fees and provider retention policies apply.")
                     }
                 }
             }

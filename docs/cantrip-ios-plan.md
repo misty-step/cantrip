@@ -41,7 +41,7 @@ If you see sliders or a list starting with Apple Speech, check which project Xco
 In **Connections**, turn on **On-device processing only** to block new cloud inference, including with shared keys. This leaves Files exports and account sync independent. For optional cloud processing, leave that switch off and save a personal Gemini or OpenRouter API key in **Connections**. The key stays in this phone’s Keychain and is available only while unlocked. Saving it makes no network request. Requests use your provider account and may cost money. Remove a saved key from the same screen.
 
 - For a new transcript, open **Note options → Transcribe with Gemini** and confirm **Send audio**. Cantrip sends up to three minutes per request to Gemini Transcribe 1. OpenRouter never receives a recording from this app.
-- For an edit, select the desired raw version and choose **Clean** or **Elevate**. Under **Connections → Cloud edits via OpenRouter**, Clean and Elevate start on **Automatic**, which uses the model from your other devices, or Gemini Helium. Choose Gemini Helium or GPT-6.1 Terra to set either one on this phone. Both use your OpenRouter key. On the note, **Send transcript to OpenRouter** shows the selected model. **Send text once** shares only the selected raw transcript and editing instructions. Requests ask OpenRouter to deny data collection.
+- For an edit, select the desired raw version and choose **Clean** or **Elevate**. Under **Connections → Cloud edits via OpenRouter**, Clean and Elevate start on **Automatic**, which uses the model from your other devices, or Gemini Helium. Choose Gemini Helium or GPT-6.1 Terra to set either one on this phone. Both use your OpenRouter key. On the note, **Send transcript to OpenRouter** shows the selected model. **Send text once** shares only the selected raw transcript, your vocabulary and editing instructions. Requests ask OpenRouter to deny data collection.
 - If the request fails, Cantrip tries the entire input locally. An unsuccessful edit leaves the original and all prior versions available. Cancellation or relaunch never replays a request you confirmed for one note. Note titles are generated locally.
 
 ### Use your models for every new recording
@@ -49,11 +49,11 @@ In **Connections**, turn on **On-device processing only** to block new cloud inf
 In **Connections → New recordings**, turn on **Transcribe with Gemini**, **Clean with OpenRouter** or both. Each needs a key saved on this iPhone or shared by another device. Cantrip explains what is sent and asks once. After that:
 
 - Each recording you finish on this iPhone goes to the provider without another question. Notes you already have are never sent.
-- If a provider fails, Cantrip finishes on the phone and says so on the note.
-- A recording you stop while the phone is locked waits until you open Cantrip, because the keys are unavailable until then.
+- If a provider fails, Cantrip tries on the phone and says so on the note.
+- A recording you stop while the phone is locked waits until you open Cantrip, because the keys are unavailable until then. So does an edit that hasn’t started when you leave Cantrip.
 - A note with an automatic edit opens on **Clean**. **Raw** is still there.
 
-Both start off, and another device can’t turn them on. Turning one off, or turning on **On-device processing only**, also applies to recordings that are still waiting.
+Both start off, and another device or a restored backup can’t turn them on. Turning one off, or turning on **On-device processing only**, also applies to recordings that are still waiting.
 
 ### Connect your devices
 

@@ -178,8 +178,8 @@ private actor Recognizer {
         Provider.replaceShared(["Gemini": "synthetic", "OpenRouter": "synthetic"])
         let cloud = Recognizer()
         var cleaned = [URL]()
-        func queue(_ send: @escaping TranscriptionQueue.Cloud) -> TranscriptionQueue {
-            let queue = TranscriptionQueue(recognize: { _ in "On this iPhone" }, cloud: send)
+        func queue(_ send: @escaping TranscriptionQueue.Send) -> TranscriptionQueue {
+            let queue = TranscriptionQueue(recognize: { _ in "On this iPhone" }, send: send)
             queue.clean = { cleaned.append($0.id) }
             return queue
         }
@@ -193,7 +193,8 @@ private actor Recognizer {
         }
 
         // Off, or a key alone, sends nothing.
-        let never = queue { _, _ in fatalError("Nothing may be sent") }
+        let nothing: TranscriptionQueue.Send = { _, _ in fatalError("Nothing may be sent") }
+        let never = queue(nothing)
         _ = try await result(never, ["On this iPhone"])
         precondition(cleaned.isEmpty)
 
@@ -203,9 +204,9 @@ private actor Recognizer {
         precondition(cleaned == [edited.id])
 
         settings.set(true, forKey: Automatic.speechKey)
-        let on = queue { provider, url in
+        let on = queue { provider, _ in
             precondition(provider == .gemini)
-            return try await cloud.recognize(url)
+            return try await cloud.recognize(root)
         }
         let sent = try await result(on, ["Synthetic result 1"])
         precondition(cleaned == [edited.id, sent.id] && on.notices[sent.id]!.contains("Gemini"))
@@ -221,9 +222,9 @@ private actor Recognizer {
         precondition(cleaned.last == local.id && failing.notices[local.id]!.contains("Gemini failed"))
 
         // On-device only also stops a recording that is already waiting.
-        let blocked = queue { _, url in
+        let blocked = queue { _, _ in
             UserDefaults.standard.set(true, forKey: Provider.localOnlyKey)
-            return try await cloud.recognize(url)
+            return try await cloud.recognize(root)
         }
         let first = try note(in: root)
         let second = try note(in: root)
@@ -233,6 +234,60 @@ private actor Recognizer {
         try check(second, ["On this iPhone"])
         precondition(cleaned.last == local.id)
         settings.removeObject(forKey: Provider.localOnlyKey)
+
+        // Turning the choice off stops a long recording at its next part. The
+        // phone transcribes all of it. A request for this one note still goes.
+        let parts = Recognizer()
+        let long = try note(in: root, seconds: 400)
+        let turnedOff = queue { _, _ in
+            UserDefaults.standard.set(false, forKey: Automatic.speechKey)
+            return try await parts.recognize(root)
+        }
+        turnedOff.enqueue(long, automatic: .current)
+        try await wait(turnedOff, [long])
+        try check(long, ["On this iPhone"])
+        var sentParts = await parts.calls.count
+        precondition(sentParts == 1 && turnedOff.notices[long.id]!.contains("Gemini stopped. You turned off"))
+        turnedOff.enqueue(long, provider: .gemini)
+        try await wait(turnedOff, [long])
+        sentParts = await parts.calls.count
+        precondition(sentParts > 3 && turnedOff.notices[long.id] == "Gemini completed this version.")
+        settings.set(true, forKey: Automatic.speechKey)
+
+        // Leaving Cantrip while the phone transcribes takes the keys away. The
+        // edit starts once they are back, also after a relaunch, and only once.
+        let left = TranscriptionQueue(recognize: { _ in fatalError("Sent to Gemini") }, send: { _, _ in
+            Provider.replaceShared([:])
+            return "Heard"
+        })
+        left.clean = { _ in fatalError("No key to edit with") }
+        left.keysLoaded = { false }
+        let waiting = try note(in: root)
+        let changed = try note(in: root)
+        for take in [waiting, changed] {
+            Provider.replaceShared(["Gemini": "synthetic", "OpenRouter": "synthetic"])
+            left.enqueue(take, automatic: .current)
+            try await wait(left, [take])
+            try check(take, ["Heard"])
+            precondition(left.status(take) == nil)
+        }
+        left.resume([waiting, changed])
+        try await wait(left, [waiting, changed])
+        let count = cleaned.count
+        let reopened = queue(nothing)
+        // Asking again replaces the choice that was waiting.
+        reopened.enqueue(changed)
+        Provider.replaceShared(["Gemini": "synthetic", "OpenRouter": "synthetic"])
+        for _ in 0..<2 {
+            reopened.resume([waiting, changed])
+            try await wait(reopened, [waiting, changed])
+        }
+        let later = queue(nothing)
+        later.resume([waiting, changed])
+        try await wait(later, [waiting, changed])
+        precondition(cleaned.count == count + 1 && cleaned.last == waiting.id)
+        try check(waiting, ["Heard"])
+        try check(changed, ["On this iPhone", "Heard"])
 
         // Without keys on a locked phone, wait. Then use the choices from the
         // recording. An older note never joins them.
@@ -294,7 +349,7 @@ private actor Recognizer {
         precondition(queue.unsaved[take.id] == nil && queue.status(take) == nil)
     }
 
-    static func note(in root: URL, complete: Bool = true) throws -> Take {
+    static func note(in root: URL, complete: Bool = true, seconds: Int = 1) throws -> Take {
         let take = try Take.start(in: root)
         let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000,
                                    channels: 1, interleaved: true)!
@@ -303,9 +358,9 @@ private actor Recognizer {
         let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16_000)!
         buffer.frameLength = 16_000
         memset(buffer.int16ChannelData![0], 0, 32_000)
-        try file.write(from: buffer)
+        for _ in 0..<seconds { try file.write(from: buffer) }
         file.close()
-        if complete { try take.finish(recorded: 1) }
+        if complete { try take.finish(recorded: Double(seconds)) }
         return take
     }
 
