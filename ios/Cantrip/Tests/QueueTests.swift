@@ -36,9 +36,13 @@ private actor Recognizer {
         try await publicationBoundary(root)
         try await pausedAndCorrupt(root)
         try await explicitFailures(root)
-        try await newRecordings(root)
+        try await choices(speech: false, clean: false) { try await newRecordings(root) }
+        try await choices(speech: true, clean: false) { try await turnedOffPartway(root) }
+        try await choices(speech: true, clean: false) { try await lockedPartway(root) }
+        try await choices(speech: true, clean: false) { try await cutOff(root) }
+        try await choices(speech: true, clean: true) { try await waitingEdit(root) }
         try await saveFailure(root)
-        print("PASS automatic transcription, cloud choices for new recordings, FIFO, deduplication, interruption, process death, publication, explicit retry and storage recovery")
+        print("PASS automatic transcription, cloud choices for new recordings, leaving partway, FIFO, deduplication, interruption, process death, publication, explicit retry and storage recovery")
     }
 
     static func identity(_ root: URL) async throws {
@@ -166,44 +170,54 @@ private actor Recognizer {
         precondition(resumed.status(silent) == nil)
     }
 
-    /// The choices for new recordings, with a pretend provider and key.
-    static func newRecordings(_ root: URL) async throws {
-        let settings = UserDefaults.standard
-        let names = [Automatic.speechKey, Automatic.cleanKey, Provider.localOnlyKey]
+    nonisolated static let keys = ["Gemini": "synthetic", "OpenRouter": "synthetic"]
+
+    /// Keeps the choices in memory. Stored ones are shared by every run of this
+    /// program on one Mac.
+    nonisolated static func choose(speech: Bool = false, clean: Bool = false, local: Bool = false) {
+        UserDefaults.standard.register(defaults: [Automatic.speechKey: speech, Automatic.cleanKey: clean,
+                                                  Provider.localOnlyKey: local])
+    }
+
+    /// Runs a test with these choices and pretend keys, then removes them.
+    static func choices(speech: Bool, clean: Bool, _ test: () async throws -> Void) async throws {
         defer {
-            names.forEach(settings.removeObject)
+            choose()
             Provider.replaceShared([:])
         }
-        names.forEach(settings.removeObject)
-        Provider.replaceShared(["Gemini": "synthetic", "OpenRouter": "synthetic"])
+        choose(speech: speech, clean: clean)
+        Provider.replaceShared(keys)
+        try await test()
+    }
+
+    /// The choices for new recordings, with a pretend provider and key.
+    static func newRecordings(_ root: URL) async throws {
         let cloud = Recognizer()
         var cleaned = [URL]()
         func queue(_ send: @escaping TranscriptionQueue.Send) -> TranscriptionQueue {
             let queue = TranscriptionQueue(recognize: { _ in "On this iPhone" }, send: send)
-            queue.clean = { cleaned.append($0.id) }
+            queue.clean = { cleaned.append($0.id); return Task { true } }
             return queue
         }
-        func result(_ queue: TranscriptionQueue, _ expected: [String], during: () -> Void = {}) async throws -> Take {
+        func result(_ queue: TranscriptionQueue, _ expected: [String]) async throws -> Take {
             let take = try note(in: root)
             queue.enqueue(take, automatic: .current)
-            during()
             try await wait(queue, [take])
             try check(take, expected)
             return take
         }
 
         // Off, or a key alone, sends nothing.
-        let nothing: TranscriptionQueue.Send = { _, _ in fatalError("Nothing may be sent") }
-        let never = queue(nothing)
+        let never = queue { _, _ in fatalError("Nothing may be sent") }
         _ = try await result(never, ["On this iPhone"])
         precondition(cleaned.isEmpty)
 
         // Text only. The recording itself stays on the phone.
-        settings.set(true, forKey: Automatic.cleanKey)
+        choose(clean: true)
         let edited = try await result(never, ["On this iPhone"])
         precondition(cleaned == [edited.id])
 
-        settings.set(true, forKey: Automatic.speechKey)
+        choose(speech: true, clean: true)
         let on = queue { provider, _ in
             precondition(provider == .gemini)
             return try await cloud.recognize(root)
@@ -214,6 +228,23 @@ private actor Recognizer {
         on.enqueue(sent)
         try await wait(on, [sent])
         try check(sent, ["On this iPhone", "Synthetic result 1"])
+        // One confirmed request is one attempt. It starts no edit, never waits
+        // for a key and isn't sent again after an interruption.
+        let asked = queue { _, _ in "Asked once" }
+        asked.enqueue(sent, provider: .gemini)
+        try await wait(asked, [sent])
+        try check(sent, ["Asked once", "On this iPhone", "Synthetic result 1"])
+        for (cause, now) in [(Provider.Failure.keychain, ["On this iPhone"]), (CancellationError(), [])] as [(any Error, [String])] {
+            let failed = queue { _, _ in throw cause }
+            failed.keysLoaded = { false }
+            let once = try note(in: root)
+            failed.enqueue(once, provider: .gemini)
+            try await wait(failed, [once])
+            try check(once, now)
+            never.resume([once])
+            try await wait(never, [once])
+            try check(once, ["On this iPhone"])
+        }
         precondition(cleaned.count == 2)
 
         // A failed provider finishes on the phone. The chosen edit still runs.
@@ -223,7 +254,7 @@ private actor Recognizer {
 
         // On-device only also stops a recording that is already waiting.
         let blocked = queue { _, _ in
-            UserDefaults.standard.set(true, forKey: Provider.localOnlyKey)
+            choose(speech: true, clean: true, local: true)
             return try await cloud.recognize(root)
         }
         let first = try note(in: root)
@@ -233,71 +264,15 @@ private actor Recognizer {
         try check(first, ["Synthetic result 2"])
         try check(second, ["On this iPhone"])
         precondition(cleaned.last == local.id)
-        settings.removeObject(forKey: Provider.localOnlyKey)
-
-        // Turning the choice off stops a long recording at its next part. The
-        // phone transcribes all of it. A request for this one note still goes.
-        let parts = Recognizer()
-        let long = try note(in: root, seconds: 400)
-        let turnedOff = queue { _, _ in
-            UserDefaults.standard.set(false, forKey: Automatic.speechKey)
-            return try await parts.recognize(root)
-        }
-        turnedOff.enqueue(long, automatic: .current)
-        try await wait(turnedOff, [long])
-        try check(long, ["On this iPhone"])
-        var sentParts = await parts.calls.count
-        precondition(sentParts == 1 && turnedOff.notices[long.id]!.contains("Gemini stopped. You turned off"))
-        turnedOff.enqueue(long, provider: .gemini)
-        try await wait(turnedOff, [long])
-        sentParts = await parts.calls.count
-        precondition(sentParts > 3 && turnedOff.notices[long.id] == "Gemini completed this version.")
-        settings.set(true, forKey: Automatic.speechKey)
-
-        // Leaving Cantrip while the phone transcribes takes the keys away. The
-        // edit starts once they are back, also after a relaunch, and only once.
-        let left = TranscriptionQueue(recognize: { _ in fatalError("Sent to Gemini") }, send: { _, _ in
-            Provider.replaceShared([:])
-            return "Heard"
-        })
-        left.clean = { _ in fatalError("No key to edit with") }
-        left.keysLoaded = { false }
-        let waiting = try note(in: root)
-        let changed = try note(in: root)
-        for take in [waiting, changed] {
-            Provider.replaceShared(["Gemini": "synthetic", "OpenRouter": "synthetic"])
-            left.enqueue(take, automatic: .current)
-            try await wait(left, [take])
-            try check(take, ["Heard"])
-            precondition(left.status(take) == nil)
-        }
-        left.resume([waiting, changed])
-        try await wait(left, [waiting, changed])
-        let count = cleaned.count
-        let reopened = queue(nothing)
-        // Asking again replaces the choice that was waiting.
-        reopened.enqueue(changed)
-        Provider.replaceShared(["Gemini": "synthetic", "OpenRouter": "synthetic"])
-        for _ in 0..<2 {
-            reopened.resume([waiting, changed])
-            try await wait(reopened, [waiting, changed])
-        }
-        let later = queue(nothing)
-        later.resume([waiting, changed])
-        try await wait(later, [waiting, changed])
-        precondition(cleaned.count == count + 1 && cleaned.last == waiting.id)
-        try check(waiting, ["Heard"])
-        try check(changed, ["On this iPhone", "Heard"])
 
         // Without keys on a locked phone, wait. Then use the choices from the
         // recording. An older note never joins them.
-        settings.set(false, forKey: Automatic.speechKey)
-        settings.set(false, forKey: Automatic.cleanKey)
+        choose()
         let older = try note(in: root)
         let stopped = TranscriptionQueue { _ in throw CancellationError() }
         stopped.enqueue(older, automatic: .current)
         try await wait(stopped, [older])
-        settings.set(true, forKey: Automatic.speechKey)
+        choose(speech: true, clean: true)
         Provider.replaceShared([:])
         on.keysLoaded = { false }
         let locked = try note(in: root)
@@ -305,6 +280,26 @@ private actor Recognizer {
         try await wait(on, [locked])
         try check(locked, [])
         precondition(on.status(locked)!.contains("paused"))
+        // Notes without choices never join it, wait for keys or wait behind it:
+        // one restored from Files and one left pending by an earlier version.
+        let restored = try note(in: root)
+        let pending = try note(in: root)
+        try Data(#"{"previous":""}"#.utf8).write(to: pending.folder.appending(path: "transcription.json"))
+        on.resume([pending, restored, locked])
+        try await wait(on, [pending, restored, locked])
+        for take in [pending, restored] { try check(take, ["On this iPhone"]) }
+        try check(locked, [])
+        // Turning the choices off releases a waiting recording to the phone.
+        let released = try note(in: root)
+        on.enqueue(released, automatic: .current)
+        try await wait(on, [released])
+        try check(released, [])
+        choose()
+        on.resume([released])
+        try await wait(on, [released])
+        try check(released, ["On this iPhone"])
+        precondition(cleaned.last == local.id)
+        choose(speech: true)
         // The keys can also go partway through a long recording.
         let partway = queue { _, _ in throw Provider.Failure.keychain }
         partway.keysLoaded = { false }
@@ -324,18 +319,150 @@ private actor Recognizer {
         _ = try await result(missing, ["On this iPhone"])
     }
 
+    /// Turning the choice off stops a long recording at its next part, and the
+    /// phone transcribes all of it. A request for this one note still goes.
+    static func turnedOffPartway(_ root: URL) async throws {
+        let parts = Recognizer()
+        let long = try note(in: root, seconds: 400)
+        let queue = TranscriptionQueue(recognize: { _ in "On this iPhone" }, send: { _, _ in
+            choose()
+            return try await parts.recognize(root)
+        })
+        queue.enqueue(long, automatic: .current)
+        try await wait(queue, [long])
+        try check(long, ["On this iPhone"])
+        let sent = await parts.calls.count
+        precondition(sent == 1 && queue.notices[long.id]!.contains("Gemini stopped. You turned off"))
+        queue.enqueue(long, provider: .gemini)
+        try await wait(queue, [long])
+        let requested = await parts.calls.count - sent
+        precondition(requested > 2 && queue.notices[long.id] == "Gemini completed this version.")
+    }
+
+    /// Locking the phone takes the keys away. A long recording goes on from its
+    /// last finished part when they are back, and no part is sent twice.
+    static func lockedPartway(_ root: URL) async throws {
+        let long = try note(in: root, seconds: 900)
+        let whole = Recognizer()
+        _ = try await Provider.transcribe(long.audio) { @Sendable _ in try await whole.recognize(root) }
+        let expected = await whole.calls.count
+        let parts = Recognizer()
+        let queue = TranscriptionQueue(recognize: { _ in fatalError("Gemini can finish this") }, send: { provider, _ in
+            _ = try provider.key()
+            let words = try await parts.recognize(root)
+            // The phone locks while every second part is on its way.
+            if await parts.calls.count % 2 == 0 { Provider.replaceShared([:]) }
+            return words
+        })
+        queue.keysLoaded = { (try? Provider.gemini.key()) != nil }
+        queue.enqueue(long, automatic: .current)
+        try await wait(queue, [long])
+        precondition(queue.status(long)!.contains("paused"))
+        for _ in 0..<expected where queue.status(long) != nil {
+            Provider.replaceShared(keys)
+            queue.resume([long])
+            try await wait(queue, [long])
+        }
+        let sent = await parts.calls.count
+        precondition(expected > 4 && sent == expected)
+        try check(long, [(1...expected).map { "Synthetic result \($0)" }.joined(separator: "\n")])
+    }
+
+    /// iOS cuts off a request when it suspends Cantrip, so the recording waits
+    /// and goes again. If Cantrip was open, the phone finishes it.
+    static func cutOff(_ root: URL) async throws {
+        for open in [false, true] {
+            let take = try note(in: root)
+            let parts = Recognizer()
+            let queue = TranscriptionQueue(recognize: { _ in "On this iPhone" }, send: { _, _ in
+                let words = try await parts.recognize(root)
+                if await parts.calls.count == 1 { throw URLError(.networkConnectionLost) }
+                return words
+            })
+            queue.keysLoaded = { open }
+            queue.enqueue(take, automatic: .current)
+            try await wait(queue, [take])
+            queue.resume([take])
+            try await wait(queue, [take])
+            try check(take, [open ? "On this iPhone" : "Synthetic result 2"])
+        }
+    }
+
+    /// The chosen edit waits for its key. It starts again if the person leaves
+    /// before the reply or the app is closed, and never after it has ended.
+    static func waitingEdit(_ root: URL) async throws {
+        var edits = [URL]()
+        func queue(_ edit: @escaping @Sendable () async -> Bool) -> TranscriptionQueue {
+            let queue = TranscriptionQueue(recognize: { _ in "On this iPhone" }, send: { _, _ in
+                // The person leaves while Gemini works.
+                Provider.replaceShared([:])
+                return "Gemini"
+            })
+            queue.keysLoaded = { false }
+            queue.clean = { edits.append($0.id); return Task { await edit() } }
+            return queue
+        }
+        func open(_ queue: TranscriptionQueue, _ notes: [Take]) async throws {
+            Provider.replaceShared(keys)
+            queue.resume(notes)
+            try await wait(queue, notes)
+            try await Task.sleep(for: .milliseconds(20))
+        }
+
+        let ends = queue { true }
+        let take = try note(in: root)
+        let replaced = try note(in: root)
+        for note in [take, replaced] {
+            Provider.replaceShared(keys)
+            ends.enqueue(note, automatic: .current)
+            try await wait(ends, [note])
+            try check(note, ["Gemini"])
+            // The transcript is there, so nothing says that it is paused.
+            precondition(edits.isEmpty && ends.status(note) == nil)
+        }
+        // Asking for a note again replaces the edit that was waiting.
+        ends.enqueue(replaced)
+        try await wait(ends, [replaced])
+        try check(replaced, ["On this iPhone", "Gemini"])
+
+        let leaves = queue { false }
+        for _ in 0..<2 { try await open(leaves, [take, replaced]) }
+        let closes = queue { try? await Task.sleep(for: .seconds(60)); return true }
+        for _ in 0..<2 { try await open(closes, [take, replaced]) }
+        precondition(edits == [take.id, take.id, take.id])
+        for _ in 0..<2 { try await open(ends, [take, replaced]) }
+        try await open(queue { fatalError("Already edited") }, [take, replaced])
+        precondition(edits.count == 4)
+        try check(take, ["Gemini"])
+
+        // The phone needs no key to transcribe. Only the edit waits for one.
+        choose(clean: true)
+        Provider.replaceShared([:])
+        let here = try note(in: root)
+        ends.enqueue(here, automatic: .current)
+        try await wait(ends, [here])
+        try check(here, ["On this iPhone"])
+        precondition(edits.count == 4)
+        try await open(ends, [here])
+        precondition(edits.count == 5 && edits.last == here.id)
+    }
+
     static func saveFailure(_ root: URL) async throws {
         let take = try note(in: root)
         try take.save("Original")
         let result = String(repeating: "Sample ", count: 500)
         let queue = TranscriptionQueue { _ in result }
+        // Nothing was saved, so there is nothing to edit.
+        choose(clean: true)
+        defer { choose() }
+        queue.clean = { _ in fatalError("Edited a transcript that wasn’t saved") }
         // Limit only this temporary process. Keep space for the small receipt.
         signal(SIGXFSZ, SIG_IGN)
         var original = rlimit()
         precondition(getrlimit(RLIMIT_FSIZE, &original) == 0)
         var limit = rlimit(rlim_cur: 512, rlim_max: original.rlim_max)
         precondition(setrlimit(RLIMIT_FSIZE, &limit) == 0)
-        queue.enqueue(take)
+        queue.enqueue(take, automatic: .current)
         try await wait(queue, [take])
         precondition(setrlimit(RLIMIT_FSIZE, &original) == 0)
         precondition(queue.unsaved[take.id] == result)

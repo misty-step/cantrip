@@ -31,10 +31,6 @@ struct Automatic: Codable, Equatable, Sendable {
         let now = Self.current
         return Automatic(speech: speech && now.speech, clean: clean && now.clean)
     }
-
-    var hasKeys: Bool {
-        (!speech || (try? Provider.gemini.key()) != nil) && (!clean || (try? Provider.router.key()) != nil)
-    }
 }
 
 /// A credential makes a destination available. A person selects it for one note,
@@ -178,6 +174,7 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
             throw Failure.incomplete
         }
         guard json["error"] == nil || json["error"] is NSNull else { throw Failure.incomplete }
+        if self == .gemini, Self.silent(json) { return "" }
         let text: String
         switch self {
         case .gemini:
@@ -198,6 +195,16 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { throw Failure.incomplete }
         return words
+    }
+
+    /// Gemini answers silence with one finished candidate, no content, and only
+    /// the audio counted. A blocked or shortened reply looks different.
+    private static func silent(_ json: [String: Any]) -> Bool {
+        guard json["promptFeedback"] == nil, let candidates = json["candidates"] as? [[String: Any]],
+              candidates.count == 1, candidates[0]["finishReason"] as? String == "STOP",
+              candidates[0]["content"] == nil, let usage = json["usageMetadata"] as? [String: Any],
+              let audio = usage["promptTokenCount"] as? Int, audio > 0 else { return false }
+        return usage["totalTokenCount"] as? Int == audio && (usage["candidatesTokenCount"] as? Int ?? 0) == 0
     }
 
     private final class DirectOnly: NSObject, URLSessionTaskDelegate {
@@ -225,15 +232,24 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
         return try read(data, status: http.statusCode)
     }
 
+    /// What came back for the parts sent so far, and the sample to continue from.
+    struct Progress: Sendable {
+        var words = [String]()
+        var position: AVAudioFramePosition = 0
+    }
+
     /// Each request carries at most three minutes of the recorder's mono PCM.
     /// Rewrap only the samples, excluding source file metadata and trailing chunks.
-    static func transcribe(_ url: URL, send: (Input) async throws -> String) async throws -> String {
+    static func transcribe(_ url: URL, from start: Progress = Progress(),
+                           send: (Input) async throws -> String,
+                           sent: (Progress) async -> Void = { _ in }) async throws -> String {
         let input = try AVAudioFile(forReading: url, commonFormat: .pcmFormatInt16, interleaved: true)
         let format = input.processingFormat
         guard format.sampleRate == 16_000, format.channelCount == 1, input.length > 0,
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 180 * 16_000)
         else { throw Failure.incomplete }
-        var parts: [String] = []
+        var progress = start
+        input.framePosition = start.position
         while input.framePosition < input.length {
             try Task.checkCancellation()
             try input.read(into: buffer)
@@ -255,9 +271,13 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
             wav.append(Data("data".utf8))
             append(size)
             wav.append(Data(bytes: samples[0], count: Int(size)))
-            parts.append(try await send(.audio(wav)))
+            progress.words.append(try await send(.audio(wav)))
+            progress.position = input.framePosition
+            await sent(progress)
         }
-        return parts.joined(separator: "\n")
+        let words = progress.words.filter { !$0.isEmpty }
+        guard !words.isEmpty else { throw Failure.incomplete }
+        return words.joined(separator: "\n")
     }
 }
 
@@ -267,7 +287,10 @@ struct Processed: Sendable {
     let words: String
     let notice: String?
 
-    static func run(provider: Provider?, remote: @Sendable (Provider) async throws -> String,
+    /// Leaving Cantrip takes the keys away and can cut off a request. If `left`
+    /// says so, an automatic request ends as cancelled and starts again later.
+    static func run(provider: Provider?, left: @Sendable () async -> Bool = { false },
+                    remote: @Sendable (Provider) async throws -> String,
                     local: @Sendable () async throws -> String) async throws -> Processed {
         try Task.checkCancellation()
         guard let provider else { return Processed(words: try await local(), notice: nil) }
@@ -279,6 +302,7 @@ struct Processed: Sendable {
             throw CancellationError()
         } catch {
             try Task.checkCancellation()
+            if error is URLError || error as? Provider.Failure == .keychain, await left() { throw CancellationError() }
             let reason = error as? Provider.Failure ?? .connection
             let stopped = reason == .off || reason == .localOnly
             let failure = "\(provider.rawValue) \(stopped ? "stopped" : "failed"). \(reason.detail)"

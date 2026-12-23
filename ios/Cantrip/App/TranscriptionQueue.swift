@@ -32,8 +32,9 @@ import UIKit
 
     /// False while the phone is locked or the account is still opening its shared keys.
     var keysLoaded: @MainActor () -> Bool = { true }
-    /// Starts the edit a person chose for every new recording.
-    var clean: @MainActor (Take) -> Void = { _ in }
+    /// Starts the edit a person chose for every new recording. False means they
+    /// left Cantrip before the reply.
+    var clean: @MainActor (Take) -> Task<Bool, Never> = { _ in Task { true } }
 
     @Published private(set) var unsaved: [URL: String] = [:]
     @Published private(set) var revision = 0
@@ -50,6 +51,8 @@ import UIKit
     // or with the automatic choices this recording finished with.
     private var requests: [URL: Provider] = [:]
     @Published private(set) var notices: [URL: String] = [:]
+    // The parts of a long recording that a provider has returned while it waits.
+    private var progress: [URL: Provider.Progress] = [:]
     private var pending: [Take] = []
     private var running = false
     private let recognize: Recognize
@@ -123,6 +126,7 @@ import UIKit
             stages[note.id] = .queued
             requests[note.id] = provider
             notices[note.id] = nil
+            progress[note.id] = nil
             pending.append(note)
             advance()
         } catch {
@@ -142,6 +146,7 @@ import UIKit
     func forget(_ note: Take) {
         guard !isBusy(note) else { return }
         notices[note.id] = nil
+        progress[note.id] = nil
         stages[note.id] = nil
         unsaved[note.id] = nil
     }
@@ -151,8 +156,8 @@ import UIKit
         let note = pending.removeFirst()
         // A request for one note replaces the automatic choices.
         let automatic = requests[note.id] == nil ? Receipt.automatic(note).allowed : Automatic()
-        guard automatic.hasKeys || keysLoaded() else {
-            // Opening Cantrip brings the keys back and resumes this note.
+        guard !automatic.speech || hasKey(.gemini) else {
+            // Opening Cantrip brings the key back and resumes this note.
             stages[note.id] = .paused
             return advance()
         }
@@ -167,21 +172,21 @@ import UIKit
             #if os(iOS)
             defer { time.end() }
             #endif
-            let result = await Task.detached(priority: .userInitiated) { [recognize, send] in
+            let start = progress[note.id] ?? Provider.Progress()
+            let result = await Task.detached(priority: .userInitiated) { [recognize, send, keysLoaded] in
                 do {
                     let audio = try note.playable()
-                    let result = try await Processed.run(provider: provider) { destination in
-                        do {
-                            return try await Provider.transcribe(audio) { part in
-                                // Turning the choice off also stops a long recording at its next part.
-                                guard !automatic.speech || UserDefaults.standard.bool(forKey: Automatic.speechKey)
-                                else { throw Provider.Failure.off }
-                                return try await send(destination, part)
-                            }
-                        } catch Provider.Failure.keychain where automatic.speech {
-                            // Locking the phone partway removes the keys. Start again when they return.
-                            guard await self.keysLoaded() else { throw CancellationError() }
-                            throw Provider.Failure.keychain
+                    let result = try await Processed.run(provider: provider, left: {
+                        guard automatic.speech else { return false }
+                        return await !keysLoaded()
+                    }) { destination in
+                        try await Provider.transcribe(audio, from: start) { part in
+                            // Turning the choice off also stops a long recording at its next part.
+                            guard !automatic.speech || UserDefaults.standard.bool(forKey: Automatic.speechKey)
+                            else { throw Provider.Failure.off }
+                            return try await send(destination, part)
+                        } sent: { done in
+                            await self.keep(done, for: note)
                         }
                     } local: {
                         try await recognize(audio)
@@ -204,14 +209,36 @@ import UIKit
         }
     }
 
-    /// Starts the edit chosen for a new recording. While its key is away, the
-    /// receipt stays, and opening Cantrip tries again.
+    /// False while the phone or a closed app keeps the key away. True without
+    /// one, so that a note never waits for a key that doesn't exist.
+    private func hasKey(_ provider: Provider) -> Bool {
+        (try? provider.key()) != nil || keysLoaded()
+    }
+
+    private func keep(_ done: Provider.Progress, for note: Take) {
+        progress[note.id] = done
+    }
+
+    /// Starts the edit chosen for a new recording. The receipt stays until the
+    /// edit ends. If the key is away, the person leaves before the reply or the
+    /// app is closed, opening Cantrip starts it again.
     private func edit(_ note: Take) {
-        let choice = Automatic(clean: Receipt.automatic(note).allowed.clean)
-        guard choice.hasKeys || keysLoaded() else { return }
-        try? FileManager.default.removeItem(at: Receipt.url(note))
+        guard Receipt.automatic(note).allowed.clean else {
+            try? FileManager.default.removeItem(at: Receipt.url(note))
+            stages[note.id] = .ready
+            return
+        }
+        guard hasKey(.router) else { return }
         stages[note.id] = .ready
-        if choice.clean { clean(note) }
+        let work = clean(note)
+        Task {
+            if await !work.value {
+                stages[note.id] = .transcribed
+            } else if Receipt.automatic(note).clean {
+                // Asking for this note again has written a receipt without it.
+                try? FileManager.default.removeItem(at: Receipt.url(note))
+            }
+        }
     }
 
     private enum Result: Sendable {
@@ -234,6 +261,7 @@ import UIKit
 
     private func finish(_ note: Take, _ result: Result) {
         requests[note.id] = nil
+        if case .paused = result {} else { progress[note.id] = nil }
         switch result {
         case .paused: stages[note.id] = .paused
         case .failed(let reason): stages[note.id] = .failed(reason)

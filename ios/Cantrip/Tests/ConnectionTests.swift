@@ -63,6 +63,26 @@ import Foundation
         precondition(bytes.count == 2 && bytes.allSatisfy { $0 <= 5_760_000 })
         precondition(bytes.reduce(0, +) == 181 * 32_000)
 
+        // Silence at the end keeps the words before it. Silence alone, or a
+        // reply that only looks like it, goes to the phone.
+        let quiet = #"{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":32,"totalTokenCount":32}}"#
+        let ended = try await Provider.transcribe(take.audio) { input in
+            guard case .audio(let part) = input else { fatalError("expected WAV") }
+            return part.count > 1_000_000 ? "Words" : try Provider.gemini.read(Data(quiet.utf8), status: 200)
+        }
+        precondition(ended == "Words")
+        do {
+            _ = try await Provider.transcribe(take.audio) { _ in "" }
+            fatalError("Accepted a recording without words")
+        } catch Provider.Failure.incomplete {}
+        for (part, other) in [(#""STOP""#, #""SAFETY""#), (#""totalTokenCount":32"#, #""totalTokenCount":40"#),
+                              (#"{"candidates""#, #"{"promptFeedback":{},"candidates""#)] {
+            do {
+                _ = try Provider.gemini.read(Data(quiet.replacingOccurrences(of: part, with: other).utf8), status: 200)
+                fatalError("Accepted a blocked or shortened reply as silence")
+            } catch Provider.Failure.incomplete {}
+        }
+
         for body in [
             #"{"choices":[{"finish_reason":"stop","message":{"content":"bad","refusal":"declined"}}]}"#,
             #"{"error":{},"choices":[{"finish_reason":"stop","message":{"content":"bad"}}]}"#,

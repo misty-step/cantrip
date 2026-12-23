@@ -96,16 +96,17 @@ struct PeerClient: Sendable {
     // snapshot before returning its buffer through the matching allocator.
     private func send(_ command: Command) throws -> PeerState {
         #if os(iOS)
-            // Exclude the account cache (including requested WAVs) from
-            // device backups without changing the local originals in Takes.
-            if command.op == "audio" {
-                var folder = base.appending(path: "Account", directoryHint: .isDirectory)
-                guard try folder.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else {
-                    throw PeerError.unavailable
+            // Keep the account's files (including requested WAVs) out of device
+            // backups. Their key never leaves this phone, so a restored copy
+            // couldn't be opened, and would block joining again.
+            var folder = base.appending(path: "Account", directoryHint: .isDirectory)
+            if let current = try? folder.resourceValues(forKeys: [.isSymbolicLinkKey, .isExcludedFromBackupKey]) {
+                guard current.isSymbolicLink == false else { throw PeerError.unavailable }
+                if current.isExcludedFromBackup != true {
+                    var flags = URLResourceValues()
+                    flags.isExcludedFromBackup = true
+                    try folder.setResourceValues(flags)
                 }
-                var flags = URLResourceValues()
-                flags.isExcludedFromBackup = true
-                try folder.setResourceValues(flags)
             }
         #endif
         let request = String(decoding: try JSONEncoder().encode(command), as: UTF8.self)

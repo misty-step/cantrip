@@ -5,7 +5,7 @@ import UIKit
     init() {
         Manaburn.register()
         TranscriptionQueue.shared.keysLoaded = { Account.shared.loaded }
-        TranscriptionQueue.shared.clean = { Notebook.shared.cleanNew($0) }
+        TranscriptionQueue.shared.clean = { Notebook.shared.cleanNew($0) { !Account.shared.loaded } }
         #if DEBUG && targetEnvironment(simulator)
         if CommandLine.arguments.contains("--sample-notes") { SampleNotes.install() }
         #endif

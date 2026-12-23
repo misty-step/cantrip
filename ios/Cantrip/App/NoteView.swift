@@ -99,6 +99,7 @@ struct NoteView: View {
             }
         }
         .onChange(of: mode) { _, _ in message = nil; loadFiles() }
+        .onChange(of: activeJob?.error) { _, _ in loadFiles() }
         .onDisappear { recorder.stopPlayback() }
     }
 
@@ -354,7 +355,8 @@ struct NoteView: View {
             do { files = try note.edits(for: raw, mode: mode) }
             catch { message = "Can’t list saved edits." }
         }
-        file = mode == nil ? raw : files.first
+        // Below the reason an edit failed, keep the transcript readable.
+        file = files.first ?? (mode == nil || activeJob?.error != nil ? raw : nil)
         read()
     }
 

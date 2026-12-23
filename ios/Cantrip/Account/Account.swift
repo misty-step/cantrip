@@ -61,12 +61,18 @@ import Foundation
     }
 
     func start() {
+        #if os(iOS)
+            // Work that began before the person left can end after it. Keep the
+            // keys out of memory until Cantrip opens again.
+            guard UIApplication.shared.applicationState != .background else { return }
+        #endif
         suspended = false
         guard work == nil else { refreshPending = true; return }
         #if DEBUG && targetEnvironment(simulator)
             if CommandLine.arguments.contains("--sample-pair") { return }
         #endif
-        perform(pairing || (!device.isEmpty && !enrolled) ? "status" : enrolled ? "sync" : "local", message: "")
+        // Read the keys on this device first, so that nothing waits for the network.
+        perform(pairing || (!device.isEmpty && !enrolled) ? "status" : enrolled && loaded ? "sync" : "local", message: "")
     }
 
     func suspend() {

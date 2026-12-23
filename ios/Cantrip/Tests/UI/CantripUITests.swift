@@ -61,6 +61,7 @@ final class CantripUITests: XCTestCase {
             app.buttons[button].firstMatch.tap()
             XCTAssertTrue(agree.waitForNonExistence(timeout: 5))
             XCTAssertEqual(automatic.value as? String, value)
+            XCTAssertEqual(app.switches["automatic-Gemini"].firstMatch.value as? String, "0")
         }
         capture("New recordings")
         knob.tap()
