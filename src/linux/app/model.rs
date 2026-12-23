@@ -123,7 +123,9 @@ impl LinuxDesktopHost {
         // A running listener keeps the current model until the new one is ready.
         let canceled = Arc::new(AtomicBool::new(false));
         let progress = Arc::new(AtomicU64::new(0));
-        let stage = Arc::new(AtomicU8::new(if installed_only {
+        let stage = Arc::new(AtomicU8::new(if !definition.runtime.is_gguf() {
+            crate::transcription::models::ModelPreparationStage::Loading as u8
+        } else if installed_only {
             crate::transcription::models::ModelPreparationStage::Verifying as u8
         } else {
             crate::transcription::models::ModelPreparationStage::Downloading as u8
@@ -134,17 +136,22 @@ impl LinuxDesktopHost {
         let tracked = selection.clone();
         let worker = std::thread::spawn(move || {
             (|| {
-                if installed_only {
-                    crate::transcription::models::ModelPreparationStage::Verifying
-                        .store(&worker_stage);
-                    crate::transcription::models::verify_installed(&definition, &worker_canceled)?;
-                } else {
-                    crate::transcription::models::download_with_stage_progress(
-                        &definition,
-                        &worker_canceled,
-                        &worker_progress,
-                        &worker_stage,
-                    )?;
+                if definition.runtime.is_gguf() {
+                    if installed_only {
+                        crate::transcription::models::ModelPreparationStage::Verifying
+                            .store(&worker_stage);
+                        crate::transcription::models::verify_installed(
+                            &definition,
+                            &worker_canceled,
+                        )?;
+                    } else {
+                        crate::transcription::models::download_with_stage_progress(
+                            &definition,
+                            &worker_canceled,
+                            &worker_progress,
+                            &worker_stage,
+                        )?;
+                    }
                 }
                 if worker_canceled.load(Ordering::Relaxed) {
                     return Err(color_eyre::eyre::eyre!("model activation canceled"));
@@ -277,6 +284,32 @@ impl LinuxDesktopHost {
     pub(super) fn note_model_check_failure(&mut self) {
         if self.listen_when_ready && !self.is_running() && self.status == ListenerStatus::Enabling {
             self.status = ListenerStatus::CouldNotEnable;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::transcription::local_transcriber::LocalTranscriber;
+    use crate::transcription::models::{
+        ModelRuntime, TranscriptionModelId, TranscriptionSelection, validate,
+    };
+
+    #[test]
+    fn cloud_models_skip_gguf_prepare_and_load_directly() {
+        for model in [
+            TranscriptionModelId::GeminiTranscribe1,
+            TranscriptionModelId::OpenRouterAudio,
+        ] {
+            let selection = TranscriptionSelection {
+                model,
+                language: "auto".into(),
+            };
+            let definition = validate(&selection).unwrap();
+            assert!(!definition.runtime.is_gguf());
+            assert!(matches!(definition.runtime, ModelRuntime::Cloud(_)));
+            let loaded = LocalTranscriber::load(&selection).unwrap();
+            assert_eq!(loaded.backend().kind, "Cloud");
         }
     }
 }

@@ -342,14 +342,19 @@ fn indicator(ui: &Ui, p: Paint, sheet: Sheet) -> El {
 
 fn shortcut_hint(ui: &Ui, p: Paint) -> El {
     let c = &p.k.c;
-    let caps = if let Some(grant) = s::portal_grant(ui, ShortcutTarget::Dictation) {
-        grant
-            .trigger
-            .clone()
-            .unwrap_or_else(|| tr("Shortcut").into())
-    } else {
-        s::shortcut_caps(&ui.settings.dictation_hotkey, false).join(" ")
-    };
+    let saved = s::shortcut_caps(&ui.settings.dictation_hotkey, false).join(" ");
+    let caps = s::portal_grant(ui, ShortcutTarget::Dictation)
+        .and_then(|grant| grant.trigger.as_deref())
+        .map(str::trim)
+        .filter(|trigger| !trigger.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            if saved.is_empty() {
+                tr("Shortcut").into()
+            } else {
+                saved
+            }
+        });
     let template = match Trigger::of(&ui.settings) {
         Trigger::HoldOrDoubleTap | Trigger::Hold => tr("Hold {} to dictate"),
         Trigger::Tap => tr("Tap {} to dictate"),

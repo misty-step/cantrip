@@ -1212,16 +1212,15 @@ impl LinuxDesktopHost {
             let target = edit.target;
             let canceled = edit.canceled.clone();
             edit.worker = Some(std::thread::spawn(move || {
-                binding.validate()?;
                 match target {
                     // The cancel key is grabbed only while a recording runs,
                     // and never through the portal: nothing to try now.
-                    ShortcutTarget::Cancel => {}
+                    ShortcutTarget::Cancel => binding.validate()?,
                     _ if crate::linux::session::LinuxSession::detect().is_wayland() => {
-                        // The listener asks the desktop again and reports what it granted.
-                        binding.portal_trigger()?;
+                        crate::linux::input::validate_for_wayland(false, &binding)?;
                     }
                     _ => {
+                        binding.validate()?;
                         // Fail before saving when another X11 client holds the chord.
                         crate::linux::input::LinuxHotkeyMonitor::start(
                             binding.clone(),

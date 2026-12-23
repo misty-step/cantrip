@@ -172,7 +172,13 @@ pub(super) fn on_key(ui: &mut Ui, event: &KeyEvent, _: &mut Tx) -> bool {
 /// GlobalShortcuts portal and X11 grabs take a key plus modifiers, never a
 /// modifier alone or one side of it.
 fn modifier_alone(ui: &mut Ui, modifier: rune::Modifier, pressed: bool, mods: rune::Mods) {
-    let Capture::Listening { message, held, .. } = &mut ui.capture else {
+    let Capture::Listening {
+        target,
+        message,
+        held,
+        ..
+    } = &mut ui.capture
+    else {
         return;
     };
     if pressed {
@@ -202,8 +208,33 @@ fn modifier_alone(ui: &mut Ui, modifier: rune::Modifier, pressed: bool, mods: ru
         return;
     }
     let peak = std::mem::take(held);
+    let target = *target;
     if !peak.is_empty() {
-        *message = Some(modifier_only_hint(peak));
+        let slots = [peak.control, peak.option, peak.shift, peak.command];
+        let count = slots.into_iter().filter(Option::is_some).count();
+        let both = slots.contains(&Some(ModifierSide::Both));
+        if ui.platform.compositor_hotkeys && target != ShortcutTarget::Cancel && count == 1 && !both
+        {
+            let modifiers = HotkeyModifiers {
+                control: peak.control.map(|_| ModifierSide::Either),
+                option: peak.option.map(|_| ModifierSide::Either),
+                shift: peak.shift.map(|_| ModifierSide::Either),
+                command: peak.command.map(|_| ModifierSide::Either),
+                function: false,
+            };
+            record(
+                ui,
+                target,
+                Ok(HotkeyBinding {
+                    modifiers,
+                    key: None,
+                }),
+            );
+            return;
+        }
+        if let Capture::Listening { message, .. } = &mut ui.capture {
+            *message = Some(modifier_only_hint(peak));
+        }
     }
 }
 
@@ -729,19 +760,27 @@ pub(super) fn listener_card(ui: &Ui, p: Paint) -> (String, El) {
 
 /// The desktop kept `target`'s shortcut for itself: the note under its row.
 pub(super) fn refused_note(ui: &Ui, p: Paint, target: ShortcutTarget) -> Option<El> {
-    portal_grant(ui, target)
-        .is_some_and(|shortcut| shortcut.trigger.is_none() && !shortcut.unconfirmed)
-        .then(|| {
-            note(
-                "refused",
-                if binding(&ui.settings, target).is_some_and(|binding| binding.key.as_ref().is_some_and(HotkeyKey::is_mouse)) {
-                    tr("Configure mouse shortcuts in your Wayland desktop using the cantrip commands")
-                } else {
-                    tr("Your desktop kept a shortcut for itself. Record another one, or free it in your desktop's keyboard settings (on niri, remove its bind from config.kdl).")
-                },
-                p.danger(),
-            )
-        })
+    let shortcut = portal_grant(ui, target)
+        .filter(|shortcut| shortcut.trigger.is_none() && !shortcut.unconfirmed)?;
+    let is_mouse = binding(&ui.settings, target)
+        .is_some_and(|binding| binding.key.as_ref().is_some_and(HotkeyKey::is_mouse));
+    let base = if is_mouse {
+        tr("Configure mouse shortcuts in your Wayland desktop using the cantrip commands")
+    } else {
+        tr(
+            "Your desktop kept a shortcut for itself. Record another one, or free it in your desktop's keyboard settings (on niri, remove its bind from config.kdl).",
+        )
+    };
+    let message = match shortcut
+        .reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|reason| !reason.is_empty())
+    {
+        Some(reason) if !is_mouse => format!("{base} ({reason})"),
+        _ => base.to_string(),
+    };
+    Some(note("refused", &message, p.danger()))
 }
 
 /// Without a shortcuts portal the desktop's keybindings own every shortcut:

@@ -349,7 +349,7 @@ fn run_with_fallback(
             .map_or(effort, |v| v.trim());
         let effort = reasoning::supported(model, effort);
         let name = super::health::short_model_name(model);
-        let budget = if reasoning::extended(effort) {
+        let budget = if reasoning::extended(reasoning::expected(model, effort)) {
             timeout.saturating_add(60_000)
         } else {
             timeout
@@ -447,7 +447,7 @@ fn build_gemini_payload(
 ) -> serde_json::Value {
     let mut settings = serde_json::json!({});
     let thinking = reasoning::gemini_config(model, effort);
-    if thinking.is_none() || !reasoning::extended(effort) {
+    if !reasoning::extended(reasoning::expected(model, effort)) {
         settings["maxOutputTokens"] = (long_form::output_tokens(stage1_text) + 2048).into();
     }
     if let Some(thinking) = thinking {
@@ -488,9 +488,9 @@ fn build_openrouter_payload_for_target(
     });
     // Without max_tokens OpenRouter can reserve the model's entire output
     // window against the key, even for a one-sentence edit. Reasoning shares
-    // the answer budget, so give it separate headroom for every section.
-    let effort = reasoning::supported(model, effort);
-    let thinking = match effort {
+    // the answer budget, so give it separate headroom for every section, even
+    // when the model picks its own level.
+    let thinking = match reasoning::expected(model, effort) {
         "minimal" => 1024,
         "low" => 4096,
         "medium" => 8192,
@@ -499,6 +499,7 @@ fn build_openrouter_payload_for_target(
         _ => 0,
     };
     payload["max_tokens"] = (long_form::output_tokens(stage1_text) + thinking).into();
+    let effort = reasoning::supported(model, effort);
     if !effort.is_empty() && effort != "default" {
         payload["reasoning"] = serde_json::json!({ "effort": effort });
     }
@@ -753,6 +754,65 @@ mod tests {
             }
         }
         assert_eq!(budget("x", "medium"), 8192 + 513);
+    }
+
+    #[test]
+    fn a_model_that_reasons_by_itself_gets_room_and_time_for_it() {
+        let row = |id: &str, reasoning: serde_json::Value| {
+            serde_json::json!({
+                "id":id, "supported_parameters":["reasoning"], "reasoning":reasoning,
+                "architecture":{"input_modalities":["text"],"output_modalities":["text"]}
+            })
+        };
+        catalog::seed_fixture(
+            Provider::OpenRouter,
+            vec![
+                row(
+                    "example/always",
+                    serde_json::json!({"mandatory":true,"default_effort":"medium",
+                        "supported_efforts":["high","medium","low","minimal"]}),
+                ),
+                row(
+                    "example/quiet",
+                    serde_json::json!({"mandatory":false,"default_enabled":false,
+                        "default_effort":"medium","supported_efforts":["medium","low"]}),
+                ),
+                row("example/unsaid", serde_json::json!({"mandatory":true})),
+            ],
+        );
+        let payload = |model, effort| {
+            build_openrouter_payload_for_target("Edit", "x", None, model, effort, &[])
+        };
+        for (model, room) in [
+            ("example/always", 8192),
+            ("example/quiet", 0),
+            ("example/unsaid", 8192),
+        ] {
+            let default = payload(model, "");
+            assert_eq!(default["max_tokens"], room + 513, "{model}");
+            // Still the model's own choice. Cantrip only allows for it.
+            assert!(default.get("reasoning").is_none());
+        }
+        let chosen = payload("example/always", "minimal");
+        assert_eq!(chosen["max_tokens"], 1024 + 513);
+        assert_eq!(chosen["reasoning"]["effort"], "minimal");
+
+        let time = |model: &str, level: &str| {
+            let mut config = PostProcessingConfig {
+                clean_selection: model.into(),
+                ..Default::default()
+            };
+            config.clean.reasoning.insert(model.into(), level.into());
+            let mut allowed = 0;
+            run_with_fallback("x", &config, |_, _, _, timeout| {
+                allowed = timeout;
+                Ok("x".into())
+            });
+            allowed
+        };
+        let short = time("example/always", "minimal");
+        assert_eq!(time("example/always", "default"), short + 60_000);
+        assert_eq!(time("example/quiet", "default"), short);
     }
 
     #[test]
