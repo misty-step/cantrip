@@ -19,7 +19,7 @@ use std::{
 const BLOCK: usize = 512 * 1024;
 const REFERENCE: f64 = 978307200.;
 const LARGE: &str = "A recording is too large to share.";
-/// Ends a pass that has sent audio for a while, so that new notes, words and
+/// Ends a pass that has been sending for a while, so that new notes, words and
 /// commands don't wait for a long upload. The next pass goes on from there.
 const LATER: &str = "More to send.";
 const TURN: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 20 });
@@ -387,6 +387,9 @@ impl Login {
             )?;
             progress.revision = version;
             checkpoint(&progress)?;
+            if Instant::now() >= end {
+                return Err(LATER);
+            }
         }
         Ok(())
     }

@@ -167,4 +167,20 @@ fn a_new_dictation_does_not_wait_for_a_long_upload() {
     let notes = received(&two);
     assert_eq!(notes.len(), 2);
     assert_eq!(sound(&two, &notes[1]), long);
+
+    // Many short ones take turns too.
+    for at in 1..=3 {
+        let more = one
+            .dir
+            .path()
+            .join(format!("archive/{}-1-0", 1797445513059_u64 + at));
+        fs::create_dir(&more).unwrap();
+        for name in ["audio.wav", "raw.txt", "captured"] {
+            fs::copy(new.join(name), more.join(name)).unwrap();
+        }
+    }
+    for sent in 3..=5 {
+        one.act("sync", "");
+        assert_eq!(received(&two).len(), sent);
+    }
 }
