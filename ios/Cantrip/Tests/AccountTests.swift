@@ -117,6 +117,7 @@ import Foundation
         }
         setenv("CANTRIP_TEST_PORT", environment["CANTRIP_TEST_PORT"]!, 1)
         print("PASS Swift presentation keeps shared keys through an outage")
+        try await exerciseCourier(model, first.base, second)
         let remaining = try second.request("revoke", start.device)
         precondition(remaining.devices.count == 2 && !remaining.devices.contains(start.device))
         model.start()
@@ -130,6 +131,186 @@ import Foundation
         _ = try third.request("destroy")
         precondition((try? second.request("sync")) == nil)
         print("PASS Swift to Rust: original device revoked, remaining peers sync, deletion ends access")
+    }
+
+    /// A pretend phone in a pocket. The service, encryption and files are real.
+    @MainActor final class Pocket {
+        var closed = true, recording = false, working = false
+        var wakes = [TimeInterval](), rests = 0, held = 0, ended = 0, resumed = 0
+        var expired: (@MainActor () -> Void)?
+        var phone: Courier.Phone {
+            Courier.Phone(
+                closed: { self.closed }, recording: { self.recording }, resume: { self.resumed += 1 },
+                working: { self.working },
+                hold: { expired in
+                    self.held += 1
+                    self.expired = expired
+                    return { self.held -= 1 }
+                },
+                wake: { self.wakes.append($0) }, rest: { self.rests += 1 })
+        }
+    }
+
+    @MainActor static func exerciseCourier(_ account: Account, _ base: URL, _ other: PeerClient) async throws {
+        let port = ProcessInfo.processInfo.environment["CANTRIP_TEST_PORT"]!
+        let suite = "courier-\(UUID().uuidString)"
+        let settings = UserDefaults(suiteName: suite)!
+        defer { settings.removePersistentDomain(forName: suite) }
+        let pocket = Pocket()
+        account.closed = { pocket.closed }
+        defer { account.closed = { false } }
+        account.suspend()
+        let courier = Courier(account: account, phone: pocket.phone, settings: settings)
+        func turn(lasting: Bool = false) async throws {
+            let before = pocket.ended
+            courier.run(lasting: lasting) { pocket.ended += 1 }
+            try await ended(before + 1)
+        }
+        func ended(_ count: Int) async throws {
+            let deadline = ContinuousClock.now + .seconds(10)
+            while pocket.ended < count {
+                precondition(ContinuousClock.now < deadline, "The courier never came back")
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            precondition(pocket.held == 0 && !account.loaded && account.keys.isEmpty)
+        }
+        func record(_ stamp: Int, _ words: String?) throws -> URL {
+            let source = base.appending(path: "archive/1697445513059-1-0/audio.wav")
+            let folder = base.appending(path: "archive/\(stamp)-1-0")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: source, to: folder.appending(path: "audio.wav"))
+            if let words { try Data(words.utf8).write(to: folder.appending(path: "raw.txt")) }
+            try Data().write(to: folder.appending(path: "captured"))
+            return folder
+        }
+        func received(_ words: String) throws -> Int {
+            try other.request("sync").notes.filter { $0.texts.values.contains(words) }.count
+        }
+        func expect(_ words: String, _ copies: Int, line: Int = #line) throws {
+            let found = try received(words)
+            guard found == copies else { fatalError("Line \(line): \(found) copies of \(words)") }
+        }
+
+        // With nothing to send, it asks iOS for nothing.
+        try await turn()
+        precondition(pocket.wakes.isEmpty && pocket.rests == 0 && pocket.resumed == 1)
+
+        // A note saved from a locked phone goes at once, and once.
+        _ = try record(1_797_000_000_001, "From the pocket")
+        try await turn()
+        try await turn()
+        try expect("From the pocket", 1)
+        precondition(pocket.wakes.isEmpty)
+
+        // Without a connection it asks to be woken, less often each time.
+        setenv("CANTRIP_TEST_PORT", "1", 1)
+        _ = try record(1_797_000_000_002, "Out of reach")
+        for _ in 0..<7 { try await turn() }
+        precondition(pocket.wakes == [0, 60, 300, 900, 3600, 14400, 14400])
+        setenv("CANTRIP_TEST_PORT", port, 1)
+        try expect("Out of reach", 0)
+        try await turn(lasting: true)
+        try expect("Out of reach", 1)
+        precondition(pocket.rests == 1 && pocket.wakes.count == 7)
+
+        // The transcript arrives while it waits. The previous note didn't.
+        pocket.working = true
+        let slow = try record(1_797_000_000_003, nil)
+        _ = try record(1_797_000_000_004, "Ready first")
+        var before = pocket.ended
+        courier.run { pocket.ended += 1 }
+        courier.run { pocket.ended += 1 }
+        while try received("Ready first") == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        precondition(pocket.held == 1 && pocket.ended == before)
+        try Data("Slow words".utf8).write(to: slow.appending(path: "raw.txt"))
+        pocket.working = false
+        courier.changed()
+        try await ended(before + 2)
+        try expect("Slow words", 1)
+        precondition(pocket.wakes.count == 7)
+
+        // iOS ends the time while words are still on the way.
+        pocket.working = true
+        let long = try record(1_797_000_000_005, nil)
+        before = pocket.ended
+        courier.run { pocket.ended += 1 }
+        try await Task.sleep(for: .milliseconds(300))
+        pocket.expired?()
+        try await ended(before + 1)
+        precondition(pocket.wakes.count == 8 && pocket.wakes.last == 0)
+        try Data("Long words".utf8).write(to: long.appending(path: "raw.txt"))
+        pocket.working = false
+        courier.changed()
+        try await turn()
+        try expect("Long words", 1)
+        precondition(pocket.wakes.count == 8 && pocket.rests == 2)
+
+        // Nothing goes during a recording, and nothing runs on an open screen.
+        _ = try record(1_797_000_000_006, "Later")
+        pocket.recording = true
+        try await turn()
+        pocket.recording = false
+        pocket.closed = false
+        courier.run { pocket.ended += 1 }
+        try expect("Later", 0)
+        precondition(pocket.wakes.count == 8)
+        pocket.closed = true
+        try await turn()
+        try expect("Later", 1)
+
+        // The sound goes after an outage, but transcription pauses again. Then
+        // it still wakes for the words, soon, and not only hours later.
+        setenv("CANTRIP_TEST_PORT", "1", 1)
+        let walk = try record(1_797_000_000_007, nil)
+        try Data(#"{"previous":""}"#.utf8).write(to: walk.appending(path: "transcription.json"))
+        func settle(_ folder: URL) throws {
+            let old = [FileAttributeKey.modificationDate: Date(timeIntervalSinceNow: -900)]
+            try FileManager.default.setAttributes(old, ofItemAtPath: folder.appending(path: "captured").path)
+        }
+        try settle(walk)
+        for _ in 0..<5 { try await turn() }
+        setenv("CANTRIP_TEST_PORT", port, 1)
+        let rests = pocket.rests
+        pocket.wakes = []
+        try await turn()
+        try expect("Audio recording", 1)
+        precondition(pocket.wakes == [0] && pocket.rests == rests)
+        for _ in 0..<2 { try await turn() }
+        precondition(pocket.wakes == [0, 60, 300] && pocket.rests == rests)
+        try Data("Words of the walk".utf8).write(to: walk.appending(path: "raw.txt"))
+        try FileManager.default.removeItem(at: walk.appending(path: "transcription.json"))
+        try await turn()
+        try expect("Words of the walk", 1)
+        try expect("Audio recording", 0)
+        precondition(pocket.wakes.count == 3 && pocket.rests == rests + 1)
+
+        // A silent one that went before anyone listened goes away again.
+        let quiet = try record(1_797_000_000_008, nil)
+        try settle(quiet)
+        try await turn()
+        try expect("Audio recording", 1)
+        try Data(#"{"previous":"","failure":"noWords"}"#.utf8).write(to: quiet.appending(path: "transcription.json"))
+        try await turn()
+        try expect("Audio recording", 0)
+        precondition(pocket.rests == rests + 2)
+
+        // What iOS was asked for ends once an open Cantrip has sent it all.
+        setenv("CANTRIP_TEST_PORT", "1", 1)
+        _ = try record(1_797_000_000_009, "Sent by hand")
+        try await turn()
+        setenv("CANTRIP_TEST_PORT", port, 1)
+        pocket.closed = false
+        courier.opened()
+        account.start()
+        await account.waitForWork()
+        try expect("Sent by hand", 1)
+        pocket.closed = true
+        account.suspend()
+        try await turn()
+        precondition(pocket.rests == rests + 3)
+        let all = try other.request("sync").notes
+        precondition(Set(all.map(\.id)).count == all.count && all.count == 9)
+        print("PASS courier: closed, locked, offline, woken, cut off and recording. Each note arrives once")
     }
 
     static func pair(_ inviter: PeerClient, _ joining: PeerClient) throws {

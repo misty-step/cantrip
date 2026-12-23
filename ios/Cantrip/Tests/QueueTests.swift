@@ -36,6 +36,7 @@ private actor Recognizer {
         try await publicationBoundary(root)
         try await pausedAndCorrupt(root)
         try await explicitFailures(root)
+        try await suspended(root)
         try await choices(speech: false, clean: false) { try await newRecordings(root) }
         try await choices(speech: true, clean: false) { try await turnedOffPartway(root) }
         try await choices(speech: true, clean: false) { try await lockedPartway(root) }
@@ -168,6 +169,43 @@ private actor Recognizer {
         try check(unavailable, ["Synthetic result 1"])
         resumed.forget(silent)
         precondition(resumed.status(silent) == nil)
+    }
+
+    /// iOS can stop the recognizer when it suspends Cantrip. Then the recording
+    /// tries again. On an open screen the same error asks the person.
+    static func suspended(_ root: URL) async throws {
+        let recognizer = Recognizer()
+        let queue = TranscriptionQueue { url in
+            let words = try await recognizer.recognize(url)
+            if await recognizer.calls.count <= 2 { throw CocoaError(.fileReadUnknown) }
+            return words
+        }
+        var changes = 0
+        queue.changed = { changes += 1 }
+        queue.closed = { true }
+        let take = try note(in: root)
+        queue.enqueue(take)
+        precondition(queue.working)
+        try await wait(queue, [take])
+        precondition(queue.status(take)!.contains("paused") && !queue.working && changes == 1)
+        queue.closed = { false }
+        queue.resume([take])
+        precondition(queue.working)
+        try await wait(queue, [take])
+        precondition(queue.status(take)!.contains("Couldn’t transcribe") && !queue.working && changes == 3)
+        queue.enqueue(take)
+        try await wait(queue, [take])
+        try check(take, ["Synthetic result 3"])
+        // A silent recording is finished, wherever Cantrip is.
+        let silent = TranscriptionQueue { _ in " " }
+        silent.closed = { true }
+        let quiet = try note(in: root)
+        silent.enqueue(quiet)
+        try await wait(silent, [quiet])
+        precondition(silent.status(quiet) == NoteError.noWords.errorDescription)
+        // The account looks for this word before it sends sound without text.
+        let receipt = try String(contentsOf: quiet.folder.appending(path: "transcription.json"), encoding: .utf8)
+        precondition(receipt.contains("\"failure\":\"noWords\""))
     }
 
     nonisolated static let keys = ["Gemini": "synthetic", "OpenRouter": "synthetic"]

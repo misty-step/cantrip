@@ -18,6 +18,8 @@ struct Service {
     notes: BTreeMap<(String, String), Value>,
     audio: BTreeMap<(String, String), Value>,
     offline: bool,
+    /// The connection drops at this request, before or after it arrives.
+    drops: Option<(usize, bool)>,
     /// None is a service from before it reported one.
     limit: Option<u64>,
     /// Runs once, just before the next settings write is judged.
@@ -30,11 +32,21 @@ impl Service {
         if self.offline {
             return (0, vec![]);
         }
+        let dropped = self.drops.map(|(left, arrives)| (left == 0, arrives));
+        self.drops = self
+            .drops
+            .map(|(left, arrives)| (left.saturating_sub(1), arrives));
+        if dropped == Some((true, false)) {
+            return (0, vec![]);
+        }
         self.seen.push_str(&String::from_utf8_lossy(request));
         let (status, reply) = self.answer(
             &crate::crypto::hash(token),
             &serde_json::from_slice(request).unwrap(),
         );
+        if dropped == Some((true, true)) {
+            return (0, vec![]);
+        }
         (status, reply.to_string().into_bytes())
     }
     fn register(&mut self, r: &Value) {

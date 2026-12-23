@@ -285,7 +285,18 @@ struct AccountView: View {
         } header: {
             Text("From this device")
         } footer: {
-            Text("Sends the audio and text of completed dictations, and of meetings recorded on a computer. Stopping leaves shared copies in your account.")
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Sends the audio and text of completed dictations, and of meetings recorded on a computer. Stopping leaves shared copies in your account.")
+                #if os(iOS)
+                    if account.send != "off" {
+                        Text(Wakeups.keysStayLocked
+                            ? "A note recorded while this iPhone is locked waits until you open Cantrip."
+                            : UIApplication.shared.backgroundRefreshStatus == .available
+                            ? "Notes also leave while Cantrip is closed or this iPhone is locked."
+                            : "Background App Refresh is off for Cantrip. A note that can’t leave right away waits until you open Cantrip. Turn it on in Settings.")
+                    }
+                #endif
+            }
         }.disabled(account.busy != nil)
     }
 

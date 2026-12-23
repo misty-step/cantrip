@@ -1,6 +1,6 @@
 # Cantrip for iPhone
 
-Misty Step · December 22, 2026
+Misty Step · December 23, 2026
 
 You can record and use Cantrip without a Cantrip account or a cloud API key. We don’t sell your data, show ads, track you across apps or include an analytics SDK.
 
@@ -22,11 +22,11 @@ These requests go from the phone to the chosen service, separate from Cantrip sy
 
 # Keys and your Cantrip account
 
-Keys entered on iPhone are stored in the device Keychain. Remove them in Connections. A local key takes priority over a shared key. Removing it may make the shared key available again. Cantrip stores shared keys in an encrypted local vault protected by Keychain. It clears the active provider copies from memory when the app enters the background.
+Keys entered on iPhone are stored in the device Keychain. Remove them in Connections. A local key takes priority over a shared key. Removing it may make the shared key available again. Cantrip stores shared keys in an encrypted local vault protected by Keychain. It clears the active provider copies from memory when the app enters the background, and reads them again only while it finishes and sends notes there. Keys stay on this iPhone and can be read while it is locked, but not between a restart and the first unlock.
 
 An invitation lets you create an account on iPhone, Mac or Linux. To add a device, use your sign-in key, or use a temporary code and approve the matching fingerprint on a connected device. Anyone with the sign-in key can join the account. Every connected device can manage the account. The scanner uses the camera for pairing. Cantrip does not save or send camera frames.
 
-Your connected devices check the account for changes. Vocabulary, preferences and provider choices sync between them. You can receive previously shared notes and keys. Sharing keys and sending completed notes are separate choices. You can send new notes or include existing ones. Sync can include original audio, titles, transcripts and edits. Incoming text syncs automatically and audio downloads on request.
+Your connected devices check the account for changes. Vocabulary, preferences and provider choices sync between them. You can receive previously shared notes and keys. Sharing keys and sending completed notes are separate choices. You can send new notes or include existing ones. Notes you chose to send also leave while the app is closed or the iPhone is locked. If one couldn’t, Cantrip asks iOS to wake it with a small request to our service that contains no account information. Sync can include original audio, titles, transcripts and edits. Incoming text syncs automatically and audio downloads on request.
 
 Cantrip encrypts shared notes, vocabulary, preferences and provider keys on the sending device. Our sync service runs on Cloudflare. It stores encrypted copies and account metadata such as a pseudonymous account ID, device token hashes, sharing state, public keys, storage usage and, for older accounts, provider names. Network infrastructure also processes connection details such as IP addresses. We use this information to authorize devices, deliver updates and manage storage. We cannot recover a lost account encryption key.
 

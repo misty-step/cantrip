@@ -64,7 +64,7 @@ enum Provider: String, CaseIterable, Sendable, Identifiable {
         let key = input.trimmingCharacters(in: .whitespacesAndNewlines)
         try check(key)
         let fields = [kSecValueData as String: Data(key.utf8),
-                      kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly] as [String: Any]
+                      kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly] as [String: Any]
         var status = SecItemUpdate(query as CFDictionary, fields as CFDictionary)
         if status == errSecItemNotFound {
             status = SecItemAdd(query.merging(fields) { _, new in new } as CFDictionary, nil)

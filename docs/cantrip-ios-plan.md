@@ -17,7 +17,7 @@ Record a thought, find it later and share the recording or the words. The iOS 26
 
 ### Record from another app
 
-After allowing microphone access in Cantrip, assign **Toggle recording** in Shortcuts to the Action Button or add **Record with Cantrip** to Control Center. Press once to start and again to finish. You can also use **Stop** on the Lock Screen. The [Live Activity](https://developer.apple.com/documentation/appintents/audiorecordingintent) shows status and elapsed time without exposing your note. Enable Live Activities for shortcut recording. You can still use Record inside Cantrip if they’re off.
+Tap **Record** in Cantrip once and allow the microphone. Opening Cantrip alone doesn’t ask for it. Then assign **Toggle recording** in Shortcuts to the Action Button or add **Record with Cantrip** to Control Center. Press once to start and again to finish. You can also use **Stop** on the Lock Screen. The [Live Activity](https://developer.apple.com/documentation/appintents/audiorecordingintent) shows status and elapsed time without exposing your note. Enable Live Activities for shortcut recording. You can still use Record inside Cantrip if they’re off.
 
 Open the note and tap **Copy**, then paste into the destination. Only an explicit copy puts text on the clipboard. **Share WAV** and **Share** let you choose a destination for the audio or the selected text.
 
@@ -38,7 +38,7 @@ If you see sliders or a list starting with Apple Speech, check which project Xco
 
 ### Use a cloud model for one version
 
-In **Connections**, turn on **On-device processing only** to block new cloud inference, including with shared keys. This leaves Files exports and account sync independent. For optional cloud processing, leave that switch off and save a personal Gemini or OpenRouter API key in **Connections**. The key stays in this phone’s Keychain and is available only while unlocked. Saving it makes no network request. Requests use your provider account and may cost money. Remove a saved key from the same screen.
+In **Connections**, turn on **On-device processing only** to block new cloud inference, including with shared keys. This leaves Files exports and account sync independent. For optional cloud processing, leave that switch off and save a personal Gemini or OpenRouter API key in **Connections**. The key stays in this phone’s Keychain and can be read while the phone is locked, but not between a restart and the first unlock. Saving it makes no network request. Requests use your provider account and may cost money. Remove a saved key from the same screen.
 
 - For a new transcript, open **Note options → Transcribe with Gemini** and confirm **Send audio**. Cantrip sends up to three minutes per request to Gemini Transcribe 1. OpenRouter never receives a recording from this app.
 - For an edit, select the desired raw version and choose **Clean** or **Elevate**. Under **Connections → Cloud edits via OpenRouter**, Clean and Elevate start on **Automatic**, which uses the model from your other devices, or Gemini Helium. Choose Gemini Helium or GPT-6.1 Terra to set either one on this phone. Both use your OpenRouter key. On the note, **Send transcript to OpenRouter** shows the selected model. **Send text once** shares only the selected raw transcript, your vocabulary and editing instructions. Requests ask OpenRouter to deny data collection.
@@ -50,11 +50,28 @@ In **Connections → New recordings**, turn on **Transcribe with Gemini**, **Cle
 
 - Each recording you finish on this iPhone goes to the provider without another question. Notes you already have are never sent.
 - If a provider fails, Cantrip tries on the phone and says so on the note.
-- With **Transcribe with Gemini** on, a recording you stop while the phone is locked waits until you open Cantrip, because the keys are unavailable until then. If you leave during a long recording, Cantrip goes on from the last part Gemini returned.
-- An edit waits for its key in the same way. If you leave before the reply, it starts again when you return.
+- This also works for a recording you stop while the phone is locked. If iOS cuts off a long recording, Cantrip goes on from the last part Gemini returned when it wakes or when you open it.
+- If iOS cuts off an edit, it starts again in the same way.
 - A note with an automatic edit opens on **Clean**. **Raw** is still there.
 
 Both start off, and another device or a restored backup can’t turn them on. Turning one off, or turning on **On-device processing only**, also applies to recordings that are still waiting.
+
+### A note leaves by itself
+
+With **Connections → Cantrip account → Send new notes only**, or **Include existing notes**, a finished note goes to your account without opening Cantrip:
+
+1. When you stop, iOS gives Cantrip about half a minute. It transcribes the note and sends it. A short note is usually gone within that time.
+2. If something is still missing, such as a connection, Cantrip leaves one tiny request with iOS. iOS holds it until there is a connection, then wakes Cantrip for the rest. Two scheduled tasks are a second way in. iOS chooses the moment. Starting another recording or opening Cantrip also sends whatever is waiting.
+3. If the words aren’t ready after 10 minutes, as with a very long recording, the sound goes first with the name “Audio recording”. The words follow into the same note, and Cantrip keeps asking iOS for time until they are there. A recording in which nobody spoke stays on the phone. If its sound had already gone, Cantrip removes it from the account.
+
+A note has one name in the account, so sending it again replaces it. Cantrip counts a part as sent only after the service confirms it. When nothing is waiting, Cantrip asks iOS for nothing and never wakes. While something is, it tries again after 1, 5, 15 and 60 minutes, then every four hours.
+
+It can’t leave by itself in these cases:
+
+- **The first time.** Open Cantrip once after updating, with the phone unlocked. This lets it read its keys from a locked phone. If you have never recorded on this phone, tap **Record** once and allow the microphone. iOS can’t ask from the Lock Screen.
+- After you swipe Cantrip away in the app switcher, or with **Background App Refresh** or the battery’s Low Power Mode in the way, iOS doesn’t wake it. The half minute after a recording still counts.
+- After a restart, until you unlock the phone once.
+- A recording that a call or another app interrupted. Open it, check where it ends and transcribe it yourself.
 
 ### Connect your devices
 
@@ -90,7 +107,7 @@ On iPhone, connecting the folder also authorizes **outgoing copies of all comple
 - Voice notes shows the total file size. Note options shows individual usage. Mono WAV uses about 86 MB for 45 minutes. Repairing an interrupted recording can require space for a second copy.
 - After Stop, Cantrip waits for the recorder to confirm the write, checks the file length and reads its last frame. The two clocks can differ slightly. Only a confirmed recording gets a tolerance of one I/O buffer, capped at 50 ms and 1% of the take. Imports still use the original frame check. During capture Cantrip requests a disk sync about every five seconds and when entering the background. The recorder can still buffer data. These checkpoints cannot guarantee how many seconds survive a crash.
 - For any note marked **Check audio**, open it for the reason and listen to the end. A missing completion marker alone cannot prove an interruption. Older notes with no record of the cause stay unverified. Cantrip tries to rebuild a playable copy from complete samples without changing the original. Choose **Transcribe** yourself. Start another recording to continue.
-- A completed recording queues automatically. After termination reopen Cantrip to resume outstanding work from the WAV. A failed attempt stays visible for manual retry. Successful retries append a version. If the phone runs out of space saving text, copy the unsaved result before closing Cantrip or free space and tap **Retry save**. Unsaved text held in memory can disappear if iOS terminates Cantrip.
+- A completed recording queues automatically. After termination Cantrip resumes outstanding work from the WAV when iOS wakes it or you open it. A failed attempt stays visible for manual retry. Successful retries append a version. If the phone runs out of space saving text, copy the unsaved result before closing Cantrip or free space and tap **Retry save**. Unsaved text held in memory can disappear if iOS terminates Cantrip.
 
 ## Build and sign
 
@@ -150,6 +167,9 @@ If the warning recurs, record the exact message and the stop action. When storag
 | Simulate storage pressure, upgrade and restore | Check write failures, remaining files, backup exclusion, export and confirmed single-note deletion |
 | Save a restricted test key and explicitly transcribe or edit synthetic content | Only the selected input leaves the device. Test a revoked key and an offline retry. Verify prior versions and remove the key |
 | Turn on both choices under **New recordings** with keys shared from another device and none saved on this iPhone. Lock the phone while recording, stop from the Lock Screen and open Cantrip a minute later | Without another tap, **Raw** says “Gemini completed this version.” and **Clean** says “OpenRouter completed this version.” |
+| With the phone locked and Cantrip closed, press the Action Button, say something, press it again and leave the phone alone. Repeat from Control Center and with a podcast playing | Another device shows the note within a minute, once |
+| Do the same in airplane mode. Leave it for 20 minutes, turn it off and don’t open Cantrip. Repeat after restarting the phone and unlocking it once | Another device shows the note once. Note how long iOS took |
+| Record 45 minutes and stop from a locked phone | The sound and then the words arrive in one note. Note the time and the battery use of Cantrip in Settings |
 | Connect a private test folder, open the files from another device, then restore on a fresh installation | Verify the recording checksum, every version and the title. Disconnect and check that new notes remain local |
 | Enable VoiceOver, larger text, reduced motion and Dark Mode | Readable recording controls, elapsed time, errors and accessible actions |
 
