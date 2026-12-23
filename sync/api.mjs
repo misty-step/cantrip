@@ -8,6 +8,12 @@ const box = (s, max = 820_000) => typeof s === "string" && s.length >= 40 &&
 export const hash = async text => [...new Uint8Array(await crypto.subtle.digest(
   "SHA-256", new TextEncoder().encode(text)))].map(x => x.toString(16).padStart(2,"0")).join("")
 
+// Whether the account was created here and not deleted since. This only reads,
+// so asking about an account that never existed stores nothing.
+export const exists = sql =>
+  Array.from(sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'vault'")).length > 0 &&
+  Array.from(sql.exec("SELECT 1 FROM vault WHERE key IN ('epoch','owner')")).length > 0
+
 const denied = [403, {}], invalid = [400, {}], conflict = [409, {}], ok = [200, {}]
 const providers = ["Gemini","OpenRouter"]
 // One encrypted document for vocabulary, provider choices and preferences.

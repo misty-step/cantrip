@@ -2,7 +2,7 @@
 import {createServer} from "node:http"
 import {DatabaseSync} from "node:sqlite"
 import {pathToFileURL} from "node:url"
-import {accountLimit} from "./api.mjs"
+import {accountLimit, exists} from "./api.mjs"
 import {dispatch} from "./gateway.mjs"
 import {alarm, apply} from "./recordings.mjs"
 
@@ -71,7 +71,7 @@ export function localServer(allowlist) {
       const response = await dispatch(request, id => !allowlist || allowlist.includes(id), (auth, body) => {
         if (!accounts.has(body.id)) accounts.set(body.id, open())
         return apply(accounts.get(body.id), auth, body)
-      })
+      }, id => accounts.has(id) && exists(accounts.get(id).storage.sql))
       res.writeHead(response.status, Object.fromEntries(response.headers))
       res.end(await response.text())
     } catch {

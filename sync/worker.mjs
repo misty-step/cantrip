@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers"
-import { accountLimit } from "./api.mjs"
+import { accountLimit, exists } from "./api.mjs"
 import { dispatch } from "./gateway.mjs"
 import * as recordings from "./recordings.mjs"
 
@@ -12,6 +12,9 @@ export class Vault extends DurableObject {
   apply(auth, body) {
     return recordings.apply(this.#vault, auth, body)
   }
+  exists() {
+    return exists(this.ctx.storage.sql)
+  }
   alarm() {
     return recordings.alarm(this.#vault)
   }
@@ -19,9 +22,10 @@ export class Vault extends DurableObject {
 
 export default {
   fetch(request, env) {
-    return dispatch(request, id => env.ACCOUNTS?.split(",").includes(id), (auth, body) => {
-      const stub = env.VAULT.get(env.VAULT.idFromName(body.id))
-      return stub.apply(auth, body)
-    })
+    const vault = id => env.VAULT.get(env.VAULT.idFromName(id))
+    return dispatch(request,
+      id => env.ACCOUNTS ? env.ACCOUNTS.split(",").includes(id) : null,
+      (auth, body) => vault(body.id).apply(auth, body),
+      id => vault(id).exists())
   }
 }

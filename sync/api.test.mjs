@@ -604,8 +604,8 @@ test("listing notes does not read a row for every audio block", t=>{
   assert.equal(queries.length,1)
 })
 
-test("only a removed device or a deleted account is refused, because a refused device forgets its keys", async () => {
-  const {dispatch}=await import("./gateway.mjs"), {hash}=await import("./api.mjs"), {apply}=await import("./recordings.mjs")
+test("a refused device forgets its keys, so only a removed device, a deleted account or a stranger is refused", async () => {
+  const {dispatch}=await import("./gateway.mjs"), {exists,hash}=await import("./api.mjs"), {apply}=await import("./recordings.mjs")
   const {memoryBucket,memoryStorage}=await import("./local.mjs")
   const invited=token(1), account=await hash(invited), member=token(2), added=token(3), stranger=token(4)
   let approved=true, vault={storage:memoryStorage(()=>{}),bucket:memoryBucket(),cap:limit}
@@ -613,16 +613,24 @@ test("only a removed device or a deleted account is refused, because a refused d
     const data=JSON.stringify({id:account,op,epoch:0,...body})
     const headers={authorization:"Bearer "+bearer,"content-length":String(data.length)}
     const request=new Request("https://sync.example/v2",{method:"POST",headers,body:data})
-    return (await dispatch(request,()=>approved,(auth,message)=>apply(vault,auth,message))).status
+    return (await dispatch(request,()=>approved,(auth,message)=>apply(vault,auth,message),
+      ()=>exists(vault.storage.sql))).status
   }
+  // An app that starts an account ignores one refusal, in case an earlier
+  // answer was lost, and asks for the state. A second refusal has to follow,
+  // or it keeps an account that was never made.
+  approved=false
+  assert.equal(await post(invited,"create",grant(await hash(member))),403,"no invitation")
+  assert.equal(await post(member,"state"),403,"so there is no account")
+  assert.deepEqual(vault.storage.sql.exec("SELECT name FROM sqlite_master"),[],"and nothing was stored")
+  approved=true
   assert.equal(await post(invited,"create",grant(await hash(member))),200)
   assert.equal(await post(member,"state"),200)
 
-  approved=false
-  assert.equal(await post(member,"state"),503,"the invitation is missing from the list")
-  assert.equal(await post(member,"list"),503)
-  assert.equal(await post(invited,"create",grant(await hash(member))),403,"nobody starts an account without one")
-  assert.equal(await post(token(5),"join",grant(await hash(added))),403)
+  for (approved of [false,null]) {
+    assert.equal(await post(member,"state"),503,approved===null ? "there is no list" : "the account fell off the list")
+    assert.equal(await post(member,"list"),503)
+  }
   approved=true
 
   const kept=vault
@@ -633,7 +641,7 @@ test("only a removed device or a deleted account is refused, because a refused d
 
   assert.equal(await post(stranger,"state"),403,"never a member")
   assert.equal(await post(member,"destroy"),200)
-  assert.equal(await post(member,"state"),403,"the account was deleted")
+  for (approved of [false,true]) assert.equal(await post(member,"state"),403,"the account was deleted")
   assert.equal(await post(invited,"create",grant(await hash(added))),200,"and can be created again")
   assert.equal(await post(added,"state"),200)
   assert.equal(await post(member,"state"),403,"which doesn't bring old devices back")
@@ -671,7 +679,8 @@ test("HTTP boundary isolates protocols, account namespaces, and invitation allow
   await post(mac,{op:"state",id:other},503)
   await post(mac,{op:"state"},200)
   const source=await hash(mac), chunk={op:"chunk",name,value:extra,epoch:0}
-  await post(thief,{...chunk,id:await hash(thief)},503)
+  await post(thief,{...chunk,id:await hash(thief)},403)
+  await post(mac,{op:"state",id:"synthetic"},400)
   assert.deepEqual(await post(mac,chunk,200),{})
   assert.deepEqual(await post(mac,{op:"audio",name,source},200),{value:extra,epoch:0})
 })

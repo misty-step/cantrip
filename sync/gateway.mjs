@@ -2,7 +2,7 @@ import { hash, hex } from "./api.mjs"
 
 // Both endpoints share the account namespace. The URL, not a JSON field,
 // selects the protocol. Never forward a bearer token into durable storage.
-export async function dispatch(request, approved, apply) {
+export async function dispatch(request, approved, apply, exists) {
   const reply = (status, body = {}) => Response.json(body, {status, headers: {"Cache-Control":"no-store"}})
   const path = new URL(request.url).pathname
   if (request.method !== "POST" || !["/v1", "/v2"].includes(path)) return reply(404)
@@ -13,9 +13,11 @@ export async function dispatch(request, approved, apply) {
     if (!auth) return reply(403)
     const {id, op, tokenHash, name, value, version, cursor, amount, epoch, publicKey,
       proof, envelope, source, wraps, credentials, previousCredentials} = await request.json()
-    // A refused device forgets its keys. An account missing from the list is an
-    // outage to its devices, and a refusal only to someone starting or joining.
-    if (!hex(id) || !approved(id)) return reply(["create","join"].includes(op) ? 403 : 503)
+    if (!hex(id)) return reply(400)
+    // A refused device forgets its keys, so an account that fell off the list,
+    // or a service without one, is an outage. Anyone else has no invitation.
+    const invited = approved(id)
+    if (!invited) return reply(invited == null || await exists(id) ? 503 : 403)
     const [status, data] = await apply(await hash(auth), {
       protocol: path === "/v2" ? 2 : 1, id, op, tokenHash, name, version, cursor,
       value: op === "reserve" ? amount : value, epoch, publicKey, proof, envelope,
