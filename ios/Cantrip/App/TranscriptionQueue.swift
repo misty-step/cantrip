@@ -8,8 +8,9 @@ import UIKit
 @MainActor final class ProcessingTime {
     private var id = UIBackgroundTaskIdentifier.invalid
 
-    init() {
-        id = UIApplication.shared.beginBackgroundTask(withName: "Save transcription") { [weak self] in
+    init(_ name: String = "Save transcription", expired: @escaping @MainActor () -> Void = {}) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            expired()
             self?.end()
         }
     }
@@ -37,6 +38,12 @@ import UIKit
     /// `left` cut it off.
     var clean: @MainActor (Take, _ left: @escaping @MainActor () -> Bool) -> Task<Bool, Never> = { _, _ in Task { true } }
 
+    /// Whether Cantrip is off the screen, where iOS can stop a recognizer.
+    var closed: @MainActor () -> Bool = { false }
+    /// Something was saved, or nothing more can be done for now.
+    var changed: @MainActor () -> Void = {}
+    var working: Bool { running || !pending.isEmpty || scans > 0 || edits > 0 }
+
     @Published private(set) var unsaved: [URL: String] = [:]
     @Published private(set) var revision = 0
 
@@ -56,6 +63,8 @@ import UIKit
     private var progress: [URL: Provider.Progress] = [:]
     private var pending: [Take] = []
     private var running = false
+    private var scans = 0
+    private var edits = 0
     private let recognize: Recognize
     private let send: Send
 
@@ -95,6 +104,7 @@ import UIKit
         var checking = stages
         for note in unchecked { checking[note.id] = .checking }
         stages = checking
+        scans += 1
         Task {
             let restored = await Task.detached(priority: .utility) {
                 unchecked.map { ($0, Receipt.recover($0)) }
@@ -109,7 +119,9 @@ import UIKit
             for (note, _) in restored {
                 if case .transcribed = stages[note.id] { edit(note) }
             }
+            scans -= 1
             advance()
+            changed()
         }
     }
 
@@ -202,6 +214,8 @@ import UIKit
                     // An interrupted attempt stays pending on disk.
                     return Result.paused
                 } catch {
+                    // Being cut off says nothing about the recording. Try again.
+                    if !(error is NoteError), await self.stopped(since: opened) { return Result.paused }
                     return Result.failed(Receipt.recordFailure(note, Problem(error)))
                 }
             }.value
@@ -212,6 +226,7 @@ import UIKit
                 pending.insert(note, at: 0)
             }
             advance()
+            changed()
         }
     }
 
@@ -232,6 +247,11 @@ import UIKit
         session() != nil && session() != opened
     }
 
+    /// iOS suspended Cantrip, or can do so at any time.
+    private func stopped(since opened: Int?) -> Bool {
+        closed() || session() != opened
+    }
+
     private func keep(_ done: Provider.Progress, for note: Take) {
         progress[note.id] = done
     }
@@ -249,7 +269,12 @@ import UIKit
         stages[note.id] = .ready
         let opened = session()
         let work = clean(note, left(since: opened))
+        edits += 1
         Task {
+            defer {
+                edits -= 1
+                changed()
+            }
             if await !work.value {
                 stages[note.id] = .transcribed
                 if returned(since: opened) { edit(note) }

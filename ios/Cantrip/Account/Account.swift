@@ -48,6 +48,16 @@ import Foundation
     private(set) var busy: String?
     private(set) var problem: String?
     private(set) var lastSync: Date?
+    /// The last sync ended with more to send.
+    private(set) var more = false
+    /// Whether Cantrip is off the screen, where nothing may poll.
+    var closed: @MainActor () -> Bool = {
+        #if os(iOS)
+            return UIApplication.shared.applicationState == .background
+        #else
+            return false
+        #endif
+    }
 
     var pairing: Bool { joining || code != nil || fingerprint != nil }
     var paired: Bool { devices.count > 1 }
@@ -65,11 +75,9 @@ import Foundation
     }
 
     func start() {
-        #if os(iOS)
-            // Work that began before the person left can end after it. Keep the
-            // keys out of memory until Cantrip opens again.
-            guard UIApplication.shared.applicationState != .background else { return }
-        #endif
+        // Work that began before the person left can end after it. Then only
+        // `open` brings the keys back.
+        guard !closed() else { return }
         suspended = false
         guard work == nil else { refreshPending = true; return }
         #if DEBUG && targetEnvironment(simulator)
@@ -87,6 +95,43 @@ import Foundation
         newKey = nil
         loaded = false
         clearCredentials()
+    }
+
+    /// Brings the keys back for a moment while Cantrip is closed, until the
+    /// next `suspend`. False if this phone can't read them yet.
+    func open() async -> Bool {
+        suspended = false
+        while let work { await work.value }
+        if !loaded {
+            perform("local", message: "")
+            await work?.value
+        }
+        return loaded
+    }
+
+    /// Sends what is finished here. True once the account has all of it.
+    func deliver() async -> Bool {
+        while let work { await work.value }
+        more = false
+        guard !suspended else { return false }
+        guard enrolled else { return true }
+        let before = await waiting()
+        // Nothing goes yet if only words are missing.
+        guard before == "ready" else { return before == nil }
+        while let work { await work.value }
+        guard !suspended else { return false }
+        perform("sync", message: "")
+        await work?.value
+        return await waiting() == nil
+    }
+
+    /// What the account still lacks from here. Compares only files on this
+    /// device, so it needs no connection.
+    private func waiting() async -> String? {
+        let client = PeerClient(base: base)
+        let state = await Task.detached(priority: .utility) { Result { try client.request("unsent") } }.value
+        guard case .success(let state) = state else { return "unknown" }
+        return state.unsent
     }
 
     private func clearCredentials() {
@@ -167,7 +212,10 @@ import Foundation
                 let joined = !enrolled && state.enrolled && !state.joining
                 apply(state)
                 if op == "audio", let path = state.path { downloads[arg] = URL(fileURLWithPath: path) }
-                if op == "sync" { lastSync = Date() }
+                if op == "sync" {
+                    lastSync = Date()
+                    more = state.more ?? false
+                }
                 if joined || (op == "local" && !device.isEmpty) || (op == "send" && send != "off") {
                     refreshPending = true
                 }
@@ -182,7 +230,8 @@ import Foundation
                 } else {
                     clearCredentials()
                 }
-                loaded = !suspended
+                // While closed, a vault that can't be read opens later.
+                loaded = !suspended && !(op == "local" && closed())
                 problem = (error as? PeerError ?? .unavailable).error
             }
         }

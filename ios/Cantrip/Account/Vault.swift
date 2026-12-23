@@ -43,6 +43,8 @@ struct PeerState: Decodable, Sendable {
     let labels: [String: String]
     let used, limit: Int
     let code, fingerprint, path, signin, key: String?
+    let unsent: String?
+    let more: Bool?
     let notes: [SharedNote]
     let credentials: [String: String]
     #if os(iOS) || ACCOUNT_TEST

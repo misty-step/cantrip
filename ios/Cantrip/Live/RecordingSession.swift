@@ -20,6 +20,8 @@ struct ToggleRecordingIntent: AudioRecordingIntent, LiveActivityIntent {
     static let description = IntentDescription(
         "Press once to record in Cantrip, then again to save and transcribe."
     )
+    // The phone is usually locked. This shows and reads nothing.
+    static let authenticationPolicy = IntentAuthenticationPolicy.alwaysAllowed
 
     func perform() async throws -> some IntentResult {
         #if !CANTRIP_WIDGET
@@ -32,6 +34,7 @@ struct ToggleRecordingIntent: AudioRecordingIntent, LiveActivityIntent {
 struct StopRecordingIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Stop recording"
     static let isDiscoverable = false
+    static let authenticationPolicy = IntentAuthenticationPolicy.alwaysAllowed
 
     @Parameter(title: "Recording") var token: String
 

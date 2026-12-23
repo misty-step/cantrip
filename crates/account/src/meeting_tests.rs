@@ -139,6 +139,103 @@ fn a_recording_without_words_goes_once_it_has_clearly_finished() {
     let notes = received(&two);
     assert_eq!(notes[0]["texts"], json!({"title.txt":"Audio recording"}));
     assert_eq!(sound(&two, &notes[0]).len(), 64_044);
+    // The words come later, into the same note.
+    let raw = one.dir.path().join("archive/1697445513059-1-0/raw.txt");
+    fs::write(raw, "Late words").unwrap();
+    assert!(unsent(&one));
+    one.act("sync", "");
+    let notes = received(&two);
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0]["texts"], json!({"raw.txt":"Late words"}));
+}
+
+#[test]
+fn a_recording_in_which_nobody_spoke_stays_on_the_phone() {
+    let service = RefCell::default();
+    let [one, two] = pair(&service);
+    record(one.dir.path(), "");
+    let folder = one.dir.path().join("archive/1697445513059-1-0");
+    assert_eq!(one.act("unsent", "")["unsent"], "words");
+    let receipt = r#"{"previous":"","failure":"noWords"}"#;
+    fs::write(folder.join("transcription.json"), receipt).unwrap();
+    assert!(!unsent(&one));
+    let file = fs::File::options()
+        .write(true)
+        .open(folder.join("captured"));
+    file.unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+    one.act("sync", "");
+    assert!(received(&two).is_empty() && !unsent(&one));
+    // Any other failure must not keep it here.
+    let receipt = r#"{"previous":"","failure":"recognition"}"#;
+    fs::write(folder.join("transcription.json"), receipt).unwrap();
+    assert_eq!(one.act("unsent", "")["unsent"], "ready");
+    one.act("sync", "");
+    assert!(received(&two).len() == 1 && !unsent(&one));
+}
+
+fn unsent(peer: &Peer) -> bool {
+    !peer.act("unsent", "")["unsent"].is_null()
+}
+
+#[test]
+fn a_device_knows_offline_whether_a_note_still_has_to_go() {
+    let service = RefCell::default();
+    let [one, two] = pair(&service);
+    assert!(!unsent(&one));
+    record(one.dir.path(), "Said on a walk");
+    service.borrow_mut().offline = true;
+    assert!(unsent(&one) && one.call("sync", "", None).is_err() && unsent(&one));
+    one.call("send", "off", None).unwrap_err();
+    service.borrow_mut().offline = false;
+    one.act("sync", "");
+    assert!(!unsent(&one) && received(&two).len() == 1);
+    one.act("forget", "1697445513059-1-0");
+    fs::remove_dir_all(one.dir.path().join("archive/1697445513059-1-0")).unwrap();
+    assert!(unsent(&one), "the account copy has to go");
+    one.act("sync", "");
+    assert!(!unsent(&one) && received(&two).is_empty());
+    record(one.dir.path(), "Not shared");
+    one.act("send", "off");
+    assert!(!unsent(&one));
+    assert!(Peer::new(&service).act("unsent", "")["unsent"].is_null());
+}
+
+#[test]
+fn a_connection_lost_at_any_moment_neither_loses_nor_doubles_a_note() {
+    for arrives in [false, true] {
+        for at in 0.. {
+            let service = RefCell::default();
+            let [one, two] = pair(&service);
+            record(one.dir.path(), "Said once");
+            let file = one.dir.path().join("archive/1697445513059-1-0/audio.wav");
+            let mut long = fs::read(&file).unwrap();
+            long.resize(600_000, 7);
+            long[599_999] = 9;
+            fs::write(&file, &long).unwrap();
+            service.borrow_mut().drops = Some((at, arrives));
+            for _ in 0..3 {
+                let _ = one.call("sync", "", None);
+            }
+            let reached = service.borrow().drops.unwrap().0 == 0;
+            // It never takes a note for sent that the account doesn't have.
+            let arrived = service.borrow().notes.len() == 1 && service.borrow().audio.len() == 2;
+            assert!(unsent(&one) || arrived);
+            service.borrow_mut().drops = None;
+            for _ in 0..4 {
+                one.act("sync", "");
+            }
+            assert!(!unsent(&one));
+            let notes = received(&two);
+            assert_eq!(notes.len(), 1, "request {at}");
+            assert_eq!(notes[0]["texts"]["raw.txt"], "Said once");
+            assert_eq!(sound(&two, &notes[0]), long);
+            assert_eq!(service.borrow().audio.len(), 2);
+            if !reached {
+                assert!(at > 8, "every request was tried");
+                break;
+            }
+        }
+    }
 }
 
 #[test]
@@ -166,7 +263,7 @@ fn a_new_dictation_does_not_wait_for_a_long_upload() {
     let mut long = fs::read(old.join("audio.wav")).unwrap();
     long.resize(2_000_000, 9);
     fs::write(old.join("audio.wav"), &long).unwrap();
-    one.act("sync", "");
+    assert_eq!(one.act("sync", "")["more"], true);
     assert!(received(&two).is_empty(), "a turn ends before the upload");
     let new = one.dir.path().join("archive/1797445513059-1-0");
     fs::create_dir(&new).unwrap();

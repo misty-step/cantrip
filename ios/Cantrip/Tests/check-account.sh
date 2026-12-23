@@ -10,7 +10,7 @@ if [[ $(uname) == Darwin ]]; then
     export MACOSX_DEPLOYMENT_TARGET=15.0
 fi
 swiftc -swift-version 6 -D ACCOUNT_TEST -import-objc-header "$core/account.h" \
-    Account/{Vocabulary,Vault,SharedNote,Account}.swift Tests/AccountTests.swift "$scratch/target/debug/libcantrip_account.a" \
+    Account/{Vocabulary,Vault,SharedNote,Account}.swift App/Courier.swift Tests/AccountTests.swift "$scratch/target/debug/libcantrip_account.a" \
     -o "$scratch/AccountTests"
 "$scratch/AccountTests"
 if [[ -f ../../sync/check-apple.mjs ]]; then

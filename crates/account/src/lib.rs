@@ -350,7 +350,7 @@ pub fn run_with(
     post: &Post,
 ) -> Result<Value> {
     let dir = base.join("Account");
-    if !dir.exists() && matches!(op, "local" | "status" | "sync" | "note") {
+    if !dir.exists() && matches!(op, "local" | "status" | "sync" | "note" | "unsent") {
         return Ok(empty());
     }
     // Works while a sync is running, and offline.
@@ -414,9 +414,14 @@ pub fn run_with(
             vault::save(&dir, &l)?;
             return l.view(&dir, None);
         }
-        None if matches!(op, "local" | "status" | "sync" | "note") => return Ok(empty()),
+        None if matches!(op, "local" | "status" | "sync" | "note" | "unsent") => return Ok(empty()),
         None => return Err(UNLINKED),
         Some(l) if op == "local" => return l.view(&dir, None),
+        Some(l) if op == "unsent" => {
+            let mut view = l.view(&dir, None)?;
+            view["unsent"] = json!(l.unsent(base, &dir)?);
+            return Ok(view);
+        }
         Some(l) if op == "create" && l.creating.is_none() || op == "pair" && !arg.is_empty() => {
             return Err("Leave this account before joining another.");
         }
@@ -455,7 +460,7 @@ pub fn run_with(
     };
     vault::save(&dir, &l)?;
     vault::retire_legacy(&dir)?;
-    let (mut path, mut secret) = (None, None);
+    let (mut path, mut secret, mut more) = (None, None, false);
     match op {
         "status" | "create" => {}
         "key" => secret = Some(l.create_signin(post, &mut state)?),
@@ -529,7 +534,7 @@ pub fn run_with(
             // Recordings keep moving even if the settings can't.
             let shared = settings.map_or(Ok(()), |s| l.sync_settings(post, &mut state, s));
             vault::save(&dir, &l)?;
-            l.sync(post, base, &dir)?;
+            more = l.sync(post, base, &dir)?;
             shared?
         }
         "audio" => path = Some(l.download(post, &dir, arg)?),
@@ -542,6 +547,9 @@ pub fn run_with(
         vault::save(&dir, &l)?;
     }
     let mut view = l.view(&dir, Some(&state))?;
+    if more {
+        view["more"] = json!(true)
+    }
     if let Some(p) = path {
         view["path"] = json!(p)
     }

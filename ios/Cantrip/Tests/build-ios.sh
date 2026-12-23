@@ -16,8 +16,14 @@ python3 Tests/check-privacy.py "$app"
 python3 - "$app/Info.plist" <<'PYTHON'
 import plistlib, sys
 with open(sys.argv[1], "rb") as info:
-    if plistlib.load(info)["UIDeviceFamily"] != [1]:
-        sys.exit("Unexpected device families in the iPhone app")
+    info = plistlib.load(info)
+if info["UIDeviceFamily"] != [1]:
+    sys.exit("Unexpected device families in the iPhone app")
+# iOS refuses a task that isn't listed, and then a waiting note never wakes Cantrip.
+source = open("App/Wakeups.swift").read()
+if not {"fetch", "processing"} <= set(info["UIBackgroundModes"]) or not all(
+        f'"{name}"' in source for name in info["BGTaskSchedulerPermittedIdentifiers"]):
+    sys.exit("Background tasks don't match the app")
 PYTHON
 xcodegen generate --spec keyboard.yml
 xcodebuild -quiet -scheme Cantrip -project CantripKeyboardDemo.xcodeproj \

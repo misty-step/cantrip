@@ -12,12 +12,31 @@ private actor AudioSession {
     func activate(_ id: UUID, record: Bool) throws {
         let session = AVAudioSession.sharedInstance()
         if record {
-            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
+            do {
+                try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
+                try session.setActive(true)
+            } catch {
+                try adapt(session, after: AVAudioSession.ErrorCode(rawValue: (error as NSError).code))
+                try session.setActive(true)
+            }
         } else {
             try session.setCategory(.playback)
+            try session.setActive(true)
         }
-        try session.setActive(true)
         owner = id
+    }
+
+    /// From a locked phone, iOS can refuse a session that also plays, or one
+    /// that silences another app. Then only record, or record beside it.
+    private func adapt(_ session: AVAudioSession, after refusal: AVAudioSession.ErrorCode?) throws {
+        switch refusal {
+        case .cannotStartPlaying:
+            try session.setCategory(.record, mode: .default, options: [.allowBluetoothHFP])
+        case .cannotInterruptOthers:
+            try session.setCategory(.playAndRecord, mode: .default,
+                                    options: [.defaultToSpeaker, .allowBluetoothHFP, .mixWithOthers])
+        default: break
+        }
     }
 
     func route() -> (String, TimeInterval) {
@@ -186,6 +205,8 @@ private actor AudioSession {
     }
 
     func toggleFromShortcut() async throws {
+        // A press right after Stop starts the next note.
+        await finishing?.value
         guard !asking else { throw ShortcutError("Finish granting microphone access in Cantrip.") }
         if recording {
             stop()
@@ -435,6 +456,7 @@ private actor AudioSession {
                 TranscriptionQueue.shared.enqueue(note, automatic: .current)
                 open = note
             }
+            Courier.shared.run()
         }
     }
 }

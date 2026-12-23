@@ -75,9 +75,11 @@ fn os_key(id: &str, new: bool) -> Result<Key> {
         #[cfg(target_os = "ios")]
         {
             use security_framework::access_control::{ProtectionMode, SecAccessControl};
+            // A note leaves while the phone is locked in a pocket. The key never
+            // leaves the phone and stays closed from a restart to the first unlock.
             options.set_access_control(
                 SecAccessControl::create_with_protection(
-                    Some(ProtectionMode::AccessibleWhenUnlockedThisDeviceOnly),
+                    Some(ProtectionMode::AccessibleAfterFirstUnlockThisDeviceOnly),
                     0,
                 )
                 .map_err(|_| STORAGE)?,

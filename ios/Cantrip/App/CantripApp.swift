@@ -2,9 +2,13 @@ import SwiftUI
 import UIKit
 
 @main struct CantripApp: App {
+    @UIApplicationDelegateAdaptor(PhoneDelegate.self) private var phone
+
     init() {
         Manaburn.register()
         TranscriptionQueue.shared.session = { Account.shared.session }
+        TranscriptionQueue.shared.closed = { UIApplication.shared.applicationState == .background }
+        TranscriptionQueue.shared.changed = { Courier.shared.changed() }
         TranscriptionQueue.shared.clean = { Notebook.shared.cleanNew($0, left: $1) }
         #if DEBUG && targetEnvironment(simulator)
         if CommandLine.arguments.contains("--sample-notes") { SampleNotes.install() }
@@ -137,11 +141,13 @@ private struct NotesView: View {
         .sheet(isPresented: $showConnections) { Connections(folder: folder) }
         .onChange(of: phase, initial: true) { _, phase in
             if phase == .active {
+                Courier.shared.opened()
+                Task.detached(priority: .utility) { Wakeups.allowLockedKeys() }
                 if !recorder.recording { Account.shared.start() }
                 recorder.reload()
                 queue.resume(recorder.notes)
                 folder.revision += 1
-            } else if phase == .background { Account.shared.suspend() }
+            }
         }
         .onChange(of: account.loaded) { _, loaded in if loaded { queue.resume(recorder.notes) } }
         .onChange(of: recorder.recording) { _, active in

@@ -74,6 +74,55 @@ impl Audio {
         }
     }
 }
+/// A finished recording as it is on this device.
+struct Local {
+    texts: Map,
+    audio: Audio,
+    files: Vec<PathBuf>,
+    size: usize,
+}
+impl Local {
+    /// Nothing when there is no sound in it, or no words yet.
+    fn open(folder: &Path, meeting: bool) -> Result<Option<Self>> {
+        let path = folder.join("audio.wav");
+        let local = if meeting {
+            let mix = meetings::Mix::open(folder)?;
+            Self {
+                files: mix.files(),
+                size: mix.size(),
+                texts: meetings::texts(folder)?,
+                audio: Audio::Meeting(mix),
+            }
+        } else {
+            if !regular(&path) {
+                return Ok(None);
+            }
+            let mut wav = fs::File::open(&path).map_err(|_| STORAGE)?;
+            let size = wav.metadata().map_err(|_| STORAGE)?.len() as usize;
+            if size <= 44 {
+                return Ok(None);
+            }
+            let mut header = [0; 12];
+            wav.read_exact(&mut header).map_err(|_| STORAGE)?;
+            if &header[..4] != b"RIFF" || &header[8..] != b"WAVE" {
+                return Err(STORAGE);
+            }
+            Self {
+                texts: words(folder)?,
+                audio: Audio::File(wav),
+                files: vec![path],
+                size,
+            }
+        };
+        if local.size >= 1_000_000_000 || local.length() > 580_000 {
+            return Err(LARGE);
+        }
+        Ok((!local.texts.is_empty()).then_some(local))
+    }
+    fn length(&self) -> usize {
+        self.texts.values().map(String::len).sum()
+    }
+}
 /// Changes when the audio does.
 fn stamp(size: usize, files: &[PathBuf]) -> Result<String> {
     let mut stamp = size.to_string();
@@ -104,12 +153,19 @@ fn words(folder: &Path) -> Result<Map> {
     let captured = folder.join("captured").metadata();
     let captured = captured.and_then(|m| m.modified()).ok();
     let settled = captured.is_some_and(|at| at.elapsed().is_ok_and(|age| age > SETTLED));
-    if texts.is_empty() && !cfg!(target_os = "ios") && settled {
+    if texts.is_empty() && settled && !silent(folder) {
         texts.insert("title.txt".into(), "Audio recording".into());
     }
     Ok(texts)
 }
 const SETTLED: Duration = Duration::from_secs(600);
+/// The iPhone listened to all of it and heard nobody, as when a pocket pressed
+/// the button. That stays there.
+fn silent(folder: &Path) -> bool {
+    let receipt = fs::read(folder.join("transcription.json")).ok();
+    let receipt = receipt.and_then(|r| serde_json::from_slice::<Value>(&r).ok());
+    receipt.is_some_and(|r| r["failure"] == "noWords")
+}
 
 /// Notes that the person deleted this recording, so that the next sync removes
 /// its account copy. A folder that is only missing never counts as deleted.
@@ -297,16 +353,18 @@ impl Login {
             &Seal(&self.id, &self.private).encrypt("inbox", &raw)?,
         )
     }
-    pub(super) fn sync(&self, post: &Post, base: &Path, dir: &Path) -> Result<()> {
+    /// Whether it ended with more to send.
+    pub(super) fn sync(&self, post: &Post, base: &Path, dir: &Path) -> Result<bool> {
         self.receive(post, dir)?;
         // A removal that fails is tried again later and doesn't hold up notes.
         let removed = self.remove(post, base, dir);
-        self.send(post, base, dir)?;
-        removed
+        let more = self.send(post, base, dir)?;
+        removed.map(|()| more)
     }
-    fn send(&self, post: &Post, base: &Path, dir: &Path) -> Result<()> {
+    /// What this device may send, with the newest first.
+    fn finished(&self, base: &Path) -> Result<Vec<(f64, PathBuf, bool)>> {
         let Some(since) = self.since else {
-            return Ok(());
+            return Ok(vec![]);
         };
         let own = if cfg!(target_os = "ios") {
             "Takes"
@@ -335,15 +393,90 @@ impl Login {
             }
         }
         found.sort_by(|a, b| b.0.total_cmp(&a.0));
+        Ok(found)
+    }
+    /// What the account still lacks from this device: something `ready` to go,
+    /// or only `words` on their way. Reads only what is here, so that a phone
+    /// knows offline if it has to wake again.
+    pub(super) fn unsent(&self, base: &Path, dir: &Path) -> Result<Option<&'static str>> {
+        let mut words = None;
+        for file in fs::read_dir(dir).map_err(|_| STORAGE)?.flatten() {
+            if file.file_name().to_string_lossy().ends_with(DELETED) {
+                return Ok(Some("ready"));
+            }
+        }
+        for (date, folder, meeting) in self.finished(base)? {
+            let local = match Local::open(&folder, meeting) {
+                Ok(Some(local)) => local,
+                // It goes without them if they take too long.
+                Ok(None) if !meeting && regular(&folder.join("audio.wav")) && !silent(&folder) => {
+                    words = Some("words");
+                    continue;
+                }
+                // Trying again wouldn't change these.
+                Ok(None) | Err(_) => continue,
+            };
+            let id = self.name(&folder)?;
+            let current = stamp(local.size, &local.files)?;
+            let progress = self.resume(dir, &id, &current, &local);
+            let done = match progress.sent() {
+                Some(size) => {
+                    let (_, version) = self.manifest(&id, date, &progress, size, local.texts)?;
+                    progress.revision == version
+                }
+                None => false,
+            };
+            if !done {
+                return Ok(Some("ready"));
+            }
+        }
+        Ok(words)
+    }
+    /// Identity survives key rotation, but chunk tags and revisions do not. The
+    /// same recording always has the same name, so sending it again replaces it.
+    fn name(&self, folder: &Path) -> Result<String> {
+        let folder = folder.file_name().ok_or(BAD)?;
+        Ok(Seal(&self.id, &self.private).tag(folder.as_encoded_bytes()))
+    }
+    fn resume(&self, dir: &Path, id: &str, current: &str, local: &Local) -> Progress {
+        self.progress(dir, id)
+            // Audio that has expired here stays in the account.
+            .filter(|p| p.stamp == current || (local.files.is_empty() && p.sent().is_some()))
+            .unwrap_or_else(|| Progress {
+                stamp: current.to_owned(),
+                ..Default::default()
+            })
+    }
+    fn manifest(
+        &self,
+        id: &str,
+        date: f64,
+        progress: &Progress,
+        size: usize,
+        texts: Map,
+    ) -> Result<(Vec<u8>, String)> {
+        let note = Note {
+            id: id.to_owned(),
+            date: date - REFERENCE,
+            audio: progress.audio.clone(),
+            size,
+            texts,
+        };
+        let clear = serde_json::to_vec(&note).map_err(|_| BAD)?;
+        let version = self.seal()?.tag(&clear);
+        Ok((clear, version))
+    }
+    fn send(&self, post: &Post, base: &Path, dir: &Path) -> Result<bool> {
+        let found = self.finished(base)?;
         let (mut issue, end) = (Ok(()), Instant::now() + TURN);
         for (date, folder, meeting) in found {
             match self.upload(post, dir, &folder, date, meeting, end) {
-                Err(LATER) => break,
+                Err(LATER) => return issue.map(|()| true),
                 Err(e @ (LARGE | STORAGE)) => issue = Err(e),
                 other => other?,
             }
         }
-        issue
+        issue.map(|()| false)
     }
     fn upload(
         &self,
@@ -354,52 +487,16 @@ impl Login {
         meeting: bool,
         end: Instant,
     ) -> Result<()> {
-        let path = folder.join("audio.wav");
-        let (texts, mut audio, files, mut size) = if meeting {
-            let mix = meetings::Mix::open(folder)?;
-            let (files, size) = (mix.files(), mix.size());
-            (meetings::texts(folder)?, Audio::Meeting(mix), files, size)
-        } else {
-            if !regular(&path) {
-                return Ok(());
-            }
-            let mut wav = fs::File::open(&path).map_err(|_| STORAGE)?;
-            let size = wav.metadata().map_err(|_| STORAGE)?.len() as usize;
-            if size <= 44 {
-                return Ok(());
-            }
-            let mut header = [0; 12];
-            wav.read_exact(&mut header).map_err(|_| STORAGE)?;
-            if &header[..4] != b"RIFF" || &header[8..] != b"WAVE" {
-                return Err(STORAGE);
-            }
-            (words(folder)?, Audio::File(wav), vec![path], size)
-        };
-        if size >= 1_000_000_000 {
-            return Err(LARGE);
-        }
-        let total: usize = texts.values().map(String::len).sum();
-        if total > 580_000 {
-            return Err(LARGE);
-        }
-        if texts.is_empty() {
+        let Some(mut local) = Local::open(folder, meeting)? else {
             return Ok(());
-        }
+        };
+        let (total, mut size) = (local.length(), local.size);
         let seal = self.seal()?;
         let device = self.device();
-        // Identity survives key rotation, but future chunk tags and revisions do not.
-        let id =
-            Seal(&self.id, &self.private).tag(folder.file_name().ok_or(BAD)?.as_encoded_bytes());
+        let id = self.name(folder)?;
         let sidecar = dir.join(format!("{id}.sent"));
-        let current = stamp(size, &files)?;
-        let mut progress = self
-            .progress(dir, &id)
-            // Audio that has expired here stays in the account.
-            .filter(|p| p.stamp == current || (files.is_empty() && p.sent().is_some()))
-            .unwrap_or_else(|| Progress {
-                stamp: current.clone(),
-                ..Default::default()
-            });
+        let current = stamp(size, &local.files)?;
+        let mut progress = self.resume(dir, &id, &current, &local);
         if progress.stamp != current {
             size = progress.sent().ok_or(BAD)?;
         }
@@ -415,7 +512,7 @@ impl Login {
             let estimate = (size - offset) + size.div_ceil(BLOCK) * 620 + total + 2048;
             self.call(post, "reserve", json!({"name":id,"amount":estimate}))?;
             for start in (offset..size).step_by(BLOCK) {
-                let data = audio.read(start, BLOCK.min(size - start))?;
+                let data = local.audio.read(start, BLOCK.min(size - start))?;
                 let tag = seal.tag(&data);
                 let value = encode(seal.encrypt(&format!("{device}/audio/{tag}"), &data)?);
                 self.call(post, "chunk", json!({"name":tag,"value":value}))?;
@@ -427,21 +524,14 @@ impl Login {
             }
         }
         let captured = meeting || regular(&folder.join("captured"));
-        if !captured || (!files.is_empty() && stamp(size, &files).ok() != Some(current)) {
+        if !captured || (!local.files.is_empty() && stamp(size, &local.files).ok() != Some(current))
+        {
             return Ok(());
         }
-        let note = Note {
-            id: id.clone(),
-            date: date - REFERENCE,
-            audio: progress.audio.clone(),
-            size,
-            texts,
-        };
-        let clear = serde_json::to_vec(&note).map_err(|_| BAD)?;
+        let (clear, version) = self.manifest(&id, date, &progress, size, local.texts)?;
         if clear.len() > 610000 {
             return Err(LARGE);
         }
-        let version = seal.tag(&clear);
         if progress.revision != version {
             let value = encode(seal.encrypt(&format!("{device}/note/{id}/{version}"), &clear)?);
             self.call(
