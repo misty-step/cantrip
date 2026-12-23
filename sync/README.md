@@ -7,6 +7,7 @@ The private beta uses one SQLite Durable Object per account and one private R2 b
 - **Audio is in R2.** Devices cut a recording into 512 KiB blocks and encrypt them. The service stores the encrypted bytes under random names that show neither the account nor the recording.
 - **Everything else is in the account’s own SQLite database:** transcripts, settings, wrapped keys, devices and a short row for each audio block. Audio stored before R2 stays there and still plays. Accounts still on `/v1` keep all their audio there, up to 1 GB.
 - **Only invited accounts can store anything.** The Worker checks `ACCOUNTS` before a request reaches the database or R2. Someone who installs Cantrip without an invitation can’t create an account here, so their recordings never reach this service.
+- **Only a removed device or a deleted account gets a 403**, because an app that gets one forgets its keys. If an account is missing from `ACCOUNTS`, or its data is missing, its devices get a 503 and wait. Creating or joining an account that isn’t in `ACCOUNTS` still gets a 403.
 - **The limit for each account** is `ACCOUNT_LIMIT_GB` in `wrangler.jsonc`, a whole number of GB. It is 1 GB if the variable is missing or invalid. A full account refuses uploads, and originals stay on the device.
 - **Deleting an account** cuts off every device at once. An alarm then deletes its audio in batches and carries on after an interruption until none is left. A block whose upload was cut short is cleared the same way within about an hour.
 

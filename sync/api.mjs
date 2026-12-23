@@ -63,6 +63,7 @@ function peers(store, auth, request) {
     if (!hex(publicKey) || !validWrap(request)) return invalid
     register(tokenHash, publicKey, request)
     set("epoch", "0")
+    del("deleted")
     return ok
   }
   if (op === "migrate") {
@@ -83,7 +84,8 @@ function peers(store, auth, request) {
     register(auth, publicKey, request)
     return ok
   }
-  if (epoch < 0) return denied
+  // Refusing a device makes it forget its keys, so missing data is an outage.
+  if (epoch < 0) return get("deleted") ? denied : [503, {}]
 
   // Each member can issue one outstanding invitation, bound to that member.
   // Never reuse a challenge, including cancelled and expired invitations.
@@ -167,6 +169,7 @@ function peers(store, auth, request) {
   }
   if (op === "destroy") {
     exec("DELETE FROM vault")
+    set("deleted", "1")
     abandon()
     return ok
   }
@@ -287,7 +290,7 @@ function library({exec,get,set,del,all,now,cap,written}, request, mine, legacy, 
     const [version,epoch] = record.rev.split(":")
     // Blocks from before R2 are here in full. Base64 never has a colon.
     const data = {value:record.val, epoch:Number(epoch || 0), ...(version && {version})}
-    return data.value.startsWith("r2:") ? [200, data, data.value.slice(3)] : [200, data]
+    return data.value.startsWith("r2:") ? [200, data, data.value.split(":")[1]] : [200, data]
   }
   // Preflight an entire recording. Concurrent uploads must honor the
   // unconsumed portion of every other active reservation.
@@ -336,7 +339,8 @@ function library({exec,get,set,del,all,now,cap,written}, request, mine, legacy, 
     if (op === "put") del(own)
     else reserve(Math.max(0, reserved(own) - (next-used)))
     const rev = op === "put" ? version : ""
-    set(key,remote ? "r2:"+written : value,peers ? rev+":"+epoch : rev)
+    // The size charged lets a later deletion give the space back.
+    set(key,remote ? `r2:${written}:${value.length*0.75}` : value,peers ? rev+":"+epoch : rev)
     set("used", String(next))
     return remote ? [200, {}, written] : ok
   }

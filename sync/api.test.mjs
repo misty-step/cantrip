@@ -506,7 +506,7 @@ test("an account deleted by a Worker from before R2 is still emptied, even if it
     // That Worker knows only this table.
     storage.sql.exec("DELETE FROM vault")
     if(again) for(const {key,val,rev} of created) storage.sql.exec("INSERT INTO vault VALUES (?,?,?)",key,val,rev)
-    await call(mac,"state",{},again ? 200 : 403)
+    await call(mac,"state",{},again ? 200 : 503)
     await settle()
     assert.equal(bucket.objects.size,0)
     if(!again) continue
@@ -604,6 +604,52 @@ test("listing notes does not read a row for every audio block", t=>{
   assert.equal(queries.length,1)
 })
 
+test("only a removed device or a deleted account is refused, because a refused device forgets its keys", async () => {
+  const {dispatch}=await import("./gateway.mjs"), {hash}=await import("./api.mjs"), {apply}=await import("./recordings.mjs")
+  const {memoryBucket,memoryStorage}=await import("./local.mjs")
+  const invited=token(1), account=await hash(invited), member=token(2), added=token(3), stranger=token(4)
+  let approved=true, vault={storage:memoryStorage(()=>{}),bucket:memoryBucket(),cap:limit}
+  async function post(bearer,op,body={}) {
+    const data=JSON.stringify({id:account,op,epoch:0,...body})
+    const headers={authorization:"Bearer "+bearer,"content-length":String(data.length)}
+    const request=new Request("https://sync.example/v2",{method:"POST",headers,body:data})
+    return (await dispatch(request,()=>approved,(auth,message)=>apply(vault,auth,message))).status
+  }
+  assert.equal(await post(invited,"create",grant(await hash(member))),200)
+  assert.equal(await post(member,"state"),200)
+
+  approved=false
+  assert.equal(await post(member,"state"),503,"the invitation is missing from the list")
+  assert.equal(await post(member,"list"),503)
+  assert.equal(await post(invited,"create",grant(await hash(member))),403,"nobody starts an account without one")
+  assert.equal(await post(token(5),"join",grant(await hash(added))),403)
+  approved=true
+
+  const kept=vault
+  vault={...vault,storage:memoryStorage(()=>{})}
+  assert.equal(await post(member,"state"),503,"the account's data is missing")
+  vault=kept
+  assert.equal(await post(member,"state"),200,"and nothing was lost")
+
+  assert.equal(await post(stranger,"state"),403,"never a member")
+  assert.equal(await post(member,"destroy"),200)
+  assert.equal(await post(member,"state"),403,"the account was deleted")
+  assert.equal(await post(invited,"create",grant(await hash(added))),200,"and can be created again")
+  assert.equal(await post(added,"state"),200)
+  assert.equal(await post(member,"state"),403,"which doesn't bring old devices back")
+})
+
+test("each audio block keeps the size it was charged, so that deleting it can free the space", async t=>{
+  const {send,call,storage}=registry(t)
+  const value=Buffer.alloc(1000,7).toString("base64")
+  send(id,"create",grant(mac))
+  const before=(await call(mac,"state",{})).used
+  await call(mac,"chunk",{name,value})
+  const [{val}]=storage.sql.exec("SELECT val FROM vault WHERE key GLOB '*:wav:*'")
+  assert.equal((await call(mac,"state",{})).used-before,Number(val.split(":")[2])+512)
+  assert.equal((await call(mac,"audio",{name,source:mac})).value,value)
+})
+
 test("HTTP boundary isolates protocols, account namespaces, and invitation allowlists", async t=>{
   const {localServer}=await import("./local.mjs")
   const {hash}=await import("./api.mjs")
@@ -622,10 +668,10 @@ test("HTTP boundary isolates protocols, account namespaces, and invitation allow
   await post(thief,{op:"create",id:await hash(thief),...grant(name)},403)
   await post(id,{op:"create",...grant(await hash(mac))},200)
   await post(mac,{op:"state",protocol:2},403,"/v1")
-  await post(mac,{op:"state",id:other},403)
+  await post(mac,{op:"state",id:other},503)
   await post(mac,{op:"state"},200)
   const source=await hash(mac), chunk={op:"chunk",name,value:extra,epoch:0}
-  await post(thief,{...chunk,id:await hash(thief)},403)
+  await post(thief,{...chunk,id:await hash(thief)},503)
   assert.deepEqual(await post(mac,chunk,200),{})
   assert.deepEqual(await post(mac,{op:"audio",name,source},200),{value:extra,epoch:0})
 })

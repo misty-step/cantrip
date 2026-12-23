@@ -13,7 +13,9 @@ export async function dispatch(request, approved, apply) {
     if (!auth) return reply(403)
     const {id, op, tokenHash, name, value, version, cursor, amount, epoch, publicKey,
       proof, envelope, source, wraps, credentials, previousCredentials} = await request.json()
-    if (!hex(id) || !approved(id)) return reply(403)
+    // A refused device forgets its keys. An account missing from the list is an
+    // outage to its devices, and a refusal only to someone starting or joining.
+    if (!hex(id) || !approved(id)) return reply(["create","join"].includes(op) ? 403 : 503)
     const [status, data] = await apply(await hash(auth), {
       protocol: path === "/v2" ? 2 : 1, id, op, tokenHash, name, version, cursor,
       value: op === "reserve" ? amount : value, epoch, publicKey, proof, envelope,
