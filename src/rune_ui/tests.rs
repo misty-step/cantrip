@@ -1709,6 +1709,7 @@ fn history_selects_deletes_and_clears_in_two_steps() {
     let warning = "Also deletes original recordings and account copies. This can’t be undone.";
     assert!(!texts(&rt).iter().any(|text| text == warning));
     rt.state.history.originals = true;
+    rt.invalidate();
     settle(&mut rt);
     assert!(texts(&rt).iter().any(|text| text == warning));
     tap(&mut rt, "history-cancel-delete");
@@ -2512,6 +2513,7 @@ fn history_selection_deletes_in_two_steps() {
     tap(&mut rt, "history-selection-delete");
     assert!(texts(&rt).iter().any(|text| text == "Delete 2 dictations"));
     rt.state.history.originals = true;
+    rt.invalidate();
     settle(&mut rt);
     let warning = "Also deletes original recordings and account copies.";
     assert!(texts(&rt).iter().any(|text| text.starts_with(warning)));
