@@ -193,6 +193,12 @@ pub enum ControlCli {
         #[arg(long)]
         read_only: bool,
     },
+    /// Give agents on other computers their own keys to this Cantrip.
+    #[cfg(unix)]
+    Agents {
+        #[command(subcommand)]
+        command: crate::local_api::agents::AgentsCommand,
+    },
     /// Manage the ~/.config/cantrip personal transformations workspace.
     Commands {
         #[command(subcommand)]
@@ -577,6 +583,8 @@ pub fn run(command: ControlCli, top_level: impl FnOnce() -> clap::Command) -> u8
                 crate::personal_commands::check_workspace().map(|report| println!("{report}"))
             }
         }),
+        #[cfg(unix)]
+        ControlCli::Agents { command } => report(crate::local_api::agents::run_command(command)),
         ControlCli::Labs { command } => report(crate::labs::run(command.as_ref())),
         ControlCli::Experiments { .. } => report(crate::labs::run_retired_experiments()),
         ControlCli::Annotate { command } => capture(command),

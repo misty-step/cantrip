@@ -310,6 +310,7 @@ pub fn run(shutdown: &'static AtomicBool, listener: ListenerConfig, hidden: bool
     shutdown.store(false, Ordering::Relaxed);
     watch_process();
     crate::cantrip::account::start(false);
+    crate::local_api::agents::start();
     // Observing first means a source change during startup still rebuilds
     // the snapshot at the pump's first turn.
     crate::keyboard_input_sources::start(mtm);

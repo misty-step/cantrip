@@ -14,6 +14,8 @@ use serde::Serialize;
 use crate::app_settings::AppSettings;
 use crate::desktop::events::{EventLog, VoiceEvent, now_ms};
 
+#[cfg(unix)]
+pub(crate) mod agents;
 mod developer;
 mod dictation;
 mod discovery;

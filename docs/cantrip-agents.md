@@ -51,6 +51,25 @@ codex mcp add cantrip -- cantrip mcp
 
 Vocabulary and settings need Cantrip open. Add `--read-only` after `mcp` to leave out the three tools that make changes. No tool returns a provider key, deletes a note or manages the account. The agent sends what it reads to its own model provider.
 
+### An agent on another computer
+
+Give it its own key. It works while Cantrip is open on this computer.
+
+```sh
+cantrip agents add my-server          # prints the key once; read-only
+cantrip agents list
+cantrip agents remove my-server       # the key stops working at once
+```
+
+Add `--allow-changes` for the tools that change vocabulary and settings. The service listens on `127.0.0.1:47632`. To reach it from another computer, publish it privately, for example inside your tailnet:
+
+```sh
+tailscale serve --bg --set-path /cantrip http://127.0.0.1:47632
+claude mcp add -s user --transport http cantrip https://YOUR-COMPUTER.YOUR-TAILNET.ts.net/cantrip/mcp --header "Authorization: Bearer KEY"
+```
+
+Don't publish it to the open internet. A key opens every note on this computer and in the account, but can't manage the account or read provider keys. `get_recording` returns paths to download with the same key.
+
 ## Read along during a meeting
 
 Use `cantrip meetings live` for the current provisional transcript or `cantrip meetings live --follow` to keep up with revisions. The first line of the stream is a snapshot. On each later line, keep the first `replace_from` entries and replace everything after them with `entries`. The stream stays with the original meeting. See [live meeting output](transcript-cli.md) for the file path, failure states and MCP access.
