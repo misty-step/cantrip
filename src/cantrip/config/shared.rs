@@ -32,6 +32,13 @@ const CHOICES: &[(&str, &str)] = &[
     ("post_processing", "fallback_provider_order"),
 ];
 
+/// A level saved for one model. Each is its own setting, so two devices can
+/// change different models without undoing each other.
+const LEVELS: [(&str, &str); 2] = [
+    ("clean", "config/post_processing.clean.reasoning/"),
+    ("elevate", "config/post_processing.elevate.reasoning/"),
+];
+
 /// Local recognition and Raw keep words on this device. The account neither
 /// learns nor changes a choice while it stands.
 fn kept_here(config: &Config, key: &str) -> bool {
@@ -67,6 +74,13 @@ pub(crate) fn choices(config: Option<&Config>) -> Map<String, Value> {
             }
             _ => {
                 out.insert(name, Value::Null);
+            }
+        }
+    }
+    if let Some(edit) = config.map(|c| &c.post_processing) {
+        for ((_, prefix), style) in LEVELS.iter().zip([&edit.clean, &edit.elevate]) {
+            for (model, level) in &style.reasoning {
+                out.insert(format!("{prefix}{model}"), level.as_str().into());
             }
         }
     }
@@ -128,6 +142,11 @@ fn change(text: &str, before: &Config, key: &str, value: &Value) -> Result<Strin
             Ok(text.to_owned())
         };
     }
+    for (style, prefix) in LEVELS {
+        if let Some(model) = key.strip_prefix(prefix) {
+            return set_level(text, before, style, model, value);
+        }
+    }
     let Some((section, name)) = CHOICES
         .iter()
         .find(|(section, name)| key == format!("config/{section}.{name}"))
@@ -155,6 +174,35 @@ fn change(text: &str, before: &Config, key: &str, value: &Value) -> Result<Strin
         _ => bail!("Unknown choice."),
     };
     document::set(text, section, name, value)
+}
+
+fn set_level(
+    text: &str,
+    before: &Config,
+    style: &str,
+    model: &str,
+    value: &Value,
+) -> Result<String> {
+    let edit = &before.post_processing;
+    let saved = if style == "clean" {
+        &edit.clean
+    } else {
+        &edit.elevate
+    };
+    if value.is_null() && !saved.reasoning.contains_key(model) {
+        return Ok(text.to_owned());
+    }
+    let mut doc = document::parse(text)?;
+    let edit = document::section(doc.as_table_mut(), "post_processing")?;
+    let levels = document::section(document::section(edit, style)?, "reasoning")?;
+    match value {
+        Value::Null => {
+            levels.remove(model);
+        }
+        Value::String(level) => document::put(levels, model, level.as_str()),
+        _ => bail!("Unknown choice."),
+    }
+    Ok(doc.to_string())
 }
 
 fn forget(text: &str, term: &str) -> Result<String> {
@@ -260,6 +308,54 @@ mod tests {
         apply_at(&path, changes.as_object().unwrap()).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), before);
         assert!(choices(None).values().all(Value::is_null));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_level_for_one_model_travels_without_touching_the_others() {
+        let dir = std::env::temp_dir().join(format!("cantrip-levels-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        let clean = "config/post_processing.clean.reasoning";
+        let source = "[post_processing]\nmode = 'clean'\n\
+            [post_processing.clean]\nprompt = 'private'\n\
+            [post_processing.clean.reasoning]\n'one/editor-1.2' = 'high' # mine\n";
+        fs::write(&path, source).unwrap();
+        let sent = choices(Some(&Config::load_from(&path).unwrap()));
+        assert_eq!(sent[&format!("{clean}/one/editor-1.2")], "high");
+        assert!(!json!(sent).to_string().contains("private"));
+
+        // Removing a level nobody saved here leaves the file alone.
+        let nothing = json!({format!("{clean}/two/editor"): null});
+        apply_at(&path, nothing.as_object().unwrap()).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+
+        let changes = json!({
+            format!("{clean}/two/editor"): "minimal",
+            format!("{clean}/three/editor"): {"future": true},
+            "config/post_processing.elevate.reasoning/one/editor-1.2": "low"
+        });
+        apply_at(&path, changes.as_object().unwrap()).unwrap();
+        let edit = Config::load_from(&path).unwrap().post_processing;
+        let levels: Vec<_> = edit
+            .clean
+            .reasoning
+            .iter()
+            .map(|(model, level)| (model.as_str(), level.as_str()))
+            .collect();
+        assert_eq!(
+            levels,
+            [("one/editor-1.2", "high"), ("two/editor", "minimal")]
+        );
+        assert_eq!(edit.elevate.reasoning["one/editor-1.2"], "low");
+        assert_eq!(edit.clean.prompt.as_deref(), Some("private"));
+        assert!(fs::read_to_string(&path).unwrap().contains("# mine"));
+
+        let removed = json!({format!("{clean}/one/editor-1.2"): null});
+        apply_at(&path, removed.as_object().unwrap()).unwrap();
+        let edit = Config::load_from(&path).unwrap().post_processing;
+        assert!(!edit.clean.reasoning.contains_key("one/editor-1.2"));
+        assert_eq!(edit.clean.reasoning["two/editor"], "minimal");
         fs::remove_dir_all(dir).unwrap();
     }
 

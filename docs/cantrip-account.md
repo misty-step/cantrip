@@ -25,7 +25,7 @@ For a new account, choose **Create account** and use your private beta invitatio
 Connecting a device merges these with the account, encrypted, with no switch to turn on. Any device can change them.
 
 - **Vocabulary.** Terms, their “sounds like” spellings and simple word replacements. Words from every device are combined. Removing a word removes it everywhere.
-- **Model choices.** Transcription and cleanup providers, models, language and reasoning effort. When a device joins, the account’s existing choices win. iPhone uses these choices but can’t edit them.
+- **Model choices.** Transcription and cleanup providers, models, language and the reasoning effort chosen for each model. When a device joins, the account’s existing choices win. iPhone uses these choices but can’t edit them.
 - **Preferences on Linux and Mac.** Cleanup, Chinese script and spacing, indicator style, sounds, typing speed and vocabulary boost.
 
 If two devices change the same item, the latest change wins. Changes made offline are sent later.

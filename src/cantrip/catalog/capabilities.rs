@@ -9,6 +9,8 @@ pub(super) struct Entry {
     cleanup: bool,
     pub dedicated: bool,
     pub levels: Vec<&'static str>,
+    /// Empty when the model answers without reasoning unless asked.
+    default_level: &'static str,
     pub budget: bool,
     context: u64,
     price: Option<f64>,
@@ -76,6 +78,19 @@ fn reasoning(provider: Provider, row: &Value) -> Vec<&'static str> {
         result.clear();
     }
     result
+}
+
+/// How much a model reasons when nobody chose a level. One that can reason but
+/// doesn't say how much by default is assumed to need a medium amount of room.
+fn default_level(row: &Value, levels: &[&'static str]) -> &'static str {
+    let reasoning = &row["reasoning"];
+    let off = reasoning["default_enabled"] == false && reasoning["mandatory"] != true;
+    if levels.is_empty() || off {
+        return "";
+    }
+    let stated = reasoning["default_effort"].as_str();
+    let known = levels.iter().find(|level| Some(**level) == stated);
+    known.copied().unwrap_or("medium")
 }
 
 impl Entry {
@@ -154,12 +169,14 @@ impl Entry {
             .as_str()
             .and_then(|s| s.parse::<f64>().ok())
             .filter(|p| p.is_finite() && *p >= 0.);
+        let levels = reasoning(provider, row);
         Some(Self {
             model,
             speech,
             cleanup: text_in && text_out && !dedicated,
             dedicated,
-            levels: reasoning(provider, row),
+            default_level: default_level(row, &levels),
+            levels,
             budget: row["supportsThinkingBudget"] == true,
             context,
             price,
@@ -246,5 +263,9 @@ impl Snapshot {
             .filter(|e| e.cleanup && !self.unavailable(Task::Cleanup, id))
             .map(|e| e.levels.clone())
             .unwrap_or_default()
+    }
+
+    pub(crate) fn default_level(&self, id: &str) -> &'static str {
+        self.find(id).map_or("", |e| e.default_level)
     }
 }
