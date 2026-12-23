@@ -744,6 +744,43 @@ test("each audio block keeps the size it was charged, so that deleting it can fr
   assert.equal((await call(mac,"audio",{name,source:mac})).value,value)
 })
 
+test("deleting a note frees its space and its audio, and only for the device that sent it", async t=>{
+  const {send,call,storage,bucket,settle}=registry(t)
+  const [first,second,note,other]=["a1","b2","c3","d4"].map(x=>x.repeat(32))
+  const audio=n=>Buffer.alloc(1000,n).toString("base64")
+  send(id,"create",grant(mac))
+  send(mac,"pair",{tokenHash:challenge})
+  send(challenge,"join",grant(phone))
+  send(mac,"approve",grant(phone))
+  const used=async ()=>(await call(mac,"state",{})).used
+  await call(mac,"chunk",{name:second,value:audio(2)})
+  await call(mac,"put",{name:other,version:second,value})
+  const before=await used()
+  await call(mac,"chunk",{name:first,value:audio(1)})
+  await call(mac,"put",{name:note,version:first,value})
+  // Replacing a note changes what it was charged.
+  await call(mac,"put",{name:note,version:second,value:value+value})
+  const [{val}]=storage.sql.exec("SELECT val FROM vault WHERE key = ?",`${mac}:wav:${first}`)
+  await call(phone,"remove",{name:note,audio:[first,second]})
+  assert.equal((await call(phone,"list",{})).records.length,2,"another device changes nothing")
+  await call(mac,"remove",{name:note,audio:"all"},400)
+  await call(mac,"remove",{name:note,audio:[first,"x"]},400)
+  await call(mac,"remove",{name:note,audio:[first],epoch:7},409)
+  for (let i=0;i<2;i++) {
+    await call(mac,"remove",{name:note,audio:[first,first]})
+    assert.equal(await used(),before,"repeating it changes nothing")
+  }
+  assert.deepEqual((await call(phone,"list",{})).records.map(r=>r.name),[other])
+  await call(phone,"audio",{name:first,source:mac},404)
+  assert.equal((await call(phone,"audio",{name:second,source:mac})).value,audio(2))
+  const due=Array.from(storage.sql.exec("SELECT prefix FROM purge WHERE due IS NOT NULL")).map(r=>r.prefix)
+  assert.deepEqual(due,[val.split(":")[1]],"only its own object is deleted from R2")
+  await settle()
+  const {objects}=await bucket.list({prefix:""})
+  assert.equal(objects.length,1)
+  assert.notEqual(objects[0].key,due[0])
+})
+
 test("HTTP boundary isolates protocols, account namespaces, and invitation allowlists", async t=>{
   const {localServer}=await import("./local.mjs")
   const {hash}=await import("./api.mjs")
@@ -769,4 +806,6 @@ test("HTTP boundary isolates protocols, account namespaces, and invitation allow
   await post(mac,{op:"state",id:"synthetic"},400)
   assert.deepEqual(await post(mac,chunk,200),{})
   assert.deepEqual(await post(mac,{op:"audio",name,source},200),{value:extra,epoch:0})
+  assert.deepEqual(await post(mac,{op:"remove",name,audio:[name],epoch:0},200),{})
+  await post(mac,{op:"audio",name,source},404)
 })

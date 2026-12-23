@@ -200,6 +200,12 @@ import Foundation
         perform("pair", value, message: "Requesting access…")
     }
 
+    /// Marks a deleted recording, so that the next sync removes its account
+    /// copy. This only writes a small file, even while another sync runs.
+    func forget(_ folder: String) {
+        _ = try? PeerClient(base: base).request("forget", folder)
+    }
+
     func download(_ note: SharedNote) {
         guard notes.contains(note) else { return }
         perform("audio", note.id, message: "Downloading WAV…")

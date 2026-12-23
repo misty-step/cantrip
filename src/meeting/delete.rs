@@ -107,7 +107,7 @@ pub struct TrashedMeeting {
 /// transcribes, writes notes, or waits for its final transcript.
 pub fn delete(id: &str) -> Result<TrashedMeeting, DeleteError> {
     let root = root().map_err(DeleteError::Failed)?;
-    delete_in(&root, id, os::move_to_trash)
+    delete_in(&root, id, os::move_to_trash).inspect(|_| crate::cantrip::account::forget(id))
 }
 
 /// Moves a finished meeting to the Trash with its Markdown copy; the pane's
@@ -115,7 +115,7 @@ pub fn delete(id: &str) -> Result<TrashedMeeting, DeleteError> {
 pub fn trash(id: &str) -> Result<()> {
     let root = root()?;
     delete_in(&root, id, os::move_to_trash)
-        .map(|_| ())
+        .map(|_| crate::cantrip::account::forget(id))
         .map_err(|error| eyre!(error.message()))
 }
 

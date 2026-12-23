@@ -12,7 +12,7 @@ export async function dispatch(request, approved, apply, exists) {
     const auth = request.headers.get("authorization")?.match(/^Bearer ([0-9a-f]{64})$/)?.[1]
     if (!auth) return reply(403)
     const {id, op, tokenHash, name, value, version, cursor, amount, epoch, publicKey,
-      proof, envelope, source, wraps, credentials, previousCredentials} = await request.json()
+      proof, envelope, source, audio, wraps, credentials, previousCredentials} = await request.json()
     if (!hex(id)) return reply(400)
     // A refused device forgets its keys, so an account that fell off the list,
     // or a service without one, is an outage. Anyone else has no invitation.
@@ -21,7 +21,7 @@ export async function dispatch(request, approved, apply, exists) {
     const [status, data] = await apply(await hash(auth), {
       protocol: path === "/v2" ? 2 : 1, id, op, tokenHash, name, version, cursor,
       value: op === "reserve" ? amount : value, epoch, publicKey, proof, envelope,
-      source, wraps, credentials, previousCredentials
+      source, audio, wraps, credentials, previousCredentials
     })
     return reply(status, data)
   } catch {
