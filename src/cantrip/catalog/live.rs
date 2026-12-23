@@ -208,6 +208,13 @@ pub(crate) fn levels(selection: &str) -> Vec<&'static str> {
     })
 }
 
+/// What the model does without a chosen level.
+pub(crate) fn default_level(selection: &str) -> &'static str {
+    read(cleanup_provider(selection), |s| {
+        s.default_level(display_id(selection))
+    })
+}
+
 pub(crate) fn thinking_budget(selection: &str) -> bool {
     read(Provider::Gemini, |s| {
         s.find(display_id(selection)).is_some_and(|e| e.budget)
