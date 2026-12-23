@@ -298,6 +298,60 @@ fn link_audio(original: &Path, dest: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// A dictation's original folder and its attempts, as History knows them.
+pub struct Original {
+    dir: PathBuf,
+    id: u64,
+    recorded: u64,
+}
+
+/// Finds the originals of History entries, given as ID, time and kept audio.
+/// History's audio is a link to the original, so only the same file counts.
+/// Without that link, such as after a copy, there is no match.
+pub fn originals(history: &Path, kept: Vec<(u64, u64, PathBuf)>) -> Vec<Original> {
+    let mut kept: std::collections::HashMap<_, _> = kept
+        .into_iter()
+        .filter_map(|(id, at, audio)| Some((same_file::Handle::from_path(audio).ok()?, (id, at))))
+        .collect();
+    let folders = fs::read_dir(history.with_file_name("archive"));
+    let folders = folders.into_iter().flatten().flatten();
+    folders
+        .filter(|folder| folder.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter_map(|folder| {
+            let dir = folder.path();
+            let audio = same_file::Handle::from_path(dir.join("audio.wav")).ok()?;
+            let (id, recorded) = kept.remove(&audio)?;
+            Some(Original { dir, id, recorded })
+        })
+        .collect()
+}
+
+/// Deletes originals for good, once the person confirmed it, and their account
+/// copies with the next sync.
+pub fn erase(history: &Path, originals: Vec<Original>) -> io::Result<()> {
+    if originals.is_empty() {
+        return Ok(());
+    }
+    let retries = history.with_file_name("archive").join("retries");
+    let retries: Vec<_> = fs::read_dir(retries).into_iter().flatten().collect();
+    for original in originals {
+        fs::remove_dir_all(&original.dir)?;
+        if let (Some(base), Some(folder)) = (history.parent(), original.dir.file_name()) {
+            super::account::forget_in(base, &folder.to_string_lossy());
+        }
+        // An older History may have used the same ID, before this recording.
+        for retry in retries.iter().flatten() {
+            let name = retry.file_name();
+            let mut parts = name.to_str().unwrap_or_default().split('-');
+            let mut number = || parts.next()?.parse::<u64>().ok();
+            if number() == Some(original.id) && number() >= Some(original.recorded) {
+                fs::remove_file(retry.path())?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Re-running a stage never rotates out the original, even when the user
 /// tries more versions than History displays.
 pub fn save_retry(id: u64, text: &str, processing: Option<&crate::history::HistoryProcessing>) {

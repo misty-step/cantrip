@@ -167,8 +167,8 @@ fn delete_and_clear_cancel_queued_and_inflight_audio() {
         if clear {
             history.clear().unwrap();
         } else {
-            assert!(history.delete(first).unwrap());
-            assert!(history.delete(second).unwrap());
+            assert_eq!(history.erase(&[first]).unwrap(), 1);
+            assert_eq!(history.erase(&[second]).unwrap(), 1);
         }
         drop(pause);
         history.flush();
