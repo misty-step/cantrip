@@ -24,6 +24,8 @@ code, and can be captured like any other (`docs/windows.md`).
 
 The read-only `cantrip history`, `cantrip meetings list|live|show|chapters|search`
 and `cantrip mcp` commands read files directly. See the [transcript CLI](transcript-cli.md).
+Settings and vocabulary changes over MCP go to the running app
+([tools](cantrip-agents.md#give-an-agent-your-notes-vocabulary-and-settings)).
 `hex meetings tags add|remove` (Labs › Meeting tags) also work on the files
 directly, without the running Hex.
 

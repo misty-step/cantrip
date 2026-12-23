@@ -43,14 +43,7 @@ fn collect(settings: &AppSettings, config: Option<&Config>) -> Settings {
     let mut out: Settings = shared::choices(config);
     let mut words = settings.vocabulary.clone();
     if let Some(config) = config {
-        for term in &config.vocabulary.terms {
-            let _ = vocabulary::add(&mut words, term, &[]);
-        }
-        // A replacement is a word and how it is misheard. One too long to be
-        // a word, such as a snippet, stays in this device's file.
-        for rule in &config.vocabulary.replacements {
-            let _ = vocabulary::add(&mut words, &rule.to, std::slice::from_ref(&rule.from));
-        }
+        shared::add_words(config, &mut words);
     }
     out.extend(words.iter().map(word));
     if let (Ok(now), Ok(default)) = (

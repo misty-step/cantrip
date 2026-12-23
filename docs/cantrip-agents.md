@@ -33,6 +33,24 @@ A new profile starts local. Existing TOML files without the top-level `cloud_acc
 - `changed` reports a completed write. `would_change` says whether the requested change differed from the original. `dry_run` distinguishes previews. Repeating an identical write leaves the file untouched.
 - Stop on a nonzero exit. For access, model and vocabulary operations, a failed request with `--json` returns a versioned `error` object with a code and a safe message. Invalid command-line syntax still prints usage. Leave a malformed file intact and report the problem. Avoid copying configuration, keys, dictated text or vocabulary into logs.
 
+## Give an agent your notes, vocabulary and settings
+
+Connect an agent that runs on this computer. It needs no API key.
+
+```sh
+claude mcp add -s user cantrip -- cantrip mcp
+codex mcp add cantrip -- cantrip mcp
+```
+
+| Tools | What they do |
+| --- | --- |
+| `find_notes`, `get_note`, `get_recording` | Search, read and fetch dictations, meetings and voice notes from this computer and every device in your [account](cantrip-account.md) |
+| `list_meetings`, `search_transcripts`, `get_transcript`, `get_meeting_notes`, `get_chapters` | Work with the speakers and times of meetings recorded here |
+| `list_vocabulary`, `add_vocabulary`, `remove_vocabulary` | Manage the vocabulary your devices share |
+| `get_settings`, `set_setting` | Manage this computer's settings |
+
+Vocabulary and settings need Cantrip open. Add `--read-only` after `mcp` to leave out the three tools that make changes. No tool returns a provider key, deletes a note or manages the account. The agent sends what it reads to its own model provider.
+
 ## Read along during a meeting
 
 Use `cantrip meetings live` for the current provisional transcript or `cantrip meetings live --follow` to keep up with revisions. The first line of the stream is a snapshot. On each later line, keep the first `replace_from` entries and replace everything after them with `entries`. The stream stays with the original meeting. See [live meeting output](transcript-cli.md) for the file path, failure states and MCP access.
