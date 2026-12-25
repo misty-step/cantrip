@@ -1,0 +1,2594 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-os="macos" data-motion="full">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Cantrip v2 · Minimal HUD &amp; 3-Wedge Radial Exploration Studio</title>
+<style>
+  /* Manaburn design tokens (cantrip/site/cantrip/manaburn/roles.json) */
+  :root {
+    --font-display: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+    --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+    --dur-tint: 120ms;
+    --dur-press: 160ms;
+    --dur-lift: 220ms;
+    --dur-drawer: 280ms;
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  html[data-theme="dark"] {
+    --canvas: #0E1115;
+    --surface: #13171C;
+    --surface-2: #191E25;
+    --surface-3: #202630;
+    --ink: #ECE8DE;
+    --muted: #9AA2AB;
+    --faint: #666F7A;
+    --line: rgba(236, 232, 222, 0.12);
+    --line-strong: rgba(236, 232, 222, 0.22);
+    --accent: #E85B3A;
+    --accent-soft: rgba(232, 91, 58, 0.16);
+    --accent-text: #E85B3A;
+    --accent-secondary: #7EA2FF;
+    --gold: #FFBE63;
+    --green: #6FCF9F;
+    --cta-bg: #ECE8DE;
+    --cta-fg: #0E1115;
+    --hud-bg: rgba(14, 17, 21, 0.88);
+    --hud-border: rgba(236, 232, 222, 0.16);
+    --hud-shadow: 0 18px 46px rgba(0, 0, 0, 0.56), 0 2px 10px rgba(0, 0, 0, 0.4);
+    --wall-a: #121720;
+    --wall-b: #1B1D26;
+    --wall-c: #1D1514;
+    --win-bg: rgba(19, 23, 28, 0.94);
+    --win-chrome: rgba(25, 30, 37, 0.96);
+    --menubar-bg: rgba(14, 17, 21, 0.72);
+    --dock-bg: rgba(25, 30, 37, 0.68);
+    --raw-color: #E85B3A;
+    --clean-color: #7EA2FF;
+    --elevated-color: #FFBE63;
+  }
+
+  html[data-theme="light"] {
+    --canvas: #ECE7DB;
+    --surface: #F3EFE5;
+    --surface-2: #FFFDF6;
+    --surface-3: #E4DEC9;
+    --ink: #1B1A16;
+    --muted: #5E5A4F;
+    --faint: #847F72;
+    --line: rgba(27, 26, 22, 0.15);
+    --line-strong: rgba(27, 26, 22, 0.26);
+    --accent: #D23F1E;
+    --accent-soft: rgba(210, 63, 30, 0.13);
+    --accent-text: #BB381B;
+    --accent-secondary: #2A50C8;
+    --gold: #AC571C;
+    --green: #2F7A58;
+    --cta-bg: #1B1A16;
+    --cta-fg: #F3EFE5;
+    --hud-bg: rgba(243, 239, 229, 0.92);
+    --hud-border: rgba(27, 26, 22, 0.18);
+    --hud-shadow: 0 16px 38px rgba(27, 26, 22, 0.18), 0 2px 8px rgba(27, 26, 22, 0.1);
+    --wall-a: #DFD8C8;
+    --wall-b: #D2CEC4;
+    --wall-c: #E7D5C9;
+    --win-bg: rgba(255, 253, 246, 0.95);
+    --win-chrome: rgba(243, 239, 229, 0.96);
+    --menubar-bg: rgba(243, 239, 229, 0.78);
+    --dock-bg: rgba(255, 253, 246, 0.76);
+    --raw-color: #D23F1E;
+    --clean-color: #2A50C8;
+    --elevated-color: #AC571C;
+  }
+
+  html[data-motion="reduced"] *,
+  html[data-motion="reduced"] *::before,
+  html[data-motion="reduced"] *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  button, input, select {
+    font-family: inherit;
+    color: inherit;
+  }
+
+  .app {
+    display: grid;
+    grid-template-rows: auto auto 1fr auto;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* ---- Studio Chrome (strictly outside the work) ---- */
+  .studio-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 18px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+    z-index: 40;
+    flex-wrap: wrap;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .brand-mark {
+    width: 26px;
+    height: 26px;
+    flex: none;
+    display: block;
+  }
+  .brand-title {
+    font-family: var(--font-display);
+    font-size: 21px;
+    line-height: 1;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+  .brand-sub {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+    padding-left: 10px;
+    border-left: 1px solid var(--line);
+    white-space: nowrap;
+  }
+
+  .studio-toggles {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .seg {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--canvas);
+    border: 1px solid var(--line);
+    gap: 2px;
+  }
+  .seg button {
+    border: 0;
+    background: transparent;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background var(--dur-tint) var(--ease-out), color var(--dur-tint) var(--ease-out);
+  }
+  .seg button:hover { color: var(--ink); }
+  .seg button[aria-pressed="true"] {
+    background: var(--surface-2);
+    color: var(--ink);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.14);
+  }
+
+  .btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: transparent;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
+    cursor: pointer;
+    transition: all var(--dur-tint) var(--ease-out);
+  }
+  .btn-ghost:hover { color: var(--ink); border-color: var(--line-strong); background: var(--surface-2); }
+  .btn-ghost[aria-pressed="true"] {
+    color: var(--accent-text);
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  /* ---- 6-Direction Switcher Strip ---- */
+  .dir-strip {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+    padding: 8px 18px;
+    background: var(--canvas);
+    border-bottom: 1px solid var(--line);
+    overflow-x: auto;
+    z-index: 35;
+  }
+  .dir-tab {
+    flex: 1 1 0;
+    min-width: 150px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    text-align: left;
+    cursor: pointer;
+    position: relative;
+    transition: border-color var(--dur-tint) var(--ease-out), background var(--dur-tint) var(--ease-out), transform var(--dur-press) var(--ease-out);
+  }
+  .dir-tab:hover { border-color: var(--line-strong); background: var(--surface-2); }
+  .dir-tab:active { transform: scale(0.99); }
+  .dir-tab[aria-selected="true"] {
+    border-color: var(--accent);
+    background: var(--surface-2);
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+  .dir-glyph {
+    width: 30px;
+    height: 22px;
+    flex: none;
+    color: var(--muted);
+  }
+  .dir-tab[aria-selected="true"] .dir-glyph { color: var(--accent); }
+  .dir-meta { min-width: 0; flex: 1; }
+  .dir-name {
+    font-size: 12.5px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .dir-num {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--muted);
+  }
+  .dir-cue {
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dir-star {
+    font-size: 12px;
+    color: var(--gold);
+    margin-left: auto;
+  }
+  .dir-tab.overview-tab {
+    flex: 0 0 auto;
+    min-width: 112px;
+    justify-content: center;
+    background: transparent;
+  }
+
+  /* ---- Main Workspace Area ---- */
+  .stage-wrap {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    padding: 12px 18px 10px;
+    gap: 8px;
+    min-height: 0;
+  }
+
+  .direction-brief {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    font-size: 12.5px;
+    color: var(--muted);
+    flex-wrap: wrap;
+  }
+  .brief-left {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+  }
+  .brief-title {
+    font-family: var(--font-display);
+    font-style: italic;
+    font-size: 20px;
+    color: var(--ink);
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .brief-sentence {
+    color: var(--muted);
+    line-height: 1.35;
+  }
+  .brief-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+  }
+
+  /* ---- Simulated Desktop Frame ---- */
+  .desktop-frame {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    border-radius: 14px;
+    border: 1px solid var(--line-strong);
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse 70% 60% at 18% 22%, var(--wall-c), transparent 65%),
+      radial-gradient(ellipse 65% 70% at 85% 75%, var(--wall-b), transparent 62%),
+      var(--wall-a);
+    box-shadow: 0 22px 54px rgba(0,0,0,0.28);
+    user-select: none;
+  }
+
+  /* macOS vs Linux Top Bar */
+  .os-topbar {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    background: var(--menubar-bg);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--line);
+    font-size: 11.5px;
+    z-index: 10;
+  }
+  .os-topbar-left, .os-topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--ink);
+  }
+  .os-topbar-muted { color: var(--muted); font-family: var(--font-mono); font-size: 10.5px; }
+
+  .mac-notch {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 158px;
+    height: 26px;
+    background: #060709;
+    border-radius: 0 0 12px 12px;
+    z-index: 12;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+  }
+  .mac-notch::after {
+    content: "";
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: #171D26;
+    box-shadow: inset 0 0 2px rgba(126, 162, 255, 0.35);
+  }
+  html[data-os="linux"] .mac-notch,
+  html[data-os="linux"] .mac-only { display: none !important; }
+  html[data-os="macos"] .linux-only { display: none !important; }
+
+  .ws-pills { display: flex; gap: 4px; font-family: var(--font-mono); font-size: 10.5px; }
+  .ws-pill {
+    padding: 1px 6px;
+    border-radius: 4px;
+    color: var(--muted);
+    border: 1px solid transparent;
+  }
+  .ws-pill.active {
+    color: var(--ink);
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
+
+  /* Editor / Tiling Windows inside Desktop */
+  .desktop-windows {
+    position: absolute;
+    inset: 44px 28px 66px;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+    pointer-events: auto;
+  }
+  html[data-os="linux"] .desktop-windows {
+    inset: 38px 14px 16px;
+    grid-template-columns: 1.55fr 1fr;
+    gap: 10px;
+  }
+
+  .sim-window {
+    background: var(--win-bg);
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 12px 34px rgba(0,0,0,0.18);
+    min-height: 0;
+  }
+  html[data-os="linux"] .sim-window {
+    border-radius: 6px;
+    border-color: var(--line-strong);
+  }
+  html[data-os="linux"] .sim-window.focused {
+    border-color: var(--accent);
+  }
+
+  .win-head {
+    height: 32px;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--win-chrome);
+    border-bottom: 1px solid var(--line);
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .traffic { display: flex; gap: 6px; }
+  .traffic span { width: 10px; height: 10px; border-radius: 50%; background: var(--line-strong); }
+  .traffic span:nth-child(1) { background: rgba(232, 91, 58, 0.72); }
+  .traffic span:nth-child(2) { background: rgba(255, 190, 99, 0.65); }
+  .traffic span:nth-child(3) { background: rgba(111, 207, 159, 0.65); }
+  .win-tab {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink);
+  }
+  .win-mode-tag {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--canvas);
+    border: 1px solid var(--line);
+    color: var(--muted);
+  }
+
+  .editor-body {
+    flex: 1;
+    padding: 18px 22px;
+    overflow-y: auto;
+    font-size: 13.5px;
+    line-height: 1.65;
+    position: relative;
+    user-select: text;
+  }
+  .editor-h1 {
+    font-family: var(--font-display);
+    font-size: 25px;
+    line-height: 1.15;
+    margin: 0 0 8px;
+    color: var(--ink);
+  }
+  .editor-meta {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 14px;
+  }
+  .editor-p {
+    margin: 0 0 12px;
+    color: var(--ink);
+    opacity: 0.88;
+  }
+  .dictated-stream {
+    margin-top: 8px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--canvas);
+    border: 1px dashed var(--line-strong);
+    min-height: 54px;
+    position: relative;
+  }
+  .dictated-label {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    margin-bottom: 4px;
+    display: flex;
+    justify-content: space-between;
+  }
+  .dictated-text {
+    color: var(--ink);
+    white-space: pre-wrap;
+  }
+  .vocab-hit {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    border-bottom: 1px solid var(--accent);
+    border-radius: 3px;
+    padding: 0 3px;
+    font-weight: 500;
+  }
+  .caret {
+    display: inline-block;
+    width: 2px;
+    height: 15px;
+    background: var(--accent);
+    vertical-align: -2px;
+    margin-left: 2px;
+    animation: blink 1.05s steps(2, start) infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* Linux right-pane terminal */
+  .term-body {
+    flex: 1;
+    padding: 12px 14px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.55;
+    color: var(--muted);
+    overflow-y: auto;
+  }
+  .term-line { margin-bottom: 4px; }
+  .term-ok { color: var(--green); }
+  .term-acc { color: var(--accent-text); }
+  .term-hi { color: var(--ink); }
+
+  /* macOS Bottom Dock */
+  .mac-dock {
+    position: absolute;
+    bottom: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    height: 44px;
+    padding: 6px 12px;
+    border-radius: 14px;
+    background: var(--dock-bg);
+    border: 1px solid var(--line);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    z-index: 9;
+  }
+  .dock-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    background: var(--surface-3);
+    border: 1px solid var(--line);
+    display: grid;
+    place-items: center;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--muted);
+  }
+  .dock-icon.cantrip-dock {
+    background: #0E1115;
+    border-color: rgba(232, 91, 58, 0.45);
+    position: relative;
+  }
+  .dock-icon.cantrip-dock::after {
+    content: "";
+    position: absolute;
+    bottom: -5px;
+    width: 4px; height: 4px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
+  /* ---- HUD Overlay Layer (the actual design work!) ---- */
+  .hud-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 25;
+  }
+  .hud-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: auto;
+    cursor: default;
+  }
+
+  /* ---- All-6 Overview Grid ---- */
+  .overview-grid {
+    position: absolute;
+    inset: 0;
+    display: none;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+    gap: 12px;
+    padding: 12px 18px 10px;
+    background: var(--canvas);
+    z-index: 30;
+  }
+  .overview-grid.visible { display: grid; }
+  .ov-card {
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    cursor: pointer;
+    transition: border-color var(--dur-tint) var(--ease-out), transform var(--dur-lift) var(--ease-out);
+  }
+  .ov-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .ov-head {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .ov-title { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .ov-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ov-stage {
+    position: relative;
+    flex: 1;
+    background:
+      radial-gradient(ellipse 75% 65% at 25% 25%, var(--wall-c), transparent 65%),
+      var(--wall-a);
+    min-height: 0;
+  }
+  .ov-stage canvas { width: 100%; height: 100%; display: block; }
+
+  /* ---- Bottom Interactive Simulator Controls ---- */
+  .sim-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 18px;
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+    z-index: 40;
+    flex-wrap: wrap;
+  }
+  .sim-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .btn-ptt {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 15px;
+    border-radius: 9px;
+    border: 1px solid var(--accent);
+    background: var(--accent);
+    color: #FFFDF6;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 4px 16px rgba(232, 91, 58, 0.28);
+    transition: transform var(--dur-press) var(--ease-out), filter var(--dur-tint) var(--ease-out);
+  }
+  .btn-ptt:hover { filter: brightness(1.06); }
+  .btn-ptt:active, .btn-ptt.recording { transform: scale(0.97); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+  .kbd {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.22);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+  }
+  .btn-ghost .kbd {
+    background: var(--canvas);
+    border-color: var(--line-strong);
+    color: var(--muted);
+  }
+
+  .mode-pills {
+    display: inline-flex;
+    align-items: center;
+    background: var(--canvas);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .mode-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 0;
+    background: transparent;
+    padding: 5px 10px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .mode-pill .dot { width: 7px; height: 7px; border-radius: 50%; }
+  .mode-pill[data-mode="raw"] .dot { background: var(--raw-color); }
+  .mode-pill[data-mode="clean"] .dot { background: var(--clean-color); }
+  .mode-pill[data-mode="elevated"] .dot { background: var(--elevated-color); }
+  .mode-pill[aria-pressed="true"] {
+    background: var(--surface-2);
+    color: var(--ink);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.16);
+  }
+
+  .sim-select {
+    background: var(--canvas);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 6px 8px;
+    font-size: 12px;
+    color: var(--ink);
+    cursor: pointer;
+  }
+
+  .phase-pills {
+    display: inline-flex;
+    gap: 3px;
+    background: var(--canvas);
+    border: 1px solid var(--line);
+    padding: 2px;
+    border-radius: 8px;
+  }
+  .phase-pills button {
+    border: 0;
+    background: transparent;
+    padding: 4px 7px;
+    border-radius: 6px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .phase-pills button[aria-pressed="true"] {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
+
+  /* Custom Vocabulary Popover (Zero Settings Sprawl: only 3 modes + vocab!) */
+  .vocab-popover {
+    position: fixed;
+    right: 18px;
+    bottom: 62px;
+    width: 320px;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: 12px;
+    box-shadow: var(--hud-shadow);
+    padding: 14px;
+    z-index: 60;
+    display: none;
+  }
+  .vocab-popover.open { display: block; }
+  .vocab-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+  .vocab-head h3 { margin: 0; font-size: 13px; font-weight: 600; }
+  .vocab-note { font-size: 11.5px; color: var(--muted); margin: 0 0 10px; line-height: 1.4; }
+  .vocab-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .vocab-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--canvas);
+    border: 1px solid var(--line);
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+  .vocab-chip button {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    padding: 0;
+    font-size: 12px;
+    line-height: 1;
+  }
+  .vocab-chip button:hover { color: var(--accent); }
+  .vocab-add { display: flex; gap: 6px; }
+  .vocab-add input {
+    flex: 1;
+    background: var(--canvas);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  .vocab-add button {
+    padding: 6px 10px;
+    border-radius: 7px;
+    border: 0;
+    background: var(--cta-bg);
+    color: var(--cta-fg);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 68px;
+    transform: translateX(-50%) translateY(8px);
+    background: var(--surface-2);
+    border: 1px solid var(--line-strong);
+    color: var(--ink);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    padding: 7px 12px;
+    border-radius: 8px;
+    box-shadow: var(--hud-shadow);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out);
+    z-index: 70;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  @media (max-width: 900px) {
+    .brand-sub { display: none; }
+    .overview-grid { grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(3, 1fr); }
+    html[data-os="linux"] .desktop-windows { grid-template-columns: 1fr; }
+    html[data-os="linux"] .term-window { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Studio Header (outside the work) -->
+  <header class="studio-bar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="-8 -8 144 144" aria-hidden="true">
+        <rect x="-8" y="-8" width="144" height="144" rx="32" fill="#0E1115"/>
+        <path fill="#E85B3A" d="M116 25C57 7 -3 101 68 119C-36 102 19 -41 116 25ZM118 44C87 32 34 98 99 104C56 118 31 80 57 48C77 24 102 36 118 44ZM118 58C108 79 92 89 73 82C95 80 97 56 118 58Z"/>
+      </svg>
+      <span class="brand-title">Cantrip v2 · HUD Studio</span>
+      <span class="brand-sub">6 Directions · Particles over Dither · Raw / Clean / Elevated</span>
+    </div>
+
+    <div class="studio-toggles">
+      <div class="seg" role="group" aria-label="Appearance">
+        <button id="btn-dark" aria-pressed="true">Dark</button>
+        <button id="btn-light" aria-pressed="false">Light</button>
+      </div>
+      <div class="seg" role="group" aria-label="Desktop OS Backdrop">
+        <button id="btn-macos" aria-pressed="true">macOS</button>
+        <button id="btn-linux" aria-pressed="false">Omarchy Linux</button>
+      </div>
+      <button class="btn-ghost" id="btn-motion" aria-pressed="false" title="Toggle Reduce Motion">Reduce Motion</button>
+      <button class="btn-ghost" id="btn-vocab" aria-pressed="false">Vocabulary (<span id="vocab-count">6</span>)</button>
+      <button class="btn-ghost" id="btn-pick" aria-pressed="false" title="Mark this direction as your favorite">★ Pick Direction</button>
+    </div>
+  </header>
+
+  <!-- 6-Direction Switcher Strip -->
+  <nav class="dir-strip" id="dir-strip" aria-label="HUD Directions"></nav>
+
+  <!-- Main Stage -->
+  <main class="stage-wrap">
+    <div class="direction-brief">
+      <div class="brief-left">
+        <span class="brief-title" id="brief-title">Currents Island</span>
+        <span class="brief-sentence" id="brief-sentence"></span>
+      </div>
+      <div class="brief-right">
+        <span class="os-topbar-muted" id="hotkey-hint">Hold Space to dictate · Press M or Right-Click for 3-wedge radial · R / C / E switches mode</span>
+      </div>
+    </div>
+
+    <div class="desktop-frame" id="desktop-frame">
+      <!-- Authentic macOS / Omarchy Linux Top Bar -->
+      <div class="os-topbar">
+        <div class="os-topbar-left">
+          <strong class="mac-only"> &nbsp;Zed</strong>
+          <span class="mac-only os-topbar-muted">File &nbsp;Edit &nbsp;View &nbsp;Go</span>
+          <div class="linux-only ws-pills">
+            <span class="ws-pill">1:web</span>
+            <span class="ws-pill active">2:cantrip</span>
+            <span class="ws-pill">3:overmind</span>
+            <span class="ws-pill">4:notes</span>
+          </div>
+        </div>
+        <div class="os-topbar-right">
+          <span class="os-topbar-muted" id="topbar-telemetry">cohere-metal · 16ms · Local</span>
+          <span class="os-topbar-muted" id="topbar-clock">19:48</span>
+        </div>
+      </div>
+      <div class="mac-notch" aria-hidden="true"></div>
+
+      <!-- Focused Editor & Optional Linux Tiling Terminal -->
+      <div class="desktop-windows">
+        <section class="sim-window focused" aria-label="Active Writing Window">
+          <div class="win-head">
+            <div class="traffic mac-only"><span></span><span></span><span></span></div>
+            <span class="linux-only os-topbar-muted">nvim · ~/work/cantrip</span>
+            <span class="win-tab">cantrip-v2-brief.md</span>
+            <span class="win-mode-tag" id="win-mode-tag">MODE: CLEAN</span>
+          </div>
+          <div class="editor-body" id="editor-body">
+            <h1 class="editor-h1">Cantrip v2 — Simple Voice</h1>
+            <div class="editor-meta">local-first · 3 modes (Raw / Clean / Elevated) · custom vocabulary · zero settings sprawl</div>
+            <p class="editor-p">Hold a single hotkey, speak naturally with your own proper nouns, and land crisp text at the caret—never buried under forty preferences.</p>
+            <div class="dictated-stream" id="dictated-stream">
+              <div class="dictated-label">
+                <span id="stream-status-label">Ready at caret — hold Space or click Dictate</span>
+                <span id="stream-latency-label">cohere-metal 8-bit · 485 MB</span>
+              </div>
+              <div class="dictated-text"><span id="dictated-output">Press and hold Space to try live dictation, or press M (or right-click) to flick the 3-wedge radial mode picker.</span><span class="caret" id="editor-caret"></span></div>
+            </div>
+          </div>
+        </section>
+
+        <aside class="sim-window term-window linux-only" aria-label="Omarchy Terminal">
+          <div class="win-head">
+            <span class="win-tab">ghostty · cantrip mcp</span>
+            <span class="win-mode-tag">127.0.0.1:47632</span>
+          </div>
+          <div class="term-body" id="term-log">
+            <div class="term-line"><span class="term-ok">●</span> <span class="term-hi">cantrip-engine</span> cohere_v2_nano (vulkan/metal) ready</div>
+            <div class="term-line"><span class="term-ok">●</span> <span class="term-hi">vad</span> dual-band fricative guard active (2.5–7.5 kHz)</div>
+            <div class="term-line"><span class="term-ok">●</span> <span class="term-hi">mcp</span> rmcp 3.5.1 listening · 13 tools</div>
+            <div class="term-line"><span class="term-acc">→</span> awaiting hotkey or radial mode flick…</div>
+          </div>
+        </aside>
+      </div>
+
+      <!-- macOS Dock -->
+      <div class="mac-dock mac-only" aria-hidden="true">
+        <div class="dock-icon">Fd</div>
+        <div class="dock-icon">Zd</div>
+        <div class="dock-icon">Gh</div>
+        <div class="dock-icon cantrip-dock">
+          <svg width="18" height="18" viewBox="-8 -8 144 144"><path fill="#E85B3A" d="M116 25C57 7 -3 101 68 119C-36 102 19 -41 116 25ZM118 44C87 32 34 98 99 104C56 118 31 80 57 48C77 24 102 36 118 44ZM118 58C108 79 92 89 73 82C95 80 97 56 118 58Z"/></svg>
+        </div>
+        <div class="dock-icon">Br</div>
+        <div class="dock-icon">Sl</div>
+      </div>
+
+      <!-- Live Interactive HUD + 3-Wedge Radial Canvas -->
+      <div class="hud-layer">
+        <canvas class="hud-canvas" id="hud-canvas" aria-label="Interactive Cantrip HUD and 3-Wedge Radial Mode Picker"></canvas>
+      </div>
+    </div>
+
+    <!-- All-6 Side-by-Side Overview -->
+    <div class="overview-grid" id="overview-grid" aria-label="All 6 HUD Directions Side by Side"></div>
+  </main>
+
+  <!-- Bottom Interactive Simulator Bar -->
+  <footer class="sim-bar">
+    <div class="sim-group">
+      <button class="btn-ptt" id="btn-ptt" title="Hold to dictate (or hold Space)">
+        <span id="ptt-label">Hold to Dictate</span> <span class="kbd">Space</span>
+      </button>
+      <button class="btn-ghost" id="btn-radial" aria-pressed="false" title="Open 3-wedge radial mode picker (M or Right-Click)">
+        3-Wedge Radial <span class="kbd">M</span>
+      </button>
+      <div class="mode-pills" role="group" aria-label="Output Mode">
+        <button class="mode-pill" data-mode="raw" aria-pressed="false"><span class="dot"></span>Raw <span class="kbd">R</span></button>
+        <button class="mode-pill" data-mode="clean" aria-pressed="true"><span class="dot"></span>Clean <span class="kbd">C</span></button>
+        <button class="mode-pill" data-mode="elevated" aria-pressed="false"><span class="dot"></span>Elevated <span class="kbd">E</span></button>
+      </div>
+    </div>
+
+    <div class="sim-group">
+      <select class="sim-select" id="scenario-select" aria-label="Dictation Scenario">
+        <option value="arch">Scenario: Architecture Brief</option>
+        <option value="vocab">Scenario: Studio Jargon &amp; Vocab</option>
+        <option value="fricative">Scenario: Fricative Tail (/s, f, θ/)</option>
+        <option value="meeting">Scenario: Meeting Decision</option>
+      </select>
+
+      <div class="phase-pills" id="phase-pills" role="group" aria-label="Inspect HUD Phase">
+        <button data-phase="idle" aria-pressed="true">Idle</button>
+        <button data-phase="listening" aria-pressed="false">Listen</button>
+        <button data-phase="transcribing" aria-pressed="false">16ms</button>
+        <button data-phase="editing" aria-pressed="false">Edit</button>
+        <button data-phase="delivered" aria-pressed="false">Done</button>
+        <button data-phase="error" aria-pressed="false">Retry</button>
+      </div>
+
+      <button class="btn-ghost" id="btn-mic" aria-pressed="false" title="Use live microphone audio if permitted">Live Mic</button>
+    </div>
+  </footer>
+</div>
+
+<!-- Custom Vocabulary Popover (Zero Settings Sprawl: only 3 modes + custom vocab) -->
+<div class="vocab-popover" id="vocab-popover" role="dialog" aria-label="Custom Vocabulary">
+  <div class="vocab-head">
+    <h3>Custom Vocabulary</h3>
+    <button class="btn-ghost" id="btn-vocab-close" style="padding:2px 7px;">×</button>
+  </div>
+  <p class="vocab-note">Cantrip v2 keeps settings to two things: your mode (Raw / Clean / Elevated) and your proper nouns. Add a word below to see it recognized and highlighted in dictation.</p>
+  <div class="vocab-chips" id="vocab-chips"></div>
+  <form class="vocab-add" id="vocab-form">
+    <input id="vocab-input" type="text" placeholder="Add term (e.g. RuneKit, Silero)..." maxlength="32" />
+    <button type="submit">Add</button>
+  </form>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  const { sin, cos, atan2, hypot, PI, min, max, abs, floor, round, sqrt, exp, pow } = Math;
+  const TAU = PI * 2;
+  const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v;
+  const mix = (a, b, t) => a + (b - a) * t;
+
+  /* ---- Analytical Damped Harmonic Oscillator (ported from cantrip/src/rune_hud/spring.rs) ---- */
+  class Spring {
+    constructor(x = 0) { this.x = x; this.v = 0; this.target = x; }
+    jump(x) { this.x = x; this.v = 0; this.target = x; }
+    stepTo(target, duration, bounce, dt, reduced) {
+      this.target = target;
+      if (reduced || dt <= 0) { this.jump(target); return this.x; }
+      const omega = TAU / max(0.01, duration);
+      const zeta = bounce >= 0 ? max(0, 1 - bounce) : 1 / max(0.01, 1 + bounce);
+      const x0 = this.x - target, v0 = this.v;
+      if (zeta < 0.9999) {
+        const decay = zeta * omega;
+        const wd = omega * sqrt(1 - zeta * zeta);
+        const e = exp(-decay * dt);
+        const s = sin(wd * dt) / wd, c = cos(wd * dt);
+        this.x = target + e * (x0 * (c + decay * s) + v0 * s);
+        this.v = e * (-x0 * omega * omega * s + v0 * (c - decay * s));
+      } else {
+        const e = exp(-omega * dt);
+        this.x = target + e * (x0 + (v0 + omega * x0) * dt);
+        this.v = e * (v0 - (v0 + omega * x0) * omega * dt);
+      }
+      return this.x;
+    }
+  }
+
+  /* ---- Deterministic PRNG for Particle Seeds ---- */
+  function hash(i, salt) {
+    let s = Math.imul((i * 6 + salt) >>> 0, 747796405) + 2891336453;
+    s = Math.imul(((s >>> ((s >>> 28) + 4)) ^ s), 277803737);
+    return (((s >>> 22) ^ s) >>> 0) / 4294967296;
+  }
+
+  /* ---- Manaburn Palette Helper ---- */
+  function getPal() {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    return dark ? {
+      dark: true,
+      bg: 'rgba(14, 17, 21, 0.90)',
+      bgSolid: '#0E1115',
+      surface: 'rgba(19, 23, 28, 0.94)',
+      surface2: '#191E25',
+      ink: '#ECE8DE',
+      muted: '#9AA2AB',
+      line: 'rgba(236, 232, 222, 0.16)',
+      lineSoft: 'rgba(236, 232, 222, 0.08)',
+      fire: '#E85B3A',
+      gold: '#FFBE63',
+      blue: '#7EA2FF',
+      green: '#6FCF9F',
+      pearl: '#F3EFE5',
+      raw: '#E85B3A',
+      clean: '#7EA2FF',
+      elevated: '#FFBE63',
+    } : {
+      dark: false,
+      bg: 'rgba(243, 239, 229, 0.94)',
+      bgSolid: '#F3EFE5',
+      surface: 'rgba(255, 253, 246, 0.96)',
+      surface2: '#E9E3D3',
+      ink: '#1B1A16',
+      muted: '#5E5A4F',
+      line: 'rgba(27, 26, 22, 0.18)',
+      lineSoft: 'rgba(27, 26, 22, 0.09)',
+      fire: '#D23F1E',
+      gold: '#AC571C',
+      blue: '#2A50C8',
+      green: '#2F7A58',
+      pearl: '#3A3832',
+      raw: '#D23F1E',
+      clean: '#2A50C8',
+      elevated: '#AC571C',
+    };
+  }
+
+  /* ---- Mode & Scenario Definitions ---- */
+  const MODES = [
+    { id: 'raw',      label: 'Raw',      key: 'R', desc: 'Verbatim · 16ms local',    note: 'Exact words, zero LLM' },
+    { id: 'clean',    label: 'Clean',    key: 'C', desc: 'Fillers gone · crisp',     note: 'Natural prose, exact terms' },
+    { id: 'elevated', label: 'Elevated', key: 'E', desc: 'Tightened for specs/mail', note: 'Sharp, direct, never robotic' },
+  ];
+
+  const SCENARIOS = {
+    arch: {
+      live: ['um yeah so for Cantrip v2', 'let’s adopt cohere-metal', 'at 397x real time', 'and wire alignment_head into LiveDiarizer'],
+      raw:      'Um, yeah, so for Cantrip v2 let’s adopt cohere-metal at 397x real time and, uh, wire alignment_head 10ms bounds into LiveDiarizer.',
+      clean:    'For Cantrip v2, let’s adopt cohere-metal at 397× real time and wire alignment_head 10 ms bounds into LiveDiarizer.',
+      elevated: 'Adopt cohere-metal (397× RT) as Cantrip v2’s macOS 26+ engine and feed its 10 ms alignment_head bounds directly into LiveDiarizer.',
+    },
+    vocab: {
+      live: ['ship the Manaburn particles', 'into Overmind and', 'sync PitchRail with', 'Phaedrus’s voice notes'],
+      raw:      'Uh ship the Manaburn particles into Overmind and sync PitchRail with Phaedrus’s voice notes over local MCP.',
+      clean:    'Ship the Manaburn particles into Overmind and sync PitchRail with Phaedrus’s voice notes over local MCP.',
+      elevated: 'Roll Manaburn’s particle HUD into Overmind and bridge PitchRail to Phaedrus’s local MCP voice notes.',
+    },
+    fricative: {
+      live: ['check all five tests,', 'paths, shifts, and', 'fifth-pass fixes', 'without clipping the final s'],
+      raw:      'Check all five tests, paths, shifts, and fifth-pass fixes without clipping the trailing s.',
+      clean:    'Check all five tests, paths, shifts, and fifth-pass fixes—preserving every trailing fricative.',
+      elevated: 'Verify all five tests, paths, shifts, and fifth-pass fixes; confirm zero trailing-fricative clipping at hotkey release.',
+    },
+    meeting: {
+      live: ['decision: keep Raw, Clean, Elevated', 'plus Custom Vocabulary only,', 'and expose meeting actions', 'on cantrip mcp'],
+      raw:      'Okay decision: keep only Raw, Clean, and Elevated plus Custom Vocabulary, and expose structured meeting action items on cantrip mcp.',
+      clean:    'Decision: keep only Raw, Clean, and Elevated plus Custom Vocabulary, and expose structured meeting action items over cantrip mcp.',
+      elevated: 'Decision: limit Cantrip v2 to Raw / Clean / Elevated + Custom Vocabulary, and emit structured action items from cantrip mcp.',
+    },
+  };
+
+  /* ---- 6 Genuinely Distinct Directions ---- */
+  const DIRECTIONS = [
+    {
+      id: 'island',
+      num: '01',
+      name: 'Currents Island',
+      cue: 'Top notch · 180° downward fan',
+      sentence: 'Docks into the top notch or Wayland bar with three braided particle currents; the 3-wedge radial fans downward so your editor stays untouched.',
+      glyph: '<svg viewBox="0 0 30 22" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="6" y="2" width="18" height="6" rx="3"/><path d="M5 13 A10 8 0 0 0 25 13" stroke-dasharray="2 1.5"/><line x1="15" y1="8" x2="10" y2="18"/><line x1="15" y1="8" x2="20" y2="18"/></svg>',
+    },
+    {
+      id: 'compass',
+      num: '02',
+      name: 'Cursor Compass',
+      cue: 'Caret-side bead · 360° marking menu',
+      sentence: 'Zero eye-travel: floats beside your active caret as an orbiting particle micro-bead and opens a true 360° flick-to-lock marking menu right at the pointer.',
+      glyph: '<svg viewBox="0 0 30 22" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="15" cy="11" r="8"/><circle cx="15" cy="11" r="2.2" fill="currentColor"/><line x1="15" y1="3" x2="15" y2="8.5"/><line x1="22" y1="15" x2="17" y2="12.2"/><line x1="8" y1="15" x2="13" y2="12.2"/></svg>',
+    },
+    {
+      id: 'horizon',
+      num: '03',
+      name: 'Horizon Ribbon',
+      cue: 'Bottom edge · rising 150° arc + live text',
+      sentence: 'Rests cleanly above the Dock as a frequency-stratified particle hairline with a live 16ms partial-word ticker and a rising upper-arc 3-wedge crown.',
+      glyph: '<svg viewBox="0 0 30 22" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="15" width="24" height="5" rx="2.5"/><path d="M7 13 A9 8 0 0 1 23 13"/><line x1="15" y1="5" x2="15" y2="13"/></svg>',
+    },
+    {
+      id: 'infomarchy',
+      num: '04',
+      name: 'Infomarchy Rail',
+      cue: 'Top-right telemetry · 90° corner fan',
+      sentence: 'Inspired by Infomarchy & Nothing: pins an architectural particle-column telemetry strip to the top-right corner with a clamped 90° inward corner fan.',
+      glyph: '<svg viewBox="0 0 30 22" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="17" y="2" width="11" height="9" rx="2"/><path d="M28 19 A14 14 0 0 1 14 5" stroke-dasharray="2 1.5"/><line x1="28" y1="5" x2="17" y2="14"/></svg>',
+    },
+    {
+      id: 'aperture',
+      num: '05',
+      name: 'Aperture Ring',
+      cue: 'Frameless vortex · orbital 3-sector ring',
+      sentence: 'No rectangular chrome at all: a frameless circular particle vortex that blooms with speech and expands itself into a 3-sector orbital mode ring.',
+      glyph: '<svg viewBox="0 0 30 22" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="15" cy="11" r="8.5" stroke-dasharray="14 3"/><circle cx="15" cy="11" r="4.2"/></svg>',
+    },
+    {
+      id: 'splitplate',
+      num: '06',
+      name: 'Tactile Split-Plate',
+      cue: 'Editorial serif plate · detented left dial',
+      sentence: 'Pairs a laminar Flow wind-tunnel chamber with Manaburn editorial serif mode naming, live custom-vocab hit badges, and a detented rotary 3-wedge dial.',
+      glyph: '<svg viewBox="0 0 30 22" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="8" y="6" width="19" height="10" rx="2.5"/><line x1="17" y1="6" x2="17" y2="16"/><circle cx="8" cy="11" r="5"/></svg>',
+    },
+  ];
+
+  /* ---- Shared Live State ---- */
+  const state = {
+    dir: 'island',
+    overview: false,
+    mode: 'clean',         // raw | clean | elevated
+    phase: 'idle',         // idle | listening | transcribing | editing | delivered | error
+    manualPhase: false,
+    radialOpen: false,
+    radialHovered: null,   // raw | clean | elevated | null
+    radialOrigin: null,    // optional pointer-spawned origin for Compass
+    flickDragging: false,
+    flickStart: null,
+    pointer: { x: 0, y: 0, inside: false },
+    scenario: 'arch',
+    vocab: ['Manaburn', 'cohere-metal', 'Overmind', 'Phaedrus', 'LiveDiarizer', 'PitchRail'],
+    lastVocabHit: 'cohere-metal',
+    favorite: null,
+    reducedMotion: false,
+
+    // Acoustic envelope & fricative state
+    t: 0,
+    recStart: 0,
+    recDuration: 0,
+    level: 0,
+    fricative: 0,          // high-band 2.5-7.5 kHz burst (0..1)
+    bands: new Float32Array(12),
+    livePartial: '',
+    latencyMs: 16,
+
+    // Live mic optional
+    micActive: false,
+    micAnalyser: null,
+    micBins: null,
+    micStream: null,
+
+    // Springs (exact Cantrip MORPH: 0.30s, bounce 0.15)
+    spListen: new Spring(0),
+    spWork: new Spring(0),
+    spRadial: new Spring(0),
+    spDeliver: new Spring(0),
+    spError: new Spring(0),
+    spWedge: { raw: new Spring(0), clean: new Spring(1), elevated: new Spring(0) },
+    spDialAngle: new Spring(0),
+    timers: [],
+  };
+
+  /* ---- DOM References ---- */
+  const $ = id => document.getElementById(id);
+  const canvas = $('hud-canvas');
+  const ctx = canvas.getContext('2d');
+  const desktopFrame = $('desktop-frame');
+  const overviewGrid = $('overview-grid');
+  const dirStrip = $('dir-strip');
+  const toastEl = $('toast');
+
+  let toastTimer = null;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2100);
+  }
+
+  function logTerm(html) {
+    const el = $('term-log');
+    if (!el) return;
+    const row = document.createElement('div');
+    row.className = 'term-line';
+    row.innerHTML = html;
+    el.appendChild(row);
+    while (el.children.length > 14) el.removeChild(el.firstChild);
+    el.scrollTop = el.scrollHeight;
+  }
+
+  /* ---- Build Direction Tabs & Overview Cards ---- */
+  const ovCanvases = [];
+  function buildDirectionChrome() {
+    dirStrip.innerHTML = '';
+    for (const d of DIRECTIONS) {
+      const btn = document.createElement('button');
+      btn.className = 'dir-tab';
+      btn.dataset.dir = d.id;
+      btn.setAttribute('aria-selected', String(d.id === state.dir && !state.overview));
+      btn.innerHTML = `
+        <span class="dir-glyph">${d.glyph}</span>
+        <span class="dir-meta">
+          <span class="dir-name"><span class="dir-num">${d.num}</span> ${d.name} <span class="dir-star" data-star="${d.id}" style="display:none">★</span></span>
+          <span class="dir-cue">${d.cue}</span>
+        </span>`;
+      btn.addEventListener('click', () => selectDirection(d.id));
+      dirStrip.appendChild(btn);
+    }
+    const ovBtn = document.createElement('button');
+    ovBtn.className = 'dir-tab overview-tab';
+    ovBtn.id = 'btn-overview';
+    ovBtn.setAttribute('aria-selected', 'false');
+    ovBtn.innerHTML = `<span class="dir-meta" style="text-align:center"><span class="dir-name" style="justify-content:center">Compare All 6</span><span class="dir-cue">Live 3×2 grid</span></span>`;
+    ovBtn.addEventListener('click', () => toggleOverview(true));
+    dirStrip.appendChild(ovBtn);
+
+    overviewGrid.innerHTML = '';
+    ovCanvases.length = 0;
+    for (const d of DIRECTIONS) {
+      const card = document.createElement('article');
+      card.className = 'ov-card';
+      card.innerHTML = `
+        <div class="ov-head">
+          <span class="ov-title"><span class="dir-num">${d.num}</span> ${d.name}</span>
+          <span class="ov-sub">${d.cue}</span>
+        </div>
+        <div class="ov-stage"><canvas data-ov="${d.id}"></canvas></div>`;
+      card.addEventListener('click', () => selectDirection(d.id));
+      overviewGrid.appendChild(card);
+      const c = card.querySelector('canvas');
+      ovCanvases.push({ id: d.id, canvas: c, ctx: c.getContext('2d') });
+    }
+  }
+
+  function selectDirection(id) {
+    state.dir = id;
+    state.overview = false;
+    state.radialOrigin = null;
+    overviewGrid.classList.remove('visible');
+    const d = DIRECTIONS.find(x => x.id === id);
+    $('brief-title').textContent = `${d.num} · ${d.name}`;
+    $('brief-sentence').textContent = d.sentence;
+    for (const tab of dirStrip.querySelectorAll('.dir-tab')) {
+      tab.setAttribute('aria-selected', String(tab.dataset.dir === id));
+    }
+    $('btn-overview').setAttribute('aria-selected', 'false');
+    $('btn-pick').setAttribute('aria-pressed', String(state.favorite === id));
+    $('btn-pick').textContent = state.favorite === id ? '★ Picked!' : '★ Pick Direction';
+    resizeAll();
+  }
+
+  function toggleOverview(on) {
+    state.overview = on;
+    overviewGrid.classList.toggle('visible', on);
+    for (const tab of dirStrip.querySelectorAll('.dir-tab')) {
+      tab.setAttribute('aria-selected', 'false');
+    }
+    $('btn-overview').setAttribute('aria-selected', String(on));
+    resizeAll();
+  }
+
+  /* ---- Vocabulary Manager ---- */
+  function renderVocab() {
+    $('vocab-count').textContent = String(state.vocab.length);
+    const wrap = $('vocab-chips');
+    wrap.innerHTML = '';
+    for (const term of state.vocab) {
+      const chip = document.createElement('span');
+      chip.className = 'vocab-chip';
+      chip.innerHTML = `<span>${escapeHtml(term)}</span><button type="button" aria-label="Remove ${escapeHtml(term)}">×</button>`;
+      chip.querySelector('button').addEventListener('click', () => {
+        state.vocab = state.vocab.filter(x => x !== term);
+        renderVocab();
+      });
+      wrap.appendChild(chip);
+    }
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, ch => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[ch]));
+  }
+
+  function highlightVocab(text) {
+    let safe = escapeHtml(text);
+    const hits = [];
+    const sorted = [...state.vocab].sort((a, b) => b.length - a.length);
+    for (const term of sorted) {
+      if (!term.trim()) continue;
+      const re = new RegExp(`(${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+      if (re.test(text)) hits.push(term);
+      safe = safe.replace(re, '<span class="vocab-hit">$1</span>');
+    }
+    if (hits.length) state.lastVocabHit = hits[0];
+    return { html: safe, hits };
+  }
+
+  /* ---- Mode & Lifecycle State Machine ---- */
+  function clearTimers() {
+    while (state.timers.length) clearTimeout(state.timers.pop());
+  }
+
+  function setMode(mode, source = 'ui') {
+    if (!['raw', 'clean', 'elevated'].includes(mode)) return;
+    state.mode = mode;
+    for (const b of document.querySelectorAll('.mode-pill')) {
+      b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+    }
+    $('win-mode-tag').textContent = `MODE: ${mode.toUpperCase()}`;
+    logTerm(`<span class="term-acc">◈</span> mode → <span class="term-hi">${mode}</span> (${source})`);
+    if (source !== 'init') showToast(`Mode: ${mode[0].toUpperCase() + mode.slice(1)}`);
+  }
+
+  function updatePhasePills() {
+    for (const b of $('phase-pills').querySelectorAll('button')) {
+      b.setAttribute('aria-pressed', String(b.dataset.phase === state.phase));
+    }
+    const ptt = $('btn-ptt');
+    ptt.classList.toggle('recording', state.phase === 'listening');
+    $('ptt-label').textContent = state.phase === 'listening' ? 'Release to Deliver' : 'Hold to Dictate';
+  }
+
+  function setPhase(phase, manual = false) {
+    clearTimers();
+    state.phase = phase;
+    state.manualPhase = manual;
+    updatePhasePills();
+
+    if (phase === 'listening') {
+      state.recStart = state.t;
+      state.recDuration = 0;
+      $('stream-status-label').textContent = `Listening (${state.mode.toUpperCase()}) · VAD fricative guard active`;
+      $('topbar-telemetry').textContent = `cohere-metal · recording · ${state.mode}`;
+      logTerm(`<span class="term-acc">●</span> capture started (${state.mode})`);
+    } else if (phase === 'transcribing') {
+      state.latencyMs = 14 + floor(Math.random() * 6);
+      $('stream-status-label').textContent = `Transcribing via cohere-metal (${state.latencyMs}ms · 397× RT)`;
+      $('topbar-telemetry').textContent = `cohere-metal · ${state.latencyMs}ms · Local`;
+    } else if (phase === 'editing') {
+      $('stream-status-label').textContent = state.mode === 'elevated'
+        ? 'Elevating prose & matching custom vocabulary…'
+        : 'Applying Clean pass & custom vocabulary…';
+    } else if (phase === 'delivered') {
+      const sc = SCENARIOS[state.scenario];
+      let text = sc[state.mode];
+      // If the user added a custom vocab word not in default set, weave it naturally into the preview!
+      const customAdded = state.vocab.filter(v => !['Manaburn', 'cohere-metal', 'Overmind', 'Phaedrus', 'LiveDiarizer', 'PitchRail'].includes(v));
+      if (customAdded.length) text += ` (${customAdded.join(', ')} verified.)`;
+      const { html, hits } = highlightVocab(text);
+      $('dictated-output').innerHTML = html;
+      const msLabel = state.mode === 'raw' ? `${state.latencyMs}ms local` : state.mode === 'clean' ? `${state.latencyMs + 6}ms local` : `${state.latencyMs + 190}ms`;
+      $('stream-status-label').textContent = `Delivered (${state.mode.toUpperCase()}) · ${msLabel}${hits.length ? ` · Vocab: ${hits.slice(0,2).join(', ')}` : ''}`;
+      $('stream-latency-label').textContent = `inserted at caret · ${msLabel}`;
+      $('topbar-telemetry').textContent = `cohere-metal · ${state.latencyMs}ms · Local`;
+      logTerm(`<span class="term-ok">✓</span> delivered [${state.mode}] ${msLabel} (${hits.length} vocab hits)`);
+    } else if (phase === 'error') {
+      $('stream-status-label').textContent = 'Editor offline — original WAV preserved locally for one-tap retry';
+      $('topbar-telemetry').textContent = 'custody safe · local WAV kept';
+      logTerm(`<span class="term-acc">!</span> cloud edit timeout — raw WAV archived locally`);
+    } else {
+      $('stream-status-label').textContent = 'Ready at caret — hold Space or click Dictate';
+      $('topbar-telemetry').textContent = `cohere-metal · ${state.latencyMs}ms · Local`;
+    }
+  }
+
+  function startDictation() {
+    if (state.phase === 'listening') return;
+    setPhase('listening', false);
+  }
+
+  function stopDictation() {
+    if (state.phase !== 'listening') return;
+    setPhase('transcribing', false);
+    const t1 = setTimeout(() => {
+      if (state.mode === 'raw') {
+        setPhase('delivered', false);
+        const tDone = setTimeout(() => { if (!state.manualPhase && state.phase === 'delivered') setPhase('idle', false); }, 1500);
+        state.timers.push(tDone);
+      } else {
+        setPhase('editing', false);
+        const editMs = state.mode === 'clean' ? 320 : 620;
+        const t2 = setTimeout(() => {
+          setPhase('delivered', false);
+          const tDone = setTimeout(() => { if (!state.manualPhase && state.phase === 'delivered') setPhase('idle', false); }, 1650);
+          state.timers.push(tDone);
+        }, editMs);
+        state.timers.push(t2);
+      }
+    }, 340);
+    state.timers.push(t1);
+  }
+
+  function setRadial(open, origin = null) {
+    state.radialOpen = open;
+    if (open && origin) state.radialOrigin = origin;
+    if (!open) {
+      state.radialHovered = null;
+      state.flickDragging = false;
+      state.flickStart = null;
+    }
+    $('btn-radial').setAttribute('aria-pressed', String(open));
+  }
+
+  /* ---- Optional Live Microphone Feed ---- */
+  async function toggleMic() {
+    if (state.micActive) {
+      if (state.micStream) state.micStream.getTracks().forEach(t => t.stop());
+      state.micActive = false;
+      state.micAnalyser = null;
+      state.micStream = null;
+      $('btn-mic').setAttribute('aria-pressed', 'false');
+      showToast('Switched back to acoustic speech simulator');
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showToast('Live mic unavailable here — using realistic speech + fricative simulator');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const ac = new (window.AudioContext || window.webkitAudioContext)();
+      const src = ac.createMediaStreamSource(stream);
+      const an = ac.createAnalyser();
+      an.fftSize = 256;
+      src.connect(an);
+      state.micStream = stream;
+      state.micAnalyser = an;
+      state.micBins = new Uint8Array(an.frequencyBinCount);
+      state.micActive = true;
+      $('btn-mic').setAttribute('aria-pressed', 'true');
+      showToast('Live microphone connected');
+    } catch {
+      showToast('Mic permission declined — using realistic speech simulator');
+    }
+  }
+
+  /* ---- Acoustic Speech + IPA Fricative Simulator ---- */
+  function stepAudio(dt) {
+    state.t += dt;
+    const listening = state.phase === 'listening';
+    if (listening) {
+      state.recDuration = state.t - state.recStart;
+      const sc = SCENARIOS[state.scenario];
+      const idx = min(sc.live.length - 1, floor(state.recDuration / 0.85));
+      state.livePartial = sc.live.slice(0, idx + 1).join(' ');
+    }
+
+    if (state.micActive && state.micAnalyser && listening) {
+      state.micAnalyser.getByteFrequencyData(state.micBins);
+      let low = 0, hi = 0;
+      for (let i = 1; i < 16; i++) low += state.micBins[i];
+      for (let i = 28; i < 90; i++) hi += state.micBins[i];
+      const lvl = clamp(low / (15 * 170), 0, 1);
+      const fric = clamp(hi / (62 * 110), 0, 1);
+      state.level = mix(state.level, lvl, 0.35);
+      state.fricative = mix(state.fricative, fric, 0.35);
+      for (let b = 0; b < 12; b++) {
+        const idx = 2 + b * 5;
+        state.bands[b] = mix(state.bands[b], state.micBins[idx] / 255, 0.38);
+      }
+      return;
+    }
+
+    if (listening) {
+      // Natural syllable cadence + occasional clause breath + high-frequency fricative bursts (/s, f, θ/)
+      const t = state.t;
+      const clause = sin(t * 1.15) > -0.78 ? 1 : 0.08;
+      const syll = pow(max(0, 0.52 + 0.48 * sin(t * 9.8 + sin(t * 2.7) * 1.6)), 1.35);
+      const stress = 0.65 + 0.35 * sin(t * 3.1 + 0.9);
+      const targetLevel = clamp(clause * syll * stress * 0.95 + 0.06, 0, 1);
+      // Fricatives happen right at syllable edges and are amplified in the Fricative scenario
+      const fricBoost = state.scenario === 'fricative' ? 1.35 : 0.85;
+      const fricGate = pow(max(0, sin(t * 14.3 + 2.1) * cos(t * 5.2)), 2.2) * clause;
+      const targetFric = clamp(fricGate * fricBoost, 0, 1);
+      state.level = mix(state.level, targetLevel, 1 - exp(-dt * 18));
+      state.fricative = mix(state.fricative, targetFric, 1 - exp(-dt * 22));
+      for (let b = 0; b < 12; b++) {
+        const hiWeight = b / 11;
+        const lowEnergy = state.level * (1 - hiWeight * 0.65) * (0.65 + 0.35 * sin(t * (7 + b * 1.7) + b));
+        const hiEnergy = state.fricative * pow(hiWeight, 1.3) * (0.7 + 0.3 * cos(t * (19 + b * 2.3)));
+        state.bands[b] = mix(state.bands[b], clamp(lowEnergy + hiEnergy, 0.03, 1), 1 - exp(-dt * 16));
+      }
+    } else if (state.phase === 'transcribing' || state.phase === 'editing') {
+      const pulse = 0.28 + 0.14 * sin(state.t * 6.5);
+      state.level = mix(state.level, pulse, 1 - exp(-dt * 10));
+      state.fricative = mix(state.fricative, 0.12, 1 - exp(-dt * 10));
+      for (let b = 0; b < 12; b++) {
+        const wave = 0.16 + 0.24 * (0.5 + 0.5 * sin(state.t * 7.5 - b * 0.55));
+        state.bands[b] = mix(state.bands[b], wave, 1 - exp(-dt * 12));
+      }
+    } else {
+      const idleBreath = 0.04 + 0.025 * sin(state.t * 1.8);
+      state.level = mix(state.level, idleBreath, 1 - exp(-dt * 8));
+      state.fricative = mix(state.fricative, 0, 1 - exp(-dt * 10));
+      for (let b = 0; b < 12; b++) {
+        state.bands[b] = mix(state.bands[b], 0.05 + 0.03 * sin(state.t * 1.6 + b * 0.5), 1 - exp(-dt * 8));
+      }
+    }
+  }
+
+  /* ---- Unified HUD + Radial Geometry Per Direction (Shared by Hit-Testing & Drawing!) ---- */
+  function getHudMetrics(dir, W, H, isLinux, mini = false) {
+    const listenK = state.spListen.x;
+    const workK = state.spWork.x;
+    const errorK = state.spError.x;
+    if (dir === 'island') {
+      const isNotch = !isLinux;
+      const topY = isNotch ? 0 : (mini ? 8 : 38);
+      const w = mini ? 156 : mix(isNotch ? 196 : 162, 316, max(listenK, workK * 0.85, errorK * 0.85));
+      const h = mini ? 28 : mix(isNotch ? 32 : 34, isNotch ? 56 : 46, max(listenK, workK * 0.8, errorK * 0.8));
+      return { x: W * 0.5 - w / 2, y: topY, w, h, cx: W * 0.5, cy: topY + h * 0.5, isNotch };
+    }
+    if (dir === 'compass') {
+      const caret = mini ? { x: W * 0.44, y: H * 0.48 } : getCaretAnchor(W, H);
+      const w = mini ? 116 : mix(132, 182, max(listenK, workK, errorK));
+      const h = mini ? 28 : 34;
+      const bx = clamp(caret.x + 12, 92, W - w - 16);
+      const by = clamp(caret.y - (mini ? 20 : 38), 54, H - 54);
+      return { x: bx - 18, y: by - h / 2, w, h, cx: bx, cy: by, caret };
+    }
+    if (dir === 'horizon') {
+      const baseY = H - (mini ? 24 : (isLinux ? 32 : 76));
+      const w = mini ? min(W - 28, 224) : min(W - 44, mix(320, 520, max(listenK, workK * 0.8)));
+      const h = mini ? 28 : mix(36, 46, listenK);
+      return { x: W * 0.5 - w / 2, y: baseY - h / 2, w, h, cx: W * 0.5, cy: baseY };
+    }
+    if (dir === 'infomarchy') {
+      const rw = mini ? 128 : 228;
+      const rh = mini ? 54 : 88;
+      const rx = W - rw - (mini ? 10 : 14);
+      const ry = mini ? 10 : (isLinux ? 40 : 42);
+      return { x: rx, y: ry, w: rw, h: rh, cx: rx + rw * 0.5, cy: ry + rh * 0.5 };
+    }
+    if (dir === 'aperture') {
+      const r = mini ? 22 : 36;
+      const cx = W * 0.5, cy = H * (mini ? 0.52 : 0.48);
+      return { x: cx - r, y: cy - r, w: r * 2, h: r * 2, cx, cy, r };
+    }
+    // splitplate
+    const pw = mini ? 186 : 352;
+    const ph = mini ? 38 : 54;
+    const cx = W * 0.5 + (mini ? 24 : 36);
+    const cy = H - (mini ? 34 : (isLinux ? 52 : 94));
+    return { x: cx - pw / 2, y: cy - ph / 2, w: pw, h: ph, cx, cy };
+  }
+
+  function getRadialLayout(dir, W, H, isLinux, mini = false) {
+    const m = getHudMetrics(dir, W, H, isLinux, mini);
+    if (dir === 'island') {
+      return {
+        cx: m.cx,
+        cy: m.y + m.h + (mini ? 2 : 4),
+        rInner: mini ? 16 : 34,
+        rOuter: mini ? 54 : 110,
+        hitArc: [
+          { mode: 'elevated', a0: 0.04,       a1: PI * 0.34 },
+          { mode: 'clean',    a0: PI * 0.34,  a1: PI * 0.66 },
+          { mode: 'raw',      a0: PI * 0.66,  a1: PI - 0.04 },
+        ],
+      };
+    }
+    if (dir === 'compass') {
+      const cx = (!mini && state.radialOrigin) ? clamp(state.radialOrigin.x, 120, W - 120) : clamp(m.cx, 120, W - 120);
+      const cy = (!mini && state.radialOrigin) ? clamp(state.radialOrigin.y, 120, H - 120) : clamp(m.cy, 120, H - 120);
+      return {
+        cx, cy,
+        rInner: mini ? 18 : 34,
+        rOuter: mini ? 52 : 104,
+        fullCircle: true,
+        hitArc: [
+          { mode: 'raw',      a0: -PI * 5 / 6, a1: -PI / 6 },
+          { mode: 'clean',    a0: -PI / 6,     a1: PI / 2 },
+          { mode: 'elevated', a0: PI / 2,      a1: PI * 7 / 6 },
+        ],
+      };
+    }
+    if (dir === 'horizon') {
+      return {
+        cx: m.cx,
+        cy: m.y - (mini ? 2 : 6),
+        rInner: mini ? 16 : 34,
+        rOuter: mini ? 54 : 112,
+        hitArc: [
+          { mode: 'raw',      a0: -PI * 0.92, a1: -PI * 0.65 },
+          { mode: 'clean',    a0: -PI * 0.65, a1: -PI * 0.35 },
+          { mode: 'elevated', a0: -PI * 0.35, a1: -PI * 0.08 },
+        ],
+      };
+    }
+    if (dir === 'infomarchy') {
+      // Sweeps cleanly down-and-left directly BELOW the Infomarchy Rail — zero overlap, zero screen clip!
+      return {
+        cx: W - (mini ? 14 : 20),
+        cy: m.y + m.h + (mini ? 4 : 8),
+        rInner: mini ? 22 : 44,
+        rOuter: mini ? 66 : 144,
+        hitArc: [
+          { mode: 'raw',      a0: PI * 0.84, a1: PI * 1.00 },
+          { mode: 'clean',    a0: PI * 0.67, a1: PI * 0.84 },
+          { mode: 'elevated', a0: PI * 0.50, a1: PI * 0.67 },
+        ],
+      };
+    }
+    if (dir === 'aperture') {
+      return {
+        cx: m.cx,
+        cy: m.cy,
+        rInner: mini ? 22 : 46,
+        rOuter: mini ? 54 : 112,
+        fullCircle: true,
+        hitArc: [
+          { mode: 'raw',      a0: -PI * 5 / 6, a1: -PI / 6 },
+          { mode: 'clean',    a0: -PI / 6,     a1: PI / 2 },
+          { mode: 'elevated', a0: PI / 2,      a1: PI * 7 / 6 },
+        ],
+      };
+    }
+    // splitplate: detented 160° rotary mode dial bolted to the WEST edge of the plate — zero plate overlap!
+    return {
+      cx: m.x - (mini ? 4 : 8),
+      cy: m.cy,
+      rInner: mini ? 16 : 30,
+      rOuter: mini ? 48 : 98,
+      hitArc: [
+        { mode: 'elevated', a0: PI * 0.56, a1: PI * 0.85 },
+        { mode: 'clean',    a0: PI * 0.85, a1: PI * 1.15 },
+        { mode: 'raw',      a0: PI * 1.15, a1: PI * 1.44 },
+      ],
+    };
+  }
+
+  function angleInArc(angle, a0, a1) {
+    let a = angle;
+    while (a < a0) a += TAU;
+    while (a - TAU >= a0) a -= TAU;
+    return a >= a0 && a <= a1;
+  }
+
+  function hitTestHud(dir, x, y, W, H, isLinux) {
+    const m = getHudMetrics(dir, W, H, isLinux, false);
+    return x >= m.x - 10 && x <= m.x + m.w + 10 && y >= m.y - 10 && y <= m.y + m.h + 10;
+  }
+
+  function hitTestRadial(dir, x, y, W, H, isLinux) {
+    const lay = getRadialLayout(dir, W, H, isLinux, false);
+    const dx = x - lay.cx, dy = y - lay.cy;
+    const dist = hypot(dx, dy);
+    if (dist < 16 || dist > lay.rOuter + 44) return null;
+    const ang = atan2(dy, dx);
+    for (const seg of lay.hitArc) {
+      if (angleInArc(ang, seg.a0, seg.a1)) return seg.mode;
+    }
+    return null;
+  }
+
+  function getCaretAnchor(W, H) {
+    const caret = $('editor-caret');
+    if (caret && desktopFrame) {
+      const fr = desktopFrame.getBoundingClientRect();
+      const cr = caret.getBoundingClientRect();
+      if (cr.width > 0 && fr.width > 0) {
+        return { x: clamp(cr.left - fr.left + 16, 90, W - 90), y: clamp(cr.top - fr.top + 8, 80, H - 80) };
+      }
+    }
+    return { x: W * 0.44, y: H * 0.56 };
+  }
+
+  /* ---- Shared Drawing Helpers ---- */
+  function modeColor(mode, pal) {
+    return mode === 'raw' ? pal.raw : mode === 'clean' ? pal.clean : pal.elevated;
+  }
+
+  function drawRoundedRect(g, x, y, w, h, r) {
+    g.beginPath();
+    g.roundRect(x, y, w, h, r);
+  }
+
+  function drawRadialWedges(g, lay, openK, pal, hovered, activeMode, t, opts = {}) {
+    if (openK < 0.02) return;
+    const { cx, cy, rInner, rOuter, hitArc } = lay;
+    const gap = opts.gap ?? 0.048;
+    const r0 = mix(rInner * 0.55, rInner, openK);
+    const r1 = mix(rInner * 0.85, rOuter, openK);
+    const mini = !!opts.mini;
+
+    g.save();
+    g.globalAlpha = clamp(openK * 1.15, 0, 1);
+
+    const bgGrad = g.createRadialGradient(cx, cy, r0 * 0.35, cx, cy, r1 + 16);
+    bgGrad.addColorStop(0, pal.dark ? 'rgba(14,17,21,0.56)' : 'rgba(236,231,219,0.56)');
+    bgGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = bgGrad;
+    g.beginPath();
+    g.arc(cx, cy, r1 + 16, 0, TAU);
+    g.fill();
+
+    for (const seg of hitArc) {
+      const m = MODES.find(x => x.id === seg.mode);
+      const isHov = hovered === seg.mode;
+      const isAct = activeMode === seg.mode;
+      const col = modeColor(seg.mode, pal);
+      const bump = isHov ? (mini ? 4 : 9) : (isAct ? (mini ? 2 : 3) : 0);
+      const a0 = seg.a0 + gap * 0.5;
+      const a1 = seg.a1 - gap * 0.5;
+      const mid = (a0 + a1) * 0.5;
+
+      g.beginPath();
+      g.arc(cx, cy, r1 + bump, a0, a1);
+      g.arc(cx, cy, r0, a1, a0, true);
+      g.closePath();
+
+      g.fillStyle = isHov
+        ? (pal.dark ? 'rgba(28, 34, 43, 0.96)' : 'rgba(255, 253, 246, 0.98)')
+        : (pal.dark ? 'rgba(17, 21, 27, 0.90)' : 'rgba(243, 239, 229, 0.94)');
+      g.fill();
+
+      if (isHov || isAct) {
+        g.save();
+        g.globalAlpha = (isHov ? 0.24 : 0.11) * openK;
+        g.fillStyle = col;
+        g.fill();
+        g.restore();
+      }
+
+      g.lineWidth = isHov ? 1.8 : (isAct ? 1.3 : 1);
+      g.strokeStyle = isHov ? col : (isAct ? col : pal.line);
+      g.stroke();
+
+      // Meaningful streaming particles inside hovered/active wedge
+      const grainCount = mini ? (isHov ? 14 : 6) : (isHov ? 36 : (isAct ? 18 : 8));
+      for (let i = 0; i < grainCount; i++) {
+        const p = (hash(i, m.key.charCodeAt(0)) + t * (isHov ? 0.55 : 0.22)) % 1;
+        const ang = mix(a0 + 0.05, a1 - 0.05, hash(i, 19));
+        const rad = mix(r0 + 4, r1 + bump - 4, p);
+        const px = cx + cos(ang) * rad;
+        const py = cy + sin(ang) * rad;
+        const sz = (0.7 + hash(i, 7) * 1.35) * (mini ? 0.75 : (isHov ? 1.15 : 0.85));
+        g.beginPath();
+        g.arc(px, py, sz, 0, TAU);
+        g.fillStyle = col;
+        g.globalAlpha = openK * sin(p * PI) * (isHov ? 0.88 : (isAct ? 0.50 : 0.22));
+        g.fill();
+      }
+      g.globalAlpha = clamp(openK * 1.15, 0, 1);
+
+      // Label + keycap
+      const rMid = (r0 + r1 + bump) * 0.52;
+      const lx = cx + cos(mid) * rMid;
+      const ly = cy + sin(mid) * rMid;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillStyle = isHov ? col : pal.ink;
+      if (mini) {
+        g.font = `600 8.5px ${getComputedStyle(document.documentElement).getPropertyValue('--font-mono')}`;
+        g.fillText(m.label.slice(0, 4).toUpperCase(), lx, ly);
+      } else {
+        g.font = opts.serifLabels
+          ? `italic 400 ${isHov ? 16 : 14.5}px ${getComputedStyle(document.documentElement).getPropertyValue('--font-display')}`
+          : `600 ${isHov ? 12.5 : 11.5}px ${getComputedStyle(document.documentElement).getPropertyValue('--font-sans')}`;
+        g.fillText(m.label, lx, ly - 5);
+        g.font = `500 9.5px ${getComputedStyle(document.documentElement).getPropertyValue('--font-mono')}`;
+        g.fillStyle = isHov ? pal.ink : pal.muted;
+        g.fillText(`[${m.key}]${isAct ? ' · ON' : ''}`, lx, ly + 9);
+      }
+    }
+
+    // Center hub / detent pivot
+    g.beginPath();
+    g.arc(cx, cy, max(3.5, r0 * 0.30), 0, TAU);
+    g.fillStyle = pal.bgSolid;
+    g.fill();
+    g.lineWidth = 1.2;
+    g.strokeStyle = hovered ? modeColor(hovered, pal) : pal.line;
+    g.stroke();
+
+    if (opts.showRay && state.pointer.inside) {
+      const dx = state.pointer.x - cx, dy = state.pointer.y - cy;
+      const dist = min(r1 + 8, hypot(dx, dy));
+      if (dist > 14) {
+        const ang = atan2(dy, dx);
+        g.beginPath();
+        g.moveTo(cx, cy);
+        g.lineTo(cx + cos(ang) * dist, cy + sin(ang) * dist);
+        g.strokeStyle = hovered ? modeColor(hovered, pal) : pal.muted;
+        g.lineWidth = 1.5;
+        g.setLineDash([3, 3]);
+        g.stroke();
+        g.setLineDash([]);
+      }
+    }
+    g.restore();
+  }
+
+  /* =========================================================================
+     THE 6 GENUINELY DISTINCT HUD + RADIAL RENDERERS (ALL PARTICLES OVER DITHER)
+     ========================================================================= */
+
+  /* 01. CURRENTS ISLAND */
+  function drawIsland(g, W, H, pal, env) {
+    const { t, level, fric, listenK, workK, radialK, deliverK, errorK, mode, phase, isLinux, mini } = env;
+    const m = getHudMetrics('island', W, H, isLinux, mini);
+    const { x, y, w, h, cx, isNotch } = m;
+    const mCol = errorK > 0.3 ? pal.fire : modeColor(mode, pal);
+
+    const lay = getRadialLayout('island', W, H, isLinux, mini);
+    drawRadialWedges(g, lay, radialK, pal, env.hovered, mode, t, { mini });
+
+    g.save();
+    g.shadowColor = 'rgba(0,0,0,0.42)';
+    g.shadowBlur = mini ? 10 : 22;
+    g.shadowOffsetY = mini ? 4 : 8;
+    g.beginPath();
+    if (isNotch) {
+      g.roundRect(x, -2, w, h + 2, [0, 0, mini ? 12 : 18, mini ? 12 : 18]);
+      g.fillStyle = '#07090C';
+    } else {
+      g.roundRect(x, y, w, h, h / 2);
+      g.fillStyle = pal.bg;
+    }
+    g.fill();
+    g.restore();
+
+    g.beginPath();
+    if (isNotch) g.roundRect(x, -2, w, h + 2, [0, 0, mini ? 12 : 18, mini ? 12 : 18]);
+    else g.roundRect(x, y, w, h, h / 2);
+    g.strokeStyle = listenK > 0.2 ? mCol : pal.line;
+    g.lineWidth = listenK > 0.2 ? 1.2 : 1;
+    g.stroke();
+
+    const fieldY = isNotch ? (y + h * 0.62) : (y + h * 0.5);
+    const span = (w - (mini ? 48 : 92)) * 0.5;
+    const N = mini ? 75 : 145;
+    const colors = mode === 'raw' ? [pal.fire, pal.pearl, pal.fire]
+      : mode === 'clean' ? [pal.blue, pal.pearl, pal.blue]
+      : [pal.fire, pal.gold, pal.blue];
+    for (let i = 0; i < N; i++) {
+      const k = i % 3;
+      const speed = 0.14 + hash(i, 2) * 0.14 + workK * 0.28;
+      const p = (hash(i, 1) + t * speed) % 1;
+      const xn = p * 2 - 1;
+      const envEnv = 1 - xn * xn;
+      const lane = k * 2.094;
+      const amp = ((mini ? 1.8 : 2.5) + level * (mini ? 7 : 14) * listenK + workK * 3.5) * envEnv;
+      const yWave = sin(xn * 5.8 - t * (3.2 + workK * 4) + lane) * amp;
+      const scatter = (hash(i, 4) - 0.5) * (3 + fric * 12 * listenK) * envEnv * (1 - workK * 0.72);
+      const px = cx - (mini ? 6 : 10) + xn * span;
+      const py = fieldY + yWave + scatter;
+      const r = (0.7 + hash(i, 3) * 1.4) * (mini ? 0.75 : 1) * min(1, envEnv * 2.4) * (1 + deliverK * 0.5);
+      g.beginPath();
+      g.arc(px, py, r, 0, TAU);
+      g.fillStyle = deliverK > 0.2 ? pal.green : (errorK > 0.2 ? pal.fire : colors[k]);
+      g.globalAlpha = clamp((0.25 + listenK * 0.68 + workK * 0.55) * envEnv * 1.4, 0.08, 0.95);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+
+    g.textAlign = 'right';
+    g.textBaseline = 'middle';
+    g.font = `600 ${mini ? 8.5 : 10}px ${getComputedStyle(document.documentElement).getPropertyValue('--font-mono')}`;
+    g.fillStyle = isNotch ? '#ECE8DE' : pal.ink;
+    const tag = mini ? mode.toUpperCase()
+      : phase === 'listening' ? `${mode.toUpperCase()} · ${state.recDuration.toFixed(1)}s`
+      : phase === 'transcribing' ? `${state.latencyMs}ms`
+      : phase === 'editing' ? 'EDIT'
+      : phase === 'delivered' ? 'DONE'
+      : phase === 'error' ? 'SAVED'
+      : mode.toUpperCase();
+    g.fillText(tag, x + w - (mini ? 9 : 14), fieldY);
+
+    g.beginPath();
+    g.arc(x + (mini ? 11 : 16), fieldY, (mini ? 2.4 : 3.2) + level * 1.4 * listenK, 0, TAU);
+    g.fillStyle = deliverK > 0.2 ? pal.green : mCol;
+    g.fill();
+  }
+
+  /* 02. CURSOR COMPASS */
+  function drawCompass(g, W, H, pal, env) {
+    const { t, level, fric, listenK, workK, radialK, deliverK, errorK, mode, phase, isLinux, mini } = env;
+    const m = getHudMetrics('compass', W, H, isLinux, mini);
+    const { x, y, w, h, cx: bx, cy: by, caret } = m;
+    const mCol = errorK > 0.3 ? pal.fire : modeColor(mode, pal);
+
+    // Dim the micro-bead smoothly when the 360° marking menu takes over its exact anchor
+    const beadAlpha = clamp(1 - radialK * 0.85, 0.12, 1);
+    g.save();
+    g.globalAlpha = beadAlpha;
+    g.shadowColor = 'rgba(0,0,0,0.34)';
+    g.shadowBlur = mini ? 10 : 18;
+    g.shadowOffsetY = 6;
+    drawRoundedRect(g, x, y, w, h, h / 2);
+    g.fillStyle = pal.bg;
+    g.fill();
+    g.restore();
+
+    g.save();
+    g.globalAlpha = beadAlpha;
+    drawRoundedRect(g, x, y, w, h, h / 2);
+    g.strokeStyle = listenK > 0.2 ? mCol : pal.line;
+    g.lineWidth = 1.2;
+    g.stroke();
+
+    g.beginPath();
+    g.arc(caret.x, caret.y + 4, 2.5 + level * 2.2 * listenK, 0, TAU);
+    g.fillStyle = mCol;
+    g.fill();
+
+    const N = mini ? 26 : 46;
+    for (let i = 0; i < N; i++) {
+      const ang = hash(i, 3) * TAU + t * (1.8 + workK * 5.2 + listenK * 1.4) * (i % 2 ? 1 : -0.7);
+      const rad = (mini ? 4.5 : 5.5 + hash(i, 5) * 4.5) * (0.75 + level * 0.65 * listenK) + fric * 3.5 * (i % 3 === 0 ? 1 : 0);
+      const px = bx + cos(ang) * rad;
+      const py = by + sin(ang) * rad * 0.85;
+      g.beginPath();
+      g.arc(px, py, 0.8 + hash(i, 7) * 1.05, 0, TAU);
+      g.fillStyle = deliverK > 0.2 ? pal.green : (i % 4 === 0 ? pal.pearl : mCol);
+      g.fill();
+    }
+
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    g.font = `600 ${mini ? 9 : 11}px ${getComputedStyle(document.documentElement).getPropertyValue('--font-mono')}`;
+    g.fillStyle = pal.ink;
+    const label = mini ? `${mode.toUpperCase()} · 16ms`
+      : phase === 'listening' ? `Listening ${state.recDuration.toFixed(1)}s`
+      : phase === 'transcribing' ? `Thinking ${state.latencyMs}ms`
+      : phase === 'editing' ? `Refining…`
+      : phase === 'delivered' ? `Inserted · ${mode}`
+      : phase === 'error' ? `Kept WAV · Retry`
+      : `Cantrip · ${mode}`;
+    g.fillText(label, bx + (mini ? 14 : 20), by);
+    g.restore();
+
+    if (radialK > 0.02) {
+      const lay = getRadialLayout('compass', W, H, isLinux, mini);
+      drawRadialWedges(g, lay, radialK, pal, env.hovered, mode, t, { showRay: !mini, mini });
+    }
+  }
+
+  /* 03. HORIZON RIBBON */
+  function drawHorizon(g, W, H, pal, env) {
+    const { t, level, fric, listenK, workK, radialK, deliverK, errorK, mode, phase, isLinux, mini } = env;
+    const m = getHudMetrics('horizon', W, H, isLinux, mini);
+    const { x, y, w, h, cy: baseY } = m;
+    const mCol = errorK > 0.3 ? pal.fire : modeColor(mode, pal);
+
+    const lay = getRadialLayout('horizon', W, H, isLinux, mini);
+    drawRadialWedges(g, lay, radialK, pal, env.hovered, mode, t, { mini });
+
+    g.save();
+    g.shadowColor = 'rgba(0,0,0,0.34)';
+    g.shadowBlur = mini ? 10 : 24;
+    g.shadowOffsetY = 6;
+    drawRoundedRect(g, x, y, w, h, mini ? 8 : 12);
+    g.fillStyle = pal.bg;
+    g.fill();
+    g.restore();
+
+    drawRoundedRect(g, x, y, w, h, mini ? 8 : 12);
+    g.strokeStyle = listenK > 0.2 ? mCol : pal.line;
+    g.lineWidth = 1.2;
+    g.stroke();
+
+    const specX = x + (mini ? 10 : 16);
+    const specW = mini ? (w - 64) : (listenK > 0.3 ? 136 : (w - 110));
+    const N = mini ? 65 : 120;
+    for (let i = 0; i < N; i++) {
+      const p = (hash(i, 11) + t * (0.18 + hash(i, 12) * 0.14)) % 1;
+      const bandIdx = min(11, floor(p * 12));
+      const bVal = state.bands[bandIdx];
+      const isHi = i % 4 === 0;
+      const px = specX + p * specW;
+      const py = baseY + (isHi ? -1 : (i % 2 ? 1 : -1)) * (bVal * (mini ? 8 : (isHi ? 16 : 11)) + fric * (isHi ? 6 : 1)) * (0.3 + listenK * 0.7 + workK * 0.4);
+      const r = (isHi ? (0.65 + fric * 1.1) : (0.9 + bVal * 1.5)) * (mini ? 0.75 : 1);
+      g.beginPath();
+      g.arc(px, py, r, 0, TAU);
+      g.fillStyle = deliverK > 0.2 ? pal.green : (isHi && fric > 0.25 ? pal.gold : mCol);
+      g.globalAlpha = clamp(0.22 + bVal * 0.72 + (isHi ? fric * 0.4 : 0), 0.1, 0.95);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    if (listenK > 0.35 && !mini) {
+      g.font = `400 12px ${getComputedStyle(document.documentElement).getPropertyValue('--font-sans')}`;
+      g.fillStyle = pal.ink;
+      const txt = state.livePartial || 'listening…';
+      const clipped = txt.length > 42 ? '…' + txt.slice(-41) : txt;
+      g.fillText(clipped, specX + specW + 14, baseY);
+    }
+
+    g.textAlign = 'right';
+    g.font = `600 ${mini ? 8.5 : 10.5}px ${getComputedStyle(document.documentElement).getPropertyValue('--font-mono')}`;
+    g.fillStyle = mCol;
+    const badge = (!mini && phase === 'transcribing') ? `${state.latencyMs}ms · 397×` : mode.toUpperCase();
+    g.fillText(badge, x + w - (mini ? 9 : 14), baseY);
+  }
+
+  /* 04. INFOMARCHY RAIL */
+  function drawInfomarchy(g, W, H, pal, env) {
+    const { t, fric, listenK, workK, radialK, deliverK, errorK, mode, phase, isLinux, mini } = env;
+    const m = getHudMetrics('infomarchy', W, H, isLinux, mini);
+    const { x: rx, y: ry, w: rw, h: rh } = m;
+    const mCol = errorK > 0.3 ? pal.fire : modeColor(mode, pal);
+
+    // Clamped 90° corner fan directly BELOW the rail — zero overlap!
+    const lay = getRadialLayout('infomarchy', W, H, isLinux, mini);
+    drawRadialWedges(g, lay, radialK, pal, env.hovered, mode, t, { mini });
+
+    g.save();
+    g.shadowColor = 'rgba(0,0,0,0.34)';
+    g.shadowBlur = mini ? 10 : 20;
+    g.shadowOffsetY = 8;
+    drawRoundedRect(g, rx, ry, rw, rh, 10);
+    g.fillStyle = pal.bg;
+    g.fill();
+    g.restore();
+
+    drawRoundedRect(g, rx, ry, rw, rh, 10);
+    g.strokeStyle = listenK > 0.2 ? mCol : pal.line;
+    g.lineWidth = 1.2;
+    g.stroke();
+
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    g.font = `600 ${mini ? 8.5 : 10}px ${getComputedStyle(document.documentElement).getPropertyValue('--font-mono')}`;
+    g.fillStyle = mCol;
+    g.fillText(`● ${mode.toUpperCase()}`, rx + (mini ? 8 : 12), ry + (mini ? 12 : 15));
+    g.textAlign = 'right';
+    g.fillStyle = pal.muted;
+    g.fillText((!mini && phase === 'listening') ? `${state.recDuration.toFixed(1)}s` : `${state.latencyMs}ms`, rx + rw - (mini ? 8 : 12), ry + (mini ? 12 : 15));
+
+    g.beginPath();
+    g.moveTo(rx + 8, ry + (mini ? 21 : 26));
+    g.lineTo(rx + rw - 8, ry + (mini ? 21 : 26));
+    g.strokeStyle = pal.lineSoft;
+    g.lineWidth = 1;
+    g.stroke();
+
+    const cols = 12;
+    const colW = (rw - (mini ? 16 : 24)) / cols;
+    const baseLine = ry + rh - (mini ? 8 : 24);
+    const maxH = mini ? 22 : 34;
+    for (let c = 0; c < cols; c++) {
+      const energy = state.bands[c];
+      const cxCol = rx + (mini ? 8 : 12) + (c + 0.5) * colW;
+      const grains = mini ? 6 : 11;
+      for (let j = 0; j < grains; j++) {
+        const frac = j / (grains - 1);
+        const active = frac <= energy * (0.28 + listenK * 0.85 + workK * 0.45);
+        const drift = active ? sin(t * 9 + c * 0.8 + j) * 1.2 : 0;
+        const py = baseLine - frac * maxH + drift;
+        g.beginPath();
+        g.arc(cxCol + (hash(c * 13 + j, 5) - 0.5) * 2.0, py, active ? ((mini ? 0.95 : 1.25) + (c > 8 ? fric * 0.5 : 0)) : 0.7, 0, TAU);
+        g.fillStyle = !active ? pal.muted : (deliverK > 0.2 ? pal.green : (c > 8 && fric > 0.3 ? pal.gold : mCol));
+        g.globalAlpha = active ? 0.92 : 0.16;
+        g.fill();
+      }
+    }
+    g.globalAlpha = 1;
+
+    if (!mini) {
+      g.textAlign = 'left';
+      g.font = `500 9.5px ${getComputedStyle(document.documentElement).getPropertyValue('--font-mono')}`;
+      g.fillStyle = pal.muted;
+      g.fillText(`cohere-metal · 397× · vocab:${state.vocab.length}`, rx + 12, ry + rh - 10);
+    }
+  }
+
+  /* 05. APERTURE RING */
+  function drawAperture(g, W, H, pal, env) {
+    const { t, level, fric, listenK, workK, radialK, deliverK, errorK, mode, phase, isLinux, mini } = env;
+    const lay = getRadialLayout('aperture', W, H, isLinux, mini);
+    const { cx, cy } = lay;
+    const mCol = errorK > 0.3 ? pal.fire : modeColor(mode, pal);
+
+    if (radialK > 0.02) {
+      drawRadialWedges(g, lay, radialK, pal, env.hovered, mode, t, { showRay: !mini, mini });
+    }
+
+    // Gently contract core lens inside rInner when orbital 3-sector ring is open
+    const maxCore = mix(1, 0.62, radialK);
+    const baseR = (mix(mini ? 16 : 26, mini ? 24 : 40, listenK) * (1 - workK * 0.2) + level * (mini ? 6 : 14) * listenK) * maxCore;
+
+    const scrim = g.createRadialGradient(cx, cy, 4, cx, cy, baseR + 24);
+    scrim.addColorStop(0, pal.dark ? 'rgba(14,17,21,0.74)' : 'rgba(243,239,229,0.80)');
+    scrim.addColorStop(0.65, pal.dark ? 'rgba(14,17,21,0.36)' : 'rgba(243,239,229,0.40)');
+    scrim.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = scrim;
+    g.beginPath();
+    g.arc(cx, cy, baseR + 24, 0, TAU);
+    g.fill();
+
+    const N = mini ? 85 : 165;
+    for (let i = 0; i < N; i++) {
+      const shell = i % 3;
+      const spin = (0.55 + workK * 3.4 + listenK * 0.9) * (shell === 1 ? -1 : 1);
+      const rawAng = hash(i, 21) * TAU;
+      const cArc = mix(rawAng * 0.78 + 0.65, rawAng, clamp(listenK + workK + radialK, 0, 1));
+      const ang = cArc + t * spin * (0.4 + hash(i, 22) * 0.6);
+      const radialWave = sin(ang * 4 - t * 6.5 + shell * 2.1) * (2.2 + level * 9 * listenK) * maxCore;
+      const fricSpray = (shell === 2 ? fric * 12 * hash(i, 24) * maxCore : 0);
+      const rad = baseR * (0.72 + shell * 0.16) + radialWave + fricSpray + deliverK * 12;
+      const px = cx + cos(ang) * rad;
+      const py = cy + sin(ang) * rad;
+      const sz = (0.75 + hash(i, 25) * 1.4) * (mini ? 0.75 : 1) * (1 + level * 0.3 * listenK);
+
+      g.beginPath();
+      g.arc(px, py, sz, 0, TAU);
+      g.fillStyle = deliverK > 0.2 ? pal.green : (shell === 2 && fric > 0.25 ? pal.gold : (shell === 1 ? pal.pearl : mCol));
+      g.globalAlpha = clamp(0.28 + listenK * 0.62 + workK * 0.55, 0.15, 0.96);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = `600 ${mini ? 8.5 : 10.5}px ${getComputedStyle(document.documentElement).getPropertyValue('--font-mono')}`;
+    g.fillStyle = pal.ink;
+    const txt = phase === 'transcribing' ? `${state.latencyMs}ms`
+      : phase === 'listening' ? `${state.recDuration.toFixed(1)}s`
+      : phase === 'delivered' ? '✓'
+      : mode.toUpperCase();
+    g.fillText(txt, cx, cy);
+  }
+
+  /* 06. TACTILE SPLIT-PLATE */
+  function drawSplitPlate(g, W, H, pal, env) {
+    const { t, level, fric, listenK, workK, radialK, deliverK, errorK, mode, phase, isLinux, mini } = env;
+    const m = getHudMetrics('splitplate', W, H, isLinux, mini);
+    const { x: x0, y: y0, w: pw, h: ph, cy } = m;
+    const splitX = x0 + pw * 0.54;
+    const mCol = errorK > 0.3 ? pal.fire : modeColor(mode, pal);
+
+    // Detented West-side rotary 3-wedge dial — zero overlap with the editorial plate!
+    const lay = getRadialLayout('splitplate', W, H, isLinux, mini);
+    drawRadialWedges(g, lay, radialK, pal, env.hovered, mode, t, { serifLabels: true, mini });
+
+    g.save();
+    g.shadowColor = 'rgba(0,0,0,0.30)';
+    g.shadowBlur = mini ? 10 : 24;
+    g.shadowOffsetY = 8;
+    drawRoundedRect(g, x0, y0, pw, ph, mini ? 8 : 11);
+    g.fillStyle = pal.surface;
+    g.fill();
+    g.restore();
+
+    drawRoundedRect(g, x0, y0, pw, ph, mini ? 8 : 11);
+    g.strokeStyle = listenK > 0.2 ? mCol : pal.line;
+    g.lineWidth = 1.2;
+    g.stroke();
+
+    // Vertical hairline between Flow particle chamber and editorial nameplate
+    g.beginPath();
+    g.moveTo(splitX, y0 + 7);
+    g.lineTo(splitX, y0 + ph - 7);
+    g.strokeStyle = pal.line;
+    g.lineWidth = 1;
+    g.stroke();
+
+    // Left chamber: Laminar Flow wind-tunnel particles
+    const chX = x0 + (mini ? 10 : 16), chW = splitX - x0 - (mini ? 18 : 28);
+    const N = mini ? 55 : 115;
+    for (let i = 0; i < N; i++) {
+      const speed = 0.22 + hash(i, 31) * 0.24 + workK * 0.45;
+      const p = (hash(i, 32) + t * speed) % 1;
+      const lane = (hash(i, 33) - 0.5) * 2;
+      const focus = 1 - p * 0.55;
+      const wave = sin(p * 8.5 - t * 5.2 + lane * 3) * ((mini ? 1.8 : 2.5) + level * (mini ? 7 : 12) * listenK) * focus;
+      const px = chX + p * chW;
+      const py = cy + lane * (ph * 0.28) * focus + wave;
+      const sz = (0.75 + hash(i, 34) * 1.3) * (mini ? 0.75 : (0.7 + p * 0.5));
+      g.beginPath();
+      g.arc(px, py, sz, 0, TAU);
+      g.fillStyle = deliverK > 0.2 ? pal.green : (i % 5 === 0 && fric > 0.25 ? pal.gold : mCol);
+      g.globalAlpha = clamp(sin(p * PI) * (0.35 + listenK * 0.65 + workK * 0.5), 0.08, 0.95);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+
+    // Right chamber: Instrument Serif italic mode nameplate + live vocab hit badge
+    const rx = splitX + (mini ? 10 : 14);
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    const modeTitle = mode === 'raw' ? 'Raw' : mode === 'clean' ? 'Clean' : 'Elevated';
+    g.font = `italic 400 ${mini ? 15 : 22}px ${getComputedStyle(document.documentElement).getPropertyValue('--font-display')}`;
+    g.fillStyle = pal.ink;
+    g.fillText(modeTitle, rx, cy - (mini ? 3 : 6));
+
+    g.font = `500 ${mini ? 8 : 10}px ${getComputedStyle(document.documentElement).getPropertyValue('--font-mono')}`;
+    g.fillStyle = mCol;
+    const sub = phase === 'listening' ? `● ${state.recDuration.toFixed(1)}s · ${state.lastVocabHit}`
+      : phase === 'transcribing' ? `${state.latencyMs}ms · cohere-metal`
+      : phase === 'delivered' ? `✓ ${state.lastVocabHit}`
+      : phase === 'error' ? 'WAV saved · retry'
+      : `local · ${state.vocab.length} terms`;
+    g.fillText(sub.slice(0, mini ? 13 : 24), rx, cy + (mini ? 9 : 12));
+  }
+
+  const RENDERERS = {
+    island: drawIsland,
+    compass: drawCompass,
+    horizon: drawHorizon,
+    infomarchy: drawInfomarchy,
+    aperture: drawAperture,
+    splitplate: drawSplitPlate,
+  };
+
+  /* ---- Resize Handling (HiDPI Sharp Particles) ---- */
+  function resizeCanvas(c) {
+    const rect = c.getBoundingClientRect();
+    const dpr = min(window.devicePixelRatio || 1, 2);
+    const w = max(1, round(rect.width * dpr));
+    const h = max(1, round(rect.height * dpr));
+    if (c.width !== w || c.height !== h) {
+      c.width = w;
+      c.height = h;
+    }
+    return { w: rect.width, h: rect.height, dpr };
+  }
+
+  function resizeAll() {
+    resizeCanvas(canvas);
+    for (const o of ovCanvases) resizeCanvas(o.canvas);
+  }
+
+  /* ---- Main 60fps Frame Loop ---- */
+  let lastNow = performance.now();
+  function frame(now) {
+    const dt = clamp((now - lastNow) / 1000, 0.001, 0.05);
+    lastNow = now;
+
+    stepAudio(dt);
+
+    const red = state.reducedMotion;
+    const listenK = state.spListen.stepTo(state.phase === 'listening' ? 1 : 0, 0.30, 0.15, dt, red);
+    const workK   = state.spWork.stepTo((state.phase === 'transcribing' || state.phase === 'editing') ? 1 : 0, 0.28, 0.12, dt, red);
+    const radialK = state.spRadial.stepTo(state.radialOpen ? 1 : 0, 0.26, 0.18, dt, red);
+    const deliverK = state.spDeliver.stepTo(state.phase === 'delivered' ? 1 : 0, 0.24, 0.1, dt, red);
+    const errorK  = state.spError.stepTo(state.phase === 'error' ? 1 : 0, 0.24, 0.1, dt, red);
+
+    const pal = getPal();
+    const isLinux = document.documentElement.dataset.os === 'linux';
+
+    if (!state.overview) {
+      const { w, h, dpr } = resizeCanvas(canvas);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      const env = {
+        t: state.t, level: state.level, fric: state.fricative,
+        listenK, workK, radialK, deliverK, errorK,
+        mode: state.mode, phase: state.phase, isLinux,
+        hovered: state.radialHovered, mini: false,
+      };
+      RENDERERS[state.dir](ctx, w, h, pal, env);
+    } else {
+      // Animate all 6 live in overview!
+      for (const o of ovCanvases) {
+        const { w, h, dpr } = resizeCanvas(o.canvas);
+        o.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        o.ctx.clearRect(0, 0, w, h);
+        // Subtle simulated mini-window inside each overview card
+        o.ctx.fillStyle = pal.surface;
+        o.ctx.strokeStyle = pal.line;
+        o.ctx.lineWidth = 1;
+        o.ctx.beginPath();
+        o.ctx.roundRect(14, 24, w - 28, h - 38, 7);
+        o.ctx.fill();
+        o.ctx.stroke();
+
+        const env = {
+          t: state.t,
+          level: max(state.level, 0.42 + 0.25 * sin(state.t * 4.5 + o.id.length)),
+          fric: max(state.fricative, 0.25 * pow(max(0, sin(state.t * 8.2)), 2)),
+          listenK: max(listenK, 0.85),
+          workK,
+          radialK: max(radialK, 0.92), // Show radial open in overview so all 6 pickers compare side by side!
+          deliverK, errorK,
+          mode: state.mode, phase: state.phase === 'idle' ? 'listening' : state.phase,
+          isLinux, hovered: state.mode, mini: true,
+        };
+        RENDERERS[o.id](o.ctx, w, h, pal, env);
+      }
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  /* ---- Pointer, Drag-Flick & Keyboard Zero-Latency Controls ---- */
+  function canvasCoords(e) {
+    const r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height };
+  }
+
+  canvas.addEventListener('pointermove', e => {
+    const p = canvasCoords(e);
+    state.pointer = { x: p.x, y: p.y, inside: true };
+    const isLinux = document.documentElement.dataset.os === 'linux';
+    if (state.radialOpen) {
+      const hit = hitTestRadial(state.dir, p.x, p.y, p.w, p.h, isLinux);
+      state.radialHovered = hit;
+      canvas.style.cursor = hit ? 'pointer' : 'default';
+    } else {
+      canvas.style.cursor = hitTestHud(state.dir, p.x, p.y, p.w, p.h, isLinux) ? 'pointer' : 'default';
+    }
+  });
+
+  canvas.addEventListener('pointerdown', e => {
+    const p = canvasCoords(e);
+    const isLinux = document.documentElement.dataset.os === 'linux';
+    // Right-click or Alt+click spawns the 3-wedge radial immediately (with drag-flick support!)
+    if (e.button === 2 || e.altKey) {
+      e.preventDefault();
+      state.flickDragging = true;
+      state.flickStart = { x: p.x, y: p.y };
+      setRadial(true, { x: p.x, y: p.y });
+      return;
+    }
+    if (state.radialOpen) {
+      const hit = hitTestRadial(state.dir, p.x, p.y, p.w, p.h, isLinux);
+      if (hit) {
+        setMode(hit, 'radial');
+        setRadial(false);
+      } else {
+        setRadial(false);
+      }
+    } else if (hitTestHud(state.dir, p.x, p.y, p.w, p.h, isLinux)) {
+      setRadial(true);
+    }
+  });
+
+  canvas.addEventListener('pointerup', e => {
+    if (!state.flickDragging) return;
+    const p = canvasCoords(e);
+    const isLinux = document.documentElement.dataset.os === 'linux';
+    const moved = state.flickStart ? hypot(p.x - state.flickStart.x, p.y - state.flickStart.y) : 0;
+    if (moved >= 24) {
+      const hit = hitTestRadial(state.dir, p.x, p.y, p.w, p.h, isLinux);
+      if (hit) {
+        setMode(hit, 'flick');
+        setRadial(false);
+      }
+    }
+    state.flickDragging = false;
+  });
+
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  // Zero-latency global keyboard shortcuts (ignored when typing in vocab input)
+  let spaceHeld = false;
+  window.addEventListener('keydown', e => {
+    if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+    if (e.code === 'Space' && !e.repeat) {
+      e.preventDefault();
+      spaceHeld = true;
+      startDictation();
+    } else if ((e.key === 'm' || e.key === 'M' || e.key === 'Tab') && !e.repeat) {
+      e.preventDefault();
+      setRadial(!state.radialOpen);
+    } else if (e.key === 'r' || e.key === 'R') {
+      setMode('raw', 'key');
+      if (state.radialOpen) setRadial(false);
+    } else if (e.key === 'c' || e.key === 'C') {
+      setMode('clean', 'key');
+      if (state.radialOpen) setRadial(false);
+    } else if (e.key === 'e' || e.key === 'E') {
+      setMode('elevated', 'key');
+      if (state.radialOpen) setRadial(false);
+    } else if (e.key === 'Escape') {
+      if (state.radialOpen) setRadial(false);
+      else $('vocab-popover').classList.remove('open');
+    } else if (e.key >= '1' && e.key <= '6') {
+      selectDirection(DIRECTIONS[Number(e.key) - 1].id);
+    } else if (e.key === '0') {
+      toggleOverview(!state.overview);
+    }
+  });
+
+  window.addEventListener('keyup', e => {
+    if (e.code === 'Space' && spaceHeld) {
+      e.preventDefault();
+      spaceHeld = false;
+      stopDictation();
+    }
+  });
+
+  /* ---- Wire Studio UI Controls ---- */
+  $('btn-dark').addEventListener('click', () => {
+    document.documentElement.dataset.theme = 'dark';
+    $('btn-dark').setAttribute('aria-pressed', 'true');
+    $('btn-light').setAttribute('aria-pressed', 'false');
+  });
+  $('btn-light').addEventListener('click', () => {
+    document.documentElement.dataset.theme = 'light';
+    $('btn-light').setAttribute('aria-pressed', 'true');
+    $('btn-dark').setAttribute('aria-pressed', 'false');
+  });
+  $('btn-macos').addEventListener('click', () => {
+    document.documentElement.dataset.os = 'macos';
+    $('btn-macos').setAttribute('aria-pressed', 'true');
+    $('btn-linux').setAttribute('aria-pressed', 'false');
+    resizeAll();
+  });
+  $('btn-linux').addEventListener('click', () => {
+    document.documentElement.dataset.os = 'linux';
+    $('btn-linux').setAttribute('aria-pressed', 'true');
+    $('btn-macos').setAttribute('aria-pressed', 'false');
+    resizeAll();
+  });
+  $('btn-motion').addEventListener('click', () => {
+    state.reducedMotion = !state.reducedMotion;
+    document.documentElement.dataset.motion = state.reducedMotion ? 'reduced' : 'full';
+    $('btn-motion').setAttribute('aria-pressed', String(state.reducedMotion));
+    showToast(state.reducedMotion ? 'Reduce Motion ON (instant crossfades)' : 'Full spring motion ON');
+  });
+  $('btn-pick').addEventListener('click', () => {
+    state.favorite = state.favorite === state.dir ? null : state.dir;
+    for (const s of document.querySelectorAll('[data-star]')) {
+      s.style.display = s.dataset.star === state.favorite ? 'inline' : 'none';
+    }
+    const picked = state.favorite === state.dir;
+    $('btn-pick').setAttribute('aria-pressed', String(picked));
+    $('btn-pick').textContent = picked ? '★ Picked!' : '★ Pick Direction';
+    if (picked) {
+      const d = DIRECTIONS.find(x => x.id === state.dir);
+      showToast(`Marked ${d.num} · ${d.name} as favorite`);
+    }
+  });
+
+  const ptt = $('btn-ptt');
+  ptt.addEventListener('pointerdown', e => { e.preventDefault(); startDictation(); });
+  ptt.addEventListener('pointerup', () => stopDictation());
+  ptt.addEventListener('pointerleave', () => { if (state.phase === 'listening' && !state.manualPhase) stopDictation(); });
+
+  $('btn-radial').addEventListener('click', () => setRadial(!state.radialOpen));
+  for (const b of document.querySelectorAll('.mode-pill')) {
+    b.addEventListener('click', () => setMode(b.dataset.mode, 'pill'));
+  }
+  $('scenario-select').addEventListener('change', e => {
+    state.scenario = e.target.value;
+    showToast(`Scenario: ${e.target.options[e.target.selectedIndex].text.replace('Scenario: ', '')}`);
+  });
+  for (const b of $('phase-pills').querySelectorAll('button')) {
+    b.addEventListener('click', () => setPhase(b.dataset.phase, true));
+  }
+  $('btn-mic').addEventListener('click', toggleMic);
+
+  $('btn-vocab').addEventListener('click', () => {
+    const open = $('vocab-popover').classList.toggle('open');
+    $('btn-vocab').setAttribute('aria-pressed', String(open));
+  });
+  $('btn-vocab-close').addEventListener('click', () => {
+    $('vocab-popover').classList.remove('open');
+    $('btn-vocab').setAttribute('aria-pressed', 'false');
+  });
+  $('vocab-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const v = $('vocab-input').value.trim();
+    if (v && !state.vocab.includes(v)) {
+      state.vocab.push(v);
+      state.lastVocabHit = v;
+      renderVocab();
+      showToast(`Added "${v}" to Custom Vocabulary`);
+    }
+    $('vocab-input').value = '';
+  });
+
+  window.addEventListener('resize', resizeAll);
+
+  // URL hash state support (useful for deep-linking & automated screenshots!)
+  function applyHash() {
+    const params = new URLSearchParams(location.hash.replace(/^#/, ''));
+    if (params.get('theme') === 'light') $('btn-light').click();
+    if (params.get('os') === 'linux') $('btn-linux').click();
+    if (params.get('dir') && DIRECTIONS.some(d => d.id === params.get('dir'))) selectDirection(params.get('dir'));
+    if (params.get('overview') === '1') toggleOverview(true);
+    if (params.get('phase')) setPhase(params.get('phase'), true);
+    if (params.get('radial') === '1') setRadial(true);
+    if (params.get('mode')) setMode(params.get('mode'), 'init');
+  }
+
+  /* ---- Boot ---- */
+  buildDirectionChrome();
+  renderVocab();
+  selectDirection('island');
+  setMode('clean', 'init');
+  applyHash();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

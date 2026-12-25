@@ -46,6 +46,7 @@ Older guides describe upstream Hex clients, installation commands and release pr
 - [`hex-annotation.md`](hex-annotation.md): `.hexannotation` v1 package format, legacy `.scrawl` discovery, and router boundaries.
 - [`opencode-compatibility.md`](opencode-compatibility.md): OpenCode loopback service discovery (including Windows WSL) and HTTP generation contract.
 - [`specs/local-transcription-service.md`](specs/local-transcription-service.md): embedded local transcription service protocol and host lifecycle guarantees.
+- [`specs/cantrip-v2-cohere-metal-feasibility.md`](specs/cantrip-v2-cohere-metal-feasibility.md): primary-source engineering feasibility brief for `cohere-metal`, `alignment_head` diarization, fricative-aware VAD, and Cantrip v2's zero-sprawl MCP/HUD architecture (paired with [`design/cantrip-v2-hud-studio/index.html`](../design/cantrip-v2-hud-studio/index.html)).
 - [`specs/hex-words.md`](specs/hex-words.md): cross-platform `.hexwords` v1 vocabulary and word-replacement file spec.
 - [`perf.md`](perf.md): strobe benchmark harness and isolated desktop benchmark cases.
 - [`downloads.md`](downloads.md): `src/net` TLS, proxy resolution, resumable downloads, and public download URLs.
