@@ -221,11 +221,14 @@
     background: var(--canvas);
     border-bottom: 1px solid var(--line);
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
     z-index: 35;
   }
   .dir-tab {
     flex: 1 1 0;
-    min-width: 150px;
+    min-width: 0;
+    overflow: hidden;
     display: flex;
     align-items: center;
     gap: 9px;
@@ -252,7 +255,14 @@
     color: var(--muted);
   }
   .dir-tab[aria-selected="true"] .dir-glyph { color: var(--accent); }
-  .dir-meta { min-width: 0; flex: 1; }
+  .dir-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+  }
   .dir-name {
     font-size: 12.5px;
     font-weight: 600;
@@ -260,18 +270,24 @@
     align-items: center;
     gap: 5px;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
   }
   .dir-num {
     font-family: var(--font-mono);
     font-size: 10px;
     color: var(--muted);
+    flex: none;
   }
   .dir-cue {
+    display: block;
     font-size: 11px;
     color: var(--muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    max-width: 100%;
   }
   .dir-star {
     font-size: 12px;
@@ -328,7 +344,15 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  #hotkey-hint {
+    white-space: normal;
+    overflow-wrap: break-word;
+    line-height: 1.35;
   }
 
   /* ---- Simulated Desktop Frame ---- */
@@ -370,6 +394,19 @@
     color: var(--ink);
   }
   .os-topbar-muted { color: var(--muted); font-family: var(--font-mono); font-size: 10.5px; }
+  .mac-app-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .mac-apple-icon {
+    width: 11px;
+    height: 13px;
+    display: block;
+    flex: none;
+    transform: translateY(-0.5px);
+  }
 
   .mac-notch {
     position: absolute;
@@ -863,11 +900,74 @@
   }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
+  @media (max-width: 1120px) {
+    .dir-tab,
+    .dir-tab.overview-tab {
+      flex: 0 0 auto;
+      width: auto;
+    }
+  }
+
   @media (max-width: 900px) {
     .brand-sub { display: none; }
     .overview-grid { grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(3, 1fr); }
     html[data-os="linux"] .desktop-windows { grid-template-columns: 1fr; }
     html[data-os="linux"] .term-window { display: none; }
+  }
+
+  @media (max-width: 720px) {
+    html, body {
+      overflow-x: hidden;
+      overflow-y: auto;
+      height: auto;
+    }
+    .app {
+      height: auto;
+      min-height: 100vh;
+      width: 100%;
+    }
+    .studio-bar {
+      padding: 8px 12px;
+      gap: 8px;
+    }
+    .dir-strip {
+      padding: 8px 12px;
+    }
+    .stage-wrap {
+      padding: 10px 12px 10px;
+      overflow: visible;
+    }
+    .direction-brief {
+      gap: 6px;
+    }
+    .brief-left {
+      flex-wrap: wrap;
+      gap: 4px 10px;
+    }
+    .desktop-frame {
+      min-height: 390px;
+    }
+    .desktop-windows {
+      inset: 40px 12px 62px;
+    }
+    .mac-menu-items,
+    #topbar-telemetry {
+      display: none !important;
+    }
+    .mac-notch {
+      width: 138px;
+    }
+    .ws-pills .ws-pill:nth-child(n+4) {
+      display: none;
+    }
+    .sim-bar {
+      padding: 8px 12px;
+      gap: 8px;
+    }
+    .overview-grid {
+      grid-template-columns: 1fr;
+      grid-template-rows: repeat(6, 220px);
+    }
   }
 </style>
 </head>
@@ -918,8 +1018,8 @@
       <!-- Authentic macOS / Omarchy Linux Top Bar -->
       <div class="os-topbar">
         <div class="os-topbar-left">
-          <strong class="mac-only"> &nbsp;Zed</strong>
-          <span class="mac-only os-topbar-muted">File &nbsp;Edit &nbsp;View &nbsp;Go</span>
+          <strong class="mac-only mac-app-brand"><svg class="mac-apple-icon" width="11" height="13" viewBox="0 0 14 17" fill="currentColor" aria-hidden="true"><path d="M11.6 9.1c0-1.9 1.5-2.8 1.6-2.9-.9-1.3-2.2-1.4-2.7-1.5-1.1-.1-2.2.7-2.8.7-.6 0-1.5-.7-2.4-.7-1.3 0-2.4.7-3.1 1.9-1.3 2.3-.3 5.7.9 7.5.6.9 1.4 1.9 2.4 1.9.9 0 1.3-.6 2.5-.6 1.1 0 1.5.6 2.5.6 1 0 1.7-.9 2.3-1.8.7-1.1 1-2.1 1-2.1-.1-.1-2.2-.8-2.2-3zm-1.9-5.6c.5-.6.9-1.5.8-2.4-.8 0-1.7.5-2.3 1.2-.5.6-.9 1.5-.8 2.3.9.1 1.8-.4 2.3-1.1z"/></svg>Zed</strong>
+          <span class="mac-only mac-menu-items os-topbar-muted">File &nbsp;Edit &nbsp;View &nbsp;Go</span>
           <div class="linux-only ws-pills">
             <span class="ws-pill">1:web</span>
             <span class="ws-pill active">2:cantrip</span>
@@ -1171,7 +1271,7 @@
       id: 'island',
       num: '01',
       name: 'Currents Island',
-      cue: 'Top notch · 180° downward fan',
+      cue: 'Top notch · 180° fan',
       sentence: 'Docks into the top notch or Wayland bar with three braided particle currents; the 3-wedge radial fans downward so your editor stays untouched.',
       glyph: '<svg viewBox="0 0 30 22" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="6" y="2" width="18" height="6" rx="3"/><path d="M5 13 A10 8 0 0 0 25 13" stroke-dasharray="2 1.5"/><line x1="15" y1="8" x2="10" y2="18"/><line x1="15" y1="8" x2="20" y2="18"/></svg>',
     },
@@ -1179,7 +1279,7 @@
       id: 'compass',
       num: '02',
       name: 'Cursor Compass',
-      cue: 'Caret-side bead · 360° marking menu',
+      cue: 'Caret bead · 360° menu',
       sentence: 'Zero eye-travel: floats beside your active caret as an orbiting particle micro-bead and opens a true 360° flick-to-lock marking menu right at the pointer.',
       glyph: '<svg viewBox="0 0 30 22" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="15" cy="11" r="8"/><circle cx="15" cy="11" r="2.2" fill="currentColor"/><line x1="15" y1="3" x2="15" y2="8.5"/><line x1="22" y1="15" x2="17" y2="12.2"/><line x1="8" y1="15" x2="13" y2="12.2"/></svg>',
     },
@@ -1187,7 +1287,7 @@
       id: 'horizon',
       num: '03',
       name: 'Horizon Ribbon',
-      cue: 'Bottom edge · rising 150° arc + live text',
+      cue: 'Bottom edge · 150° crown',
       sentence: 'Rests cleanly above the Dock as a frequency-stratified particle hairline with a live 16ms partial-word ticker and a rising upper-arc 3-wedge crown.',
       glyph: '<svg viewBox="0 0 30 22" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="15" width="24" height="5" rx="2.5"/><path d="M7 13 A9 8 0 0 1 23 13"/><line x1="15" y1="5" x2="15" y2="13"/></svg>',
     },
@@ -1195,7 +1295,7 @@
       id: 'infomarchy',
       num: '04',
       name: 'Infomarchy Rail',
-      cue: 'Top-right telemetry · 90° corner fan',
+      cue: 'Top-right · 90° corner',
       sentence: 'Inspired by Infomarchy & Nothing: pins an architectural particle-column telemetry strip to the top-right corner with a clamped 90° inward corner fan.',
       glyph: '<svg viewBox="0 0 30 22" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="17" y="2" width="11" height="9" rx="2"/><path d="M28 19 A14 14 0 0 1 14 5" stroke-dasharray="2 1.5"/><line x1="28" y1="5" x2="17" y2="14"/></svg>',
     },
@@ -1203,7 +1303,7 @@
       id: 'aperture',
       num: '05',
       name: 'Aperture Ring',
-      cue: 'Frameless vortex · orbital 3-sector ring',
+      cue: 'Frameless · 3-sector orbit',
       sentence: 'No rectangular chrome at all: a frameless circular particle vortex that blooms with speech and expands itself into a 3-sector orbital mode ring.',
       glyph: '<svg viewBox="0 0 30 22" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="15" cy="11" r="8.5" stroke-dasharray="14 3"/><circle cx="15" cy="11" r="4.2"/></svg>',
     },
@@ -1211,7 +1311,7 @@
       id: 'splitplate',
       num: '06',
       name: 'Tactile Split-Plate',
-      cue: 'Editorial serif plate · detented left dial',
+      cue: 'Serif plate · left dial',
       sentence: 'Pairs a laminar Flow wind-tunnel chamber with Manaburn editorial serif mode naming, live custom-vocab hit badges, and a detented rotary 3-wedge dial.',
       glyph: '<svg viewBox="0 0 30 22" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="8" y="6" width="19" height="10" rx="2.5"/><line x1="17" y1="6" x2="17" y2="16"/><circle cx="8" cy="11" r="5"/></svg>',
     },
@@ -1608,7 +1708,9 @@
     if (dir === 'island') {
       const isNotch = !isLinux;
       const topY = isNotch ? 0 : (mini ? 8 : 38);
-      const w = mini ? 156 : mix(isNotch ? 196 : 162, 316, max(listenK, workK * 0.85, errorK * 0.85));
+      const idleW = isNotch ? min(196, max(138, W - 186)) : min(162, max(136, W - 120));
+      const activeW = min(316, W - 24);
+      const w = mini ? 156 : mix(idleW, activeW, max(listenK, workK * 0.85, errorK * 0.85));
       const h = mini ? 28 : mix(isNotch ? 32 : 34, isNotch ? 56 : 46, max(listenK, workK * 0.8, errorK * 0.8));
       return { x: W * 0.5 - w / 2, y: topY, w, h, cx: W * 0.5, cy: topY + h * 0.5, isNotch };
     }
