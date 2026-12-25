@@ -910,7 +910,7 @@
         <span class="brief-sentence" id="brief-sentence"></span>
       </div>
       <div class="brief-right">
-        <span class="os-topbar-muted" id="hotkey-hint">Hold Space to dictate · Press M or Right-Click for 3-wedge radial · R / C / E switches mode</span>
+        <span class="os-topbar-muted" id="hotkey-hint">Hold Space to dictate · Hold mouse (260ms), Right-Click, click HUD, or press M for 3-wedge radial (16px dead zone · 8° hysteresis · R/C/E)</span>
       </div>
     </div>
 
@@ -1743,16 +1743,140 @@
     return x >= m.x - 10 && x <= m.x + m.w + 10 && y >= m.y - 10 && y <= m.y + m.h + 10;
   }
 
-  function hitTestRadial(dir, x, y, W, H, isLinux) {
-    const lay = getRadialLayout(dir, W, H, isLinux, false);
-    const dx = x - lay.cx, dy = y - lay.cy;
-    const dist = hypot(dx, dy);
-    if (dist < 16 || dist > lay.rOuter + 44) return null;
-    const ang = atan2(dy, dx);
+  /* ---- Track J4 Radial Gesture Recognizer (radial-menus-and-tango-ux-spec.md) ---- */
+  const J4 = {
+    HOLD_MS: 260,
+    PRE_DRIFT_PX: 8,
+    DEAD_ZONE_PX: 16,      // inclusive: r <= 16 is neutral/cancel
+    COMMIT_PX: 36,         // steady commit distance
+    FLICK_FLOOR_PX: 24,    // fast outward flick floor
+    FLICK_VEL_PX_MS: 0.55, // outward radial velocity over trailing 60ms
+    VEL_WINDOW_MS: 60,
+    FRESH_MS: 50,
+    HYST_RAD: 8 * PI / 180,
+    SWITCH_MS: 24,
+  };
+
+  const gesture = {
+    locked: null,
+    pending: null,
+    pendingSince: 0,
+    pendingSamples: 0,
+    crossedAny: false,
+    samples: [],           // { r, t }
+    holdTimer: null,
+    holdOrigin: null,
+    tapMode: false,
+  };
+
+  function resetGesture() {
+    gesture.locked = null;
+    gesture.pending = null;
+    gesture.pendingSince = 0;
+    gesture.pendingSamples = 0;
+    gesture.crossedAny = false;
+    gesture.samples.length = 0;
+    gesture.tapMode = false;
+    clearTimeout(gesture.holdTimer);
+    gesture.holdTimer = null;
+    gesture.holdOrigin = null;
+  }
+
+  function angularDist(a, b) {
+    let d = (a - b) % TAU;
+    if (d > PI) d -= TAU;
+    if (d < -PI) d += TAU;
+    return abs(d);
+  }
+
+  function nominalSector(lay, ang) {
     for (const seg of lay.hitArc) {
       if (angleInArc(ang, seg.a0, seg.a1)) return seg.mode;
     }
     return null;
+  }
+
+  function sectorExpandedContains(lay, mode, ang) {
+    const seg = lay.hitArc.find(s => s.mode === mode);
+    if (!seg) return false;
+    let span = seg.a1 - seg.a0;
+    if (span < 0) span += TAU;
+    const mid = seg.a0 + span * 0.5;
+    return angularDist(ang, mid) <= span * 0.5 + J4.HYST_RAD;
+  }
+
+  function outwardVelocityPxMs(now) {
+    const recent = gesture.samples.filter(s => now - s.t <= J4.VEL_WINDOW_MS);
+    if (recent.length < 2) return 0;
+    const latest = recent[recent.length - 1];
+    if (now - latest.t > J4.FRESH_MS) return 0;
+    const oldest = recent[0];
+    const dt = latest.t - oldest.t;
+    if (dt < 4) return 0;
+    return (latest.r - oldest.r) / dt;
+  }
+
+  function updateGesturePointer(dir, x, y, W, H, isLinux, now) {
+    const lay = getRadialLayout(dir, W, H, isLinux, false);
+    const dx = x - lay.cx, dy = y - lay.cy;
+    const r = hypot(dx, dy);
+    gesture.samples.push({ r, t: now });
+    while (gesture.samples.length > 24) gesture.samples.shift();
+
+    if (r <= J4.DEAD_ZONE_PX) {
+      gesture.locked = null;
+      gesture.pending = null;
+      gesture.pendingSamples = 0;
+      return { mode: null, r, inDeadZone: true };
+    }
+    if (r > lay.rOuter + 56) {
+      return { mode: gesture.locked, r, inDeadZone: false };
+    }
+
+    const ang = atan2(dy, dx);
+    const nom = nominalSector(lay, ang);
+
+    if (!gesture.locked) {
+      if (nom) {
+        gesture.locked = nom;
+        gesture.crossedAny = true;
+      }
+      gesture.pending = null;
+      gesture.pendingSamples = 0;
+      return { mode: gesture.locked, r, inDeadZone: false };
+    }
+
+    // Retain locked sector within half-sector + 8° hysteresis margin
+    if (sectorExpandedContains(lay, gesture.locked, ang)) {
+      gesture.pending = null;
+      gesture.pendingSamples = 0;
+      return { mode: gesture.locked, r, inDeadZone: false };
+    }
+
+    // Beyond +8° margin: switch after 2 consecutive samples or 24ms continuously past margin
+    if (nom && nom !== gesture.locked) {
+      if (gesture.pending === nom) {
+        gesture.pendingSamples += 1;
+        if (gesture.pendingSamples >= 2 || (now - gesture.pendingSince) >= J4.SWITCH_MS) {
+          gesture.locked = nom;
+          gesture.pending = null;
+          gesture.pendingSamples = 0;
+        }
+      } else {
+        gesture.pending = nom;
+        gesture.pendingSince = now;
+        gesture.pendingSamples = 1;
+      }
+    }
+    return { mode: gesture.locked, r, inDeadZone: false };
+  }
+
+  function hitTestRadial(dir, x, y, W, H, isLinux) {
+    const lay = getRadialLayout(dir, W, H, isLinux, false);
+    const dx = x - lay.cx, dy = y - lay.cy;
+    const dist = hypot(dx, dy);
+    if (dist <= J4.DEAD_ZONE_PX || dist > lay.rOuter + 44) return null;
+    return nominalSector(lay, atan2(dy, dx));
   }
 
   function getCaretAnchor(W, H) {
@@ -2396,12 +2520,20 @@
 
   canvas.addEventListener('pointermove', e => {
     const p = canvasCoords(e);
+    const now = performance.now();
     state.pointer = { x: p.x, y: p.y, inside: true };
     const isLinux = document.documentElement.dataset.os === 'linux';
+    // Pre-hold drift cancel (<= 8px tolerance per Track J4)
+    if (gesture.holdTimer && gesture.holdOrigin) {
+      if (hypot(p.x - gesture.holdOrigin.x, p.y - gesture.holdOrigin.y) > J4.PRE_DRIFT_PX) {
+        clearTimeout(gesture.holdTimer);
+        gesture.holdTimer = null;
+      }
+    }
     if (state.radialOpen) {
-      const hit = hitTestRadial(state.dir, p.x, p.y, p.w, p.h, isLinux);
-      state.radialHovered = hit;
-      canvas.style.cursor = hit ? 'pointer' : 'default';
+      const res = updateGesturePointer(state.dir, p.x, p.y, p.w, p.h, isLinux, now);
+      state.radialHovered = res.mode;
+      canvas.style.cursor = res.mode ? 'pointer' : 'default';
     } else {
       canvas.style.cursor = hitTestHud(state.dir, p.x, p.y, p.w, p.h, isLinux) ? 'pointer' : 'default';
     }
@@ -2410,9 +2542,10 @@
   canvas.addEventListener('pointerdown', e => {
     const p = canvasCoords(e);
     const isLinux = document.documentElement.dataset.os === 'linux';
-    // Right-click or Alt+click spawns the 3-wedge radial immediately (with drag-flick support!)
+    // Right-click or Alt+click arms Track J4 hold-to-flick immediately
     if (e.button === 2 || e.altKey) {
       e.preventDefault();
+      resetGesture();
       state.flickDragging = true;
       state.flickStart = { x: p.x, y: p.y };
       setRadial(true, { x: p.x, y: p.y });
@@ -2421,29 +2554,72 @@
     if (state.radialOpen) {
       const hit = hitTestRadial(state.dir, p.x, p.y, p.w, p.h, isLinux);
       if (hit) {
-        setMode(hit, 'radial');
+        setMode(hit, 'tap');
+        resetGesture();
         setRadial(false);
       } else {
+        resetGesture();
         setRadial(false);
       }
-    } else if (hitTestHud(state.dir, p.x, p.y, p.w, p.h, isLinux)) {
+      return;
+    }
+    if (hitTestHud(state.dir, p.x, p.y, p.w, p.h, isLinux)) {
+      resetGesture();
+      gesture.tapMode = true;
       setRadial(true);
+      return;
+    }
+    // Primary button 260ms stationary hold on desktop background arms Track J4 radial!
+    if (e.button === 0) {
+      resetGesture();
+      gesture.holdOrigin = { x: p.x, y: p.y };
+      gesture.holdTimer = setTimeout(() => {
+        gesture.holdTimer = null;
+        state.flickDragging = true;
+        state.flickStart = { x: p.x, y: p.y };
+        setRadial(true, { x: p.x, y: p.y });
+        showToast('Hold armed (260ms) · flick ≥36px or ≥24px fast');
+      }, J4.HOLD_MS);
     }
   });
 
   canvas.addEventListener('pointerup', e => {
+    clearTimeout(gesture.holdTimer);
+    gesture.holdTimer = null;
     if (!state.flickDragging) return;
     const p = canvasCoords(e);
+    const now = performance.now();
     const isLinux = document.documentElement.dataset.os === 'linux';
-    const moved = state.flickStart ? hypot(p.x - state.flickStart.x, p.y - state.flickStart.y) : 0;
-    if (moved >= 24) {
-      const hit = hitTestRadial(state.dir, p.x, p.y, p.w, p.h, isLinux);
-      if (hit) {
-        setMode(hit, 'flick');
-        setRadial(false);
-      }
-    }
+    const res = updateGesturePointer(state.dir, p.x, p.y, p.w, p.h, isLinux, now);
+    const vel = outwardVelocityPxMs(now);
     state.flickDragging = false;
+
+    // 1. Center release: if no sector was crossed, stay open in Tap Mode; if crossed then returned, cancel!
+    if (res.inDeadZone) {
+      if (!gesture.crossedAny) {
+        gesture.tapMode = true;
+        showToast('Tap Mode — click a wedge or press R / C / E');
+      } else {
+        resetGesture();
+        setRadial(false);
+        showToast('Returned to 16px dead zone — canceled');
+      }
+      return;
+    }
+
+    // 2. Commit if steady r >= 36px OR fast outward flick r >= 24px at >= 0.55 px/ms (and no unresolved switch)
+    const steadyCommit = res.r >= J4.COMMIT_PX;
+    const fastFlick = res.r >= J4.FLICK_FLOOR_PX && vel >= J4.FLICK_VEL_PX_MS;
+    if (res.mode && !gesture.pending && (steadyCommit || fastFlick)) {
+      const via = fastFlick && !steadyCommit ? `flick ${vel.toFixed(2)}px/ms` : `${round(res.r)}px`;
+      setMode(res.mode, via);
+      resetGesture();
+      setRadial(false);
+    } else {
+      resetGesture();
+      setRadial(false);
+      showToast('Released in commit gap — canceled');
+    }
   });
 
   canvas.addEventListener('contextmenu', e => e.preventDefault());

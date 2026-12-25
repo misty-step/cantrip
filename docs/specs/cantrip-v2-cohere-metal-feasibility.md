@@ -6,6 +6,7 @@
 - `BradleyFarquharson/cohere-metal` (MIT, Swift + ~3,500 LOC Metal, verified `main` @ 2026-12-24)
 - `CohereLabs/cohere-transcribe-2.0-nano` & `cohere-transcribe-2.0` (Apache-2.0, Hugging Face `config.json` + model card)
 - `naklecha/caramel-2` (Apache-2.0, `caramel.py` + `cloudy.so/caramel`)
+- `misty-step/supercortex` primary docs (read directly): `sparks/cantrip-v2-simple-voice.md`, `captures/triage-ledger.md`, `docs/research/radial-menus-and-tango-ux-spec.md` (Track J4)
 - Cantrip codebase: `src/transcription/{models,definitions,artifacts,local_transcriber,gguf_session,speech_detector,pause_segmenter,model_benchmarks}.rs`, `src/dictation/release_tail.rs`, `src/meeting/{mcp.rs,mcp/everything.rs,speakers/diarize/mod.rs,speakers/diarize/resegment.rs,speakers/handoff.rs}`, `src/cantrip/config.rs`
 - Studio prior evidence: [`research.mistystep.io/experiments/audio-transcription-model-eval.json`](https://research.mistystep.io/experiments/audio-transcription-model-eval.json) (2026-12-21, `N=24` clips), `misty-step/spellbook/evals`
 
@@ -132,6 +133,22 @@ Cantrip already ships a production-grade `rmcp 3.5.1` MCP server (`cantrip mcp` 
      2. **Custom Vocabulary** — single searchable chip list (`term` + optional `sounds_like` aliases), synced across devices and editable via `add_vocabulary` / `remove_vocabulary`.
      3. **Local / Cloud Boundary (`PRODUCT.md` custody contract)** — keep the binary local-only vs. cloud-allowed permission visible so users always know where audio/text go without exposing 18 local model cards, prompt template textareas, reasoning-effort dropdowns, or 12-tab preferences chrome.
    - **MCP `set_setting` Pruning:** Restrict v2 `set_setting` allow-list to `{output_mode, cloud_access, hotkey}` so agents cannot mutate buried legacy Hex keys. Keep advanced overrides (model selection, custom prompt overrides, `hex.config.ts`) exclusively in `~/.config/cantrip/config.toml` / CLI for power debugging.
+
+---
+
+### 4.3 Radial Mode-Picker Contract (`radial-menus-and-tango-ux-spec.md` · Track J4)
+
+Cantrip v2's 3-wedge mode picker (`Raw` / `Clean` / `Elevated`) reuses Misty Step's shared Track J4 hold-to-flick recognizer so muscle memory transfers directly from Overmind Judge and Scry:
+
+| Parameter | Cantrip v2 Baseline (Track J4) | Behavior |
+| --- | --- | --- |
+| **Activation** | Hotkey chord (`M` / double-Option), right-click, HUD click, or 260 ms mouse hold (≤ 8 px drift) | Stationary hold or hotkey opens without stealing editor focus. |
+| **Dead zone (inclusive)** | `r ≤ 16 CSS px` | Neutral zone; releasing inside without crossing a wedge opens **Tap Mode**; crossing a wedge then returning inside cancels cleanly. |
+| **Primary commit / Quick flick** | `r ≥ 36 px` (steady) or `r ≥ 24 px` with outward radial velocity `≥ 0.55 px/ms` (trailing 60 ms, fresh ≤ 50 ms) | Stale or purely tangential velocity never triggers an accidental switch. |
+| **Angular hysteresis** | `+8°` margin past sector boundary, confirmed on **2 consecutive samples or 24 ms** | Eliminates flicker when brushing the boundary between `Raw`, `Clean`, and `Elevated`. |
+| **Edge safety & Accessibility** | Edge-clamped arcs (`180°` top-notch fan, `150°` bottom arc, `90°` corner fan) + `R / C / E` single-key + `Esc` + Reduce Motion | Every mode remains reachable via one keystroke, single tap, or screen reader regardless of pointer position. |
+
+*(Note: `captures/triage-ledger.md` also flags `Muse Glimmer 1.5 30B` (`X:2134033542409601057`) as a candidate for offline Clean/Elevated cleanup when cloud editing is withheld; evaluate it only if Try 4 below shows native `cohere-metal .clean` + vocabulary aliases falls short of the 80% blind preference bar.)*
 
 ---
 
