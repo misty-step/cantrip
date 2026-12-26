@@ -128,6 +128,12 @@ impl LinuxIndicator {
         }
     }
 
+    pub(crate) fn processing(&self) {
+        if let Some(&job_id) = self.jobs.front() {
+            self.send(HudEvent::Processing { job_id });
+        }
+    }
+
     /// The oldest submitted dictation finished: pasted, or failed with why.
     pub(crate) fn finished(&mut self, failure: Option<&str>) {
         if let Some(job_id) = self.jobs.pop_front() {

@@ -18,6 +18,7 @@ use crate::desktop::events::{
 };
 #[cfg(test)]
 use crate::desktop::host::DesktopShortcuts;
+use crate::dictation::modes::output::OutputEvent;
 use crate::dictation::paste_last::LastDictation;
 use crate::dictation::service::{DictationQueue, Effect, MICROPHONE_LOST, ServiceDictations};
 use crate::dictation::{DictationCapture, DictationFlavour, Finish};
@@ -230,7 +231,7 @@ pub(crate) fn run(
                         &mut paster,
                         output_settings.history.as_ref(),
                     );
-                    if result_sender.send(result).is_err() {
+                    if result_sender.send(OutputEvent::Finished(result)).is_err() {
                         break;
                     }
                     continue;
@@ -240,12 +241,12 @@ pub(crate) fn run(
                         .map(|()| String::new())
                         .map_err(|error| format!("{error:#}"));
                     if result_sender
-                        .send(OutputResult {
+                        .send(OutputEvent::Finished(OutputResult {
                             kind: OutputKind::PasteLast,
                             result,
                             stop_phrase_only: false,
                             latency_ms: 0,
-                        })
+                        }))
                         .is_err()
                     {
                         break;
@@ -267,12 +268,12 @@ pub(crate) fn run(
                         .map(|()| String::new())
                         .map_err(|error| format!("{error:#}"));
                     if result_sender
-                        .send(OutputResult {
+                        .send(OutputEvent::Finished(OutputResult {
                             kind: OutputKind::TypedText,
                             result,
                             stop_phrase_only: false,
                             latency_ms: 0,
-                        })
+                        }))
                         .is_err()
                     {
                         break;
@@ -372,6 +373,7 @@ pub(crate) fn run(
                     job.typing.take(),
                     context,
                     job.by_shortcut,
+                    &result_sender,
                 )
             })()
             .map_err(|error| format!("{error:#}"));
@@ -388,12 +390,12 @@ pub(crate) fn run(
                 "completed Linux dictation job"
             );
             if result_sender
-                .send(OutputResult {
+                .send(OutputEvent::Finished(OutputResult {
                     kind,
                     result,
                     stop_phrase_only,
                     latency_ms,
-                })
+                }))
                 .is_err()
             {
                 break;
@@ -991,7 +993,11 @@ pub(crate) fn run(
                 _ => {}
             }
         }
-        while let Ok(done) = results.try_recv() {
+        while let Ok(event) = results.try_recv() {
+            let OutputEvent::Finished(done) = event else {
+                indicator.processing();
+                continue;
+            };
             let OutputResult {
                 kind,
                 result,
@@ -2029,6 +2035,55 @@ mod tests {
     }
 
     #[test]
+    fn editing_is_reported_before_insertion_and_skips_raw_and_print() {
+        use crate::dictation::DictationFlavour::{Clean, Elevate, Raw};
+        use crate::dictation::modes::output::{InsertPlan, InsertResult, OutputTarget};
+
+        let output = DictationOutput::from_settings(&AppSettings::default(), None);
+        for (flavour, print, editing) in [
+            (Clean, false, true),
+            (Elevate, false, true),
+            (Raw, false, false),
+            (Clean, true, false),
+        ] {
+            let (events, updates) = mpsc::channel();
+            let mut inserted = false;
+            let mut paste = |_: &str, _: InsertPlan| -> Result<InsertResult> {
+                assert!(!inserted);
+                inserted = true;
+                assert_eq!(
+                    matches!(updates.try_recv(), Ok(OutputEvent::Processing)),
+                    editing
+                );
+                Ok(InsertResult::default())
+            };
+            output
+                .deliver(
+                    "Synthetic note".into(),
+                    OutputTarget::from_flavour(flavour, print),
+                    "en",
+                    Some(&mut paste),
+                    None,
+                    &mut None,
+                    2_000,
+                    0,
+                    Instant::now(),
+                    None,
+                    None,
+                    crate::dictation::context::ContextSnapshot {
+                        flavour,
+                        ..Default::default()
+                    },
+                    true,
+                    &events,
+                )
+                .unwrap();
+            assert_eq!(inserted, !print);
+            assert!(updates.try_recv().is_err());
+        }
+    }
+
+    #[test]
     fn a_failed_paste_keeps_the_dictation_for_paste_last() {
         use crate::dictation::modes::output::{InsertPlan, InsertResult, OutputTarget};
         let text = "the dictation whose paste failed";
@@ -2052,6 +2107,7 @@ mod tests {
             None,
             Default::default(),
             true,
+            &mpsc::channel().0,
         );
 
         assert!(result.is_err(), "the failed paste is still reported");

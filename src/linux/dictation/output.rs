@@ -10,7 +10,7 @@ use color_eyre::eyre::eyre;
 
 use crate::dictation::modes::output::{
     DeliveryInput, DeliveryOutcome, EMPTY_PROCESSED_ERROR, InsertPlan, InsertResult, OutputAdapter,
-    OutputTarget, deliver, resolve_paste_last,
+    OutputEvent, OutputTarget, deliver, process_transcript, resolve_paste_last,
 };
 use crate::dictation::paste_last::LastDictation;
 use crate::linux::clipboard::Selection;
@@ -176,28 +176,18 @@ impl DictationOutput {
         typing: Option<crate::linux::live_typing::Session>,
         context: crate::dictation::context::ContextSnapshot,
         by_shortcut: bool,
+        events: &std::sync::mpsc::Sender<OutputEvent<super::OutputResult>>,
     ) -> Result<String> {
-        let processed = if target.processes() {
-            let modes = self
-                .modes
-                .read()
-                .unwrap_or_else(|error| error.into_inner())
-                .clone();
-            crate::cantrip::checkpoints::with_dir(
-                crate::history::Recording::dir(&recording),
-                || {
-                    modes.process(
-                        &raw_text,
-                        language,
-                        &context,
-                        &self.transformations,
-                        crate::dictation::processor::Source::Dictation,
-                    )
-                },
-            )
-        } else {
-            crate::dictation::processor::Processed::unchanged(raw_text.trim())
-        };
+        let processed = process_transcript(
+            target,
+            &raw_text,
+            language,
+            &context,
+            &recording,
+            &self.modes,
+            &self.transformations,
+            events,
+        );
         let input = DeliveryInput {
             target,
             raw_text,

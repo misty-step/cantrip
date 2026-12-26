@@ -340,11 +340,6 @@ pub fn retry_cleanup(
     Ok((result.text, receipt))
 }
 
-#[cfg(target_os = "macos")]
-pub fn cleanup_enabled() -> bool {
-    config::Config::load_for_runtime_hook().is_some_and(|cfg| cfg.post_processing.enabled)
-}
-
 fn active_transformations(ids: &[String]) -> Vec<String> {
     // Earlier installations imported these two profile steps from Hex,
     // without importing their scripts. Never load another app's scripts.

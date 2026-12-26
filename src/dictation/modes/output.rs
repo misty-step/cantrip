@@ -31,6 +31,47 @@ pub(crate) const EMPTY_PROCESSED_ERROR: &str = "text replacements produced empty
 /// Error reported when Paste Last runs before any dictation has completed.
 pub(crate) const NO_LAST_DICTATION_ERROR: &str = "there is no completed dictation to paste";
 
+/// Linux and Windows run a single ordered output worker. Keep progress and
+/// completion on the same channel so a stage always belongs to the queue head.
+pub(crate) enum OutputEvent<T> {
+    Processing,
+    Finished(T),
+}
+
+/// Run the selected steps on a snapshot, without holding the settings lock
+/// across editing. Only a local text delivery changes the desktop signal.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn process_transcript<T>(
+    target: OutputTarget,
+    text: &str,
+    language: &str,
+    context: &crate::dictation::context::ContextSnapshot,
+    recording: &Option<Recording>,
+    modes: &std::sync::RwLock<super::ModeRuntime>,
+    transformations: &crate::personal_commands::TransformationClient,
+    events: &std::sync::mpsc::Sender<OutputEvent<T>>,
+) -> crate::dictation::processor::Processed {
+    if !target.processes() {
+        return crate::dictation::processor::Processed::unchanged(text);
+    }
+    let modes = modes
+        .read()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone();
+    if !target.is_print() && modes.profiles.shows_processing(text, language, context) {
+        let _ = events.send(OutputEvent::Processing);
+    }
+    crate::cantrip::checkpoints::with_dir(Recording::dir(recording), || {
+        modes.process(
+            text,
+            language,
+            context,
+            transformations,
+            crate::dictation::processor::Source::Dictation,
+        )
+    })
+}
+
 /// Where a finished dictation's text goes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OutputTarget {

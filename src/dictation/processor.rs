@@ -498,19 +498,21 @@ impl Profiles {
             .replace(&self.global.replace(&prepared))
     }
 
-    /// Show a voice prompt stage only for an allowed, nonempty request.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    pub(crate) fn voice_prompts(
+    /// Called by the output workers after recognition, before the first edit.
+    pub(crate) fn shows_processing(
         &self,
         transcript: &str,
         language: &str,
         context: &ContextSnapshot,
-        source: Source,
     ) -> bool {
         use crate::dictation::voice_prompt::Instruction;
-        if source != Source::Dictation {
-            return false;
+        if context.flavour.edit().is_some()
+            || self.processes(context)
+            || crate::cantrip::postproc::editing_enabled()
+        {
+            return true;
         }
+        // An allowed voice prompt can run even without a mode rewrite.
         let Some(phrase) = crate::labs::voice_prompt().then(crate::labs::voice_prompt_phrase)
         else {
             return false;
@@ -520,7 +522,7 @@ impl Profiles {
             profile,
             transcript,
             language,
-            source,
+            Source::Dictation,
             DictationLabs::current(),
         );
         matches!(

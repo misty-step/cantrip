@@ -878,18 +878,7 @@ fn process_job_text(
     processing: impl FnOnce(),
 ) -> crate::dictation::processor::Processed {
     let profiles = profiles();
-    // A voice prompt can run a request even when the mode's own rewrite and
-    // transformations are off, so the HUD shows its stage too.
-    if job.context.flavour.edit().is_some()
-        || crate::cantrip::cleanup_enabled()
-        || profiles.processes(&job.context)
-        || profiles.voice_prompts(
-            &job.text,
-            &job.language,
-            &job.context,
-            crate::dictation::processor::Source::Dictation,
-        )
-    {
+    if profiles.shows_processing(&job.text, &job.language, &job.context) {
         processing();
     }
     crate::cantrip::checkpoints::with_dir(crate::history::Recording::dir(&job.recording), || {
