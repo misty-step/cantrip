@@ -31,6 +31,8 @@ Compare the [recording offer](../tests/golden/rune-cantrip-call-offer-light.png)
 
 Run `scripts/check rune_hud:: dictation::indicator:: overlay_style` for job overlap, output changes, delivery, style persistence and reduced motion. Render `cantrip-advanced` and `cantrip-eddy` at 980 × 760 and 860 × 560. Select both styles. Only the preview and selected control should change. Confirm the transparent margins stay click-through on long recordings and the separate failure popover stays legible.
 
+Compare the [dark](../tests/golden/rune-listening-ink-dark.png) and [light](../tests/golden/rune-listening-ink-light.png) renders. Each shows Stipple first, then Eddy. Within each style, the first four rows use Reduce Motion and the next four show the same instant in motion. Each group shows Raw, Clean, Elevated and Audio file in order. The takes start in Elevated and switch halfway through. Within a group, all four rows should have identical particle positions and coverage. Only the three colors should change.
+
 ## Prompts and reasoning
 
 Run `scripts/check cantrip::config cantrip::postproc prompt_editor desktop::i18n::` for the settings writer, provider payloads, native editing interactions and translations. Use the [dark](../tests/golden/rune-cantrip-prompts-dark.png) and [light](../tests/golden/rune-cantrip-prompts-light.png) fixtures as visual references.

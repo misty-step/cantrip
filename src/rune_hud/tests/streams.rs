@@ -1,7 +1,7 @@
 //! Design variants only run in the offscreen frame fixture. Reuse the real
 //! particle seeds, microphone envelope and stage transitions.
 use super::*;
-use crate::dictation::DictationFlavour::{Audio, Clean, Elevate, Raw};
+use crate::dictation::DictationFlavour::{self, Audio, Clean, Elevate, Raw};
 
 pub(super) fn shader(variant: &str) -> String {
     let index = match variant {
@@ -94,6 +94,32 @@ fn comparison_chapters_match_the_indicator() {
     }
 }
 
+// Compare the same instant after one second of synthetic input. A keyboard
+// switch, if present, arrives halfway through the take.
+fn listening_frame(
+    reduce: bool,
+    initial: Option<DictationFlavour>,
+    switch: Option<DictationFlavour>,
+) -> DotFrame {
+    let start = Instant::now();
+    let mut model = IndicatorModel::new(Tuning::default(), start);
+    model.handle(HudEvent::Started, start, reduce);
+    if let Some(mode) = initial {
+        model.handle(HudEvent::ListeningOutput(mode), start, reduce);
+    }
+    for n in 0..60 {
+        let now = start + Duration::from_secs_f64(n as f64 / 60.);
+        if n == 30
+            && let Some(mode) = switch
+        {
+            model.handle(HudEvent::ListeningOutput(mode), now, reduce);
+        }
+        model.handle(HudEvent::meter(&[0.25, -0.25]).unwrap(), now, reduce);
+        model.step(now, 1. / 60., reduce);
+    }
+    model.frame()
+}
+
 #[test]
 fn every_pigment_blends_and_reduced_motion_settles_all_three() {
     use crate::rune_ui::cantrip_theme::listening_palette;
@@ -109,7 +135,9 @@ fn every_pigment_blends_and_reduced_motion_settles_all_three() {
             model.handle(HudEvent::ListeningOutput(mode), now, false);
             assert_eq!(palette(model.frame()), from);
             now += Duration::from_millis(142);
-            let mid = palette(model.step(now, 0.016, false));
+            let halfway = model.step(now, 0.016, false);
+            assert_eq!(halfway.output_mix, [1., 0., 0., 0.]);
+            let mid = palette(halfway);
             let to = palette(model.step(now, 0.016, true));
             assert_eq!(
                 to,
@@ -141,14 +169,6 @@ fn listening_ink_goldens_keep_the_same_coverage() {
     let target = offscreen::target(&gpu.device, w, h);
     // Omit the Linux-only desktop veil so the goldens also apply on Mac and Windows.
     let painter = Painter::with_color_space(&gpu.device, target.format(), false);
-    let start = Instant::now();
-    let mut model = IndicatorModel::new(Tuning::default(), start);
-    model.handle(HudEvent::Started, start, true);
-    model.handle(HudEvent::meter(&[0.25, -0.25]).unwrap(), start, true);
-    for _ in 0..60 {
-        model.step(start, 1. / 60., true);
-    }
-    let signature = model.frame();
     for (theme, dark) in [("dark", true), ("light", false)] {
         let mut sheet = Vec::new();
         for style in IndicatorStyle::ALL {
@@ -167,23 +187,36 @@ fn listening_ink_goldens_keep_the_same_coverage() {
                 gpu.queue.submit([encoder.finish()]);
                 target.read(&gpu.device)
             };
-            let original = render(&signature);
-            for mode in [Raw, Clean, Elevate, Audio] {
-                model.handle(HudEvent::ListeningOutput(mode), start, true);
-                let pixels = render(&model.frame());
-                assert_ne!(pixels, original);
-                assert!(
-                    pixels
-                        .chunks_exact(4)
-                        .zip(original.chunks_exact(4))
-                        .all(|(a, b)| a[3] == b[3])
-                );
-                sheet.extend(pixels);
+            for reduce in [true, false] {
+                let signature = listening_frame(reduce, None, None);
+                let original = render(&signature);
+                for mode in [Raw, Clean, Elevate, Audio] {
+                    // Elevated starts with the preview's signature geometry.
+                    let frame = listening_frame(reduce, Some(Elevate), Some(mode));
+                    assert_eq!(frame.pose, signature.pose);
+                    assert_eq!(frame.flow_seconds, signature.flow_seconds);
+                    assert_eq!(frame.output_mix, signature.output_mix);
+                    let pixels = render(&frame);
+                    if reduce {
+                        // The stationary print is independent of the starting mode.
+                        let direct = listening_frame(true, Some(mode), None);
+                        assert!(pixels == render(&direct), "{style:?}, {theme}, {mode:?}");
+                    }
+                    assert_ne!(pixels, original);
+                    assert!(
+                        pixels
+                            .chunks_exact(4)
+                            .zip(original.chunks_exact(4))
+                            .all(|(a, b)| a[3] == b[3]),
+                        "{style:?}, {theme}, reduce={reduce}, {mode:?}"
+                    );
+                    sheet.extend(pixels);
+                }
             }
         }
         let name = format!("listening-ink-{theme}");
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join(format!("tests/golden/rune-{name}.png"));
-        offscreen::compare_golden(&name, &path, w, 8 * h, &sheet).unwrap();
+        offscreen::compare_golden(&name, &path, w, 16 * h, &sheet).unwrap();
     }
 }
