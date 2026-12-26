@@ -272,8 +272,7 @@ struct OutputTransition {
     to: [f32; 4],
 }
 
-/// Independent channels keep the existing strand motion intact when a
-/// picker changes only the ink. Both use the original 17-frame easing.
+/// Cross-fade only the ink, using the original 17-frame easing.
 struct Blend {
     value: [f32; 4],
     transition: Option<OutputTransition>,
@@ -332,7 +331,7 @@ pub enum Readout {
 pub struct DotFrame {
     pub readout: Readout,
     pub no_audio: bool,
-    /// Listening weights in Audio, Raw, Clean, Elevate order.
+    /// Starting strand geometry in Audio, Raw, Clean, Elevate order.
     pub(crate) output_mix: [f32; 4],
     /// Same order, color only. Zero leaves the preview's signature inks alone.
     pub(crate) ink_mix: [f32; 4],
@@ -354,7 +353,7 @@ pub struct IndicatorModel {
     last_signal: Option<Instant>,
     no_audio: bool,
     started: Instant,
-    strands: Blend,
+    strands: [f32; 4],
     ink: Blend,
     work_mix: f32,
     saving: bool,
@@ -376,7 +375,7 @@ impl IndicatorModel {
             last_signal: None,
             no_audio: false,
             started: now,
-            strands: Blend::new(SIGNATURE),
+            strands: SIGNATURE,
             ink: Blend::new([0.; 4]),
             work_mix: 0.,
             saving: false,
@@ -422,7 +421,7 @@ impl IndicatorModel {
         DotFrame {
             readout: self.readout,
             no_audio: self.no_audio && matches!(self.state, HudState::Recording { .. }),
-            output_mix: self.strands.value,
+            output_mix: self.strands,
             ink_mix: self.ink.value,
             work_mix: self.work_mix,
             saving: self.saving,
@@ -439,21 +438,28 @@ impl IndicatorModel {
         }
     }
 
+    // A keyboard take can start with its own strand pattern. Once the
+    // signal has ink, even a held-key picker change is color only.
+    fn keyboard_output(&mut self, mode: ListeningOutput, now: Instant, reduce: bool) {
+        if self.ink.value == [0.; 4] {
+            self.strands = mode.weights();
+        }
+        self.set_ink(mode, now, reduce);
+    }
+
     pub fn handle(&mut self, event: DictationIndicatorEvent, now: Instant, reduce: bool) {
         self.active = true;
         match event {
             DictationIndicatorEvent::InitialOutput(mode) => {
                 if matches!(self.state, HudState::Recording { output: None, .. }) {
-                    self.strands = Blend::new(mode.weights());
-                    self.set_ink(mode, now, reduce);
+                    self.keyboard_output(mode, now, reduce);
                 }
             }
             DictationIndicatorEvent::ListeningOutput(flavour) => {
                 if let HudState::Recording { output, .. } = &mut self.state {
                     let next = ListeningOutput::resolve(flavour);
-                    let previous = output.replace(next);
-                    self.strands.select(next, now, previous.is_none() || reduce);
-                    self.set_ink(next, now, reduce);
+                    *output = Some(next);
+                    self.keyboard_output(next, now, reduce);
                 }
             }
             DictationIndicatorEvent::Reset => {
@@ -464,7 +470,7 @@ impl IndicatorModel {
                 let jobs = self.state.take_jobs();
                 self.state = HudState::Recording { jobs, output: None };
                 self.started = now;
-                self.strands = Blend::new(SIGNATURE);
+                self.strands = SIGNATURE;
                 self.ink = Blend::new([0.; 4]);
                 self.last_chunk = now;
                 self.last_signal = None;
@@ -642,7 +648,6 @@ impl IndicatorModel {
         let previous = self.readout;
         self.advance_readout(now, dt, reduce);
         // Keep the blend running across release, independent of frame rate.
-        self.strands.step(now, reduce);
         self.ink.step(now, reduce);
         self.flow_seconds = if reduce {
             -1.
@@ -651,8 +656,11 @@ impl IndicatorModel {
         };
         let recording = matches!(self.state, HudState::Recording { .. });
         let input = (recording && !self.no_audio).then_some(self.loudness);
+        // Started already restarts the clock. A new hands-free choice
+        // changes the readout within the same recording stage.
+        let stage_changed = !recording && previous != self.readout;
         self.motion
-            .advance(dt, visible, input, reduce, previous != self.readout);
+            .advance(dt, visible, input, reduce, stage_changed);
         self.active = visible || !self.motion.settled();
         self.frame()
     }
@@ -701,7 +709,7 @@ mod tests {
     }
 
     #[test]
-    fn held_shortcut_preserves_its_existing_shape_switch_while_color_fades() {
+    fn held_shortcut_keeps_its_starting_shape_while_color_fades() {
         use DictationIndicatorEvent as E;
         let start = Instant::now();
         let mut m = IndicatorModel::new(Tuning::default(), start);
@@ -709,7 +717,7 @@ mod tests {
         m.handle(E::InitialOutput(ListeningOutput::Clean), start, false);
         m.handle(E::InitialOutput(ListeningOutput::Elevate), start, false);
         assert_eq!(m.frame().ink_mix, ListeningOutput::Clean.weights());
-        assert_eq!(m.frame().output_mix, ListeningOutput::Elevate.weights());
+        assert_eq!(m.frame().output_mix, ListeningOutput::Clean.weights());
         let still = m.step(start, 0.016, true);
         assert_eq!(still.ink_mix, ListeningOutput::Elevate.weights());
         assert_eq!(still.readout, Readout::Recording);
@@ -724,25 +732,32 @@ mod tests {
         let mut m = IndicatorModel::new(Tuning::default(), start);
         m.handle(E::Started, start, false);
         m.handle(E::ListeningOutput(Audio), start, false);
-        assert_eq!(m.step(start, 0.016, false).output_mix, [1., 0., 0., 0.]);
+        assert_eq!(m.step(start, 0.016, false).ink_mix, [1., 0., 0., 0.]);
         m.handle(E::ListeningOutput(Raw), at(100), false);
-        let middle = m.step(at(242), 0.016, false).output_mix;
+        let midway = m.step(at(242), 0.016, false);
+        assert_eq!(midway.output_mix, ListeningOutput::Audio.weights());
+        assert_eq!(midway.pose.clock, 0.032);
+        let middle = midway.ink_mix;
         assert!((middle[0] - 0.5).abs() < 0.01 && (middle[1] - 0.5).abs() < 0.01);
         m.handle(E::ListeningOutput(Clean), at(242), false);
-        assert_eq!(m.step(at(242), 0.016, false).output_mix, middle);
+        assert_eq!(m.step(at(242), 0.016, false).ink_mix, middle);
         m.handle(E::Submitted { job_id: 1 }, at(243), false);
-        let mix = m.step(at(360), 0.016, false).output_mix;
+        let mix = m.step(at(360), 0.016, false).ink_mix;
         assert!(mix[0] > 0. && mix[1] > 0. && mix[2] > 0.);
         assert!((mix.iter().sum::<f32>() - 1.).abs() < 0.001);
         m.handle(E::Processing { job_id: 1 }, at(600), false);
-        assert_eq!(m.step(at(650), 0.016, false).output_mix, [0., 0., 1., 0.]);
+        assert_eq!(m.step(at(650), 0.016, false).ink_mix, [0., 0., 1., 0.]);
         m.handle(E::JobCompleted { job_id: 1 }, at(700), false);
-        assert_eq!(m.step(at(750), 0.016, false).output_mix, [0., 0., 1., 0.]);
+        assert_eq!(m.step(at(750), 0.016, false).ink_mix, [0., 0., 1., 0.]);
         m.handle(E::Started, at(760), false);
-        assert_eq!(m.step(at(765), 0.016, false).output_mix, SIGNATURE);
+        let fresh = m.step(at(765), 0.016, false);
+        assert_eq!(fresh.ink_mix, [0.; 4]);
+        assert_eq!(fresh.output_mix, SIGNATURE);
         m.handle(E::ListeningOutput(Audio), at(770), true);
         m.handle(E::ListeningOutput(Raw), at(780), true);
-        assert_eq!(m.step(at(780), 0.016, true).output_mix, [0., 1., 0., 0.]);
+        let reduced = m.step(at(780), 0.016, true);
+        assert_eq!(reduced.ink_mix, ListeningOutput::Raw.weights());
+        assert_eq!(reduced.output_mix, ListeningOutput::Audio.weights());
     }
 
     #[test]
