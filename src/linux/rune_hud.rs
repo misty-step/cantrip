@@ -1,12 +1,12 @@
 //! The Linux recording HUD: the shared Rune HUD (`rune_hud`), the capsule or
 //! Stipple or Matrix drawn on the GPU, as an overlay in the Cantrip process.
 //! Rune makes it a layer-shell surface on Wayland (overlay layer, no
-//! keyboard, empty input region) and an override-redirect window with an
-//! empty input shape on X11, so it never takes focus or a click. On a
+//! keyboard) and an override-redirect window on X11. Only a local take's
+//! signal catches clicks. The XWayland fallback stays input-free. On a
 //! Wayland compositor without layer-shell (GNOME), Rune opens only the HUD
 //! as that X11 window on XWayland; the rest of Hex stays on Wayland.
 //!
-//! It only observes: the listener reports its capture, meter, and pending
+//! The listener reports its capture, meter, and pending
 //! output through `LinuxIndicator`, which never waits on the HUD and turns
 //! those reports into the HUD's events. The listener can start before the
 //! window's app exists; reports before `install` are dropped.
@@ -30,6 +30,7 @@ static HUD: OnceLock<HudSender> = OnceLock::new();
 pub(crate) struct LinuxIndicator {
     generation: Option<u64>,
     recording: bool,
+    take: Option<crate::rune_hud::radial::Take>,
     /// Submitted dictations still being transcribed or pasted, oldest first.
     jobs: VecDeque<u64>,
     next_job: u64,
@@ -49,6 +50,7 @@ impl LinuxIndicator {
         let indicator = Self {
             generation,
             recording: false,
+            take: None,
             jobs: VecDeque::new(),
             next_job: 0,
         };
@@ -68,11 +70,28 @@ impl LinuxIndicator {
         }
     }
 
+    pub(crate) fn begin_take(&mut self, flavour: DictationFlavour) {
+        self.take = crate::rune_hud::radial::Take::new(flavour);
+    }
+
+    pub(crate) fn finish_take(&mut self, initial: DictationFlavour) -> DictationFlavour {
+        let Some(take) = self.take.take() else {
+            return initial;
+        };
+        if let Some(sender) = self.sender() {
+            sender.offer(None);
+        }
+        take.mode()
+    }
+
     /// Report an increase in pending jobs immediately, before another
     /// shortcut can change the flavour or the worker finishes the new job.
     pub(crate) fn update(&mut self, recording: bool, pending: usize, flavour: DictationFlavour) {
         if recording && !self.recording {
             self.send(HudEvent::Started);
+            if let Some(sender) = self.sender() {
+                sender.offer(self.take.clone());
+            }
         }
         let submitted = pending > self.jobs.len();
         while pending > self.jobs.len() {
@@ -90,6 +109,9 @@ impl LinuxIndicator {
             }
         }
         self.recording = recording;
+        if !recording {
+            self.take = None;
+        }
     }
 
     /// The oldest submitted dictation finished: pasted, or failed with why.

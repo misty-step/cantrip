@@ -228,7 +228,9 @@ impl Backend {
                         } else {
                             escape_down = true;
                         }
-                        inputs.push(if cancel { Input::Cancel } else { Input::Escape });
+                        if !crate::rune_hud::radial::dismiss() {
+                            inputs.push(if cancel { Input::Cancel } else { Input::Escape });
+                        }
                     }
                     Event::KeyRelease(event) if event.detail == grabs.escape => {
                         escape_down = false;

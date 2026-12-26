@@ -5,7 +5,7 @@ The Windows build is a Rune desktop app (a tray process; see
 local `transcribe.cpp` transcription, a global shortcut, and generation-safe
 automatic paste. Its daily-use surface includes live microphone, model, and
 shortcut settings, Hold, Tap, and double-tap shortcut modes, Paste Last
-Dictation, recording tones, a click-through HUD, retained History, text
+Dictation, recording tones, a clickable recording HUD, retained History, text
 replacements, a resident system tray, and per-user Launch at login. Global and
 contextual Modes can rewrite completed dictation through the same
 deadline-bounded OpenCode processing policy as macOS, then run ordered built-in
@@ -369,7 +369,7 @@ current-user startup registry, UI Automation, and Windows capture APIs.
 | Live model, shortcut, and microphone selection | Implemented |
 | Double-tap lock and Paste Last Dictation | Implemented |
 | Clipboard preservation and generation-safe restoration | Implemented |
-| Recording tones and click-through recording/processing HUD | Implemented; a CPU port of the macOS Metal shader drawn in a Rune overlay, never run on Windows |
+| Recording tones and recording/processing HUD | The shared Rune overlay offers a cleanup picker during text dictation. |
 | History retention, list, detail, search, copy, delete, and clear | Implemented |
 | Text replacements | Implemented in the Windows Modes pane using the shared phrase-boundary replacement engine |
 | Application picker in Modes | Implemented; lists Start menu shortcuts, App Paths, and apps with an open window, with each executable's icon; "Choose a file…" opens the native dialog through `rune::FileDialogs` |

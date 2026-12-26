@@ -44,7 +44,9 @@ On iPhone keep Record one tap away. Put cloud choices behind a single settings b
 
 ## Dictation in motion
 
-On desktop, show exactly Stipple and Matrix in General → More settings, with the selected style playing beside the choice. Keep the native overlay click-through and below the Mac camera. No titles, timers, word counts or captions, including on hover. Surface actionable problems in a separate notice. Preserve assistive status announcements.
+On desktop, show exactly Stipple and Matrix in General → More settings, with the selected style playing beside the choice. Keep the native overlay below the Mac camera. During text dictation only the signal accepts clicks. Keep its transparent margins click-through. No titles, timers, word counts or captions, including on hover. Surface actionable problems in a separate notice. Preserve assistive status announcements.
+
+Clicking the signal opens a separate Currents Island fan for the current take. Raw sits on the left, Clean in the middle and Elevated on the right. Open toward the desktop interior, downward at the top and upward at the bottom. Show the active choice with a check mark. Dismiss on Escape, outside press, focus loss or the end of the take. Keep the signal playing in place.
 
 Stipple uses the open filaments from [study A](design/stream-studies/README.md), with dark keylines for contrast and transparent space between grains. Matrix uses fixed square lights in a paper or slate capsule with a thin edge and soft shadow. Voice lifts the signal, processing moves to cooler ink and a distinct rhythm, and a final warm glint fades away. Reserve broken red trails or a cross for failure. With Reduce Motion, hold positions still and vary intensity.
 

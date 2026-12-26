@@ -827,6 +827,7 @@ pub(crate) fn run(
                         crate::dictation::cleanup::prepare();
                     }
                     recording_flavour = flavour;
+                    indicator.begin_take(flavour);
                     recording_by_shortcut = !command;
                     // Labs › Stop phrase: a new capture listens for the phrase
                     // from its own words.
@@ -874,6 +875,7 @@ pub(crate) fn run(
                     emit_state(&mut events, VoiceState::Dictating, &device_label)?;
                 }
                 HotkeyEvent::Finish | HotkeyEvent::Cancel if start_pending => {
+                    recording_flavour = indicator.finish_take(recording_flavour);
                     let expects_pre_roll = input.has_hardware_pre_roll()
                         || (input.is_opening()
                             && crate::linux::airpods::idle_target(&settings, device).is_some());
@@ -912,6 +914,7 @@ pub(crate) fn run(
                     emit_state(&mut events, active_state(false, pending), &device_label)?;
                 }
                 HotkeyEvent::Finish if capture.is_recording() => {
+                    recording_flavour = indicator.finish_take(recording_flavour);
                     let released_at = clock.at(Instant::now()).unwrap_or(CaptureInstant::ZERO);
                     finishing = Some(enter_finishing(
                         &mut capture,

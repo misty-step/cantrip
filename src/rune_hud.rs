@@ -1,8 +1,9 @@
-//! The dictation HUD on every OS: a click-through Rune overlay whose
+//! The dictation HUD on every OS: a Rune overlay whose
 //! compositor steps `dictation_indicator`'s model on Rune's frame clock (the
 //! display's refresh on macOS) and draws the signal on the GPU with
-//! `rune_hud.wgsl`. The overlay never takes
-//! focus or a click: a nonactivating panel on macOS, a layer-shell surface on
+//! `rune_hud.wgsl`. Only the signal accepts clicks, opening a separate
+//! cleanup picker. The HUD itself never takes focus. It remains a
+//! nonactivating panel on macOS, a layer-shell surface on
 //! Wayland, an override-redirect window on X11, and a topmost tool window
 //! that never activates on Windows.
 //!
@@ -16,6 +17,7 @@ mod dock;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) mod hud_placement;
 mod painter;
+pub(crate) mod radial;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) mod signal;
 pub(crate) use painter::Painter;
@@ -300,6 +302,8 @@ impl HudPresence {
 
 /// The overlay's state: the model and what it last drew.
 pub(crate) struct Hud {
+    #[cfg(not(target_os = "macos"))]
+    take: Option<radial::Take>,
     model: IndicatorModel,
     drawn: Option<DotFrame>,
     /// Where the plate sits in the window (macOS placements).
@@ -386,6 +390,14 @@ fn blocked_show_hides(fresh_start: bool, shown: bool) -> bool {
 }
 
 impl Hud {
+    fn close_picker(&mut self) {
+        radial::dismiss();
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.take = None;
+        }
+    }
+
     pub(super) fn is_shown(&self) -> bool {
         matches!(self.presence, HudPresence::Shown { .. })
     }
@@ -468,6 +480,9 @@ impl Hud {
         }
         let now = Instant::now();
         self.model.handle(event, now, self.reduce);
+        if !meter && (starts || !self.model.recording()) {
+            self.close_picker();
+        }
         self.animating.store(true, Ordering::Release);
         // A recording's own events are meters (the listener sends `Started`
         // once, then one per chunk), so a HUD lost after its start has nothing
@@ -626,6 +641,7 @@ impl Hud {
     }
 
     fn dismiss(&mut self, fade: bool) {
+        self.close_picker();
         #[cfg(target_os = "windows")]
         {
             // The next show starts a new step, not one from the frame before
@@ -727,6 +743,7 @@ fn prebuilt(device: &wgpu::Device, format: wgpu::TextureFormat) -> Option<Painte
 /// Adds the HUD's overlay to the app; send its events through the returned
 /// sender.
 pub(crate) fn install<S: 'static>(app: &mut rune::App<S>) -> HudSender {
+    radial::install(app);
     let animating = Arc::new(AtomicBool::new(false));
     #[cfg(target_os = "macos")]
     let shown = Arc::new(AtomicBool::new(false));
@@ -750,14 +767,15 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>) -> HudSender {
         interactive: false,
         view: |hud: &Hud, _| {
             use crate::desktop::i18n::tr;
-            rune::el()
+            let status = rune::el()
                 .key("hud")
                 .w_full()
                 .h_full()
                 .role("status")
                 .label(hud.model.status().map_or("", tr))
                 .description(tr("Dictation"))
-                .live_region(rune::LiveRegion::Polite)
+                .live_region(rune::LiveRegion::Polite);
+            radial::trigger(hud, status)
         },
     }
     .options(OverlayOptions {
@@ -765,6 +783,7 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>) -> HudSender {
         // panel drawn at alpha zero; elsewhere only the window waits,
         // and its GPU surface comes with the show (`release_gpu_after`).
         prewarm: true,
+        input: radial::input(),
         #[cfg(not(target_os = "macos"))]
         display: display(),
         ..OverlayOptions::default()
@@ -788,6 +807,8 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>) -> HudSender {
             animating: animating.clone(),
         }),
         Hud {
+            #[cfg(not(target_os = "macos"))]
+            take: None,
             model,
             drawn: None,
             layout: Layout::default(),

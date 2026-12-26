@@ -314,6 +314,7 @@ pub fn run(
         device.clone().unwrap_or_else(|| "System default".into())
     };
     let mut phase = CapturePhase::default();
+    let mut take = None;
     if shutdown.load(Ordering::Relaxed) {
         return Ok(());
     }
@@ -757,6 +758,8 @@ pub fn run(
                     }
                     if let Some(indicator) = &indicator {
                         indicator.send(crate::rune_hud::HudEvent::Started);
+                        take = crate::rune_hud::radial::Take::new(flavour);
+                        indicator.offer(take.clone());
                     }
                     events.dictation(DictationPhase::Started, "")?;
                     emit_state(&mut events, VoiceState::Dictating, &device_label)?;
@@ -795,6 +798,12 @@ pub fn run(
                     let Some(mut active) = phase.take_recording() else {
                         unreachable!("checked above");
                     };
+                    if let Some(take) = take.take() {
+                        active.flavour = take.mode();
+                        if let Some(sender) = &indicator {
+                            sender.offer(None);
+                        }
+                    }
                     if deliberate {
                         hotkey.command_capture(None);
                     }
