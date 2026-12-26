@@ -1,4 +1,7 @@
 // Optional comparison paths for the offscreen frame fixture.
+    let warm = select(gold, fire, i % 3u == 1u);
+    let raw = select(blue, fire, i % 5u == 1u);
+    let clean = select(pearl, blue, i % 5u == 1u);
     var listen_ink = warm * mode.x + raw * mode.y + clean * mode.z + full * mode.w;
     var edit_ink = array<vec3f, 3>(FIRE, GOLD, PEARL)[i % 3u];
     var listen = 0.0;

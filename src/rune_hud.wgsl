@@ -53,6 +53,7 @@ struct DotUniforms {
     scale: f32,
     dark: f32,
     output_mix: vec4f,
+    listening_tint: vec4f,
     time: f32,
     level: f32,
     work: f32,

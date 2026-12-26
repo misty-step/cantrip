@@ -757,9 +757,8 @@ pub fn run(
                         crate::feedback::prepare();
                     }
                     if let Some(indicator) = &indicator {
-                        indicator.send(crate::rune_hud::HudEvent::Started);
                         take = crate::rune_hud::radial::Take::new(flavour);
-                        indicator.offer(take.clone());
+                        indicator.start_take(flavour, take.clone());
                     }
                     events.dictation(DictationPhase::Started, "")?;
                     emit_state(&mut events, VoiceState::Dictating, &device_label)?;
@@ -801,7 +800,7 @@ pub fn run(
                     if let Some(take) = take.take() {
                         active.flavour = take.mode();
                         if let Some(sender) = &indicator {
-                            sender.offer(None);
+                            sender.finish_take();
                         }
                     }
                     if deliberate {

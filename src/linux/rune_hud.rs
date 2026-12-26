@@ -26,11 +26,18 @@ static GENERATION: Mutex<u64> = Mutex::new(0);
 static POSITION: Mutex<IndicatorPosition> = Mutex::new(IndicatorPosition::Top);
 static HUD: OnceLock<HudSender> = OnceLock::new();
 
+/// Only local recordings have an output choice. A client capture must
+/// never inherit the preceding shortcut's color.
+struct LocalTake {
+    initial: DictationFlavour,
+    picker: Option<crate::rune_hud::radial::Take>,
+}
+
 /// A listener's handle on the HUD; dropping it hides what it reported.
 pub(crate) struct LinuxIndicator {
     generation: Option<u64>,
     recording: bool,
-    take: Option<crate::rune_hud::radial::Take>,
+    take: Option<LocalTake>,
     /// Submitted dictations still being transcribed or pasted, oldest first.
     jobs: VecDeque<u64>,
     next_job: u64,
@@ -71,15 +78,18 @@ impl LinuxIndicator {
     }
 
     pub(crate) fn begin_take(&mut self, flavour: DictationFlavour) {
-        self.take = crate::rune_hud::radial::Take::new(flavour);
+        self.take = Some(LocalTake {
+            initial: flavour,
+            picker: crate::rune_hud::radial::Take::new(flavour),
+        });
     }
 
     pub(crate) fn finish_take(&mut self, initial: DictationFlavour) -> DictationFlavour {
-        let Some(take) = self.take.take() else {
+        let Some(take) = self.take.take().and_then(|local| local.picker) else {
             return initial;
         };
         if let Some(sender) = self.sender() {
-            sender.offer(None);
+            sender.finish_take();
         }
         take.mode()
     }
@@ -87,10 +97,14 @@ impl LinuxIndicator {
     /// Report an increase in pending jobs immediately, before another
     /// shortcut can change the flavour or the worker finishes the new job.
     pub(crate) fn update(&mut self, recording: bool, pending: usize, flavour: DictationFlavour) {
-        if recording && !self.recording {
-            self.send(HudEvent::Started);
-            if let Some(sender) = self.sender() {
-                sender.offer(self.take.clone());
+        if recording
+            && !self.recording
+            && let Some(sender) = self.sender()
+        {
+            if let Some(local) = &self.take {
+                sender.start_take(local.initial, local.picker.clone());
+            } else {
+                sender.send(HudEvent::Started);
             }
         }
         let submitted = pending > self.jobs.len();

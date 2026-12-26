@@ -78,7 +78,7 @@ pub(super) fn panel(p: &Picker, cx: &mut Cx<Picker>) -> El {
     let dark = crate::app_settings::indicator_dark(super::super::system_dark(cx.system_dark()));
     let kit = crate::rune_ui::cantrip_theme::kit(dark);
     let c = &kit.c;
-    let inks = [c.danger.fg, c.info.fg, c.warning.fg];
+    let inks = crate::rune_ui::cantrip_theme::cleanup_inks(dark);
     let labels = [tr("Raw"), tr("Clean"), tr("Elevated")];
     let mut wheel = el()
         .key("fan")

@@ -101,14 +101,16 @@ fn stream(i: u32, t: f32, voice: f32, still: bool) -> Grain {
     let power = 0.10 + voice*1.10;
     let height = dot(mode, vec4f(0.91, 0.92, 0.8, 1.1));
     let scatter = dot(mode, vec4f(0.86, 1.35, 0.52, 0.95));
-    let warm = select(gold, fire, i % 3u == 1u);
     let cool = select(blue, pearl, i % 4u == 0u);
-    let raw = select(blue, fire, i % 5u == 1u);
-    let clean = select(pearl, blue, i % 5u == 1u);
     let full = array<vec3f, 3>(fire, blue, gold)[i % 3u];
 
     // Begin stream treatment
-    let listen_ink = warm * mode.x + raw * mode.y + clean * mode.z + full * mode.w;
+    // Leave each filament a little of its signature pigment. The keyline,
+    // coverage, trajectories and working inks never depend on the tint.
+    let tint = u.listening_tint;
+    let threads = array<vec3f, 3>(mix(tint.rgb, fire, 0.14),
+        mix(tint.rgb, blue, 0.16), mix(tint.rgb, pearl, 0.31))[i % 3u];
+    let listen_ink = select(full, threads, tint.a > 0.0);
     let edit_ink = array<vec3f, 3>(fire, gold, pearl)[i % 3u];
     // Three loose threads. Keep the live texture of the listening
     // print. During recognition, draw them closer around a moving waist.

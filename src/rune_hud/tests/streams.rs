@@ -93,3 +93,64 @@ fn comparison_chapters_match_the_indicator() {
         }
     }
 }
+
+#[test]
+fn listening_ink_goldens_keep_the_same_coverage() {
+    use crate::dictation::indicator::ListeningOutput;
+    use crate::rune_ui::offscreen;
+    use rune::render::Gpu;
+
+    let Ok(gpu) = Gpu::try_new(Gpu::instance(), None) else {
+        assert!(std::env::var_os("HEX_REQUIRE_GPU").is_none());
+        return;
+    };
+    let (w, h) = (320, 80);
+    let target = offscreen::target(&gpu.device, w, h);
+    // Omit the Linux-only desktop veil so the goldens also apply on Mac and Windows.
+    let painter = Painter::with_color_space(&gpu.device, target.format(), false);
+    let start = Instant::now();
+    let mut model = IndicatorModel::new(Tuning::default(), start);
+    model.handle(HudEvent::Started, start, true);
+    model.handle(HudEvent::meter(&[0.25, -0.25]).unwrap(), start, true);
+    for _ in 0..60 {
+        model.step(start, 1. / 60., true);
+    }
+    let signature = model.frame();
+    for (theme, dark) in [("dark", true), ("light", false)] {
+        let mut sheet = Vec::new();
+        for style in IndicatorStyle::ALL {
+            let render = |frame: &DotFrame| {
+                let uniforms = painter.write_preview(
+                    frame,
+                    Layout::default(),
+                    Target::whole((w, h), 1.),
+                    style,
+                    dark,
+                    |buffer, data| gpu.queue.write_buffer(buffer, 0, data),
+                );
+                let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                painter.draw(&mut encoder, &target.view, &uniforms);
+                target.copy(&mut encoder);
+                gpu.queue.submit([encoder.finish()]);
+                target.read(&gpu.device)
+            };
+            let original = render(&signature);
+            for mode in [Raw, Clean, Elevate, Audio] {
+                model.set_ink(ListeningOutput::resolve(mode), start, true);
+                let pixels = render(&model.frame());
+                assert_ne!(pixels, original);
+                assert!(
+                    pixels
+                        .chunks_exact(4)
+                        .zip(original.chunks_exact(4))
+                        .all(|(a, b)| a[3] == b[3])
+                );
+                sheet.extend(pixels);
+            }
+        }
+        let name = format!("listening-ink-{theme}");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("tests/golden/rune-{name}.png"));
+        offscreen::compare_golden(&name, &path, w, 8 * h, &sheet).unwrap();
+    }
+}

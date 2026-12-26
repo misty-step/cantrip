@@ -263,13 +263,56 @@ impl ListeningOutput {
     }
 }
 
-/// The unlabelled signal and Elevate share Cantrip's three signature inks.
+/// The original unlabelled signal uses the same trajectories as Elevate.
 const SIGNATURE: [f32; 4] = [0., 0., 0., 1.];
 
 struct OutputTransition {
     started: Instant,
     from: [f32; 4],
     to: [f32; 4],
+}
+
+/// Independent channels keep the existing strand motion intact when a
+/// picker changes only the ink. Both use the original 17-frame easing.
+struct Blend {
+    value: [f32; 4],
+    transition: Option<OutputTransition>,
+}
+
+impl Blend {
+    fn new(value: [f32; 4]) -> Self {
+        Self {
+            value,
+            transition: None,
+        }
+    }
+
+    fn select(&mut self, mode: ListeningOutput, now: Instant, instant: bool) {
+        let to = mode.weights();
+        if instant {
+            *self = Self::new(to);
+        } else if self.transition.as_ref().map_or(self.value, |t| t.to) != to {
+            self.transition = Some(OutputTransition {
+                started: now,
+                from: self.value,
+                to,
+            });
+        }
+    }
+
+    fn step(&mut self, now: Instant, reduce: bool) {
+        let Some(change) = &self.transition else {
+            return;
+        };
+        let t = now.saturating_duration_since(change.started).as_secs_f32() / (17. / 60.);
+        if reduce || t >= 1. {
+            *self = Self::new(change.to);
+        } else {
+            let ease = t * t * (3. - 2. * t);
+            self.value =
+                std::array::from_fn(|i| change.from[i] * (1. - ease) + change.to[i] * ease);
+        }
+    }
 }
 
 /// Symbolic state for the indicator. No text or display durations.
@@ -291,6 +334,8 @@ pub struct DotFrame {
     pub no_audio: bool,
     /// Listening weights in Audio, Raw, Clean, Elevate order.
     pub(crate) output_mix: [f32; 4],
+    /// Same order, color only. Zero leaves the preview's signature inks alone.
+    pub(crate) ink_mix: [f32; 4],
     /// How far the listening strands have changed into the working texture.
     pub work_mix: f32,
     pub saving: bool,
@@ -309,8 +354,8 @@ pub struct IndicatorModel {
     last_signal: Option<Instant>,
     no_audio: bool,
     started: Instant,
-    output_mix: [f32; 4],
-    output_transition: Option<OutputTransition>,
+    strands: Blend,
+    ink: Blend,
     work_mix: f32,
     saving: bool,
     flow_seconds: f32,
@@ -331,8 +376,8 @@ impl IndicatorModel {
             last_signal: None,
             no_audio: false,
             started: now,
-            output_mix: SIGNATURE,
-            output_transition: None,
+            strands: Blend::new(SIGNATURE),
+            ink: Blend::new([0.; 4]),
             work_mix: 0.,
             saving: false,
             flow_seconds: 0.,
@@ -377,7 +422,8 @@ impl IndicatorModel {
         DotFrame {
             readout: self.readout,
             no_audio: self.no_audio && matches!(self.state, HudState::Recording { .. }),
-            output_mix: self.output_mix,
+            output_mix: self.strands.value,
+            ink_mix: self.ink.value,
             work_mix: self.work_mix,
             saving: self.saving,
             flow_seconds: self.flow_seconds,
@@ -386,31 +432,28 @@ impl IndicatorModel {
         }
     }
 
+    pub(crate) fn set_ink(&mut self, mode: ListeningOutput, now: Instant, reduce: bool) {
+        if self.recording() {
+            self.ink
+                .select(mode, now, reduce || self.ink.value == [0.; 4]);
+        }
+    }
+
     pub fn handle(&mut self, event: DictationIndicatorEvent, now: Instant, reduce: bool) {
         self.active = true;
         match event {
             DictationIndicatorEvent::InitialOutput(mode) => {
                 if matches!(self.state, HudState::Recording { output: None, .. }) {
-                    self.output_mix = mode.weights();
+                    self.strands = Blend::new(mode.weights());
+                    self.set_ink(mode, now, reduce);
                 }
             }
             DictationIndicatorEvent::ListeningOutput(flavour) => {
                 if let HudState::Recording { output, .. } = &mut self.state {
                     let next = ListeningOutput::resolve(flavour);
                     let previous = output.replace(next);
-                    if previous != Some(next) {
-                        if previous.is_none() || reduce {
-                            self.output_mix = next.weights();
-                            self.output_transition = None;
-                        } else {
-                            // Rapid switches begin from the last displayed mixture.
-                            self.output_transition = Some(OutputTransition {
-                                started: now,
-                                from: self.output_mix,
-                                to: next.weights(),
-                            });
-                        }
-                    }
+                    self.strands.select(next, now, previous.is_none() || reduce);
+                    self.set_ink(next, now, reduce);
                 }
             }
             DictationIndicatorEvent::Reset => {
@@ -421,8 +464,8 @@ impl IndicatorModel {
                 let jobs = self.state.take_jobs();
                 self.state = HudState::Recording { jobs, output: None };
                 self.started = now;
-                self.output_mix = SIGNATURE;
-                self.output_transition = None;
+                self.strands = Blend::new(SIGNATURE);
+                self.ink = Blend::new([0.; 4]);
                 self.last_chunk = now;
                 self.last_signal = None;
                 self.no_audio = false;
@@ -568,6 +611,16 @@ impl IndicatorModel {
         }
     }
 
+    /// A held normal shortcut on Mac only sends Started. Resolve the default
+    /// once, after any explicit start events and before the first live frame.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn ensure_ink(&mut self) {
+        if self.recording() && self.ink.value == [0.; 4] {
+            let mode = ListeningOutput::resolve(super::DictationFlavour::Normal);
+            self.ink = Blend::new(mode.weights());
+        }
+    }
+
     /// Advances `dt` seconds to `now` and returns what to draw. Once
     /// everything has settled out of sight, [`Self::active`] turns false.
     pub fn step(&mut self, now: Instant, dt: f32, reduce: bool) -> DotFrame {
@@ -589,17 +642,8 @@ impl IndicatorModel {
         let previous = self.readout;
         self.advance_readout(now, dt, reduce);
         // Keep the blend running across release, independent of frame rate.
-        if let Some(change) = &self.output_transition {
-            let t = now.saturating_duration_since(change.started).as_secs_f32() / (17. / 60.);
-            if reduce || t >= 1. {
-                self.output_mix = change.to;
-                self.output_transition = None;
-            } else {
-                let ease = t * t * (3. - 2. * t);
-                self.output_mix =
-                    std::array::from_fn(|i| change.from[i] * (1. - ease) + change.to[i] * ease);
-            }
-        }
+        self.strands.step(now, reduce);
+        self.ink.step(now, reduce);
         self.flow_seconds = if reduce {
             -1.
         } else {
@@ -628,6 +672,47 @@ mod tests {
         let held = m.step(now, 0.016, false);
         assert_eq!(held.output_mix, [0., 0., 1., 0.]);
         assert_eq!(held.readout, Readout::Recording);
+    }
+
+    #[test]
+    fn changing_ink_preserves_motion_and_retargets_from_the_visible_color() {
+        use ListeningOutput::{Clean, Elevate, Raw};
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut model = IndicatorModel::new(Tuning::default(), start);
+        model.handle(DictationIndicatorEvent::Started, start, false);
+        model.set_ink(Raw, start, false);
+        assert_eq!(model.frame().ink_mix, Raw.weights());
+        model.set_ink(Clean, at(100), false);
+        let mid = model.step(at(242), 0.016, false);
+        assert!((mid.ink_mix[1] - 0.5).abs() < 0.01);
+        assert!((mid.ink_mix[2] - 0.5).abs() < 0.01);
+        assert_eq!(mid.output_mix, SIGNATURE);
+        assert_eq!(mid.readout, Readout::Recording);
+        model.set_ink(Elevate, at(242), false);
+        assert_eq!(model.frame(), mid);
+        let end = model.step(at(550), 0.016, false);
+        assert_eq!(end.ink_mix, Elevate.weights());
+        assert_eq!(end.flow_seconds, 0.55);
+        model.set_ink(Clean, at(600), true);
+        assert_eq!(model.frame().ink_mix, Clean.weights());
+        model.handle(DictationIndicatorEvent::Started, at(700), false);
+        assert_eq!(model.frame().ink_mix, [0.; 4]);
+    }
+
+    #[test]
+    fn held_shortcut_preserves_its_existing_shape_switch_while_color_fades() {
+        use DictationIndicatorEvent as E;
+        let start = Instant::now();
+        let mut m = IndicatorModel::new(Tuning::default(), start);
+        m.handle(E::Started, start, false);
+        m.handle(E::InitialOutput(ListeningOutput::Clean), start, false);
+        m.handle(E::InitialOutput(ListeningOutput::Elevate), start, false);
+        assert_eq!(m.frame().ink_mix, ListeningOutput::Clean.weights());
+        assert_eq!(m.frame().output_mix, ListeningOutput::Elevate.weights());
+        let still = m.step(start, 0.016, true);
+        assert_eq!(still.ink_mix, ListeningOutput::Elevate.weights());
+        assert_eq!(still.readout, Readout::Recording);
     }
 
     #[test]
