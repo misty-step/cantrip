@@ -489,10 +489,10 @@ pub(super) const SCENES: &[Scene] = &[
         ui.preview_config.transcription.model = "old-transcriber".into();
         ui.preview_config.post_processing.clean_selection = "studio/old-editor".into();
     }),
-    ("cantrip-matrix", |ui| {
+    ("cantrip-eddy", |ui| {
         cantrip_fixture(ui);
         ui.advanced.push(Pane::General);
-        ui.settings.indicator_style = crate::app_settings::IndicatorStyle::Matrix;
+        ui.settings.indicator_style = crate::app_settings::IndicatorStyle::Eddy;
     }),
     ("cantrip-cloud-picker", |ui| {
         cantrip_fixture(ui);

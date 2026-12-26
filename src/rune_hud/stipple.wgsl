@@ -94,9 +94,9 @@ fn stream(i: u32, t: f32, voice: f32, still: bool) -> Grain {
     let wave = sin(5.7*x - t*1.9 + lane + noise);
     let lead = sin(4.9*x - t*1.58 + 0.75*sin(4.3*x - t*1.44));
     let air = sin(2.7*x - t*0.92 + lane);
-    // Four eased gains in output order. Mode affects the voice print,
-    // while any work in flight has its own rhythm and ink.
-    let mode = u.output_mix;
+    // With reduced motion all modes share the same stationary print.
+    // A keyboard switch can then change color without shifting a grain.
+    let mode = select(u.output_mix, vec4f(0.0, 0.0, 0.0, 1.0), still);
     let talk = 1.0 - work;
     let power = 0.10 + voice*1.10;
     let height = dot(mode, vec4f(0.91, 0.92, 0.8, 1.1));
@@ -105,19 +105,18 @@ fn stream(i: u32, t: f32, voice: f32, still: bool) -> Grain {
     let full = array<vec3f, 3>(fire, blue, gold)[i % 3u];
 
     // Begin stream treatment
-    // Leave each filament a little of its signature pigment. The keyline,
-    // coverage, trajectories and working inks never depend on the tint.
-    let tint = u.listening_tint;
-    let threads = array<vec3f, 3>(mix(tint.rgb, fire, 0.14),
-        mix(tint.rgb, blue, 0.16), mix(tint.rgb, pearl, 0.31))[i % 3u];
-    let listen_ink = select(full, threads, tint.a > 0.0);
+    // Anchor each ink to a filament, with a little spray crossing between
+    // them. The assignment depends only on grain identity, never on time.
+    let thread = select(i % 3u, 0u, grain_seed(i, 0u) < 0.25);
+    let pigment = u.listening_palette[thread];
+    let listen_ink = select(full, pigment.rgb, pigment.a > 0.0);
     let edit_ink = array<vec3f, 3>(fire, gold, pearl)[i % 3u];
     // Three loose threads. Keep the live texture of the listening
     // print. During recognition, draw them closer around a moving waist.
     let wind = sin(6.0*x - 1.45*t + k);
     let trace = array<f32, 3>(sin(8.4*x - 1.8*t + 0.45*sin(7.0*x-t)),
         0.85*cos(6.2*x - 1.4*t), 0.68*sin(7.0*x - 1.7*t + lane))[i % 3u];
-    let listen = (10.5*trace + 4.6*wind)*height*power
+    var listen = (10.5*trace + 4.6*wind)*height*power
         + lift*scatter*(0.27 + 0.57*abs(wind))*(0.24 + 0.76*voice);
     let spread = 0.46 + 0.83*sstep(0.03, 0.58, abs(x + 0.26*lead));
     let read = 4.7*lead + spread*((k-1.0)*7.0 + 6.4*sin(8.2*x - 2.8*t + lane + air))
@@ -125,10 +124,21 @@ fn stream(i: u32, t: f32, voice: f32, still: bool) -> Grain {
     let write = 6.8*lead + 8.6*sin(8.0*x - t*3.8 + lane + 1.45*air)
         + lift*(0.3 + 0.28*swell);
     let seal = 6.4*sin(14.0*x - 6.2*t + 0.64*k + noise) + 0.34*lift;
-    let drift = 6.5*wind + 1.1*lift;
+    var drift = 6.5*wind + 1.1*lift;
+    if (u.eddy > 0.5) {
+        // Tilt the loops differently on each filament so they fold
+        // through one another instead of turning in lockstep.
+        let turn = 5.4*x - 1.6*t + lane + 0.8*air + 0.075*lift;
+        let curl = (0.33 + 0.67*power) * (0.89 + 0.11*air);
+        drift = mix(drift, 29.0*cos(turn + lane)*curl + 0.9*lift, talk);
+        listen = 5.8*lead*power + 15.5*sin(turn)*curl*height
+            + lift*scatter*(0.34 + 0.59*swell);
+    }
     let pulse = 0.94 + 0.36*cos(x*11.0 - t*3.2) + 0.16*edit*wave;
     let depth = 0.84 + 0.16*air;
-    let size = 1.0;
+    // Keep fine grains visible at one physical pixel per point.
+    let fine = 1.0 - sstep(1.0, 2.0, u.scale * u.backing_scale);
+    let size = 1.0 + talk*(0.14*fine + 0.16*u.eddy);
     // End stream treatment
 
     let path = talk*listen + speech*read + edit*write + save*seal;
@@ -229,13 +239,13 @@ fn stipple_fragment(grain: StippleVaryings) -> @location(0) vec4f {
 
 // Linux: a feathered pool of paper or slate behind the filaments. It quiets
 // text underneath and keeps the inks legible when a window's own theme
-// disagrees with the desktop's. No edge or shadow; Matrix is the capsule.
+// disagrees with the desktop's. The falloff stays soft at the tips.
 @fragment
 fn veil_fragment(in: Varyings) -> @location(0) vec4f {
     let scale = max(0.01, u.scale * u.backing_scale);
     let p = ((in.uv - 0.5) * u.resolution - u.center * u.backing_scale) / scale;
-    let edge = rounded_box(p, vec2f(140.0, 21.0), 21.0);
+    let uv = p / vec2f(151.0, 34.0);
     let ground = select(PEARL, INK, u.dark > 0.5);
-    let alpha = 0.88 * sstep(9.0, -11.0, edge) * u.opacity;
+    let alpha = 0.88 * sstep(1.0, 0.27, dot(uv, uv)) * u.opacity;
     return for_target(vec4f(ground * alpha, alpha));
 }

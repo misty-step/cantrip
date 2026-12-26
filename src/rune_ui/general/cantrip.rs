@@ -295,7 +295,7 @@ fn indicator(ui: &Ui, p: Paint, sheet: Sheet) -> El {
         ui.settings.indicator_style,
         [
             (IndicatorStyle::Stipple, "overlay-stipple", "Stipple"),
-            (IndicatorStyle::Matrix, "overlay-matrix", "Matrix"),
+            (IndicatorStyle::Eddy, "overlay-eddy", "Eddy"),
         ],
         |ui, style| {
             ui.update(|settings| settings.indicator_style = style);

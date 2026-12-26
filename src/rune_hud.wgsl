@@ -18,11 +18,6 @@ fn sstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     return t * t * (3.0 - 2.0 * t);
 }
 
-fn rounded_box(point: vec2f, half_size: vec2f, radius: f32) -> f32 {
-    let q = abs(point) - half_size + radius;
-    return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - radius;
-}
-
 fn coverage(distance: f32, softness: f32) -> f32 {
     return sstep(softness, -softness, distance);
 }
@@ -53,7 +48,7 @@ struct DotUniforms {
     scale: f32,
     dark: f32,
     output_mix: vec4f,
-    listening_tint: vec4f,
+    listening_palette: array<vec4f, 3>,
     time: f32,
     level: f32,
     work: f32,
@@ -61,6 +56,6 @@ struct DotUniforms {
     saving: f32,
     delivery: f32,
     failed: f32,
-    matrix: f32,
+    eddy: f32,
 }
 @group(0) @binding(0) var<uniform> u: DotUniforms;

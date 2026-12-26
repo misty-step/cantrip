@@ -879,7 +879,7 @@ pub(crate) struct DotUniforms {
     scale: f32,
     dark: f32,
     output_mix: [f32; 4],
-    listening_tint: [f32; 4],
+    listening_palette: [[f32; 4]; 3],
     time: f32,
     level: f32,
     work: f32,
@@ -887,10 +887,10 @@ pub(crate) struct DotUniforms {
     saving: f32,
     delivery: f32,
     failed: f32,
-    matrix: f32,
+    eddy: f32,
 }
 
-const _: () = assert!(std::mem::size_of::<DotUniforms>() == 96);
+const _: () = assert!(std::mem::size_of::<DotUniforms>() == 128);
 pub(super) const DOT_UNIFORM_BYTES: u32 = std::mem::size_of::<DotUniforms>() as u32;
 /// How `rune_hud.wgsl` declares `u` as a uniform buffer; with immediates it
 /// is declared `var<immediate>` instead.
@@ -917,7 +917,10 @@ impl DotUniforms {
             scale: frame.pose.scale * layout.fit,
             dark: f32::from(dark),
             output_mix: frame.output_mix,
-            listening_tint: crate::rune_ui::cantrip_theme::listening_tint(dark, frame.ink_mix),
+            listening_palette: crate::rune_ui::cantrip_theme::listening_palette(
+                dark,
+                frame.ink_mix,
+            ),
             time: frame.flow_seconds,
             level: if frame.no_audio { 0. } else { frame.pose.level },
             work: frame.work_mix,
@@ -929,7 +932,7 @@ impl DotUniforms {
                 _ => 0.,
             },
             failed: f32::from(frame.readout == Readout::Failed),
-            matrix: f32::from(style == IndicatorStyle::Matrix),
+            eddy: f32::from(style == IndicatorStyle::Eddy),
         }
     }
 }

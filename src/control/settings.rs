@@ -641,6 +641,10 @@ fn parse(key: &Key, raw: &str, shortcuts: &ShortcutRules) -> Result<Value, Contr
             }),
         Kind::Choice(choices) | Kind::NumberChoice(choices) => {
             let normalized = trimmed.to_ascii_lowercase().replace('-', "_");
+            // Existing scripts can still select the retired second style.
+            if name == "indicator_style" && normalized == "matrix" {
+                return Ok(Value::String("eddy".into()));
+            }
             let choice = choices
                 .iter()
                 .find(|choice| choice.to_ascii_lowercase().replace('-', "_") == normalized)
@@ -1406,13 +1410,22 @@ mod tests {
             serde_json::from_str(r#"{"labs":{"classic_indicator":true,"liquid_glass_hud":true}}"#)
                 .unwrap();
         assert_eq!(old.indicator_style, IndicatorStyle::Stipple);
-        let updated = apply(&old, "indicator_style", "matrix", &rules())
+        let legacy: AppSettings = serde_json::from_str(r#"{"indicator_style":"matrix"}"#).unwrap();
+        assert_eq!(legacy.indicator_style, IndicatorStyle::Eddy);
+        assert_eq!(
+            apply(&old, "indicator_style", "matrix", &rules())
+                .unwrap()
+                .settings
+                .indicator_style,
+            IndicatorStyle::Eddy
+        );
+        let updated = apply(&old, "indicator_style", "eddy", &rules())
             .unwrap()
             .settings;
         let saved = serde_json::to_value(updated).unwrap();
-        assert_eq!(saved["indicator_style"], "matrix");
+        assert_eq!(saved["indicator_style"], "eddy");
         let reloaded: AppSettings = serde_json::from_value(saved).unwrap();
-        assert_eq!(reloaded.indicator_style, IndicatorStyle::Matrix);
+        assert_eq!(reloaded.indicator_style, IndicatorStyle::Eddy);
         assert!(apply(&reloaded, "indicator_style", "classic", &rules()).is_err());
     }
 

@@ -1249,8 +1249,8 @@ pub(super) const KEYS: &[Key] = &[
     ),
     key(
         "indicator_style",
-        Kind::Choice(&["stipple", "matrix"]),
-        "Animation shown while dictating: Stipple particles or a Matrix of pixels",
+        Kind::Choice(&["stipple", "eddy"]),
+        "Animation shown while dictating: Stipple or Eddy particles",
     ),
     key(
         "indicator_position",

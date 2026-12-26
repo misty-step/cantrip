@@ -128,11 +128,11 @@ The selector uses [OpenRouter’s reasoning controls](https://openrouter.ai/docs
 
 ## Follow a dictation
 
-Open **General → More settings → Dictation overlay**. Choose **Stipple** for [three loose trails of light](../design/cantrip-gallery/cantrip-hud.mp4) or **Matrix** for a field of pixels on a shaded capsule. The preview uses a sample rhythm, not your microphone. Changing the style leaves the position alone.
+Open **General → More settings → Dictation overlay**. Choose **Stipple** for [three loose trails of light](../design/cantrip-gallery/cantrip-hud.mp4) or **Eddy** for particles that curl back through the stream. The preview uses a sample rhythm, not your microphone. Changing the style leaves the position alone.
 
 Start a take in your destination app. A quiet signal means Cantrip is listening; the pattern grows with your voice. If it stays quiet while you speak, check your mute switch and microphone selection. On release the pattern changes rhythm and shifts toward blue as Cantrip works. A gold finish confirms delivery. With Reduce Motion on, brightness replaces movement.
 
-While you speak, the signal shows your output. **Raw** glows ember, **Clean** is teal, **Elevated** is violet and **Audio file** is gold. With Reduce Motion on, the color changes immediately.
+While you speak, the signal shows your output. **Raw** mixes warm graphite, gold and alabaster. **Clean** uses cobalt, glacier blue and silver. **Elevated** uses terracotta, amber and ivory. **Audio file** uses plum, lilac and pearl. The colors fade into one another when you switch. With Reduce Motion on, they change immediately and the particles stay in place.
 
 While recording, click the signal to choose **Raw**, **Clean** or **Elevated** for this take. Elevated uses your Elevate profile. Click a wedge or press **R**, **C** or **E**. You can also use the arrow keys and Enter. Click outside or press Escape to keep the current choice. Reopen the fan to see the check mark beside your choice. Your saved default stays the same.
 

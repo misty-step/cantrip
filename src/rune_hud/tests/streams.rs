@@ -95,8 +95,41 @@ fn comparison_chapters_match_the_indicator() {
 }
 
 #[test]
+fn every_pigment_blends_and_reduced_motion_settles_all_three() {
+    use crate::rune_ui::cantrip_theme::listening_palette;
+    let start = Instant::now();
+    for dark in [false, true] {
+        let mut model = IndicatorModel::new(Tuning::default(), start);
+        model.handle(HudEvent::Started, start, false);
+        let palette = |frame: DotFrame| listening_palette(dark, frame.ink_mix);
+        let mut now = start;
+        model.handle(HudEvent::ListeningOutput(Audio), now, false);
+        for mode in [Raw, Clean, Elevate, Audio] {
+            let from = palette(model.frame());
+            model.handle(HudEvent::ListeningOutput(mode), now, false);
+            assert_eq!(palette(model.frame()), from);
+            now += Duration::from_millis(142);
+            let mid = palette(model.step(now, 0.016, false));
+            let to = palette(model.step(now, 0.016, true));
+            assert_eq!(
+                to,
+                palette(model.step(now + Duration::from_secs(1), 0.016, false))
+            );
+            for i in 0..3 {
+                assert_ne!(from[i], to[i]);
+                assert_ne!(to[i], to[(i + 1) % 3]);
+                assert_eq!(to[i][3], 1.);
+                for c in 0..3 {
+                    assert!((mid[i][c] - (from[i][c] + to[i][c]) * 0.5).abs() < 0.005);
+                }
+            }
+            now += Duration::from_secs(1);
+        }
+    }
+}
+
+#[test]
 fn listening_ink_goldens_keep_the_same_coverage() {
-    use crate::dictation::indicator::ListeningOutput;
     use crate::rune_ui::offscreen;
     use rune::render::Gpu;
 
@@ -136,7 +169,7 @@ fn listening_ink_goldens_keep_the_same_coverage() {
             };
             let original = render(&signature);
             for mode in [Raw, Clean, Elevate, Audio] {
-                model.set_ink(ListeningOutput::resolve(mode), start, true);
+                model.handle(HudEvent::ListeningOutput(mode), start, true);
                 let pixels = render(&model.frame());
                 assert_ne!(pixels, original);
                 assert!(

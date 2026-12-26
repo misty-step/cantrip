@@ -15,39 +15,46 @@ fn srgb(r: u8, g: u8, b: u8, a: f32) -> Color {
     }
 }
 
-/// Display sRGB in ListeningOutput weight order. The fan uses the same inks
-/// as the native signal, with deeper pigments on paper than on slate.
-fn listening_inks(dark: bool) -> [[u8; 3]; 4] {
+/// Body, current and glints in display sRGB. Rows follow ListeningOutput
+/// weight order (Audio, Raw, Clean, Elevated). Deepen the inks on paper.
+type Palette = [[u8; 3]; 3];
+
+fn listening_inks(dark: bool) -> [Palette; 4] {
     if dark {
         [
-            [239, 190, 104],
-            [242, 113, 76],
-            [98, 195, 188],
-            [185, 156, 223],
+            [[194, 139, 202], [155, 141, 224], [249, 218, 237]],
+            [[169, 159, 146], [225, 186, 121], [255, 247, 229]],
+            [[91, 135, 243], [122, 205, 235], [224, 238, 251]],
+            [[243, 107, 73], [250, 177, 80], [255, 237, 199]],
         ]
     } else {
-        [[144, 92, 16], [187, 56, 27], [21, 102, 103], [103, 70, 145]]
+        [
+            [[104, 49, 111], [112, 90, 177], [210, 144, 182]],
+            [[62, 56, 51], [172, 119, 48], [206, 192, 164]],
+            [[33, 63, 163], [44, 137, 182], [163, 187, 211]],
+            [[177, 51, 26], [213, 116, 22], [237, 187, 126]],
+        ]
     }
 }
 
-pub(crate) fn cleanup_inks(dark: bool) -> [Color; 3] {
+pub(crate) fn cleanup_inks(dark: bool) -> [[Color; 3]; 3] {
     let [_, raw, clean, elevated] = listening_inks(dark);
-    [raw, clean, elevated].map(|[r, g, b]| srgb(r, g, b, 1.))
+    [raw, clean, elevated].map(|palette| palette.map(|[r, g, b]| srgb(r, g, b, 1.)))
 }
 
-/// The shaders blend in display space. A zero alpha keeps signature artwork
-/// (Settings, onboarding and meetings) independent of the active recording.
-pub(crate) fn listening_tint(dark: bool, weights: [f32; 4]) -> [f32; 4] {
-    if weights == [0.; 4] {
-        return [0.; 4];
-    }
-    let mut tint = [0., 0., 0., 1.];
-    for (ink, weight) in listening_inks(dark).into_iter().zip(weights) {
-        for (channel, pigment) in tint.iter_mut().zip(ink) {
-            *channel += weight * f32::from(pigment) / 255.;
+/// Blend like pigments together so each grain keeps its role through
+/// interrupted switches. Zero alpha preserves the signature artwork.
+pub(crate) fn listening_palette(dark: bool, weights: [f32; 4]) -> [[f32; 4]; 3] {
+    let mut palette = [[0.; 4]; 3];
+    for (inks, weight) in listening_inks(dark).into_iter().zip(weights) {
+        for (color, rgb) in palette.iter_mut().zip(inks) {
+            for (channel, pigment) in color.iter_mut().zip(rgb) {
+                *channel += weight * f32::from(pigment) / 255.;
+            }
+            color[3] += weight;
         }
     }
-    tint
+    palette
 }
 
 /// Match Manaburn's canvas, raised surface, ink, vermilion and rule tokens.
