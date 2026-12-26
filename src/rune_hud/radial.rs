@@ -13,6 +13,8 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use std::time::Duration;
+#[cfg(not(target_os = "macos"))]
+use std::time::Instant;
 
 #[cfg(target_os = "macos")]
 use crate::recognition::output_menu::{self, Menu as Take};
@@ -42,13 +44,20 @@ impl Take {
 
 #[cfg(not(target_os = "macos"))]
 impl super::HudSender {
-    pub(crate) fn offer(&self, take: Option<Take>) {
+    pub(crate) fn start_take(&self, flavour: DictationFlavour, take: Option<Take>) {
+        self.send(super::HudEvent::Started);
         self.overlay.update(move |hud, _| {
-            if take.is_none() {
-                dismiss();
-            }
+            hud.model.set_ink(
+                ListeningOutput::resolve(flavour),
+                Instant::now(),
+                hud.reduce,
+            );
             hud.take = take;
         });
+    }
+
+    pub(crate) fn finish_take(&self) {
+        self.overlay.update(|hud, _| hud.close_picker());
     }
 }
 
@@ -93,6 +102,8 @@ pub(super) fn install<S: 'static>(app: &mut rune::App<S>) {
 
 #[derive(Default)]
 struct Picker {
+    #[cfg(not(target_os = "macos"))]
+    hud: Option<OverlayHandle<Hud>>,
     take: Option<Take>,
     spot: Option<Spot>,
     selected: usize,
@@ -116,6 +127,22 @@ impl Picker {
         #[cfg(not(target_os = "macos"))]
         {
             *take.0.lock().unwrap() = mode;
+            if let Some(handle) = &self.hud {
+                handle.update(move |hud, _| {
+                    // A queued click must never recolor the next recording.
+                    if hud
+                        .take
+                        .as_ref()
+                        .is_some_and(|active| std::sync::Arc::ptr_eq(&active.0, &take.0))
+                    {
+                        hud.model.set_ink(
+                            ListeningOutput::resolve(mode),
+                            Instant::now(),
+                            hud.reduce,
+                        );
+                    }
+                });
+            }
         }
         #[cfg(target_os = "macos")]
         if let Some(runtime) = crate::macos_rune::runtime() {
@@ -184,9 +211,13 @@ fn open(hud: &mut Hud) {
     };
     #[cfg(not(target_os = "macos"))]
     let spot = super::notice_place();
+    #[cfg(not(target_os = "macos"))]
+    let overlay = hud.this.clone();
     OPEN.store(true, Ordering::Release);
     handle.update(move |picker, tx| {
         *picker = Picker {
+            #[cfg(not(target_os = "macos"))]
+            hud: overlay,
             take: Some(take),
             spot: Some(spot),
             selected,

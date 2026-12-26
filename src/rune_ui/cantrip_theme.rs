@@ -15,6 +15,41 @@ fn srgb(r: u8, g: u8, b: u8, a: f32) -> Color {
     }
 }
 
+/// Display sRGB in ListeningOutput weight order. The fan uses the same inks
+/// as the native signal, with deeper pigments on paper than on slate.
+fn listening_inks(dark: bool) -> [[u8; 3]; 4] {
+    if dark {
+        [
+            [239, 190, 104],
+            [242, 113, 76],
+            [98, 195, 188],
+            [185, 156, 223],
+        ]
+    } else {
+        [[144, 92, 16], [187, 56, 27], [21, 102, 103], [103, 70, 145]]
+    }
+}
+
+pub(crate) fn cleanup_inks(dark: bool) -> [Color; 3] {
+    let [_, raw, clean, elevated] = listening_inks(dark);
+    [raw, clean, elevated].map(|[r, g, b]| srgb(r, g, b, 1.))
+}
+
+/// The shaders blend in display space. A zero alpha keeps signature artwork
+/// (Settings, onboarding and meetings) independent of the active recording.
+pub(crate) fn listening_tint(dark: bool, weights: [f32; 4]) -> [f32; 4] {
+    if weights == [0.; 4] {
+        return [0.; 4];
+    }
+    let mut tint = [0., 0., 0., 1.];
+    for (ink, weight) in listening_inks(dark).into_iter().zip(weights) {
+        for (channel, pigment) in tint.iter_mut().zip(ink) {
+            *channel += weight * f32::from(pigment) / 255.;
+        }
+    }
+    tint
+}
+
 /// Match Manaburn's canvas, raised surface, ink, vermilion and rule tokens.
 /// Alpha overlays need solving separately for Rune's two compositor modes.
 pub(crate) fn kit(dark: bool) -> &'static Kit {

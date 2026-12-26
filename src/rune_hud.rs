@@ -879,6 +879,7 @@ pub(crate) struct DotUniforms {
     scale: f32,
     dark: f32,
     output_mix: [f32; 4],
+    listening_tint: [f32; 4],
     time: f32,
     level: f32,
     work: f32,
@@ -889,7 +890,7 @@ pub(crate) struct DotUniforms {
     matrix: f32,
 }
 
-const _: () = assert!(std::mem::size_of::<DotUniforms>() == 80);
+const _: () = assert!(std::mem::size_of::<DotUniforms>() == 96);
 pub(super) const DOT_UNIFORM_BYTES: u32 = std::mem::size_of::<DotUniforms>() as u32;
 /// How `rune_hud.wgsl` declares `u` as a uniform buffer; with immediates it
 /// is declared `var<immediate>` instead.
@@ -916,6 +917,7 @@ impl DotUniforms {
             scale: frame.pose.scale * layout.fit,
             dark: f32::from(dark),
             output_mix: frame.output_mix,
+            listening_tint: crate::rune_ui::cantrip_theme::listening_tint(dark, frame.ink_mix),
             time: frame.flow_seconds,
             level: if frame.no_audio { 0. } else { frame.pose.level },
             work: frame.work_mix,
@@ -1108,6 +1110,7 @@ impl Compositor<Hud> for HudCompositor {
             hud.reduce = reduce;
             let now = Instant::now();
             if hud.model.active() {
+                hud.model.ensure_ink();
                 hud.drawn = Some(hud.model.step(now, f.dt as f32, reduce));
             }
             let active = hud.model.active();

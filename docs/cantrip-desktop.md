@@ -132,6 +132,8 @@ Open **General → More settings → Dictation overlay**. Choose **Stipple** for
 
 Start a take in your destination app. A quiet signal means Cantrip is listening; the pattern grows with your voice. If it stays quiet while you speak, check your mute switch and microphone selection. On release the pattern changes rhythm and shifts toward blue as Cantrip works. A gold finish confirms delivery. With Reduce Motion on, brightness replaces movement.
 
+While you speak, the signal shows your output. **Raw** glows ember, **Clean** is teal, **Elevated** is violet and **Audio file** is gold. With Reduce Motion on, the color changes immediately.
+
 While recording, click the signal to choose **Raw**, **Clean** or **Elevated** for this take. Elevated uses your Elevate profile. Click a wedge or press **R**, **C** or **E**. You can also use the arrow keys and Enter. Click outside or press Escape to keep the current choice. Reopen the fan to see the check mark beside your choice. Your saved default stays the same.
 
 The picker is for text dictation. It stays closed during processing and on the input-free XWayland fallback used by GNOME.

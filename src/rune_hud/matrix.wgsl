@@ -39,7 +39,10 @@ fn matrix_fragment(in: Varyings) -> @location(0) vec4f {
         let red = select(vec3f(0.733, 0.220, 0.106), FIRE, dark);
         let blue = select(vec3f(0.19, 0.32, 0.64), SLATE_BLUE, dark);
         let amber = select(vec3f(0.66, 0.36, 0.06), GOLD, dark);
-        var ink = mix(mix(red, amber, 0.22*abs(y)), mix(blue, print, 0.38*u.edit), u.work);
+        let tint = u.listening_tint;
+        let listening = select(mix(red, amber, 0.22*abs(y)),
+            mix(tint.rgb, print, 0.07*abs(y)), tint.a > 0.0);
+        var ink = mix(listening, mix(blue, print, 0.38*u.edit), u.work);
         if (u.delivery > 0.0) {
             let crest = 2.8*u.delivery - 1.4 - x;
             power = select(max(power*0.6, sstep(0.55, 0.0, abs(crest))) * sstep(0.65, 0.0, crest), 1.0, still);

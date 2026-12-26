@@ -6,6 +6,7 @@ fn fixture(edge: ScreenEdge, dark: bool) -> (Runtime<Picker>, Take) {
     let take = Take::new(DictationFlavour::Clean).unwrap();
     let mut rt = offscreen::runtime(
         Picker {
+            hud: None,
             take: Some(take.clone()),
             spot: Some(Spot::Edge(edge, 48.)),
             selected: 1,
