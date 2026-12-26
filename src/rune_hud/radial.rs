@@ -251,10 +251,7 @@ pub(super) fn trigger(hud: &Hud, status: rune::El) -> rune::El {
     if hud.layout.anchor_left {
         x += 144. * fit;
     }
-    let width = match crate::app_settings::indicator_style() {
-        crate::app_settings::IndicatorStyle::Matrix => 226.,
-        crate::app_settings::IndicatorStyle::Stipple => 280.,
-    } * fit;
+    let width = 280. * fit;
     let height = 48. * fit;
     status.child(
         rune::el()

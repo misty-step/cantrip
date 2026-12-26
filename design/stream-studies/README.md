@@ -19,11 +19,11 @@ Run `design/stream-studies/render.sh` at the repository root on a Mac with the C
 - Open **Cantrip-streams.html** in a browser. The movie, fonts and controls work offline. Click a row or press A, B or C to isolate it. Press Escape to compare again. Use the arrows to step a frame and Repeat to loop a chapter. Actual size shows the native layout in points at 100% browser zoom on a Mac. With Reduce Motion the page starts paused.
 - **Cantrip-comparison.mp4** plays the same sequence at 60 fps with a header identifying the mode and stage.
 
-The first take switches between Audio (amber and red), Raw (loose blue and red), Clean (fine pearl and blue) and Elevate (all three colors) every three seconds. Check whether each stays recognizable when its name fades. Transcription starts at 12 seconds, editing at 16 and delivery at 20. A second take starts at 21 and saves a WAV at 23. During processing the colors identify the task. The mode in the comparison header is a viewing aid.
+The first take switches between Audio, Raw, Clean and Elevate every three seconds. A uses the desktop mode palettes. B and C retain their study colors. Check whether each stays recognizable when its name fades. Transcription starts at 12 seconds, editing at 16 and delivery at 20. A second take starts at 21 and saves a WAV at 23. During processing the colors identify the task. The mode in the comparison header is a viewing aid.
 
 ## Implementation
 
-The ignored `rune_hud_frames` fixture renders A with [the production shader](../../src/rune_hud/wisp.wgsl). It substitutes [the comparison paths](current.wgsl) for B and C at test time. The [timeline](../../src/rune_hud/tests/streams.rs) supplies a synthetic meter and normal mode and stage events. No preference or listener changes are required.
+The ignored `rune_hud_frames` fixture renders A with [the production shader](../../src/rune_hud/stipple.wgsl). It substitutes [the comparison paths](current.wgsl) for B and C at test time. The [timeline](../../src/rune_hud/tests/streams.rs) supplies a synthetic meter and normal mode and stage events. No preference or listener changes are required.
 
 To inspect a single study, run the following from the repository root. Use `--ignored` in place of `--run-ignored only` if cargo-nextest is absent.
 

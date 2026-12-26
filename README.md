@@ -37,7 +37,7 @@ These screenshots show the current source. Customize Clean and Elevate with the 
   <img src="tests/golden/rune-cantrip-settings-light.png" alt="General settings for dictation, cloud access and offline backup">
 </picture>
 
-Choose Stipple or Matrix in **General → More settings → Dictation overlay**. The [indicator](docs/cantrip-desktop.md#follow-a-dictation) responds to speech, changes rhythm during transcription and flashes gold on delivery. Your words appear only in the destination, not beside the indicator.
+Choose Stipple or Eddy in **General → More settings → Dictation overlay**. The [indicator](docs/cantrip-desktop.md#follow-a-dictation) shows the selected output in three colors, responds to speech, changes rhythm during transcription and flashes gold on delivery. Your words appear only in the destination, not beside the indicator.
 
 <p align="center">
   <img src="tests/golden/rune-cantrip-recording-dark.png" width="48%" alt="Three waves of dots responding to speech">

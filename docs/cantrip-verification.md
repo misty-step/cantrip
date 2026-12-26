@@ -29,7 +29,9 @@ Compare the [recording offer](../tests/golden/rune-cantrip-call-offer-light.png)
 
 ## Desktop dictation overlay
 
-Run `scripts/check rune_hud:: dictation::indicator:: overlay_style` for job overlap, output changes, delivery, style persistence and reduced motion. Render `cantrip-advanced` and `cantrip-matrix` at 980 × 760 and 860 × 560. Select both styles. Only the preview and selected control should change. Confirm the whole overlay stays click-through on long recordings and the separate failure popover stays legible.
+Run `scripts/check rune_hud:: dictation::indicator:: overlay_style` for job overlap, output changes, delivery, style persistence and reduced motion. Render `cantrip-advanced` and `cantrip-eddy` at 980 × 760 and 860 × 560. Select both styles. Only the preview and selected control should change. Confirm the transparent margins stay click-through on long recordings and the separate failure popover stays legible.
+
+Compare the [dark](../tests/golden/rune-listening-ink-dark.png) and [light](../tests/golden/rune-listening-ink-light.png) renders. Each shows Stipple first, then Eddy. Within each style, the first four rows use Reduce Motion and the next four show the same instant in motion. Each group shows Raw, Clean, Elevated and Audio file in order. The takes start in Elevated and switch halfway through. Within a group, all four rows should have identical particle positions and coverage. Only the three colors should change.
 
 ## Prompts and reasoning
 
@@ -91,13 +93,15 @@ Use the [native render command](design-system.md#verification) to reproduce the 
 
 Compare frame 30 with [recording](../tests/golden/rune-cantrip-recording-dark.png), 401 with [transcription](../tests/golden/rune-cantrip-transcribing-dark.png), 492 with [cleanup](../tests/golden/rune-cantrip-processing-dark.png), 542 with [success](../tests/golden/rune-cantrip-success-dark.png) and 727 with [WAV delivery](../tests/golden/rune-cantrip-saving-dark.png).
 
-The first take switches from Audio to Clean at 2.5 seconds. Check that amber and red give way to fine pearl and blue threads. No duration, mode or text should appear.
+The first take switches from Audio to Clean at 2.5 seconds. Check that plum, lilac and pearl give way to cobalt, glacier blue and silver. No duration, mode or text should appear.
 
 At frame 444, cool transcription strands give way to faster, warm editing highlights. Saving a WAV sends an amber wave along the same path. Grains travel left to right through each change. Watch the final glint pass through the strands and dissipate after both deliveries. Check that no symbol interrupts the stream.
 
 Repeat with `HEX_HUD_THEME=light HEX_HUD_REDUCE_MOTION=1` and default placement. Compare frame 534 with the [stationary gold finish](../tests/golden/rune-cantrip-success-light.png). It must appear immediately even though the animation clock is stopped. Use `CANTRIP_HUD_SCALE=1` to check the same sequence at one pixel per point.
 
-Repeat the fixture with `HEX_HUD_STYLE=matrix`, switching `HEX_HUD_THEME` between `dark` and `light`. Set `HEX_HUD_BACKGROUND=editor` to test contrast and `HEX_HUD_BUFFERS=1` for the alternate GPU path. Use `CANTRIP_HUD_SILENCE=1` for a quiet start or `HEX_HUD_FAILURE=1` to check the brief microphone failure animation without the separate notice. To composite over additional backgrounds use `HEX_HUD_RGBA=1` for raw premultiplied RGBA frames.
+Repeat the fixture with `HEX_HUD_STYLE=eddy`, switching `HEX_HUD_THEME` between `dark` and `light`. Set `HEX_HUD_BACKGROUND=editor` to test contrast and `HEX_HUD_BUFFERS=1` for the alternate GPU path. Use `CANTRIP_HUD_SILENCE=1` for a quiet start or `HEX_HUD_FAILURE=1` to check the brief microphone failure animation without the separate notice. To composite over additional backgrounds use `HEX_HUD_RGBA=1` for raw premultiplied RGBA frames.
+
+For all four palettes, use `CANTRIP_STREAM_STUDY=overlay CANTRIP_STREAM_STILLS=1` with the native render command. Compare frames 60 (Audio file), 240 (Raw), 420 (Clean) and 600 (Elevated) in each style and theme. Check frames 360, 368 and 377 for a continuous change from Raw to Clean. With Reduce Motion the first frame should already show Clean, with the same grain positions as Raw.
 
 ## Repeat the checks
 

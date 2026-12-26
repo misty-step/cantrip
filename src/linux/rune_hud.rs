@@ -1,5 +1,5 @@
-//! The Linux recording HUD: the shared Rune HUD (`rune_hud`), the capsule or
-//! Stipple or Matrix drawn on the GPU, as an overlay in the Cantrip process.
+//! The Linux recording overlay draws Stipple or Eddy particles with
+//! the shared GPU painter in `rune_hud`.
 //! Rune makes it a layer-shell surface on Wayland (overlay layer, no
 //! keyboard) and an override-redirect window on X11. Only a local take's
 //! signal catches clicks. The XWayland fallback stays input-free. On a

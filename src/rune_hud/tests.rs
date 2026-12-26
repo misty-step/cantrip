@@ -16,10 +16,10 @@ fn the_two_styles_share_the_same_signal_in_both_appearances() {
     for dark in [true, false] {
         let data = |style| DotUniforms::new(&frame, Layout::default(), target, style, dark);
         let mut a = data(IndicatorStyle::Stipple);
-        let b = data(IndicatorStyle::Matrix);
+        let b = data(IndicatorStyle::Eddy);
         assert_eq!(a.dark, f32::from(dark));
-        assert_eq!((a.matrix, b.matrix), (0., 1.));
-        a.matrix = b.matrix;
+        assert_eq!((a.eddy, b.eddy), (0., 1.));
+        a.eddy = b.eddy;
         assert_eq!(bytes(&a), bytes(&b));
     }
 }
@@ -173,7 +173,7 @@ fn cantrip_indicator_is_visible_below_the_camera_with_the_notch_lab_enabled() {
         &frame,
         placed.layout,
         Target::whole((640, 256), 2.0),
-        IndicatorStyle::Matrix,
+        IndicatorStyle::Eddy,
         true,
     );
     assert!(frame.no_audio);
@@ -205,7 +205,7 @@ fn cantrip_indicator_responds_to_samples_and_holds_still_with_motion_reduced() {
                 frame,
                 Layout::default(),
                 Target::whole((640, 256), 2.0),
-                IndicatorStyle::Matrix,
+                IndicatorStyle::Eddy,
                 true,
             )
         };
@@ -250,7 +250,7 @@ fn cantrip_indicator_tracks_work_during_overlapping_jobs_and_ignores_late_events
         &edit,
         Layout::default(),
         Target::whole((640, 256), 2.),
-        IndicatorStyle::Matrix,
+        IndicatorStyle::Eddy,
         true,
     );
     assert_eq!(uniforms.edit, 1.);
@@ -274,7 +274,7 @@ fn delivery_light_advances_only_on_success_and_settles_immediately_with_reduced_
                 &model.step(now, 0.016, reduce),
                 Layout::default(),
                 Target::whole((640, 256), 2.),
-                IndicatorStyle::Matrix,
+                IndicatorStyle::Eddy,
                 true,
             )
             .delivery
@@ -330,7 +330,7 @@ fn backdrop(
 /// ```
 ///
 /// Set `HEX_HUD_FAILURE=1` for the short microphone-loss sequence.
-/// Use HEX_HUD_STYLE=matrix for the pixel field on a 14-inch
+/// Use HEX_HUD_STYLE=eddy for the rolling particles on a 14-inch
 /// MacBook Pro, or with `HEX_HUD_SCREEN=studio` on a Studio Display (no
 /// notch). `HEX_HUD_EARS=1` enables the notch indicator. `HEX_HUD_THEME=light`
 /// draws over a light desktop. `HEX_HUD_BACKGROUND=editor` adds synthetic code
@@ -339,15 +339,16 @@ fn backdrop(
 /// `HEX_HUD_DUMP=<file>` writes
 /// every frame's shader inputs, for rendering the same frames elsewhere.
 /// `CANTRIP_STREAM_STUDY=a|b|c` uses the design study's shader and 27 s
-/// schedule. Add `CANTRIP_STREAM_STILLS=1` to sample it at original frame IDs.
+/// schedule. Use `CANTRIP_STREAM_STUDY=overlay` for the same four modes with
+/// the platform compositor. Add `CANTRIP_STREAM_STILLS=1` to sample frame IDs.
 #[test]
 #[ignore = "writes frames for a review clip"]
 fn rune_hud_frames() {
     let out = std::path::PathBuf::from(std::env::var("HEX_HUD_FRAMES").expect("HEX_HUD_FRAMES"));
     std::fs::create_dir_all(&out).unwrap();
     let dark = std::env::var("HEX_HUD_THEME").as_deref() != Ok("light");
-    let style = if std::env::var("HEX_HUD_STYLE").as_deref() == Ok("matrix") {
-        IndicatorStyle::Matrix
+    let style = if std::env::var("HEX_HUD_STYLE").as_deref() == Ok("eddy") {
+        IndicatorStyle::Eddy
     } else {
         IndicatorStyle::Stipple
     };
@@ -405,9 +406,9 @@ fn rune_hud_frames() {
     }))
     .unwrap();
     let format = wgpu::TextureFormat::Rgba8Unorm;
-    let gpu = match &study {
+    let gpu = match study.as_deref() {
+        None | Some("overlay") => Painter::new(&device, format),
         Some(variant) => Painter::study(&device, format, &streams::shader(variant)),
-        None => Painter::new(&device, format),
     };
     let scale = if std::env::var("CANTRIP_HUD_SCALE").as_deref() == Ok("1") {
         1.0

@@ -34,7 +34,7 @@ list is the one exception: its scroll bar rests in view when the list
 overflows, so its length reads while ⌥⇧V is held. Hex keeps its own information, sections, and
 copy; the look comes from the kit.
 
-The [desktop indicator](../src/rune_hud.rs) uses one Rune compositor. It draws [Stipple](../src/rune_hud/stipple.wgsl) particles or a [Matrix](../src/rune_hud/matrix.wgsl) field with an adaptive plate. Use the same painter for Settings previews. Keep text out of both shaders. See [Dictation in motion](../DESIGN.md#dictation-in-motion).
+The [desktop indicator](../src/rune_hud.rs) uses one Rune compositor. Stipple and Eddy share the [particle shader](../src/rune_hud/stipple.wgsl) and [mode palettes](../src/rune_ui/cantrip_theme.rs). Use the same painter for Settings previews. Keep text and icons out of the signal. See [Dictation in motion](../DESIGN.md#dictation-in-motion).
 
 ## Rules
 

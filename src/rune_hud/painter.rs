@@ -23,8 +23,7 @@ pub(crate) struct Painter {
     dot_uniforms: Option<wgpu::Buffer>,
     bind: wgpu::BindGroup,
     pipeline: wgpu::RenderPipeline,
-    matrix: Option<wgpu::RenderPipeline>,
-    /// The ground under Stipple in the Linux overlay.
+    /// The ground under the particles in the Linux overlay.
     veil: Option<wgpu::RenderPipeline>,
 }
 
@@ -63,9 +62,7 @@ impl Painter {
     pub(super) const SHADER: &str = concat!(
         include_str!("../rune_hud.wgsl"),
         "\n",
-        include_str!("stipple.wgsl"),
-        "\n",
-        include_str!("matrix.wgsl")
+        include_str!("stipple.wgsl")
     );
 
     fn pipeline(
@@ -179,14 +176,11 @@ impl Painter {
         let pipeline = make_pipeline(vertex, "stipple_fragment", &constants);
         let veil = (cfg!(target_os = "linux") && surface == Surface::Overlay)
             .then(|| make_pipeline("indicator_vertex", "veil_fragment", &constants));
-        let matrix = (surface != Surface::Meeting)
-            .then(|| make_pipeline("indicator_vertex", "matrix_fragment", &constants));
         Painter {
             format,
             dot_uniforms,
             bind,
             pipeline,
-            matrix,
             veil,
         }
     }
@@ -228,20 +222,16 @@ impl Painter {
     }
 
     fn draw_in(&self, pass: &mut wgpu::RenderPass<'_>, uniforms: &DotUniforms) {
-        let (ground, pipeline, instances) = match &self.matrix {
-            Some(matrix) if uniforms.matrix > 0.5 => (None, matrix, 1),
-            _ => (self.veil.as_ref(), &self.pipeline, crate::stipple::COUNT),
-        };
-        pass.set_pipeline(ground.unwrap_or(pipeline));
+        pass.set_pipeline(self.veil.as_ref().unwrap_or(&self.pipeline));
         pass.set_bind_group(0, &self.bind, &[]);
         if self.dot_uniforms.is_none() {
             pass.set_immediates(0, bytes(uniforms));
         }
-        if ground.is_some() {
+        if self.veil.is_some() {
             pass.draw(0..3, 0..1);
-            pass.set_pipeline(pipeline);
+            pass.set_pipeline(&self.pipeline);
         }
-        pass.draw(0..3, 0..instances);
+        pass.draw(0..3, 0..crate::stipple::COUNT);
     }
 
     /// Draws the indicator over what `view` holds, in `target`'s viewport and

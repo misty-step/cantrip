@@ -91,7 +91,7 @@ pub(super) fn panel(p: &Picker, cx: &mut Cx<Picker>) -> El {
         let angle = (i as f32 - 1.) * FRAC_PI_3;
         let hot = p.highlight == Some(i);
         let active = p.selected == i;
-        let accent = inks[i];
+        let accent = inks[i][0];
         let edge = if hot || active {
             accent
         } else {
@@ -153,7 +153,7 @@ pub(super) fn panel(p: &Picker, cx: &mut Cx<Picker>) -> El {
                     )
                     .size(size, size)
                     .radius(size / 2.)
-                    .fill(accent)
+                    .fill(inks[i][j % 3])
                     .opacity(if hot {
                         0.72
                     } else if active {
@@ -194,7 +194,7 @@ pub(super) fn panel(p: &Picker, cx: &mut Cx<Picker>) -> El {
         .size(12., 12.)
         .radius(6.)
         .fill(c.bg_base)
-        .border(1.5, inks[p.highlight.unwrap_or(p.selected)]);
+        .border(1.5, inks[p.highlight.unwrap_or(p.selected)][0]);
     root.on_any_press(move |p: &mut Picker, button, e, _| {
         let choice = fan
             .hit(e.x, e.y)

@@ -514,8 +514,8 @@ fn overlay_style_switches_in_settings_and_preserves_placement() {
             rt.marks
                 .contains(&onboarding_kit::gpu_stage::INDICATOR_PREVIEW)
         );
-        tap(&mut rt, "indicator-style/overlay-matrix");
-        assert_eq!(rt.state.settings.indicator_style, IndicatorStyle::Matrix);
+        tap(&mut rt, "indicator-style/overlay-eddy");
+        assert_eq!(rt.state.settings.indicator_style, IndicatorStyle::Eddy);
         tap(&mut rt, "indicator-style/overlay-stipple");
         assert_eq!(rt.state.settings.indicator_style, IndicatorStyle::Stipple);
         assert_eq!(
@@ -4779,7 +4779,7 @@ fn goldens() {
             "cantrip-permissions",
             "cantrip-ready",
             "cantrip-settings",
-            "cantrip-matrix",
+            "cantrip-eddy",
             "cantrip-local",
             "cantrip-settings-recording",
             "cantrip-settings-recovery",

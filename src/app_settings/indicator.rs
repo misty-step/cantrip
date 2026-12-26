@@ -14,11 +14,12 @@ static INDICATOR_POSITION: AtomicU8 = AtomicU8::new(0);
 pub enum IndicatorStyle {
     #[default]
     Stipple,
-    Matrix,
+    #[serde(alias = "matrix")]
+    Eddy,
 }
 
 impl IndicatorStyle {
-    pub const ALL: [Self; 2] = [Self::Stipple, Self::Matrix];
+    pub const ALL: [Self; 2] = [Self::Stipple, Self::Eddy];
 }
 
 /// Where the recording HUD appears while dictating.
