@@ -15,6 +15,7 @@ use crate::control::{CaptureAction, PrintReply, PrintedTranscript};
 use crate::desktop::events::{
     DictationPhase, EventLog, TranscriptPhase, VoiceEvent, VoiceState, now_ms,
 };
+use crate::dictation::modes::output::OutputEvent;
 use crate::dictation::service::{DictationQueue, Effect, MICROPHONE_LOST, ServiceDictations};
 use crate::dictation::{
     DictationCapture, DictationFlavour, Finish, POST_RELEASE_TAIL, ReleaseWait,
@@ -352,13 +353,14 @@ pub fn run(
                         &last_dictation,
                         &mode_runtime,
                         transformations.as_ref(),
+                        &result_sender,
                     ),
                     OutputJob::Audio(job) => {
                         output::process_audio_job(job, &mut paster, history.as_ref())
                     }
                     OutputJob::PasteLast => process_paste_last(&mut paster, &last_dictation),
                 };
-                if result_sender.send(result).is_err() {
+                if result_sender.send(OutputEvent::Finished(result)).is_err() {
                     break;
                 }
             }
@@ -892,7 +894,13 @@ pub fn run(
                 print.send(PrintedTranscript::NotRecording);
             }
         }
-        while let Ok(result) = results.try_recv() {
+        while let Ok(event) = results.try_recv() {
+            let OutputEvent::Finished(result) = event else {
+                if let (Some(indicator), Some(&job_id)) = (&indicator, job_ids.front()) {
+                    indicator.send(crate::rune_hud::HudEvent::Processing { job_id });
+                }
+                continue;
+            };
             pending = pending.saturating_sub(1);
             let job_id = job_ids.pop_front();
             let nothing = result.result.is_ok() && result.text.as_deref() == Some("");

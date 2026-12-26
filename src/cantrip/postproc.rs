@@ -172,6 +172,10 @@ fn edit_route(config: &Config, local_shortcut: bool) -> EditRoute {
     }
 }
 
+pub(crate) fn editing_enabled() -> bool {
+    Config::load_for_runtime_hook().is_some_and(|cfg| edit_route(&cfg, false) != EditRoute::Skip)
+}
+
 fn process_with_policy(
     text: &str,
     context_label: Option<&str>,

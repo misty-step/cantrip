@@ -10,8 +10,8 @@ use color_eyre::eyre::Result;
 use crate::control::PrintedTranscript;
 use crate::dictation::modes::output::{
     DeliveryInput, DeliveryOutcome, EMPTY_PROCESSED_ERROR, EMPTY_TRANSCRIPT_ERROR, InsertPlan,
-    InsertResult, OutputAdapter, OutputTarget, PreparedTranscript, deliver, prepare_transcript,
-    resolve_paste_last,
+    InsertResult, OutputAdapter, OutputEvent, OutputTarget, PreparedTranscript, deliver,
+    prepare_transcript, process_transcript, resolve_paste_last,
 };
 use crate::dictation::paste_last::LastDictation;
 use crate::windows::paste::{CaptureWindow, Paste, WindowsPaster};
@@ -105,6 +105,7 @@ pub(super) fn process_dictation_job(
     last_dictation: &Mutex<Option<LastDictation>>,
     mode_runtime: &std::sync::RwLock<crate::dictation::modes::ModeRuntime>,
     transformations: &crate::personal_commands::TransformationClient,
+    events: &std::sync::mpsc::Sender<OutputEvent<JobResult>>,
 ) -> JobResult {
     let started = Instant::now();
     let target = match OutputTarget::from_flavour(job.flavour, job.print.is_some()) {
@@ -150,26 +151,16 @@ pub(super) fn process_dictation_job(
             }
             PreparedTranscript::Ready(text) => text,
         };
-        let processed = if target.processes() {
-            let mode_runtime = mode_runtime
-                .read()
-                .unwrap_or_else(|error| error.into_inner())
-                .clone();
-            crate::cantrip::checkpoints::with_dir(
-                crate::history::Recording::dir(&job.recording),
-                || {
-                    mode_runtime.process(
-                        &raw_text,
-                        &job.language,
-                        &context,
-                        transformations,
-                        crate::dictation::processor::Source::Dictation,
-                    )
-                },
-            )
-        } else {
-            crate::dictation::processor::Processed::unchanged(&raw_text)
-        };
+        let processed = process_transcript(
+            target,
+            &raw_text,
+            &job.language,
+            &context,
+            &job.recording,
+            mode_runtime,
+            transformations,
+            events,
+        );
         let input = DeliveryInput {
             target,
             raw_text,
