@@ -999,6 +999,9 @@ fn process_button(
             if cancel_event {
                 if is_down && !state.cancel_down {
                     state.cancel_down = true;
+                    if vk == u32::from(VK_ESCAPE) && crate::rune_hud::radial::dismiss() {
+                        return Handled::own(Disposition::Suppress);
+                    }
                     // A long capture's first press asks and keeps recording.
                     let cancels = state
                         .cancel_confirm

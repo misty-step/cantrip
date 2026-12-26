@@ -130,7 +130,11 @@ The selector uses [OpenRouter’s reasoning controls](https://openrouter.ai/docs
 
 Open **General → More settings → Dictation overlay**. Choose **Stipple** for [three loose trails of light](../design/cantrip-gallery/cantrip-hud.mp4) or **Matrix** for a field of pixels on a shaded capsule. The preview uses a sample rhythm, not your microphone. Changing the style leaves the position alone.
 
-Start a take in your destination app. The indicator lets clicks through. A quiet signal means Cantrip is listening; the pattern grows with your voice. If it stays quiet while you speak, check your mute switch and microphone selection. On release the pattern changes rhythm and shifts toward blue as Cantrip works. A gold finish confirms delivery. With Reduce Motion on, brightness replaces movement.
+Start a take in your destination app. A quiet signal means Cantrip is listening; the pattern grows with your voice. If it stays quiet while you speak, check your mute switch and microphone selection. On release the pattern changes rhythm and shifts toward blue as Cantrip works. A gold finish confirms delivery. With Reduce Motion on, brightness replaces movement.
+
+While recording, click the signal to choose **Raw**, **Clean** or **Elevated** for this take. Elevated uses your Elevate profile. Click a wedge or press **R**, **C** or **E**. You can also use the arrow keys and Enter. Click outside or press Escape to keep the current choice. Reopen the fan to see the check mark beside your choice. Your saved default stays the same.
+
+The picker is for text dictation. It stays closed during processing and on the input-free XWayland fallback used by GNOME.
 
 If something goes wrong, look for a separate notice. Check History for recoverable recordings. Neither style displays words or timers, even on long takes.
 

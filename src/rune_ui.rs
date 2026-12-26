@@ -15,7 +15,7 @@ mod activity;
 mod agent_card;
 mod api_keys;
 mod calls;
-mod cantrip_theme;
+pub(crate) mod cantrip_theme;
 #[cfg(hex_capture)]
 pub(crate) mod capture_capsule;
 mod compositor;
@@ -1666,7 +1666,7 @@ fn faded_body(k: &rune_kit::Kit, key: &str, content: El, fades: (f32, f32)) -> E
 mod tests;
 
 #[cfg(any(test, hex_capture))]
-mod offscreen;
+pub(crate) mod offscreen;
 
 #[cfg(test)]
 mod accessibility_tests;

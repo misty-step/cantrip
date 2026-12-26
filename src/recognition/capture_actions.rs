@@ -27,6 +27,7 @@ pub(super) fn keyboard_event(
     // dictates as usual while the capture records, the capture's own
     // narration hearing the same microphone timeline.
     let before = hotkeys.listening_output();
+    let previous = hotkeys.keyboard().map(|take| take.output);
     let actions = match trigger {
         Trigger::Key(event) => hotkeys.process(event, capture_at),
         Trigger::Menu(selection) => hotkeys.choose(selection),
@@ -110,6 +111,16 @@ pub(super) fn keyboard_event(
             context.switch_output(flavour);
         }
         indicator.send(DictationIndicatorEvent::ListeningOutput(flavour));
+    } else if before.is_none()
+        && previous.is_some()
+        && let Some(take) = hotkeys.keyboard()
+        && previous != Some(take.output)
+    {
+        // A held shortcut keeps its release boundary and changes only the job.
+        context.switch_output(take.output.flavour());
+        if let Some(mode) = ListeningOutput::explicit(take.output.flavour()) {
+            indicator.send(DictationIndicatorEvent::InitialOutput(mode));
+        }
     }
     Ok(())
 }

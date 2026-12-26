@@ -457,6 +457,25 @@ impl Hud {
         });
     }
 
+    /// The picker fills only the clicked display. Convert the actual plate
+    /// centre to display-local points, including a scaled menu-bar placement.
+    pub(super) fn picker_spot(&self) -> Option<Spot> {
+        let (screen, _, _, _) = pointer_screen(MainThreadMarker::new()?)?;
+        let placed = self.placed()?;
+        let (x, y) = hud_placement::local_rect(placed.top_left, screen.frame);
+        let mut center = self.layout.center;
+        if self.layout.anchor_left {
+            center[0] += 144. * self.layout.fit;
+        }
+        let below = self.position != IndicatorPosition::Bottom;
+        let shift = 29. * self.layout.fit;
+        Some(Spot::Global {
+            x: x as f32 + WINDOW.0 / 2. + center[0],
+            y: y as f32 + WINDOW.1 / 2. + center[1] + if below { shift } else { -shift },
+            below,
+        })
+    }
+
     pub(super) fn place_on_pointer_screen(&mut self, overlay: &OverlayHandle<Hud>) {
         let Some((metrics, primary_top, _, display)) =
             MainThreadMarker::new().and_then(pointer_screen)

@@ -1153,6 +1153,8 @@ pub(super) fn hud(shown: bool) -> Hud {
         HudPresence::Hidden
     };
     Hud {
+        #[cfg(not(target_os = "macos"))]
+        take: None,
         model: IndicatorModel::new(Default::default(), Instant::now()),
 
         drawn: None,

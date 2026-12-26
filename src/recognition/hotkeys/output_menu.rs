@@ -27,17 +27,38 @@ pub(crate) struct Selection {
     pub output: Option<ListeningOutput>,
 }
 
-static CURRENT: Mutex<Option<Menu>> = Mutex::new(None);
+// The status menu can also start a recording. The HUD can only edit an
+// existing one, including a push-to-talk take before the key comes up.
+static CURRENT: Mutex<(Option<Menu>, Option<Menu>)> = Mutex::new((None, None));
 
 pub(crate) fn current() -> Option<Menu> {
-    *CURRENT.lock().unwrap()
+    CURRENT.lock().unwrap().0
 }
 
-pub(in crate::recognition) fn publish(menu: Option<Menu>) {
-    *CURRENT.lock().unwrap() = menu;
+pub(crate) fn radial() -> Option<Menu> {
+    CURRENT.lock().unwrap().1
+}
+
+pub(in crate::recognition) fn publish(keys: Option<&Hotkeys>) {
+    *CURRENT.lock().unwrap() = (
+        keys.and_then(Hotkeys::output_menu),
+        keys.and_then(Hotkeys::radial_menu),
+    );
 }
 
 impl Hotkeys {
+    pub(super) fn radial_menu(&self) -> Option<Menu> {
+        if self.suspended || !self.any_recording() {
+            return None;
+        }
+        let output = self.keyboard()?.output.flavour();
+        (output != DictationFlavour::Audio).then_some(Menu::Recording {
+            id: self.active.as_ref()?.id,
+            output,
+            allow_audio: false,
+        })
+    }
+
     pub(in crate::recognition) fn output_menu(&self) -> Option<Menu> {
         if self.suspended {
             return None;
@@ -59,7 +80,8 @@ impl Hotkeys {
         let mut actions = Vec::new();
         // A menu may outlive a take or open on an idle listener which has
         // since started recording. Never let it move a different boundary.
-        if self.output_menu() != Some(selection.menu) {
+        let radial = self.radial_menu() == Some(selection.menu);
+        if !radial && self.output_menu() != Some(selection.menu) {
             return actions;
         }
         if let Some(output) = selection.output {
@@ -69,7 +91,15 @@ impl Hotkeys {
                 ListeningOutput::Clean => Shortcut::Clean,
                 ListeningOutput::Elevate => Shortcut::Elevate,
             };
-            if self.listening_output() != Some(shortcut) {
+            if radial && !self.dictation.is_locked() {
+                if shortcut != Shortcut::Audio
+                    && let Some(active) = &mut self.active
+                    && let Some(take) = &mut active.keyboard
+                {
+                    take.output = shortcut;
+                    active.raw = shortcut == Shortcut::Raw;
+                }
+            } else if self.listening_output() != Some(shortcut) {
                 self.select_output(shortcut, &mut actions);
             }
         } else if let Menu::Recording { .. } = selection.menu

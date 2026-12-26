@@ -17,7 +17,7 @@ fn srgb(r: u8, g: u8, b: u8, a: f32) -> Color {
 
 /// Match Manaburn's canvas, raised surface, ink, vermilion and rule tokens.
 /// Alpha overlays need solving separately for Rune's two compositor modes.
-pub(super) fn kit(dark: bool) -> &'static Kit {
+pub(crate) fn kit(dark: bool) -> &'static Kit {
     static KITS: [[OnceLock<Kit>; 2]; 2] = [const { [const { OnceLock::new() }; 2] }; 2];
     let srgb_blend = rune::theme::blends_srgb();
     KITS[usize::from(dark)][usize::from(srgb_blend)]

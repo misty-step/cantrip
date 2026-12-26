@@ -352,7 +352,6 @@ impl IndicatorModel {
 
     /// Whether the HUD is recording a capture: the one phase whose only events
     /// are meters, so the only one a recovery re-ask may act on (#1793).
-    #[cfg(any(target_os = "windows", test))]
     pub fn recording(&self) -> bool {
         matches!(self.state, HudState::Recording { .. })
     }

@@ -343,3 +343,24 @@ fn menu_starts_changes_and_finishes_only_the_original_take() {
         assert_eq!(l.keys.listening_output(), Some(Raw));
     }
 }
+
+#[test]
+fn radial_changes_a_held_take_without_latching_or_moving_release() {
+    use crate::dictation::indicator::ListeningOutput;
+    let mut l = Listener::new();
+    l.send([Flags(OPTION)]);
+    let menu = l.keys.radial_menu().unwrap();
+    let choice = output_menu::Selection {
+        menu,
+        output: Some(ListeningOutput::Raw),
+    };
+    assert!(l.keys.choose(choice).is_empty());
+    assert_eq!(l.keys.listening_output(), None);
+    assert_eq!(l.keys.keyboard().unwrap().output, Raw);
+    l.at = l.at + Duration::from_secs(2);
+    l.send([Flags(0)]);
+    assert_eq!(l.finishes, [true]);
+    assert!(l.keys.radial_menu().is_none());
+    assert!(l.keys.choose(choice).is_empty());
+    assert!(!l.keys.any_recording());
+}

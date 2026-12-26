@@ -885,6 +885,9 @@ pub fn listen(
             let _acknowledge = input_monitor.acknowledge_after(observed);
             let input_event = observed.event;
             let capture_at = observed.capture_at;
+            if input_event.is_escape_down() && crate::rune_hud::radial::dismiss() {
+                continue;
+            }
             // Escape included: it belongs to the owner app (closing a
             // picker while a note records), which cancels through the API.
             if programmatic.is_some() {
@@ -1038,7 +1041,7 @@ pub fn listen(
         output_menu::publish(if programmatic.is_some() || hotkey_capture_suspended {
             None
         } else {
-            hotkeys.output_menu()
+            Some(&hotkeys)
         });
         if std::mem::take(&mut hotkeys.open_picker) {
             crate::macos_rune::status_item::show_output_menu(false);
