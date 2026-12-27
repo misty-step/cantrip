@@ -271,6 +271,27 @@ impl Token<'_> {
     fn name(&self) -> bool {
         self.title() && (!self.opens_sentence || self.text.chars().skip(1).any(char::is_uppercase))
     }
+
+    /// A normal sentence capital is ambiguous. Look for uses before a
+    /// pronoun or as a verb in the keyboard corpus (scripts/english-openers.py).
+    fn ordinary_opener(&self) -> bool {
+        static OPENERS: OnceLock<HashSet<&str>> = OnceLock::new();
+        if !self.opens_sentence || self.name() {
+            return false;
+        }
+        if self.text.contains(['\'', '’']) {
+            return self.text.ends_with("n't") || self.text.ends_with("n’t");
+        }
+        OPENERS
+            .get_or_init(|| {
+                include_str!("../../../resources/english-openers.txt")
+                    .lines()
+                    .filter(|line| !line.starts_with('#'))
+                    .flat_map(str::split_ascii_whitespace)
+                    .collect()
+            })
+            .contains(self.value.as_str())
+    }
 }
 
 /// The word joined before `at`, and the one joined after it.
@@ -285,6 +306,15 @@ fn beside<'t, 'a>(all: &'t [Token<'a>], at: usize) -> [Option<&'t Token<'a>>; 2]
 fn keeps_names_and_numbers(source_text: &str, edited: &[Token<'_>]) -> bool {
     let source = tokens(source_text);
     let words: HashSet<_> = edited.iter().map(|t| t.value.as_str()).collect();
+    // "Grant" can be a verb, but "Grant Smith" -> "Alice Smith" still
+    // substitutes a name. Check the replacement's first word as well.
+    let compound_tails: HashSet<_> = edited
+        .windows(2)
+        .filter(|pair| {
+            pair[1].joined && pair[1].name() && pair[0].title() && !pair[0].ordinary_opener()
+        })
+        .map(|pair| pair[1].value.as_str())
+        .collect();
     // Capitalization alone is weak evidence (German nouns, weekdays in
     // translation, sentence openings). Keep compounds, distinctive casing
     // and model suffixes. For a lone name, catch a direct substitution in
@@ -303,6 +333,14 @@ fn keeps_names_and_numbers(source_text: &str, edited: &[Token<'_>]) -> bool {
             .filter(|_| token.joined)
             .map(|j| &source[j]);
         let next = source.get(i + 1).filter(|t| t.joined);
+        if token.ordinary_opener()
+            && let Some(name) = next.filter(|t| t.name())
+            && words.contains(name.value.as_str())
+            && !compound_tails.contains(name.value.as_str())
+            && source_text[token.end..name.end].trim_start() == name.text
+        {
+            continue;
+        }
         let compound = next.is_some_and(|t| t.name() || (t.exact && t.value.contains('.')))
             || (token.name()
                 && (token.text.chars().skip(1).any(char::is_uppercase)
@@ -563,6 +601,34 @@ mod tests {
         for source in ["ask Sonnet 5.6 to check it", "ask Opus 5.5 to check it"] {
             assert!(!check(source, "Ask Opus 5.6 to check it."), "{source}");
         }
+    }
+
+    #[test]
+    fn rewording_an_opener_still_requires_the_name() {
+        assert_eq!(changed_names("Hello Kit", "Hi, Kit.", &[]), None);
+        for (said, changed) in [
+            (
+                "Didn't Sam send the slides?",
+                "Did Alex not send the slides?",
+            ),
+            ("Wouldn’t Sam prefer that?", "Would Alex not prefer that?"),
+            ("Check Kit's PR", "Review Lou's PR"),
+            ("Check Kit’s PR", "Check Lou’s PR"),
+            ("Basically Sam called", "Alex called."),
+            ("Alice Smith called", "Betty Smith called."),
+            ("Grant Smith was here", "Alice Smith was here"),
+            ("Claude Fable", "Claude Opus"),
+            ("Thanks Kit for this", "Thank you, Sam for this."),
+            ("Could Sam join?", "Can we join?"),
+            ("Claude Fable", "Gemini Fable"),
+            ("Hello-Kit", "Hi-Kit"),
+            ("We use Hello Kit", "We use Hi Kit"),
+            ("HELLO Kit", "Hi, Kit"),
+        ] {
+            assert!(changed_names(said, changed, &[]).is_some(), "{changed}");
+        }
+        let saved = terms(&["Hello Kit".into()]);
+        assert!(changed_names("Hello Kit", "Hi, Kit.", &saved).is_some());
     }
 
     #[test]

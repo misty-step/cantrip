@@ -27,6 +27,7 @@ targets:
     platform: iOS
     sources:
       - App
+      - ../../resources/english-openers.txt
       - Account
       - Live
       - ../../assets/fonts/ibm-plex-mono-latin-400-normal.ttf
