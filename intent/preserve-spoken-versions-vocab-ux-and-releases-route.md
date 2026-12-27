@@ -1,5 +1,11 @@
 # Cantrip — Faithful Spoken Version & Vocabulary Preservation, Effortless Vocab UX, and `/releases/` Route Fix
 
+## Promises
+
+1. Keep spoken model names, version numbers and personal terms faithful across editing paths.
+2. Manage file and desktop vocabulary together, including corrections.
+3. Both spellings of the release index work and concrete tag links keep their destination.
+
 ## Why
 
 1. **Spoken version downgrades & dropped domain terms:** When dictating current AI model names and product names — notably `"Sonnet 5.6"`, `"Opus 5.6"`, `"Gemini 4 Helium"`, `"Gemini 4 Neon"`, `"Gemini 4 Carbon"`, `"GPT-6.3 Astra"`, and studio/project vocabulary such as `"Supercortex"`, `"PitchRail"`, `"Proviso"`, `"Chrondle"`, `"Manaburn"`, `"Overmind"`, `"Moku"`, `"Maelstrom"`, `"LineJam"`, `"Parlor"`, `"Frantic"`, `"Scry"`, `"Persephone"`, and `"Mirrodin"` — Cantrip's post-processing silently downgrades `"Sonnet 5.6"` into historical `"Sonnet 3.5"` and drops or corrupts unfamiliar product terms.

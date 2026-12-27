@@ -1,5 +1,11 @@
 # Desktop Release Pipeline, Site Polish, and Single-Pass Post-Processing Eval
 
+## Promises
+
+1. Make signed desktop downloads traceable to the checked master revision.
+2. Keep the hero and signature fluid, legible in both themes and still with reduced motion.
+3. Compare full-context editing against chunking on identical long takes before changing the safety limits.
+
 ## Why
 1. All devices (`serenity`, `nassau` on macOS and `mirrodin` on Linux) need signed, downloadable desktop releases (`v3.9.0+`, aligned cleanly with the live repo release line; note `Cargo.toml` currently reads `3.8.2` while live tags have reached `v3.11.0`) before cross-account sync pairing can be tested end to end. `.github/workflows/release.yml` still carries legacy Hex/Anomaly `dev` branch and AWS OIDC scaffolding.
 2. `https://cantrip.mistystep.io` feels sluggish in the hero animation, carries a weak Pause button, and needs a proper animated signature footer with Terms of Service, Privacy, and Contact links.

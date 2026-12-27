@@ -1,5 +1,10 @@
 # Cantrip First-Class Linux / Omarchy Polish & Site Legal Pages
 
+## Promises
+
+1. Cantrip starts quietly and handles dictation and CLI control under Omarchy with its own Linux identity.
+2. Visitors can read Privacy and Terms at their root URLs in either appearance.
+
 ## Why
 Live inspection of Cantrip `3.8.2` running on Phaedrus's Omarchy Linux workstation (`mirrodin`, Arch + Hyprland + RTX 5070 Ti) surfaced concrete Linux rough edges — alongside `404` responses on `https://cantrip.mistystep.io/privacy` and `https://cantrip.mistystep.io/terms`. While multi-device encrypted Cantrip Accounts (extending PR #325's Mac+iPhone sync to Linux via a unified Rust crypto core) will follow cleanly once PR #325 lands, we should immediately make Cantrip's Linux / Omarchy experience rock-solid on `master` with zero Apple/Xcode coupling.
 

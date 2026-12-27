@@ -1,5 +1,9 @@
 # Fix macOS Signing Keychain (Developer ID G2 CA & Chain Diagnostics) and Ship Signed Release
 
+## Promises
+
+1. Verify the Developer ID chain in the release keychain and report any signing failure without revealing secrets.
+
 ## Why
 Release workflow `50952984602` attempt 2 passed **`plan`, `linux`, `mac`, `check (ubuntu-24.04)`, and ALL `5,044/5,044` tests on `check (macos-26)`**! The sole failure is in `.github/release/cantrip-sign-mac.sh` line 56 (`sign-mac`):
 > `Expected exactly one matching Developer ID Application identity.`

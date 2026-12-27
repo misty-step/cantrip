@@ -7,7 +7,7 @@
 //! and sends the same requests for listening, shortcuts, models, and
 //! updates. `platform::Capabilities` decides which panes and rows each OS
 //! shows. Cantrip applies Manaburn’s roles to Rune Kit controls.
-//! See DESIGN.md and docs/design-system.md.
+//! See intent/design/DESIGN.md and docs/design-system.md.
 
 #[cfg(target_os = "linux")]
 mod account;

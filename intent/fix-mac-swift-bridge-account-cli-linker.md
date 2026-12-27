@@ -1,5 +1,9 @@
 # Fix macOS Swift Bridge Linker Error in `test "account_cli"` (Verify-Only)
 
+## Promises
+
+1. The account CLI test links in a release build on Apple silicon while the app retains its Swift account bridge.
+
 ## Why
 On `master` (`e3c97b2e`), `Release Cantrip desktop` run `50867920401` passed Linux checks and Mac Clippy, but failed in `check (macos-26)` when linking the `hex` integration test target `account_cli`:
 

@@ -9,4 +9,4 @@
 **Look:** sound as currents of dithered ink on paper or slate. Quiet at rest, alive when the microphone opens.
 **Voice:** plain, brief and honest about limits.
 **Version:** Cantrip’s own v0 numbering. The older 3.x numbers came from upstream.
-**Made by** Misty Step, built on the MIT-licensed [Hex](https://github.com/anomalyco/hex). More: [intent](intent/identity.md), [design](DESIGN.md), [license](LICENSE).
+**Made by** Misty Step, built on the MIT-licensed [Hex](https://github.com/anomalyco/hex). More: [intent](intent/identity.md), [design](intent/design/DESIGN.md), [license](LICENSE).

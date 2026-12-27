@@ -12,7 +12,7 @@ Record on one device and use the words on another. Keep local capture available 
 
 ## Rebuild contract
 
-Read every [intent](intent) alongside [the visual specification](DESIGN.md). Each defines an observable outcome and a verification exercise. They are requirements for a replacement, including work still to be proved. A passing build alone cannot establish conformance.
+Read every [intent](intent) alongside [the visual specification](intent/design/DESIGN.md). Each defines an observable outcome and a verification exercise. They are requirements for a replacement, including work still to be proved. A passing build alone cannot establish conformance.
 
 | User journey | Requirements |
 | --- | --- |

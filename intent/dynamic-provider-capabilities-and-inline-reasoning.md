@@ -1,5 +1,10 @@
 # Dynamic Provider Capabilities, Graceful Fallback & Inline Cleanup Reasoning Effort
 
+## Promises
+
+1. Offer reasoning effort beside the chosen cleanup model only when the provider supports it.
+2. Keep dictation usable with a cold, unavailable or changed model catalog.
+
 ## Why
 Hardcoding model slugs like `google/gemini-3.8-flash` as defaults or maintaining brittle per-model allowlists for audio and reasoning capabilities breaks the moment providers deprecate, rename, or launch models—and burying Cleanup Reasoning Effort far from the Cleanup model picker forces unnecessary hunting in Settings. Follow the Bitter Lesson: derive capabilities directly from live provider metadata, fail/recover gracefully when any saved model disappears or returns 404, and place reasoning effort right beside the model it controls.
 
