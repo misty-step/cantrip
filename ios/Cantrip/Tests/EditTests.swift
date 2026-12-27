@@ -5,6 +5,7 @@ import NaturalLanguage
     static func main() async throws {
         try inputBoundary()
         versions()
+        correctionsAndParagraphs()
         titles()
         try revisions()
         try await longTake()
@@ -52,14 +53,39 @@ import NaturalLanguage
         precondition(EditMode.keepsNames("Ask Opus 5.6.", from: corrected, terms: ["Sonnet", "Sonnet 5.5", "Opus"]))
         precondition(!EditMode.keepsNames("Ask Sonnet 5.6.", from: corrected))
         precondition(!EditMode.keepsNames("Ask Opus 5.5.", from: corrected))
-        precondition(EditMode.keepsNames("Use Frantic.", from: "Use Parlor, sorry, Frantic", terms: ["Parlor", "Frantic"]))
-        precondition(!EditMode.keepsNames("Use Frantic.", from: "Use Parlor, sorry, Frantic and Parlor", terms: ["Parlor"]))
-        precondition(EditMode.keepsNames("First idea.\nShip tomorrow.", from: "First idea.\nMaybe we should ship tomorrow."))
         precondition(EditMode.keepsNames("It costs $5.", from: "It costs $5.00"))
         precondition(!EditMode.keepsNames("Use Sonnet 5.", from: "Use Sonnet 5.00"))
         precondition(EditMode.keepsNames("Meet at 2 PM.", from: "meet at 2:00"))
         precondition(EditMode.keepsNames("Prüfe die Einstellungen.", from: "Prüfe die Änderung der Einstellungen"))
         print("PASS spoken versions are never swapped for another")
+    }
+
+    private static func correctionsAndParagraphs() {
+        let terms = ["Parlor", "Frantic"]
+        for source in ["in Parlor, no, Frantic", "in Parlor,\u{a0}no, Frantic", "in Parlor, um, no, Frantic"] {
+            for vocabulary in [[], terms] {
+                precondition(EditMode.keepsNames("In Frantic.", from: source, terms: vocabulary))
+                precondition(!EditMode.keepsNames("In Parlor.", from: source, terms: vocabulary))
+            }
+        }
+        let twice = "in Parlor, no, Frantic, I mean, Atlas"
+        precondition(EditMode.keepsNames("In Atlas.", from: twice))
+        precondition(!EditMode.keepsNames("In Frantic.", from: twice))
+        precondition(EditMode.keepsNames("Use Frantic.", from: "Use Parlor, sorry, Frantic", terms: terms))
+        precondition(!EditMode.keepsNames("Use Frantic.", from: "Use Parlor, sorry, Frantic and Parlor", terms: ["Parlor"]))
+        precondition(!EditMode.keepsNames("Use Frantic.", from: "Use Parlor\n\nNo, Frantic.", terms: terms))
+        for split in ["\n", "\n\n", "\r\n\r\n", "\u{2029}"] {
+            let first = "First idea." + split
+            precondition(EditMode.keepsNames(first + "Ship tomorrow.", from: first + "Maybe we should ship tomorrow."))
+            let count = first + "About 20 people came."
+            precondition(EditMode.keepsNames(first + "Roughly 20 people came.", from: count))
+            precondition(!EditMode.keepsNames(first + "Roughly 30 people came.", from: count))
+            precondition(!EditMode.keepsNames(first + "Opus 4", from: first + "Gemini 4"))
+            precondition(!EditMode.keepsNames(first + "Opus 5.6", from: first + "Sonnet 5.6"))
+            precondition(!EditMode.keepsNames(first + "Claude Opus", from: first + "Claude Fable"))
+            precondition(!EditMode.keepsNames(first + "Ready.", from: first + "Frantic is ready.", terms: terms))
+        }
+        print("PASS spoken corrections and paragraph openings")
     }
 
     private static func titles() {
