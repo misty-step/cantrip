@@ -33,6 +33,17 @@ Run `scripts/check rune_hud:: dictation::indicator:: overlay_style` for job over
 
 Compare the [dark](../tests/golden/rune-listening-ink-dark.png) and [light](../tests/golden/rune-listening-ink-light.png) renders. Each shows Stipple first, then Eddy. Within each style, the first four rows use Reduce Motion and the next four show the same instant in motion. Each group shows Raw, Clean, Elevated and Audio file in order. The takes start in Elevated and switch halfway through. Within a group, all four rows should have identical particle positions and coverage. Only the three colors should change.
 
+### Live microphone check on macOS and Windows
+
+Use an isolated desktop, an offline model, both cloud switches off and a blank local paste target. Leave `HEX_AUDIO_FIXTURE` unset for this manual check. Bind all four [recording shortcuts](cantrip-desktop.md#recording-shortcuts). Speak a made-up counting sequence in a quiet room. Keep audio, transcripts and clipboard contents out of the report.
+
+1. Start each output directly. Look for graphite and gold in Raw, blue in Clean, terracotta and amber in Elevated, and plum and lilac in Audio file. Check the particles respond to pauses and louder speech.
+2. On macOS, use either Option as the main binding. Double-tap it, switch to Clean with its shortcut, then Elevate with its shortcut. Tap both Options together to cycle to Audio. Use **Dictation → Raw Transcript** in the menu bar, select it again and confirm recording continues. Click the signal and pick Clean. Finish with one Option tap. Also start from the idle two-Option menu and finish by repeating the selected output shortcut.
+3. On Windows, start Clean in Toggle mode. Click the signal to choose Elevated, then reopen it and press R. Confirm Raw is checked. Finish normally. Repeat with a spare USB microphone and disconnect it after switching to Raw. Check recovery uses Raw and leaves the original destination untouched. Audio file starts separately and has no cleanup fan.
+4. Check for one uninterrupted take, one result containing both ends of the count and an unchanged default on the next take. The colors should blend over about 280 ms. Switch again during the blend and check for a jump or restart. Repeat with both styles over light and dark backgrounds. With Reduce Motion, color changes immediately and only intensity follows speech.
+
+Record the build, OS, input method and observed transitions. Automated checks with synthetic input cover the state changes separately. Include `recognition::hotkeys::output_tests` on macOS and `windows::dictation::phase` on Windows in the test filters above. Set `HEX_REQUIRE_GPU=1` for the rendering checks so an unavailable GPU fails the run.
+
 ## Prompts and reasoning
 
 Run `scripts/check cantrip::config cantrip::postproc prompt_editor desktop::i18n::` for the settings writer, provider payloads, native editing interactions and translations. Use the [dark](../tests/golden/rune-cantrip-prompts-dark.png) and [light](../tests/golden/rune-cantrip-prompts-light.png) fixtures as visual references.

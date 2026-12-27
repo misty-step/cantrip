@@ -72,7 +72,7 @@ pub(crate) fn paint<S: 'static>(
     target.read(&gpu.device)
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 pub(crate) fn overlay_text() -> TextSystem {
     TextSystem::new(
         &super::manaburn_fonts::FONTS,

@@ -796,15 +796,10 @@ pub fn run(
                     emit_current_state(&mut events, phase.is_recording(), pending, &device_label)?;
                 }
                 HotkeyAction::Finish if phase.is_recording() => {
-                    let Some(mut active) = phase.take_recording() else {
+                    let Some(active) = phase.take_for_delivery(take.take(), indicator.as_ref())
+                    else {
                         unreachable!("checked above");
                     };
-                    if let Some(take) = take.take() {
-                        active.flavour = take.mode();
-                        if let Some(sender) = &indicator {
-                            sender.finish_take();
-                        }
-                    }
                     if deliberate {
                         hotkey.command_capture(None);
                     }
@@ -1154,7 +1149,8 @@ pub fn run(
                     } else {
                         audio_suppressor.restore();
                         crate::feedback::retract_start();
-                        let Some(active) = phase.take_recording() else {
+                        let Some(active) = phase.take_for_delivery(take.take(), indicator.as_ref())
+                        else {
                             unreachable!("checked above");
                         };
                         hotkey.command_capture(None);
