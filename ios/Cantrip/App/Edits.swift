@@ -35,10 +35,15 @@ enum EditMode: String, CaseIterable, Sendable {
 
     /// Check both on-device and cloud edits before creating a new revision.
     static func keepsNames(_ edit: String, from source: String, terms: [String] = []) -> Bool {
+        // A hesitation can precede the cue, but a new paragraph cannot.
+        let cue = #/
+            (?i)[\h,;:—]+(?:(?:um|uh|oh)[\h,;:—]+)*
+            (?:no(?:[^\w\v]+wait)?|wait|actually|sorry|rather|scratch\h+that|correction|make\h+that|i\h+mean)
+            \b[\h,;:—]*
+            /#
         // "Sonnet 5.5, no wait, Opus 5.6" withdraws both Sonnet and 5.5.
         func withdrawn(_ rest: Substring) -> Bool {
             let name = /(?:[ -]+(?:[vV]?\d+(?:\.\d+)*|\p{Lu}[\p{L}\p{N}]+)){1,3}/
-            let cue = /(?i)[ ,;:—]+(?:no(?:\W+wait)?|wait|actually|sorry|rather|scratch that|correction|make that|i mean)\b/
             if rest.prefixMatch(of: cue) != nil { return true }
             guard let tail = rest.prefixMatch(of: name),
                   let change = rest[tail.range.upperBound...].prefixMatch(of: cue) else { return false }
@@ -96,12 +101,25 @@ enum EditMode: String, CaseIterable, Sendable {
             if let n = Int(match.0), small.indices.contains(n), words.contains(small[n]) { continue }
             return false
         }
+        var correctedName: String.Index?
         // Capitalization alone is also common at paragraph openings and
         // on ordinary nouns. Look for a version, compound or distinctive case.
         for match in original.matches(of: /\b\p{Lu}\p{L}{2,}\b/) {
             let suffix = original[match.range.upperBound...]
+            // Even without saved vocabulary, keep the last name in a correction.
+            if let change = suffix.prefixMatch(of: cue) {
+                correctedName = change.range.upperBound
+                continue
+            }
             if words.contains(match.0.lowercased()) || withdrawn(suffix) { continue }
+            if match.range.lowerBound == correctedName { return false }
             let prefix = original[..<match.range.lowerBound]
+            // In "About 20 people", the number is already checked above.
+            if match.0.wholeMatch(of: /About|Around|Roughly|Approximately/) != nil,
+               suffix.prefixMatch(of: /\h\d+\b(?!\.\d)/) != nil,
+               prefix.last(where: { !$0.isWhitespace || $0.isNewline })?.isNewline ?? true {
+                continue
+            }
             let numbered = suffix.prefixMatch(of: /[ -]v?\d/) != nil
             let followsName = prefix.suffix(80).contains(/\b(?:\p{Lu}\p{L}{2,}|\d+)[ -]\z/)
             let startsName = suffix.prefixMatch(of: /[ -]\p{Lu}\p{L}{2,}\b/) != nil
