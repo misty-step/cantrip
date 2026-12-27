@@ -44,6 +44,17 @@ Use an isolated desktop, an offline model, both cloud switches off and a blank l
 
 Record the build, OS, input method and observed transitions. Automated checks with synthetic input cover the state changes separately. Include `recognition::hotkeys::output_tests` on macOS and `windows::dictation::phase` on Windows in the test filters above. Set `HEX_REQUIRE_GPU=1` for the rendering checks so an unavailable GPU fails the run.
 
+### December 27, 2026 · Recording colors
+
+| Environment | Result |
+| --- | --- |
+| Linux X11, synthetic speech | Switched Raw → Clean → Elevated in one take with the mouse in Stipple and the keyboard in Eddy. Both blends in the Eddy recording took about 0.3 seconds. The light and dark particle and picker renders matched the references byte for byte. |
+| Linux X11, Reduce Motion | Started each of the four outputs by shortcut in both styles. Reselecting Clean and switching to Raw kept the same take open. Audio file had its own color and no picker. |
+| macOS hardware display, live speech | Blocked and untried. No isolated Mac was available. Hands-free Option shortcuts, menu bar actions, the fan and on-screen color transitions still need a native check. |
+| Windows desktop, live speech | Blocked and untried. No isolated Windows host was available. Native shortcut handling, the fan, on-screen color transitions and recovery after microphone loss still need a native check. |
+
+The Linux runs used offline synthetic speech and ended with Cancel before delivery. The Mac shortcut and menu logic and Windows recording recovery tests also passed in a temporary Linux harness with stand-ins for OS services. These checks did not exercise a live microphone, AppKit or the Windows desktop.
+
 ## Prompts and reasoning
 
 Run `scripts/check cantrip::config cantrip::postproc prompt_editor desktop::i18n::` for the settings writer, provider payloads, native editing interactions and translations. Use the [dark](../tests/golden/rune-cantrip-prompts-dark.png) and [light](../tests/golden/rune-cantrip-prompts-light.png) fixtures as visual references.
