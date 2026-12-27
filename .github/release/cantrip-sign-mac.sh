@@ -1,39 +1,42 @@
 #!/usr/bin/env bash
-# Run only after the mac-input SHA256SUMS and its job digest have been checked.
+# --preflight checks only the protected signing identity on a fresh runner.
+# Signing additionally requires verified mac-input and notarization credentials.
 # shellcheck source=.github/release/lib.sh
 . "$(dirname "$0")/lib.sh"
 umask 077
 
 : "${CANTRIP_DEVELOPER_ID_P12:?Missing certificate}" "${CANTRIP_DEVELOPER_ID_PASSWORD:?Missing certificate password}"
-: "${ASC_PRIVATE_KEY:?Missing notary key}" "${ASC_ISSUER_ID:?Missing notary issuer}"
-[[ "${CANTRIP_TEAM:-}" =~ ^[A-Z0-9]{10}$ && "${ASC_KEY_ID:-}" =~ ^[A-Z0-9]{10}$ ]] ||
-  die 'Missing or invalid team or key ID.'
+[[ "${CANTRIP_TEAM:-}" =~ ^[A-Z0-9]{10}$ ]] || die 'Missing or invalid team.'
+if [[ ${1:-} != --preflight ]]; then
+  : "${ASC_PRIVATE_KEY:?Missing notary key}" "${ASC_ISSUER_ID:?Missing notary issuer}"
+  [[ "${ASC_KEY_ID:-}" =~ ^[A-Z0-9]{10}$ ]] || die 'Missing or invalid key ID.'
 
-app="$RUNNER_TEMP/in/mac-input/Cantrip.app"
-contents="$app/Contents"
-driver="$contents/Library/HexMicrophone.driver"
-helper="$contents/MacOS/scrawl-helper"
-main="$contents/MacOS/Cantrip"
-mic="$driver/Contents/MacOS/HexMicrophoneDriver"
-# Actions artifacts store files without execute permissions. Restore only
-# these three, rejecting unexpected code, links or resource files.
-files=("$main" "$helper" "$mic" "$contents/Info.plist" "$driver/Contents/Info.plist"
-       "$contents/_CodeSignature/CodeResources" "$driver/Contents/_CodeSignature/CodeResources"
-       "$contents/Resources/AppIcon.icns" "$contents/Resources/LICENSE" "$contents/Resources/THIRD_PARTY_NOTICES.md")
-[[ -d "$app" && ! -L "$app" && $(find "$app" ! -type d | wc -l) -eq ${#files[@]} ]] ||
-  die 'Unexpected bundle contents.'
-for file in "${files[@]}"; do
-  [[ -f "$file" && ! -L "$file" && -s "$file" ]] || die 'Invalid bundle file.'
-done
-test "$(plutil -extract CFBundleIdentifier raw "$contents/Info.plist")" = io.mistystep.cantrip
-test "$(plutil -extract CFBundleShortVersionString raw "$contents/Info.plist")" = "$VERSION"
-test "$(plutil -extract CFBundleExecutable raw "$contents/Info.plist")" = Cantrip
-test "$(plutil -extract CFBundleExecutable raw "$driver/Contents/Info.plist")" = HexMicrophoneDriver
-for binary in "$main" "$helper" "$mic"; do
-  lipo "$binary" -verify_arch arm64
-  chmod 755 "$binary"
-done
-codesign --verify --deep --strict "$app"
+  app="$RUNNER_TEMP/in/mac-input/Cantrip.app"
+  contents="$app/Contents"
+  driver="$contents/Library/HexMicrophone.driver"
+  helper="$contents/MacOS/scrawl-helper"
+  main="$contents/MacOS/Cantrip"
+  mic="$driver/Contents/MacOS/HexMicrophoneDriver"
+  # Actions artifacts store files without execute permissions. Restore only
+  # these three, rejecting unexpected code, links or resource files.
+  files=("$main" "$helper" "$mic" "$contents/Info.plist" "$driver/Contents/Info.plist"
+         "$contents/_CodeSignature/CodeResources" "$driver/Contents/_CodeSignature/CodeResources"
+         "$contents/Resources/AppIcon.icns" "$contents/Resources/LICENSE" "$contents/Resources/THIRD_PARTY_NOTICES.md")
+  [[ -d "$app" && ! -L "$app" && $(find "$app" ! -type d | wc -l) -eq ${#files[@]} ]] ||
+    die 'Unexpected bundle contents.'
+  for file in "${files[@]}"; do
+    [[ -f "$file" && ! -L "$file" && -s "$file" ]] || die 'Invalid bundle file.'
+  done
+  test "$(plutil -extract CFBundleIdentifier raw "$contents/Info.plist")" = io.mistystep.cantrip
+  test "$(plutil -extract CFBundleShortVersionString raw "$contents/Info.plist")" = "$VERSION"
+  test "$(plutil -extract CFBundleExecutable raw "$contents/Info.plist")" = Cantrip
+  test "$(plutil -extract CFBundleExecutable raw "$driver/Contents/Info.plist")" = HexMicrophoneDriver
+  for binary in "$main" "$helper" "$mic"; do
+    lipo "$binary" -verify_arch arm64
+    chmod 755 "$binary"
+  done
+  codesign --verify --deep --strict "$app"
+fi
 
 scratch=$(mktemp -d)
 keychain="$scratch/signing.keychain-db"
@@ -65,8 +68,7 @@ else
   security import "$intermediate" -k "$keychain" >/dev/null
 fi
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
-printf '%s\n' "$ASC_PRIVATE_KEY" > "$scratch/AuthKey.p8"
-unset CANTRIP_DEVELOPER_ID_P12 CANTRIP_DEVELOPER_ID_PASSWORD ASC_PRIVATE_KEY password
+unset CANTRIP_DEVELOPER_ID_P12 CANTRIP_DEVELOPER_ID_PASSWORD password
 rm "$scratch/identity.p12"
 # Trust evaluation and codesign find the intermediate through the search list.
 # Keep the existing keychains; deleting ours in cleanup removes it again.
@@ -84,8 +86,14 @@ if [[ ! $identity =~ ^[A-Fa-f0-9]{40}$ ]]; then
     security find-identity -p "$policy" "$keychain" |
       awk -v team="$CANTRIP_TEAM" -v policy="$policy" -f .github/release/identity-diagnostics.awk >&2 || true
   done
-  die 'Expected exactly one matching Developer ID Application identity.'
+  die 'Expected one valid Developer ID Application identity for CANTRIP_TEAM. Check the approved team and certificate in cantrip-release.'
 fi
+if [[ ${1:-} == --preflight ]]; then
+  echo 'One valid Developer ID Application identity matches the approved team.'
+  exit 0
+fi
+printf '%s\n' "$ASC_PRIVATE_KEY" > "$scratch/AuthKey.p8"
+unset ASC_PRIVATE_KEY
 
 sign() {
   codesign --force --timestamp --options runtime --keychain "$keychain" --sign "$identity" "$@"
