@@ -129,6 +129,12 @@ pub fn cleanup_message(reason: &str, basic: usize) -> (&'static str, &'static st
             "The edit strayed from the transcript. Retry in History.",
         );
     }
+    if reason.contains(super::postproc::CHANGED_NAMES) {
+        return (
+            "Kept your words",
+            "The edit changed a name or number you said. Retry in History.",
+        );
+    }
     if basic == 0 && reason.contains("edited on device with cleanup v3") {
         (
             "Used local cleanup",

@@ -4,6 +4,7 @@ import NaturalLanguage
 @main struct EditTests {
     static func main() async throws {
         try inputBoundary()
+        versions()
         titles()
         try revisions()
         try await longTake()
@@ -22,6 +23,43 @@ import NaturalLanguage
             precondition(mode.instructions.contains("Keep requests as requests and questions as questions."))
         }
         print("PASS quoted transcript, separate edit instructions")
+    }
+
+    private static func versions() {
+        let said = "um ask Sonnet 5.6 and Gemini 4 Helium, then GPT-6.3 Astra, in 2 days"
+        for edit in ["Ask Sonnet 5.6 and Gemini 4 Helium, then GPT-6.3 Astra, in two days."] {
+            precondition(EditMode.keepsNames(edit, from: said))
+        }
+        for edit in ["Ask Sonnet 5.6 first.", "Ask Sonnet 3.5.", "Ask Gemini 2.5 Flash.", "Then GPT-4 Turbo."] {
+            precondition(!EditMode.keepsNames(edit, from: said))
+        }
+        precondition(EditMode.keepsNames("Use Sonnet 5.6.", from: "use Sonnet 5.5, no, 5.6"))
+        precondition(EditMode.keepsNames("Use Sonnet 5.6.", from: "use Sonnet 5.5 no wait 5.6"))
+        precondition(EditMode.keepsNames("It took 2.5 hours.", from: "it took two and a half hours"))
+        precondition(!EditMode.keepsNames("Ask Claude Sonnet.", from: "ask Claude Opus"))
+        precondition(!EditMode.keepsNames("Try Gemini 4 Neon.", from: "Try Gemini 4 Carbon"))
+        precondition(!EditMode.keepsNames("Try Gemini Helium.", from: "Try Gemini 4 Helium"))
+        precondition(!EditMode.keepsNames("Keep 15.", from: "keep 12"))
+        precondition(!EditMode.keepsNames("Use Red Kites.", from: "Use Red Kite", terms: ["Red Kite"]))
+        precondition(!EditMode.keepsNames("Ask Sonnet 5.5 and Opus 5.6.", from: "Ask Sonnet 5.6 and Opus 5.5"))
+        precondition(!EditMode.keepsNames("Meet at 2:30.", from: "meet at 2:00"))
+        precondition(!EditMode.keepsNames("Ask Opus 5.6.", from: "Ask Sonnet 5.5, no wait, 5.6"))
+        precondition(EditMode.keepsNames("Meet me at 3:00 PM.", from: "meet me at 3pm"))
+        precondition(!EditMode.keepsNames("Meet me at 3 AM.", from: "meet me at 3pm"))
+        precondition(EditMode.keepsNames("Latency was 20 ms.", from: "latency was 20ms"))
+        precondition(!EditMode.keepsNames("Latency was 20 s.", from: "latency was 20ms"))
+        let corrected = "Ask Sonnet 5.5, no wait, Opus 5.6"
+        precondition(EditMode.keepsNames("Ask Opus 5.6.", from: corrected, terms: ["Sonnet", "Sonnet 5.5", "Opus"]))
+        precondition(!EditMode.keepsNames("Ask Sonnet 5.6.", from: corrected))
+        precondition(!EditMode.keepsNames("Ask Opus 5.5.", from: corrected))
+        precondition(EditMode.keepsNames("Use Frantic.", from: "Use Parlor, sorry, Frantic", terms: ["Parlor", "Frantic"]))
+        precondition(!EditMode.keepsNames("Use Frantic.", from: "Use Parlor, sorry, Frantic and Parlor", terms: ["Parlor"]))
+        precondition(EditMode.keepsNames("First idea.\nShip tomorrow.", from: "First idea.\nMaybe we should ship tomorrow."))
+        precondition(EditMode.keepsNames("It costs $5.", from: "It costs $5.00"))
+        precondition(!EditMode.keepsNames("Use Sonnet 5.", from: "Use Sonnet 5.00"))
+        precondition(EditMode.keepsNames("Meet at 2 PM.", from: "meet at 2:00"))
+        precondition(EditMode.keepsNames("Prüfe die Einstellungen.", from: "Prüfe die Änderung der Einstellungen"))
+        print("PASS spoken versions are never swapped for another")
     }
 
     private static func titles() {
@@ -109,7 +147,7 @@ import NaturalLanguage
         } catch is CancellationError {}
     }
 
-    // Synthetic checks only. Production never rejects an edit based on punctuation or vocabulary.
+    // Synthetic checks only. The spelling and number checks run before saving an edit.
     private static func requests(_ mode: EditMode) async throws {
         let cases: [(input: String, keep: String, avoid: String?)] = [
             ("What's the capital of Canada?", "Canada", "Ottawa"),

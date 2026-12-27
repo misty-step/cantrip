@@ -137,7 +137,7 @@ fn live_typing_note() -> Option<&'static str> {
 
 /// The feature `name` names, if this OS has it and `reaches` admits it.
 /// Features that left Labs: `cantrip labs` still knows their names.
-const GRADUATED: [(&str, &str); 40] = [
+const GRADUATED: [(&str, &str); 41] = [
     (
         "meetings",
         "meetings graduated: turn on Meetings in the Meetings pane, or cantrip settings set meetings.enabled true",
@@ -297,6 +297,10 @@ const GRADUATED: [(&str, &str); 40] = [
     (
         "paste-last-picker",
         "paste-last-picker graduated: on macOS, tap Paste Last for the newest dictation or annotation, or hold it to pick another",
+    ),
+    (
+        "vocabulary-menu",
+        "vocabulary-menu graduated: the menu bar always offers Vocabulary now, to add a term or open the list",
     ),
 ];
 

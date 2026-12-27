@@ -1,6 +1,6 @@
 ---
 name: cantrip
-description: Build, test and release Cantrip dictation on Mac, Linux and iPhone, or check its download site.
+description: Operate, build, test and release Cantrip dictation on Mac, Linux and iPhone, or check its download site.
 ---
 
 # Cantrip
@@ -8,6 +8,14 @@ description: Build, test and release Cantrip dictation on Mac, Linux and iPhone,
 - Desktop: build the Rust `cantrip` binary, not an upstream Hex package. Follow audio through `src/dictation/` into `src/cantrip/` for recognition, editing, validation and recovery. Settings live in `src/rune_ui/`; the recording indicator lives in `src/rune_hud/`.
 - Website: edit `site/cantrip/`, not the inherited Hex Worker. Follow the OS by default; offer Light and Dark overrides. Check both appearances.
 - iPhone: use the standalone `ios/Cantrip/` project. Internal TestFlight is a separate manual master dispatch (`cantrip-testflight.yml`): supply a new build number and explicitly enable upload. Confirm processing and tester access in App Store Connect per the [distribution guide](docs/cantrip-testflight.md).
+
+## Inspect a desktop without starting it
+
+Use `cantrip status --json` to check the listener. Exit 3 means the app is closed. The following commands also work while it’s closed.
+
+- Find retained words with `cantrip history --since 7d --search "design review" --json`. Keep transcripts and vocabulary out of logs.
+- Inspect spelling hints and omissions with `cantrip cloud vocabulary --json`. With the app open, `cantrip vocabulary list --json` includes corrections.
+- Read permissions with `cantrip cloud access --json`. Preview text editing alone with `cantrip cloud access text --dry-run --json`. Other choices are `local`, `audio` and `both`. Apply a requested change by omitting `--dry-run`, then read it back. Permissions do not verify a provider. See [agent commands](docs/cantrip-agents.md).
 
 ## Preserve long takes
 

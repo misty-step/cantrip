@@ -105,16 +105,20 @@ import Foundation
             defer { time.end() }
             #endif
             do {
-                let raw = try String(contentsOf: source, encoding: .utf8)
+                let raw = Vocabulary.current.corrected(try String(contentsOf: source, encoding: .utf8))
                 let result = try await Processed.run(provider: provider, left: { await left?() ?? false }) { destination in
                     guard let cloudModel else { throw Provider.Failure.unsupported }
                     return try await destination.send(.transcript(raw, mode: mode, model: cloudModel))
                 } local: {
                     try await LocalEdits.make(mode, text: raw, spelling: Vocabulary.current.hint)
                 }
+                let words = Vocabulary.current.corrected(result.words)
+                guard EditMode.keepsNames(words, from: raw, terms: Vocabulary.current.words.map(\.term)) else {
+                    throw EditError.changedName
+                }
                 var completed = job
                 completed.notice = result.notice
-                await save(completed, Vocabulary.current.corrected(result.words), note: note)
+                await save(completed, words, note: note)
             } catch is CancellationError where left != nil {
                 edit[note.id] = nil
                 return false

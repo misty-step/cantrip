@@ -152,6 +152,7 @@ function bindTransport(media, button, seek, problem, update) {
   }
   seek.oninput = async () => {
     const time = Number(seek.value)
+    update(time)
     try {
       await prepare()
       media.currentTime = time
@@ -193,23 +194,32 @@ function player(video) {
 function enableCopy(button, getSource) {
   const message = button.querySelector("span")
   const label = message.textContent
+  let attempt = 0
   function reset() {
+    attempt++
+    button.removeAttribute("aria-busy")
     delete button.dataset.feedback
     message.textContent = label
     button.hidden = !getSource()
   }
   button.onclick = async () => {
     const source = getSource()
+    if (!source || button.hasAttribute("aria-busy")) return
+    const current = ++attempt
+    button.setAttribute("aria-busy", "true")
+    message.textContent = "Copying…"
     try {
       await navigator.clipboard.writeText(source.textContent)
-      if (source !== getSource()) return
+      if (current !== attempt) return
       message.textContent = "Copied"
       button.dataset.feedback = "copied"
     } catch {
-      if (source !== getSource()) return
+      if (current !== attempt) return
       button.dataset.feedback = "manual"
       window.getSelection().selectAllChildren(source)
       message.textContent = "Text selected. Copy manually."
+    } finally {
+      if (current === attempt) button.removeAttribute("aria-busy")
     }
   }
   reset()
@@ -228,17 +238,19 @@ function sample(audio) {
   const bars = transport.querySelectorAll(".wave path")
   const phrases = [...document.querySelectorAll("blockquote [data-at]")]
   const problem = document.querySelector(".problem")
-  function update() {
+  function update(position) {
+    // The sample can be scrubbed before its first download finishes.
+    const time = typeof position === "number" ? position : audio.currentTime
     const playing = !audio.paused
     listen.setAttribute("aria-label", playing ? "Pause sample" : "Play sample")
     listen.classList.toggle("playing", playing)
     const duration = audio.duration || Number(seek.max)
-    seek.value = audio.currentTime
-    seek.setAttribute("aria-valuetext", `${format(audio.currentTime)} of ${format(duration)}`)
-    clock.textContent = `${format(audio.currentTime)} / ${format(duration)}`
-    const current = phrases.findLast(phrase => audio.currentTime >= Number(phrase.dataset.at))
+    seek.value = time
+    seek.setAttribute("aria-valuetext", `${format(time)} of ${format(duration)}`)
+    clock.textContent = `${format(time)} / ${format(duration)}`
+    const current = phrases.findLast(phrase => time >= Number(phrase.dataset.at))
     phrases.forEach(phrase => phrase.classList.toggle("speaking", playing && current === phrase))
-    const end = bars.length * audio.currentTime / duration
+    const end = bars.length * time / duration
     bars.forEach((bar, i) => bar.classList.toggle("played", i < end))
   }
   bindTransport(audio, listen, seek, problem, update)

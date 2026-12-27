@@ -379,7 +379,7 @@ impl Pump {
             }),
             ControlCommand::VocabularyList => Some(reply_with(load().map(|settings| {
                 ControlReply::Vocabulary {
-                    entries: settings.vocabulary,
+                    entries: control::known_vocabulary(&settings.vocabulary),
                 }
             }))),
             ControlCommand::VocabularyAdd { .. } | ControlCommand::VocabularyRemove { .. } => {
@@ -393,11 +393,12 @@ impl Pump {
     fn edit_vocabulary(&mut self, command: &ControlCommand) -> Result<ControlReply, ControlError> {
         let mut settings = load()?;
         let base = settings.clone();
-        let reply = control::edit_vocabulary(&mut settings.vocabulary, command)?;
+        let (reply, filed) = control::edit_known_vocabulary(&mut settings.vocabulary, command)?;
         if matches!(reply, ControlReply::Done { changed: true, .. }) {
             base.update(&settings).map_err(|error| {
                 ControlError::new("internal", format!("couldn't save: {error:#}"))
             })?;
+            control::file_vocabulary(&filed)?;
             let _ = self.runtime.send(Request::ReloadSettings);
         }
         Ok(reply)

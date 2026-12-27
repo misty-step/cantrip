@@ -388,6 +388,36 @@ impl Config {
         self.deduplicated_vocabulary()
     }
 
+    /// Local spelling checks are independent of provider budgets. A file
+    /// correction can protect a name without sending it as a provider hint.
+    pub(crate) fn editing_vocabulary(&self) -> Vec<String> {
+        #[cfg(not(test))]
+        let settings = crate::app_settings::AppSettings::read().unwrap_or_default();
+        #[cfg(test)]
+        let settings = crate::app_settings::AppSettings::default();
+        self.editing_vocabulary_with(&settings.vocabulary)
+    }
+
+    pub(crate) fn editing_vocabulary_with(
+        &self,
+        own: &[crate::dictation::vocabulary::VocabularyEntry],
+    ) -> Vec<String> {
+        unique_terms(
+            self.vocabulary
+                .terms
+                .iter()
+                .map(String::as_str)
+                .chain(own.iter().map(|word| word.term.as_str()))
+                .chain(
+                    self.vocabulary
+                        .replacements
+                        .iter()
+                        .map(|rule| rule.to.as_str()),
+                ),
+        )
+        .collect()
+    }
+
     /// The file's replacement rules, then every misheard spelling saved in the
     /// Vocabulary sheet, including those from the person's other devices.
     pub fn effective_replacements(&self) -> Vec<ReplacementRule> {

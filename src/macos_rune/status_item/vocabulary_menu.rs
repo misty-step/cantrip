@@ -1,5 +1,4 @@
-//! Labs › Vocabulary menu: the menu bar's Vocabulary ▸ submenu, rebuilt as
-//! the menu opens. Kept beside the status item so it stays under the source
+//! The menu bar's Vocabulary ▸ submenu, rebuilt as the menu opens. Kept beside the status item so it stays under the source
 //! cap.
 
 use objc2::sel;
@@ -41,27 +40,17 @@ pub(super) fn open_vocabulary() -> String {
 
 /// Rebuilds the Vocabulary submenu as the menu opens: Add term…, the last
 /// saved terms newest first, and Open vocabulary…, with no separator while
-/// the list is empty. The saved list is read only while Labs › Vocabulary
-/// menu is on; the row stays hidden while it is off.
+/// the list is empty.
 pub(super) fn refresh_vocabulary() {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
-    let shown = crate::labs::vocabulary_menu();
-    let list = if shown {
-        vocabulary_list(&crate::dictation::vocabulary::entries())
-    } else {
-        VocabularyList::default()
-    };
+    let list = vocabulary_list(&crate::dictation::vocabulary::entries());
     STATUS_ITEM.with(|controller| {
         let controller = controller.borrow();
         let Some(controller) = controller.as_ref() else {
             return;
         };
-        controller.vocabulary.setHidden(!shown);
-        if !shown {
-            return;
-        }
         let menu = &controller.vocabulary_menu;
         menu.removeAllItems();
         add_item(

@@ -63,6 +63,8 @@ On Mac, Settings saves to Keychain under `io.mistystep.cantrip.api-keys`. On Lin
 
 Compare the original transcript with the edit in History. If the speech recognizer already got a name wrong, retrying only the edit gives the editor the same mistake. Check the recording before acting on a disputed detail. Add the preferred spelling under **Vocabulary**. Reserve “Misheard as” for spellings you always want replaced.
 
+Clean and Elevate check each edit against the transcript on your device, including edits made in the cloud. If Cantrip detects a changed name, number or saved term, it keeps your words for that section and offers a retry in History. This catches changes like “Sonnet 5.6” becoming “Sonnet 3.5”. You can still correct yourself out loud, as in “in Parlor, no, Frantic”.
+
 On Mac, Elevate can use an installed Parakeet v3 model while it waits for cloud speech recognition. When both readings agree on the surrounding words but differ on a name, the editor can consider a matching spelling from your vocabulary. It gets the disputed passage and the suggested spelling. The second transcript stays in memory on the Mac. This adds no cloud request and never changes the original transcript. The check is best effort and can miss a name.
 
 ## Recording shortcuts
@@ -90,7 +92,11 @@ For an earlier recording, open History and choose **Copy audio**. An audio-only 
 
 ## Vocabulary and recent activity
 
-Open **Vocabulary** in General to add names, technical terms and alternate pronunciations. New profiles start empty. Terms and replacements explicitly saved in the configuration remain in effect. The same list is available to [agents](cantrip-agents.md).
+Open **Vocabulary** in General to see, add, change or remove names, technical terms and what Cantrip hears instead. On Mac, use **Vocabulary → Add Term…** in the menu bar. On Linux and Windows, choose **Add to vocabulary…** in the tray.
+
+The list combines desktop and account words with terms and corrections from `~/.config/cantrip/config.toml`. General counts the words shown. The sheet reports extra file entries, including long snippets and corrections containing commas. They still work locally. When two corrections overlap, Cantrip keeps a saved spelling intact so a second correction cannot change it again.
+
+You can still edit the file by hand. The sheet picks up changes when your edits are saved. Removing a file term in the sheet removes it from the file. New terms go into desktop settings. [Agents](cantrip-agents.md) can work with the same list.
 
 **Recent activity** counts recorded time in retained History. Today is on the right. With 24-hour retention it covers only that window. The chart disappears when there is no activity or History is off. It never scans the archive.
 

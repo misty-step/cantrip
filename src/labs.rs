@@ -489,6 +489,7 @@ mod tests {
             "meeting-indicator-display",
             "calendar-select-all",
             "paste-last-picker",
+            "vocabulary-menu",
         ] {
             let error = resolve(name, |_| true).unwrap_err().to_string();
             assert!(error.contains("graduated"), "{name}: {error}");
@@ -639,19 +640,6 @@ mod tests {
             }
         }
         assert_eq!(Feature::for_settings_key("dictation_hotkey"), None);
-    }
-
-    #[test]
-    fn the_vocabulary_menu_is_a_macos_dictation_lab_off_by_default() {
-        let feature = Feature::VocabularyMenu;
-        assert_eq!(feature.name(), "vocabulary-menu");
-        assert_eq!(feature.group(), Group::Dictation);
-        assert_eq!(feature.audience(), Audience::Everyone);
-        assert_eq!(feature.oses(), &[Os::Macos]);
-        assert_eq!(feature.added(), 20261123);
-        assert!(!feature.on(&AppSettings::default()));
-        assert_eq!(feature.on_this_os(), cfg!(target_os = "macos"));
-        assert_eq!(Feature::from_name("vocabulary-menu"), Some(feature));
     }
 
     #[test]

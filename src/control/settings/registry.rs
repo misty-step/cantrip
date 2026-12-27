@@ -440,12 +440,6 @@ pub(super) const KEYS: &[Key] = &[
          that sounds the same take their Vocabulary spelling",
     ),
     key(
-        "labs.vocabulary_menu",
-        Kind::Bool,
-        "Labs: the menu bar's Vocabulary submenu lists the last five saved terms and offers \
-         Add term… and Open vocabulary… (macOS)",
-    ),
-    key(
         "labs.cursor_context",
         Kind::Bool,
         "Labs: the mode's OpenCode rewrite reads the text around the cursor, so names and terms match where the result lands (macOS); password fields are never read",
