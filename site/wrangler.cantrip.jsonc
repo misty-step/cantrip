@@ -7,7 +7,7 @@
   // Keep dashboard variables on deploy. Wrangler already keeps the
   // POSTHOG_API_KEY and SENTRY_DSN secrets of a Worker with a main module.
   "keep_vars": true,
-  // Assets serve every page directly. Only /api/* (the telemetry beacon)
+  // Assets serve every page directly. Only /api/* (health and telemetry)
   // reaches the Worker. POSTHOG_API_KEY and SENTRY_DSN are Worker secrets.
   "assets": {
     "directory": "../dist/cantrip-site",

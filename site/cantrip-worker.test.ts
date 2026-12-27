@@ -247,6 +247,15 @@ test("a rejected beacon lists what is accepted", async () => {
   expect((await response.json()).accepted).toEqual(["$pageview", "download_clicked", "sample_played", "releases_viewed", "error", "worker_check"])
 })
 
+test("Watch reads the built health asset without sending telemetry", async () => {
+  const url = "https://cantrip.mistystep.io/api/health"
+  const response = await worker.fetch(new Request(url), env(), ctx)
+  expect(response.status).toBe(200)
+  expect(await response.text()).toBe("asset /health.json")
+  expect((await worker.fetch(new Request(url, { method: "POST" }), env(), ctx)).status).toBe(405)
+  expect(sent).toHaveLength(0)
+})
+
 test("other methods and oversized bodies are refused; assets pass through", async () => {
   expect((await worker.fetch(beacon(null, { method: "GET" }), env(), ctx)).status).toBe(405)
   expect((await worker.fetch(beacon({ event: "$pageview", path: "/", pad: "x".repeat(5000) }), env(), ctx)).status).toBe(413)

@@ -18,6 +18,8 @@ Open [the local preview](http://127.0.0.1:4321/). From `site/`, `bun run build:c
 - Keep Hex first on [Why Cantrip?](cantrip/compare.html). Each option links to a section by slug and cites first-party sources. Recheck product claims when changing comparisons. Without scripts the page shows all six sections.
 - The build verifies internal links, local assets and referenced documentation. Check the desktop and phone layouts, keyboard focus, platform disclosures and versioned downloads before publication.
 
+For the full website test suite, run `bun install --frozen-lockfile && bun scripts/release-data.ts && bun test` from `site/`. The inherited Hex tests need the generated release data. Cantrip’s build and Worker tests run independently of that feed.
+
 For an optional browser check on an isolated worker with Chrome and the site’s Playwright dependency, run `node site/scripts/check-cantrip-browser.mjs http://127.0.0.1:4321/` against the preview. Set `HEADED=1` for a visible browser. It runs muted Chrome at phone and desktop sizes and checks the native fallbacks with scripts disabled.
 
 ## Live Feel
@@ -29,6 +31,10 @@ Run `node site/scripts/check-cantrip.mjs "$PREVIEW_URL"` against the matching Wo
 ## Cantrip deployment
 
 The Worker named `cantrip` serves [cantrip.mistystep.io](https://cantrip.mistystep.io). Use the [Cantrip configuration](wrangler.cantrip.jsonc) explicitly with Wrangler 4 from the repository root. The default site scripts belong to a different product.
+
+[Deploy](../.github/workflows/deploy.yml) publishes only Hex on `dev` and `production`. Pushes there must touch `site/**` or one of the listed deployment or installer inputs. Manual runs use the same branches. A merge to `master` or a desktop release leaves this Worker unchanged until a separate Cantrip deployment.
+
+Overmind Watch checks `/api/health` and falls back to `/healthz`. The Worker serves the built `health.json` at `/api/health`. Its production `revision` identifies the full Git commit of the website, which can differ from the desktop release commit. Preview builds report `preview`. The deployment check compares Watch’s response with the local build and checks the release stamp on every page.
 
 Cloudflare Assets serve every page directly. Only `/api/*` runs [the Cantrip Worker](cantrip-worker.ts), where [`signal.mjs`](cantrip/signal.mjs) posts first-party beacons to `/api/t`. The Worker forwards page views, download clicks, sample plays and release-page views to PostHog, and browser and Worker errors to Sentry as an error type, page and script position without message text. Each event carries `$host`, `project`, `repo`, `environment` and `traffic_source` (`qa` or `simulacra` for `MistyStep-QA` and `MistyStep-Simulacra` user agents). [Its vocabulary](cantrip-telemetry.ts) is closed. It sends nothing without the `POSTHOG_API_KEY` or `SENTRY_DSN` secrets, nor for requests that aren’t HTTPS on `cantrip.mistystep.io` from a public address, which covers `wrangler dev` and `*.workers.dev`. Run `bun test cantrip-worker.test.ts` from `site/`. A delivered beacon answers 204 with an `x-telemetry` header of `sent` or `failed`. A suppressed beacon answers 200 with the reason and the exact payload it would have sent, without keys. To watch a Worker failure reach Sentry, post `{"event":"worker_check"}` to `/api/t`. It fails on purpose with a 500. A rejected beacon answers 400 with the accepted events. `keep_vars` and the Worker’s main module keep the bound secrets across deploys. The [release guide](../docs/cantrip-releases.md) separates previous downloads from current source.
 

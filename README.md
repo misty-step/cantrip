@@ -7,7 +7,7 @@
   <img src="site/cantrip/paper.png" width="100%" alt="Cantrip’s voice signal in vermilion, blue and gold dots">
 </picture>
 
-[Download for Mac](https://github.com/misty-step/cantrip/releases/download/v3.8.2/cantrip-v3.8.2-aarch64-apple-darwin.zip) · [Linux preview](https://github.com/misty-step/cantrip/releases/download/v3.8.2/cantrip-v3.8.2-x86_64-unknown-linux-gnu.tar.gz) · [v3.8.2 release notes](https://github.com/misty-step/cantrip/releases/tag/v3.8.2) · [Checksums](https://github.com/misty-step/cantrip/releases/download/v3.8.2/SHA256SUMS)
+[Download for Mac](https://github.com/misty-step/cantrip/releases/download/v0.3.0/cantrip-v0.3.0-aarch64-apple-darwin.zip) · [Linux preview](https://github.com/misty-step/cantrip/releases/download/v0.3.0/cantrip-v0.3.0-x86_64-unknown-linux-gnu.tar.gz) · [v0.3.0 release notes](https://github.com/misty-step/cantrip/releases/tag/v0.3.0) · [Checksums](https://github.com/misty-step/cantrip/releases/download/v0.3.0/SHA256SUMS)
 
 ## Why Cantrip?
 
@@ -17,7 +17,7 @@ Cantrip keeps the audio, transcript and edits on your computer by default, even 
 
 [Try the demo](https://cantrip.mistystep.io/#demo) · [Compare dictation apps](https://cantrip.mistystep.io/compare) · [Recovery](#long-dictation-and-recovery) · [Documentation](docs/README.md)
 
-## Install v3.8.2
+## Install v0.3.0
 
 Upgrading from 3.x keeps your settings and archive. **v0.2.0 and later are newer than every 3.x release**: 3.x carried the upstream Hex number, and Cantrip now uses its own. **Upgrading from v0.1.x?** Back up your recordings and settings before switching. The storage layout changed. [Installation and rollback](docs/cantrip-releases.md).
 

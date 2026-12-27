@@ -160,11 +160,25 @@ try {
     await page.waitForSelector("#aqua-voice:visible")
     assert((await page.locator(".options").boundingBox()).y >= 0)
     await fits()
-    for (const path of ["releases.html", "404.html"]) {
-      await page.goto(new URL(path, base).href)
-      await page.waitForSelector("#theme")
-      await fits()
-    }
+    await page.goto(new URL("releases.html", base).href)
+    await page.waitForSelector("#theme")
+    await fits()
+    const tag = await page.locator("h1 em").innerText()
+    const releases = "https://github.com/misty-step/cantrip/releases"
+    const download = `${releases}/download/${tag}`
+    const href = name => page.getByRole("link", { name, exact: true }).getAttribute("href")
+    assert.equal(await href("Download Mac ZIP"), `${download}/cantrip-${tag}-aarch64-apple-darwin.zip`)
+    assert.equal(await href("Download Linux tar.gz"), `${download}/cantrip-${tag}-x86_64-unknown-linux-gnu.tar.gz`)
+    assert.equal(await href("Release notes"), `${releases}/tag/${tag}`)
+    assert.equal(await href("Installation and rollback"), `${download}/INSTALL.md`)
+    assert.equal(await href("SHA-256 checksums"), `${download}/SHA256SUMS`)
+    assert.equal(await href("Build provenance"), `${download}/provenance.json`)
+    assert.equal(await href("Signature bundle"), `${download}/cantrip.sigstore.json`)
+    assert.equal(await href("Roll back to v3.8.2"), releases + "/tag/v3.8.2")
+
+    await page.goto(new URL("404.html", base).href)
+    await page.waitForSelector("#theme")
+    await fits()
     for (const slug of ["privacy", "terms"]) {
       await page.locator(`footer a[href$="${slug}.html"]`).click()
       await page.waitForSelector(".policy article")
