@@ -39,7 +39,8 @@ fn check(
     if require_overlap && !recognizable(&said, &edited) {
         return Some("Editor departed from transcript");
     }
-    (!keeps_terms(source, candidate, terms) || !keeps_names_and_numbers(&said, &edited))
+    let edited = tokens(&edited);
+    (!keeps_terms(source, candidate, terms, &edited) || !keeps_names_and_numbers(&said, &edited))
         .then_some(super::CHANGED_NAMES)
 }
 
@@ -92,7 +93,7 @@ pub(super) fn terms(vocabulary: &[String]) -> Vec<String> {
         .collect()
 }
 
-fn keeps_terms(source: &str, candidate: &str, terms: &[String]) -> bool {
+fn keeps_terms(source: &str, candidate: &str, terms: &[String], edited: &[Token<'_>]) -> bool {
     let (source, candidate) = (heard(source), heard(candidate));
     terms.iter().all(|term| {
         candidate
@@ -101,27 +102,67 @@ fn keeps_terms(source: &str, candidate: &str, terms: &[String]) -> bool {
             || source
                 .match_indices(term.as_str())
                 .filter(|(at, _)| phrase_boundary(&source, *at, at + term.len()))
-                .all(|(at, _)| withdrawn(&source[at + term.len()..]))
+                .all(|(at, _)| withdrawn(&source[at + term.len()..], edited, Subject::Name))
     })
+}
+
+enum Subject {
+    Name,
+    Number,
 }
 
 /// A correction can withdraw the entire name before the cue, including
 /// the version and suffix. Never look past punctuation or into a new sentence.
-fn withdrawn(rest: &str) -> bool {
+fn withdrawn(rest: &str, edited: &[Token<'_>], subject: Subject) -> bool {
     static CUE: OnceLock<Regex> = OnceLock::new();
     let cue = CUE.get_or_init(|| {
         Regex::new(concat!(
-            r"^((?:[ -]+(?:[vV]?\d+(?:\.\d+)*|\p{Lu}[\p{L}\p{N}]+)){0,3})",
-            r"(?i)(?:[,;:—]\s*|\s+)(?:(?:uh|um|oh|or)\W+)*",
-            r"(?:no(?:\W+wait)?|wait|sorry|actually|rather|scratch that|correction|make that|i mean)\b",
+            r"^(?:(?<name>(?:[ -]+(?:[vV]?\d+(?:\.\d+)*|\p{Lu}[\p{L}\p{N}]+)){0,3}?)",
+            r"|[ -]+(?<noun>\p{L}+)(?:[ -]+\p{L}+){0,2}?)",
+            r"(?i)(?:[,;:—][ \t]*|[ \t]+)(?:(?:uh|um|oh|or)[ ,—-]+)*",
+            r"(?:no(?:[ ,—-]+wait)?|wait|sorry|actually|rather|scratch that|correction|make that|i mean)\b",
+            r"(?:[ \t,;:—-]+(?<replacement>[\p{L}\p{N}][\p{L}\p{N}.,:]*(?:[ -]+\p{L}+)?))?",
         )).expect("valid correction regex")
     });
     let Some(found) = cue.captures(rest) else {
         return false;
     };
-    // "Sonnet 5.5, no, 5.6" withdraws only the version.
-    let replacement = rest[found[0].len()..].trim_start_matches(|c: char| !c.is_alphanumeric());
-    found[1].is_empty() || !replacement.starts_with(char::is_numeric)
+    let replacement = found.name("replacement").map_or("", |m| m.as_str());
+    if let Some(name) = found.name("name") {
+        // "Sonnet 5.5, no, 5.6" withdraws only the version. An uppercase
+        // unit ("3 PM, sorry, 4 PM") can also match the name pattern.
+        if name.is_empty() || !replacement.starts_with(char::is_numeric) {
+            return true;
+        }
+        if matches!(subject, Subject::Name) || name.as_str().contains(char::is_numeric) {
+            return false;
+        }
+    }
+
+    // A short phrase before a cue isn't enough on its own. "Today,
+    // actually tomorrow" must not release a preceding name or version.
+    let replacement = tokens(replacement);
+    let Some(value) = replacement.first() else {
+        return false;
+    };
+    if value.number != matches!(subject, Subject::Number) {
+        return false;
+    }
+    let Some(unit) = replacement.get(1).filter(|t| t.joined) else {
+        return value.number && edited.iter().any(|t| t.value == value.value);
+    };
+    // Quantities can change units. For names require a repeated noun,
+    // as in "Parlor workspace, sorry, Frantic workspace".
+    if !value.number
+        && !found
+            .name("noun")
+            .is_some_and(|w| w.as_str().eq_ignore_ascii_case(unit.text))
+    {
+        return false;
+    }
+    edited
+        .windows(2)
+        .any(|pair| pair[0].value == value.value && pair[1].joined && pair[1].value == unit.value)
 }
 
 /// One word or number, and how it touches the one before it.
@@ -262,8 +303,8 @@ fn beside<'t, 'a>(all: &'t [Token<'a>], at: usize) -> [Option<&'t Token<'a>>; 2]
 
 /// Versions and numbers in names survive with the name they belong to, and no
 /// number takes the place of another. Other numbers may be reworded.
-fn keeps_names_and_numbers(source_text: &str, candidate: &str) -> bool {
-    let (source, edited) = (tokens(source_text), tokens(candidate));
+fn keeps_names_and_numbers(source_text: &str, edited: &[Token<'_>]) -> bool {
+    let source = tokens(source_text);
     let words: HashSet<_> = edited.iter().map(|t| t.value.as_str()).collect();
     // "Grant" can be a verb, but "Grant Smith" -> "Alice Smith" still
     // substitutes a name. Check the replacement's first word as well.
@@ -283,7 +324,7 @@ fn keeps_names_and_numbers(source_text: &str, candidate: &str) -> bool {
         if !token.title()
             || words.contains(token.value.as_str())
             || is_short_english_stopword(&token.value)
-            || withdrawn(&source_text[token.end..])
+            || withdrawn(&source_text[token.end..], edited, Subject::Name)
         {
             continue;
         }
@@ -324,7 +365,7 @@ fn keeps_names_and_numbers(source_text: &str, candidate: &str) -> bool {
     let numbers = exact(&source);
     for &at in &numbers {
         let token = &source[at];
-        if withdrawn(&source_text[token.end..]) {
+        if withdrawn(&source_text[token.end..], edited, Subject::Number) {
             continue;
         }
         let [before, after] = beside(&source, at);
@@ -353,8 +394,8 @@ fn keeps_names_and_numbers(source_text: &str, candidate: &str) -> bool {
     }
     // A repeated mention can introduce a wrong version even if another
     // occurrence still has the right one. Leave list numbering alone.
-    exact(&edited).into_iter().all(|at| {
-        let [Some(name), _] = beside(&edited, at) else {
+    exact(edited).into_iter().all(|at| {
+        let [Some(name), _] = beside(edited, at) else {
             return true;
         };
         let version = &edited[at].value;
@@ -629,6 +670,20 @@ mod tests {
         for (said, wrong) in [
             ("Claude Fable is ready", "Claude is ready."),
             ("Ask Sonnet 5.5, no wait, 5.6", "Ask Opus 5.6."),
+            ("meet at 3 pm, sorry, 4 pm", "Meet at 4 AM."),
+            ("wait 10 minutes, actually 15 minutes", "Wait 10 minutes."),
+            ("wait 10 minutes, actually 15 minutes", "Wait 15 hours."),
+            ("wait 10 minutes, actually 2 hours", "Wait 2 days."),
+            ("wait 10 minutes, actually 15 minutes", "Wait 20 minutes."),
+            ("keep 3 copies. Actually 4 people came", "4 people came."),
+            (
+                "use Sonnet 5.5 today, actually tomorrow",
+                "Use Sonnet tomorrow.",
+            ),
+            (
+                "ask Claude Fable today, actually tomorrow",
+                "Ask Claude Opus tomorrow.",
+            ),
             ("meet at 2:00", "Meet at 2:30."),
             ("meet at 3pm", "Meet at 3 AM."),
             ("meet at 3pm", "Meet at 3:30 PM."),
@@ -666,6 +721,14 @@ mod tests {
             (
                 "I waited like 30 minutes for the 2 pm call",
                 "I waited 30 minutes for the 2:00 PM call.",
+            ),
+            (
+                "use the Parlor workspace, sorry, Frantic workspace",
+                "Use the Frantic workspace.",
+            ),
+            (
+                "we need 3 copies, make that four copies",
+                "We need 4 copies.",
             ),
             ("About 5 people came", "Five people came."),
             (
