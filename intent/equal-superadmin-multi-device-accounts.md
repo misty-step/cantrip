@@ -1,5 +1,9 @@
 # Equal-Superadmin Multi-Device Cantrip Accounts (Mac, Linux/Omarchy, iPhone)
 
+## Promises
+
+1. Every connected Mac, Linux computer and iPhone can administer the same encrypted account, including joining and revoking peers.
+
 ## Why
 PR #325 landed encrypted Cantrip Accounts for one Mac (`owner`) and one iPhone (`phone`), with the crypto/sync client implemented in Swift (`src/cantrip_account.swift` + `ios/Cantrip/Account/*.swift`) behind a 100-line Rust FFI shim. Phaedrus uses Cantrip daily across **Serenity (macOS)**, **Mirrodin (Omarchy Linux / Arch + Hyprland)**, and **iPhone**, and explicitly ruled:
 > *"a cantrip account should not care what device you're on. all devices are equally superadmin."*

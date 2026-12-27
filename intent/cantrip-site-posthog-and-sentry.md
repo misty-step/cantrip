@@ -1,5 +1,9 @@
 # Cantrip Site PostHog & Sentry Telemetry (`cantrip.mistystep.io`)
 
+## Promises
+
+1. Public site visits and failures produce only the scoped, privacy-safe events below. Keep test traffic distinguishable and previews silent.
+
 ## Why
 `cantrip.mistystep.io` currently serves static assets with zero PostHog or Sentry telemetry, so Overmind Vitals shows 0 PostHog events. Production secrets `POSTHOG_API_KEY` and `SENTRY_DSN` are already bound on Cloudflare Worker `cantrip`.
 

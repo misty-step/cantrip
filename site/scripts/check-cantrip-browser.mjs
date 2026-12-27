@@ -14,6 +14,16 @@ try {
       colorScheme: mobile ? "dark" : "light",
       reducedMotion: "reduce",
     })
+    // Position the control before measuring. Anchor links and navigation
+    // between pages are deliberate moves, never part of this assertion.
+    async function inPlace(control) {
+      await control.scrollIntoViewIfNeeded()
+      const position = () => page.evaluate(() => [performance.timeOrigin, scrollX, scrollY])
+      const before = await position()
+      await control.click()
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      assert.deepEqual(await position(), before, `${control} reloaded or moved the page`)
+    }
     const errors = []
     page.on("pageerror", error => errors.push(error.message))
     const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
@@ -62,21 +72,24 @@ try {
       assert.equal(still === await frame(), true, selector + " did not settle")
     }
     await page.evaluate(() => window.scrollTo(0, 0))
+    const assets = await page.getAttribute('script[src$="/page.mjs"]', "src")
+    assert.match(assets, /^assets\/[a-f0-9]{20}\/page\.mjs$/)
+    const prefix = assets.slice(0, -"page.mjs".length)
     const previewLink = page.locator("figure .prompts")
     for (const [mode, file] of [
       ["light", "prompts-light.png"], ["dark", "prompts.png"], ["system", mobile ? "prompts.png" : "prompts-light.png"],
     ]) {
-      await page.click("#theme")
+      await inPlace(page.locator("#theme"))
       assert.equal(await page.getAttribute("#theme", "data-mode"), mode)
-      assert.equal(await previewLink.getAttribute("href"), file)
+      assert.equal(await previewLink.getAttribute("href"), prefix + file)
     }
     for (const [selector, button, seek] of [
       ["audio", ".listen", ".wave input"],
       ["video", ".clip-controls button", ".clip-controls input"],
     ]) {
-      await page.click(button)
+      await inPlace(page.locator(button))
       await page.waitForFunction(tag => document.querySelector(tag).currentTime > 0, selector)
-      await page.click(button)
+      await inPlace(page.locator(button))
       await page.locator(seek).press("End")
       await page.waitForFunction(tag => {
         const media = document.querySelector(tag)
@@ -88,18 +101,18 @@ try {
     for (const [state, scene] of [
       ["silent", "no-audio"], ["recognition", "parts-transcribing"], ["edit", "parts-editing"],
     ]) {
-      await page.click(`label[for="${state}"]`)
+      await inPlace(page.locator(`label[for="${state}"]`))
       const preview = page.locator(`.stage .${state} img`)
       assert(await preview.isVisible())
       await preview.evaluate(image => image.decode())
-      assert.equal(await preview.getAttribute("src"), scene + (mobile ? ".png" : "-light.png"))
+      assert.equal(await preview.getAttribute("src"), prefix + scene + (mobile ? ".png" : "-light.png"))
       assert(await page.evaluate(() => document.querySelector("video").paused))
       await fits()
     }
     await page.locator("#edit").press("ArrowRight")
     assert(await page.isVisible("video"))
     for (const mode of ["raw", "elevate", "audio", "clean"]) {
-      await page.locator(`.modes [role="tab"][value="${mode}"]`).click()
+      await inPlace(page.locator(`.modes [role="tab"][value="${mode}"]`))
       assert(await page.isVisible(`.result [data-mode="${mode}"]`))
       assert.equal(await page.isVisible("#demo .copy"), mode !== "audio")
     }
@@ -108,15 +121,15 @@ try {
     assert(await page.locator("#tab-elevate[aria-selected=true]").isVisible())
     assert(await page.locator("#example-elevate").isVisible())
     await page.click('header a[href="#guide"]')
-    for (const view of ["general", "models", "prompts", "history", "meetings"]) {
-      await page.click(`label[for="${view}"]`)
+    for (const view of ["general", "models", "prompts", "history", "account", "meetings"]) {
+      await inPlace(page.locator(`label[for="${view}"]`))
       const preview = page.locator(`figure .${view} img`)
       await preview.evaluate(image => image.decode())
       const bounds = await preview.boundingBox()
       assert(bounds && bounds.y >= 0 && bounds.y + bounds.height <= page.viewportSize().height, view)
     }
     await page.click('label[for="prompts"]')
-    await previewLink.click()
+    await inPlace(previewLink)
     await page.waitForSelector("dialog[open]")
     assert.equal(await page.locator("dialog img").getAttribute("src"), await previewLink.evaluate(link => link.href))
     await page.keyboard.press("Escape")
@@ -124,8 +137,8 @@ try {
     await page.goto(new URL("#record-a-meeting", base).href)
     await page.waitForSelector("#record-a-meeting[open]")
     for (const scene of ["meetings-setup", "meetings-live"]) {
-      const preview = page.locator(`#record-a-meeting img[src^="${scene}"]`)
-      assert.equal(await preview.getAttribute("src"), scene + (mobile ? ".png" : "-light.png"))
+      const preview = page.locator(`#record-a-meeting img[src^="${prefix}${scene}"]`)
+      assert.equal(await preview.getAttribute("src"), prefix + scene + (mobile ? ".png" : "-light.png"))
       await preview.scrollIntoViewIfNeeded()
       await preview.evaluate(img => img.decode())
       await fits()
@@ -138,7 +151,7 @@ try {
     await page.click('header a[href="compare.html"]')
     await page.waitForSelector(".options [aria-current]")
     for (const link of await page.locator(".options a").all()) {
-      await link.click()
+      await inPlace(link)
       assert.equal(await link.getAttribute("href"), "#" + await page.locator(".alternatives section:visible").getAttribute("id"))
     }
     await page.goBack()

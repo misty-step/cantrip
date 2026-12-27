@@ -89,6 +89,9 @@ export function layout(html, file) {
   <link rel="preload" href="${base}manaburn/fonts/instrument-serif-latin-400-italic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="${base}manaburn/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="${base}manaburn/fonts/ibm-plex-sans-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+  ${file === "index.html" ? '<link rel="preload" href="manaburn/fonts/ibm-plex-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>' : ""}
+  ${["manaburn/motion", "manaburn/range", "manaburn/springs", "manaburn/theme", "strands"]
+    .map(module => `<link rel="modulepreload" href="${base}${module}.mjs">`).join("\n  ")}
   <link rel="stylesheet" href="${base}manaburn/manaburn.css">
   <link rel="stylesheet" href="${base}manaburn/primitives.css">
   <link rel="stylesheet" href="${base}manaburn/feedback.css">`)

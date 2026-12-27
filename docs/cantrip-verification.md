@@ -14,7 +14,7 @@ Compare [setup](../tests/golden/rune-cantrip-onboarding-light.png), [permissions
 
 Check [General](../tests/golden/rune-cantrip-settings-dark.png), [History](../tests/golden/rune-cantrip-history-fallback-light.png) and [Meetings](../tests/golden/rune-cantrip-meetings-dark.png) with keyboard navigation and reduced motion. The selected editing style keeps its label still. Switching pages should stop the background waveform clock. Compare the two inks with the [iPhone states](../ios/Cantrip/Tests/CapturePanel.png) and the website’s interactive field.
 
-Run `scripts/check rune_ui::accessibility_tests rune_ui::cantrip_theme rune_ui::manaburn_fonts rune_ui::notices rune_ui::onboarding_kit rune_hud::` for control behavior, font selection, shared colors, animation and transitions. See [the site guide](../site/README.md) for browser checks and [DESIGN.md](../DESIGN.md) for asset generation.
+Run `scripts/check rune_ui::accessibility_tests rune_ui::cantrip_theme rune_ui::manaburn_fonts rune_ui::notices rune_ui::onboarding_kit rune_hud::` for control behavior, font selection, shared colors, animation and transitions. See [the site guide](../site/README.md) for browser checks and [DESIGN.md](../intent/design/DESIGN.md) for asset generation.
 
 ## Meeting controls
 
@@ -141,4 +141,4 @@ With Ollama weights hidden and Apple Intelligence unavailable, Cleanup v3 handle
 
 In a separate stress test with generative weights hidden, 8,645 words of synthetic English produced 12 sections. The debug build used Cleanup v3 on 11 and basic cleanup on one. The signed build used Cleanup v3 on all 12. Both kept the 720 consecutive numbers in order, 720 negative instructions and the unique closing marker. On a Mac with Cleanup v3 installed and Apple Intelligence unavailable, repeat with `python3 scripts/check-cantrip-offline.py target/app/Cantrip.app/Contents/MacOS/Cantrip --minutes 1 --structural`.
 
-Before release, repeat the [quality exercise](../intent/quality.md) with the target platform and provider combination. Preserve only aggregate timings and synthetic examples as evidence. Compare rebuilt behavior against the [visual specification](../DESIGN.md), [General](../tests/golden/rune-cantrip-settings-dark.png) and [History recovery](../tests/golden/rune-cantrip-history-fallback-dark.png).
+Before release, repeat the [quality exercise](../intent/quality.md) with the target platform and provider combination. Preserve only aggregate timings and synthetic examples as evidence. Compare rebuilt behavior against the [visual specification](../intent/design/DESIGN.md), [General](../tests/golden/rune-cantrip-settings-dark.png) and [History recovery](../tests/golden/rune-cantrip-history-fallback-dark.png).

@@ -118,8 +118,13 @@ test("every release in docs/releases has a title naming its version and notes un
   for (let index = 1; index < releases.length; index++) {
     expect(compareVersions(releases[index - 1].version, releases[index].version)).toBeGreaterThan(0)
   }
+  // Both products keep their historical release notes here. Pin the fork's
+  // own versions so a misbranded title in either direction still fails.
+  const cantrip = new Set(["0.2.0", "3.12.0", "3.12.1", "3.12.2", "3.12.3", "3.12.4"])
+  for (const version of cantrip) expect(releases.map(release => release.version)).toContain(version)
   for (const release of releases) {
-    expect(release.title.toLowerCase()).toBe(`hex ${release.version}`)
+    const product = cantrip.has(release.version) ? "cantrip" : "hex"
+    expect(release.title.toLowerCase()).toBe(`${product} ${release.version}`)
     expect(release.blocks.length).toBeGreaterThan(0)
   }
   expect(sections(renderChangelog(releases, origin))).toEqual(releases.map((release) => release.version))

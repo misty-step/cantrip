@@ -1,6 +1,6 @@
 # Cantrip desktop design system
 
-Use [DESIGN.md](../DESIGN.md) for Cantrip's identity, layout, accessible states and acceptance criteria. The inherited component reference below describes the Rune kit. The Cantrip shell uses the Cantrip theme and its own production fixtures. Render `cantrip-settings`, `cantrip-transcribing`, `cantrip-history-fallback`, `cantrip-cloud-picker` and `cantrip-onboarding` in both appearances when verifying these journeys.
+Use [DESIGN.md](../intent/design/DESIGN.md) for Cantrip's identity, layout, accessible states and acceptance criteria. The inherited component reference below describes the Rune kit. The Cantrip shell uses the Cantrip theme and its own production fixtures. Render `cantrip-settings`, `cantrip-transcribing`, `cantrip-history-fallback`, `cantrip-cloud-picker` and `cantrip-onboarding` in both appearances when verifying these journeys.
 
 ## Inherited component reference
 
@@ -34,7 +34,7 @@ list is the one exception: its scroll bar rests in view when the list
 overflows, so its length reads while ⌥⇧V is held. Hex keeps its own information, sections, and
 copy; the look comes from the kit.
 
-The [desktop indicator](../src/rune_hud.rs) uses one Rune compositor. Stipple and Eddy share the [particle shader](../src/rune_hud/stipple.wgsl) and [mode palettes](../src/rune_ui/cantrip_theme.rs). Use the same painter for Settings previews. Keep text and icons out of the signal. See [Dictation in motion](../DESIGN.md#dictation-in-motion).
+The [desktop indicator](../src/rune_hud.rs) uses one Rune compositor. Stipple and Eddy share the [particle shader](../src/rune_hud/stipple.wgsl) and [mode palettes](../src/rune_ui/cantrip_theme.rs). Use the same painter for Settings previews. Keep text and icons out of the signal. See [Dictation in motion](../intent/design/DESIGN.md#dictation-in-motion).
 
 ## Rules
 

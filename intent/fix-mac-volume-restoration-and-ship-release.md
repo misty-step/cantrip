@@ -1,5 +1,9 @@
 # Fix Mac Volume Restoration Test, Merge Linker Fix & Ship Signed Desktop Release
 
+## Promises
+
+1. The Mac restores output volume reliably and the signed desktop release gate exercises that behavior without timing workarounds.
+
 ## Why
 Prior run `4b134584` (`964d79d371`) proved the Mac Swift bridge linker fix works cleanly on Apple silicon (release test link, all 3 Mac account symbols, app retains account bridge, Mac Clippy, `4,691/4,691` Linux tests, and blind review all passed!). The **only** remaining blocker to shipping signed desktop binaries is the `macos-26` volume restoration test failing all 3 attempts in GitHub Actions check [`157167364269`](https://github.com/misty-step/cantrip/actions/runs/50914498270/job/157167364269).
 

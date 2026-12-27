@@ -1,0 +1,4 @@
+trigger = "release"
+action = "Compare the public Cantrip release index, trailing slash, changelog alias and a concrete tag with the published release and docs/cantrip-releases.md. Check Mac and Linux artifact names, published checksums, provenance, install guide and the updater claims against the corresponding platform evidence."
+fence = "Read public material only. Never follow a download into execution, modify release state, sign, publish or relax verification. Distinguish source, preview and signed releases."
+proof = "Record the observed site revision, redirect destinations, tag and a per-platform verdict. Flag missing or mismatched evidence without treating a source build as a verified package."

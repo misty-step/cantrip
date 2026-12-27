@@ -1,5 +1,11 @@
 # Mac Test Fix, Signed Desktop Release, Auto-Update Audit & Canonical `SKILL.md`
 
+## Promises
+
+1. Ship verifiable Mac and Linux packages only after the platform checks pass.
+2. Report the actual update path on each platform.
+3. An agent can operate Cantrip using the checked commands in SKILL.md.
+
 ## Why
 Run `f123dfc5` deployed the smoother `cantrip.mistystep.io` site and guarded release workflow, and verified all 6 Apple signing secrets are present in GitHub. Only one macOS-only test typo (`E0061` at `src/rune_hud/tests.rs:1258`: `place_on(&studio_display(), Tuning::default())` passing 2 args to a 1-arg helper) prevented the signed macOS + Linux desktop release from publishing. Meanwhile, `misty-step/cantrip` also needs its canonical root `SKILL.md` for Spellbook `v0.7.4` and an honest auto-update audit across `Mirrodin` (Linux), `Serenity` (macOS), and `iPhone` (TestFlight).
 

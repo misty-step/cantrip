@@ -202,11 +202,14 @@ fn listening_ink_goldens_keep_the_same_coverage() {
                         let direct = listening_frame(true, Some(mode), None);
                         assert!(pixels == render(&direct), "{style:?}, {theme}, {mode:?}");
                     }
+                    assert_eq!(pixels.len(), original.len());
                     assert_ne!(pixels, original);
                     assert!(
                         pixels
-                            .chunks_exact(4)
-                            .zip(original.chunks_exact(4))
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .zip(original.as_chunks::<4>().0)
                             .all(|(a, b)| a[3] == b[3]),
                         "{style:?}, {theme}, reduce={reduce}, {mode:?}"
                     );

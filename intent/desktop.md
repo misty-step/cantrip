@@ -1,6 +1,6 @@
 # A quiet, unmistakable desktop instrument
 
-Follow the visual language in DESIGN.md. Give General, History and Meetings dedicated destinations. General answers whether Cantrip is ready, what the shortcut will do, how speech will be recognized and edited, what remains on the computer, and which problem needs attention. Distinguish availability of a credential from verification of the service.
+Follow the visual language in [DESIGN.md](design/DESIGN.md). Give General, History and Meetings dedicated destinations. General answers whether Cantrip is ready, what the shortcut will do, how speech will be recognized and edited, what remains on the computer, and which problem needs attention. Distinguish availability of a credential from verification of the service.
 
 Set page titles in Instrument Serif and controls in IBM Plex Sans. Reserve Plex Mono for measured values. Put the flowing C beside the name. Draw the listener’s changing state with wide, dithered ink currents. Keep dense lists, messages and recovery actions on clear paper.
 

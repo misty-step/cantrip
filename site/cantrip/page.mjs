@@ -28,6 +28,8 @@ function updateTheme() {
     const anchor = img.closest("a")
     if (enlarged?.src === anchor.href) enlarged.src = src
     img.src = anchor.href = src
+    // The initial picture follows the OS before the explicit preference loads.
+    img.closest("picture")?.querySelector("source")?.remove()
   }
   switcher.hidden = false
 }
@@ -37,7 +39,9 @@ updateTheme()
 // Draw the shared Stipple directly at display resolution. No per-pixel
 // copies, second animation clock or graphics context behind the voice.
 function animate(canvas) {
-  const ctx = canvas.getContext("2d")
+  // Prefer a CPU-backed surface. Chrome's software GPU stalls on thousands
+  // of tiny fills per frame. Keep the dots in their original overlap order.
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })
   if (!ctx) return
   const print = canvas.parentElement
   const signature = print.closest(".signature")

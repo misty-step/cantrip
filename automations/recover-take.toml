@@ -1,0 +1,4 @@
+trigger = "0 7 * * wed"
+action = "Exercise the offline recovery checks in docs/cantrip-verification.md. Interrupt a numbered synthetic take, resume from the archive, fail cleanup once, then retry from the saved transcript with speech weights unavailable."
+fence = "Use disposable application, configuration and archive directories. No real microphone, audible playback, provider requests, credentials or personal history."
+proof = "Compare ordered marker counts including the ending, original checksums, delivery count, recognition calls on retry and per-stage timings. Report missing fixtures separately."

@@ -20,6 +20,12 @@ Open [the local preview](http://127.0.0.1:4321/). From `site/`, `bun run build:c
 
 For an optional browser check on an isolated worker with Chrome and the site’s Playwright dependency, run `node site/scripts/check-cantrip-browser.mjs http://127.0.0.1:4321/` against the preview. Set `HEADED=1` for a visible browser. It runs muted Chrome at phone and desktop sizes and checks the native fallbacks with scripts disabled.
 
+## Live Feel
+
+The build keeps the original URLs and writes a copy of the site assets under a digest of their names and contents. Pages reference this snapshot so relative font and module imports stay together. The generated `_headers` grants a year of immutable caching to those exact paths. HTML, old links, missing files and status data still revalidate. Use the Wrangler preview below to exercise these headers. The Python server only checks layout and interaction.
+
+Run `node site/scripts/check-cantrip.mjs "$PREVIEW_URL"` against the matching Worker build for byte parity, redirects, cache headers and conditional GETs. Run the browser check above for scroll and document continuity, including all six guide choices. With the pinned Supercortex checkout and a deployed HTTPS preview, run its `node scripts/live-feel-probe.mjs "$PREVIEW_URL" --selector '#tab-raw'`. Match the preview revision to `health.json`, inspect the cold and warm waterfalls and confirm the probe actually audited assets. The Raw tab changes the sample in place without starting playback.
+
 ## Cantrip deployment
 
 The Worker named `cantrip` serves [cantrip.mistystep.io](https://cantrip.mistystep.io). Use the [Cantrip configuration](wrangler.cantrip.jsonc) explicitly with Wrangler 4 from the repository root. The default site scripts belong to a different product.

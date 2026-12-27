@@ -1,5 +1,12 @@
 # Unified Account, Honest `v0` Signed Releases, Mirrodin Craft & `IDENTITY.md`
 
+## Promises
+
+1. Use Cantrip’s own release numbers and pass real WAV paste, signing and verification checks.
+2. Share vocabulary, preferences, providers and opted-in takes across equal peers without sacrificing offline use.
+3. Capture quiet and ordinary speech clearly on Linux with legible feedback in both appearances.
+4. Keep the twelve-line identity statement accurate about audience, platforms, mark and attribution.
+
 ## Why
 Cantrip is Misty Step's daily dictation and voice-note companion across **Serenity (macOS)**, **Mirrodin (Linux / Arch + Hyprland)**, and **iPhone (iOS)**. Today three real-world gaps block it from feeling like one finished, trustworthy product:
 1. **Desktop releases are stuck behind a single macOS test failure and misleading upstream versioning.** GitHub Actions release run `50979648707` passed `linux`, `mac`, `check (ubuntu-24.04)`, and `5043/5044` macOS tests, but failed `check (macos-26)` Step 8 (`Run repository checks`, exit code 12) on `hex::bin/cantrip paste::macos::tests::audio_copy_exposes_one_real_wav_and_no_text_on_a_private_pasteboard` — panicking on all 3 retries at `src/paste/macos.rs:1399:18` (`Option::unwrap()` on `None` immediately after `restore_clipboard(&clipboard, &original).unwrap()`), skipping `sign-mac`, `attest`, `verify`, and `publish`. Meanwhile `Cargo.toml` and git tags still carry upstream-inherited `3.12.4` / `v3.12.4` instead of honest Cantrip `v0` SemVer.

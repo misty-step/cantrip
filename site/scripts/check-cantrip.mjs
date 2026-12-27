@@ -9,8 +9,8 @@ const read = file => readFileSync(new URL(file, out))
 const expected = JSON.parse(read("health.json"))
 if (base.hostname === "cantrip.mistystep.io") assert.equal(expected.environment, "production")
 
-async function check(path, status) {
-  const response = await fetch(new URL(path, base), { redirect: "manual", signal: AbortSignal.timeout(20000) })
+async function check(path, status, headers) {
+  const response = await fetch(new URL(path, base), { headers, redirect: "manual", signal: AbortSignal.timeout(20000) })
   assert.equal(response.status, status, `${path} returned ${response.status} instead of ${status}`)
   return response
 }
@@ -20,6 +20,18 @@ const files = readdirSync(out, { recursive: true })
 for (const relative of files) {
   const route = relative === "index.html" ? "/" : "/" + relative.replace(/\/index\.html$/, "/").replace(/\.html$/, "")
   const response = await check(route, 200)
+  const cache = response.headers.get("cache-control") ?? ""
+  if (relative.startsWith("assets/")) {
+    assert.match(cache, /\bimmutable\b/, route)
+    assert.deepEqual(cache.match(/\bmax-age=\d+/g), ["max-age=31536000"], route)
+    assert.doesNotMatch(cache, /no-cache|no-store/, route)
+    const etag = response.headers.get("etag")
+    assert.ok(etag, route)
+    await check(route, 304, { "If-None-Match": etag })
+  } else {
+    assert.match(cache, /\bmust-revalidate\b/, route)
+    assert.doesNotMatch(cache, /immutable/, route)
+  }
   if (relative.endsWith(".html")) {
     assert.ok(response.headers.has("content-security-policy"))
     assert.equal(response.headers.get("x-content-type-options"), "nosniff")
@@ -40,6 +52,8 @@ for (const line of read("_redirects").toString().split("\n")) {
   assert.equal(target.href, new URL(to.replace(":splat", suffix), base).href)
   redirects++
 }
+const absent = await check("/assets/missing.png", 404)
+assert.doesNotMatch(absent.headers.get("cache-control") ?? "", /immutable/)
 const missing = await check("/missing-cantrip-page", 404)
 assert.ok(Buffer.from(await missing.arrayBuffer()).equals(read("404.html")), "Unexpected 404 page")
 console.log(`${expected.release} matched ${files.length} files, ${redirects} redirects and the missing-page response`)
