@@ -5,6 +5,7 @@ import NaturalLanguage
     static func main() async throws {
         try inputBoundary()
         versions()
+        amountsAndTimes()
         titles()
         try revisions()
         try await longTake()
@@ -44,10 +45,9 @@ import NaturalLanguage
         precondition(!EditMode.keepsNames("Ask Sonnet 5.5 and Opus 5.6.", from: "Ask Sonnet 5.6 and Opus 5.5"))
         precondition(!EditMode.keepsNames("Meet at 2:30.", from: "meet at 2:00"))
         precondition(!EditMode.keepsNames("Ask Opus 5.6.", from: "Ask Sonnet 5.5, no wait, 5.6"))
-        precondition(EditMode.keepsNames("Meet me at 3:00 PM.", from: "meet me at 3pm"))
-        precondition(!EditMode.keepsNames("Meet me at 3 AM.", from: "meet me at 3pm"))
         precondition(EditMode.keepsNames("Latency was 20 ms.", from: "latency was 20ms"))
         precondition(!EditMode.keepsNames("Latency was 20 s.", from: "latency was 20ms"))
+        precondition(!EditMode.keepsNames("Latency was v20ms.", from: "latency was 20ms"))
         let corrected = "Ask Sonnet 5.5, no wait, Opus 5.6"
         precondition(EditMode.keepsNames("Ask Opus 5.6.", from: corrected, terms: ["Sonnet", "Sonnet 5.5", "Opus"]))
         precondition(!EditMode.keepsNames("Ask Sonnet 5.6.", from: corrected))
@@ -55,11 +55,34 @@ import NaturalLanguage
         precondition(EditMode.keepsNames("Use Frantic.", from: "Use Parlor, sorry, Frantic", terms: ["Parlor", "Frantic"]))
         precondition(!EditMode.keepsNames("Use Frantic.", from: "Use Parlor, sorry, Frantic and Parlor", terms: ["Parlor"]))
         precondition(EditMode.keepsNames("First idea.\nShip tomorrow.", from: "First idea.\nMaybe we should ship tomorrow."))
-        precondition(EditMode.keepsNames("It costs $5.", from: "It costs $5.00"))
         precondition(!EditMode.keepsNames("Use Sonnet 5.", from: "Use Sonnet 5.00"))
-        precondition(EditMode.keepsNames("Meet at 2 PM.", from: "meet at 2:00"))
         precondition(EditMode.keepsNames("Prüfe die Einstellungen.", from: "Prüfe die Änderung der Einstellungen"))
         print("PASS spoken versions are never swapped for another")
+    }
+
+    private static func amountsAndTimes() {
+        precondition(EditMode.keepsNames("It costs $5.", from: "It costs $5.00"))
+        precondition(EditMode.keepsNames("It costs $1,000.", from: "it costs $1,000.00"))
+        precondition(EditMode.keepsNames("Budget £12,345,678.00.", from: "budget £12,345,678"))
+        for edit in ["$2,000", "$1,000.50", "$1,000,000"] {
+            precondition(!EditMode.keepsNames(edit, from: "$1,000.00"))
+        }
+        precondition(!EditMode.keepsNames("$1,000", from: "$1,000.50"))
+        precondition(EditMode.keepsNames("Meet at 2 PM.", from: "meet at 2:00"))
+        precondition(EditMode.keepsNames("Meet at 3pm.", from: "meet at 3:00"))
+        for time in ["3:00 PM", "3:00 p.m.", "3 p.m.", "3:00P.M."] {
+            precondition(EditMode.keepsNames(time, from: "3pm"))
+            precondition(EditMode.keepsNames("3pm", from: time))
+            precondition(!EditMode.keepsNames("3 AM", from: time))
+        }
+        precondition(EditMode.keepsNames("Meet at 3:30 PM.", from: "meet at 3:30pm"))
+        precondition(EditMode.keepsNames("Meet at 11:15am.", from: "meet at 11:15 a.m."))
+        precondition(!EditMode.keepsNames("Meet me at 3 AM.", from: "meet me at 3pm"))
+        precondition(!EditMode.keepsNames("3:30am", from: "3:30 PM"))
+        precondition(!EditMode.keepsNames("3:30 a.m.", from: "3:30pm"))
+        precondition(!EditMode.keepsNames("3:45 PM", from: "3:30pm"))
+        precondition(!EditMode.keepsNames("4:30 PM", from: "3:30pm"))
+        print("PASS currency and time formatting preserves amounts, minutes and AM/PM")
     }
 
     private static func titles() {
