@@ -38,22 +38,23 @@ Overmind Watch checks `/api/health` and falls back to `/healthz`. The Worker ser
 
 Cloudflare Assets serve every page directly. Only `/api/*` runs [the Cantrip Worker](cantrip-worker.ts), where [`signal.mjs`](cantrip/signal.mjs) posts first-party beacons to `/api/t`. The Worker forwards page views, download clicks, sample plays and release-page views to PostHog, and browser and Worker errors to Sentry as an error type, page and script position without message text. Each event carries `$host`, `project`, `repo`, `environment` and `traffic_source` (`qa` or `simulacra` for `MistyStep-QA` and `MistyStep-Simulacra` user agents). [Its vocabulary](cantrip-telemetry.ts) is closed. It sends nothing without the `POSTHOG_API_KEY` or `SENTRY_DSN` secrets, nor for requests that aren’t HTTPS on `cantrip.mistystep.io` from a public address, which covers `wrangler dev` and `*.workers.dev`. Run `bun test cantrip-worker.test.ts` from `site/`. A delivered beacon answers 204 with an `x-telemetry` header of `sent` or `failed`. A suppressed beacon answers 200 with the reason and the exact payload it would have sent, without keys. To watch a Worker failure reach Sentry, post `{"event":"worker_check"}` to `/api/t`. It fails on purpose with a 500. A rejected beacon answers 400 with the accepted events. `keep_vars` and the Worker’s main module keep the bound secrets across deploys. The [release guide](../docs/cantrip-releases.md) separates previous downloads from current source.
 
-From `site/`, build a preview and check the deployment without publishing.
+From `site/`, dry-run a production build without publishing. Plain `npm run build:cantrip` stamps `preview` and is only for local previews.
 
 ```sh
-npm run build:cantrip
+npm run build:cantrip -- --production &&
 npx wrangler deploy --dry-run
 ```
 
 Preview the [redirects](cantrip/_redirects) and headers with `npx wrangler dev --local` from the same directory. The historical report in `cantrip/evals/latest.json` is a byte-for-byte copy of the v0.1.15 public report. Its revision belongs to that evaluation, separate from the site release.
 
-For an approved publication, run these commands from `site/` in the merged `master` checkout. Confirm the deployment account and record the current Worker version before deploying. The production build stamps the Git revision into both the page and `health.json`.
+For an approved publication, run these commands from `site/` in the merged `master` checkout. Confirm the deployment account and record the current Worker version with `npx wrangler deployments list`. The production build stamps the Git revision into both the page and `health.json`. The chain stops before deployment if the built revision differs from `origin/master`.
 
 ```sh
-npm run build:cantrip -- --production
-npx wrangler deployments list
-npx wrangler deploy --dry-run
-npx wrangler deploy --message "git:$(git rev-parse HEAD)"
+npm run build:cantrip -- --production &&
+revision=$(git rev-parse origin/master) &&
+node -e "require('node:assert/strict').equal(require('../dist/cantrip-site/health.json').revision, process.argv[1])" "$revision" &&
+npx wrangler deploy --dry-run &&
+npx wrangler deploy --message "git:$revision" &&
 node scripts/check-cantrip.mjs https://cantrip.mistystep.io
 ```
 
