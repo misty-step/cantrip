@@ -42,6 +42,23 @@ import NaturalLanguage
         precondition(!EditMode.keepsNames("Keep 15.", from: "keep 12"))
         precondition(!EditMode.keepsNames("Use Red Kites.", from: "Use Red Kite", terms: ["Red Kite"]))
         precondition(!EditMode.keepsNames("Ask Sonnet 5.5 and Opus 5.6.", from: "Ask Sonnet 5.6 and Opus 5.5"))
+        precondition(!EditMode.keepsNames("Meet at 2:30.", from: "meet at 2:00"))
+        precondition(!EditMode.keepsNames("Ask Opus 5.6.", from: "Ask Sonnet 5.5, no wait, 5.6"))
+        precondition(EditMode.keepsNames("Meet me at 3:00 PM.", from: "meet me at 3pm"))
+        precondition(!EditMode.keepsNames("Meet me at 3 AM.", from: "meet me at 3pm"))
+        precondition(EditMode.keepsNames("Latency was 20 ms.", from: "latency was 20ms"))
+        precondition(!EditMode.keepsNames("Latency was 20 s.", from: "latency was 20ms"))
+        let corrected = "Ask Sonnet 5.5, no wait, Opus 5.6"
+        precondition(EditMode.keepsNames("Ask Opus 5.6.", from: corrected, terms: ["Sonnet", "Sonnet 5.5", "Opus"]))
+        precondition(!EditMode.keepsNames("Ask Sonnet 5.6.", from: corrected))
+        precondition(!EditMode.keepsNames("Ask Opus 5.5.", from: corrected))
+        precondition(EditMode.keepsNames("Use Frantic.", from: "Use Parlor, sorry, Frantic", terms: ["Parlor", "Frantic"]))
+        precondition(!EditMode.keepsNames("Use Frantic.", from: "Use Parlor, sorry, Frantic and Parlor", terms: ["Parlor"]))
+        precondition(EditMode.keepsNames("First idea.\nShip tomorrow.", from: "First idea.\nMaybe we should ship tomorrow."))
+        precondition(EditMode.keepsNames("It costs $5.", from: "It costs $5.00"))
+        precondition(!EditMode.keepsNames("Use Sonnet 5.", from: "Use Sonnet 5.00"))
+        precondition(EditMode.keepsNames("Meet at 2 PM.", from: "meet at 2:00"))
+        precondition(EditMode.keepsNames("Prüfe die Einstellungen.", from: "Prüfe die Änderung der Einstellungen"))
         print("PASS spoken versions are never swapped for another")
     }
 

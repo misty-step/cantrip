@@ -35,43 +35,77 @@ enum EditMode: String, CaseIterable, Sendable {
 
     /// Check both on-device and cloud edits before creating a new revision.
     static func keepsNames(_ edit: String, from source: String, terms: [String] = []) -> Bool {
-        let original = source.lowercased(), result = edit.lowercased()
-        for term in terms where original.contains(term.lowercased()) {
-            let pattern = #"(?<!\w)"# + NSRegularExpression.escapedPattern(for: term.lowercased()) + #"(?!\w)"#
-            if original.range(of: pattern, options: .regularExpression) != nil,
-               result.range(of: pattern, options: .regularExpression) == nil { return false }
+        // "Sonnet 5.5, no wait, Opus 5.6" withdraws both Sonnet and 5.5.
+        func withdrawn(_ rest: Substring) -> Bool {
+            let name = /(?:[ -]+(?:[vV]?\d+(?:\.\d+)*|\p{Lu}[\p{L}\p{N}]+)){1,3}/
+            let cue = /(?i)[ ,;:—]+(?:no(?:\W+wait)?|wait|actually|sorry|rather|scratch that|correction|make that|i mean)\b/
+            if rest.prefixMatch(of: cue) != nil { return true }
+            guard let tail = rest.prefixMatch(of: name),
+                  let change = rest[tail.range.upperBound...].prefixMatch(of: cue) else { return false }
+            // A replacement number alone keeps the original family name.
+            return rest[change.range.upperBound...].prefixMatch(of: /\W*\d/) == nil
+        }
+        // Ignore zero cents and whole-hour minutes for comparison only.
+        func amounts(_ text: String) -> String {
+            text.replacingOccurrences(of: #"(\p{Sc}\d+)\.00\b|\b(\d{1,2}):00((?i:[ap]m)?)\b"#,
+                                      with: "$1$2$3", options: .regularExpression)
+        }
+        let original = amounts(source), result = amounts(edit)
+        let lower = source.lowercased()
+        for term in terms where !term.isEmpty && lower.contains(term.lowercased()) {
+            let pattern = #"(?<!\w)"# + NSRegularExpression.escapedPattern(for: term) + #"(?!\w)"#
+            let options: String.CompareOptions = [.caseInsensitive, .regularExpression]
+            if edit.range(of: pattern, options: options) != nil { continue }
+            var remaining = source[...]
+            while let match = remaining.range(of: pattern, options: options) {
+                remaining = remaining[match.upperBound...]
+                if !withdrawn(remaining) { return false }
+            }
         }
         // Keep whole numbers and versions even if the product name is
         // missing. A speaker can take a number back in the same sentence.
-        let numbers = Set(result.matches(of: /\d+(?:\.\d+)*/).map { String($0.0) })
-        let words = Set(result.matches(of: /\p{L}+/).map { String($0.0) })
+        let numeric = /\d{1,2}:\d{2}|\d+(?:\.\d+)*/
+        let numbers = Set(result.matches(of: numeric).map { String($0.0) })
+        // When a unit is attached in the recording, allow spacing it
+        // out while keeping both the value and the unit together.
+        let quantities = Set(result.matches(of: /\b(\d+(?:\.\d+)*)\h*([a-zA-Z]+)\b/).map {
+            $0.1 + $0.2.lowercased()
+        })
+        let words = Set(result.lowercased().matches(of: /\p{L}+/).map { String($0.0) })
         let small = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
                      "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
                      "seventeen", "eighteen", "nineteen", "twenty"]
-        for match in original.matches(of: /\d+(?:\.\d+)*/) {
+        for match in original.matches(of: numeric) {
             let rest = original[match.range.upperBound...]
-            if rest.prefixMatch(of: /[ ,]+(?:no|wait|actually|sorry|rather)\b/) != nil { continue }
+            if withdrawn(rest) { continue }
+            if let unit = rest.prefixMatch(of: /[a-zA-Z]+\b/),
+               !["st", "nd", "rd", "th"].contains(unit.0.lowercased()),
+               !quantities.contains(match.0 + unit.0.lowercased()) { return false }
             if numbers.contains(String(match.0)) { continue }
             if let n = Int(match.0), small.indices.contains(n), words.contains(small[n]) { continue }
             return false
         }
-        // A family, version and suffix can all be significant. Look at
-        // every capitalized word so "Try Gemini" doesn't hide "Gemini 4 Neon".
-        for match in source.matches(of: /\b\p{Lu}\p{L}{2,}\b/) {
-            let prefix = source[..<match.range.lowerBound]
-            let suffix = source[match.range.upperBound...]
+        // Capitalization alone is also common at paragraph openings and
+        // on ordinary nouns. Look for a version, compound or distinctive case.
+        for match in original.matches(of: /\b\p{Lu}\p{L}{2,}\b/) {
+            let suffix = original[match.range.upperBound...]
+            if words.contains(match.0.lowercased()) || withdrawn(suffix) { continue }
+            let prefix = original[..<match.range.lowerBound]
             let numbered = suffix.prefixMatch(of: /[ -]v?\d/) != nil
-            let inside = !prefix.isEmpty && !prefix.hasSuffix(". ") && !prefix.hasSuffix("? ") && !prefix.hasSuffix("! ")
-            if (inside || numbered) && !words.contains(match.0.lowercased()) { return false }
+            let followsName = prefix.suffix(80).contains(/\b(?:\p{Lu}\p{L}{2,}|\d+)[ -]\z/)
+            let startsName = suffix.prefixMatch(of: /[ -]\p{Lu}\p{L}{2,}\b/) != nil
+            if numbered || followsName || startsName || match.0.dropFirst().contains(where: \.isUppercase) {
+                return false
+            }
         }
         func numbered(_ text: String) -> [(name: String, number: String)] {
             text.matches(of: /(\p{L}{2,})[ -]v?(\d+(?:\.\d+)*)/).map { ($0.1.lowercased(), String($0.2)) }
         }
         let corrections: Set = ["no", "wait", "actually", "sorry", "mean", "rather"]
-        let said = numbered(source).filter { !corrections.contains($0.name) }
-        var loose = source.matches(of: /\d+(?:\.\d+)*/).map { String($0.0) }
+        let said = numbered(original).filter { !corrections.contains($0.name) }
+        var loose = original.matches(of: numeric).map { String($0.0) }
         for taken in said { loose.firstIndex(of: taken.number).map { _ = loose.remove(at: $0) } }
-        return numbered(edit).allSatisfy { new in
+        return numbered(result).allSatisfy { new in
             let own = said.filter { $0.name == new.name }.map(\.number)
             return own.isEmpty || own.contains(new.number) || loose.contains(new.number)
         }

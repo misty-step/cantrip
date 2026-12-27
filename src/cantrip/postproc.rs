@@ -636,6 +636,53 @@ mod tests {
     }
 
     #[test]
+    fn everyday_edits_survive_clean_and_elevate() {
+        let vocabulary = ["Kit", "Sonnet", "Sonnet 5.5", "Opus 5.6"].map(String::from);
+        let spellings = stage1::Spellings::new(&vocabulary, &[]);
+        let guarded = grounding::terms(&vocabulary);
+        for mode in [PostProcMode::Clean, PostProcMode::Elevate] {
+            let mut config = Config::default();
+            config.post_processing.mode = mode;
+            config.post_processing.model = "test/editor".into();
+            config.post_processing.elevate_model = "test/editor".into();
+            for (source, reply) in [
+                (
+                    "So I'm going to fix the bug tomorrow",
+                    "I am going to fix the bug tomorrow.",
+                ),
+                (
+                    "So I’m thinking we should ship tomorrow",
+                    "We should ship tomorrow.",
+                ),
+                (
+                    "Hey Sam, I've been looking at the logs",
+                    "Hey Sam, I checked the logs.",
+                ),
+                (
+                    "I checked Kit's pull request",
+                    "I checked the pull request from Kit.",
+                ),
+                ("meet me at 3pm", "Meet me at 3:00 PM."),
+                ("meet me at 3pm", "Meet me at 3 PM."),
+                ("latency was 20ms", "Latency was 20 ms."),
+                ("it costs $5.00", "It costs $5."),
+                ("Ask Sonnet 5.5, no wait, Opus 5.6", "Ask Opus 5.6."),
+            ] {
+                let said = stage1::clean(source, &spellings);
+                let result =
+                    run_with_fallback(
+                        &said,
+                        &config.post_processing,
+                        |_, _, _, _| Ok(reply.into()),
+                    );
+                let result = settle(result, &said, &spellings, &guarded);
+                assert!(result.used_model, "{source}: {:?}", result.fallback_reason);
+                assert_eq!(result.text, reply);
+            }
+        }
+    }
+
+    #[test]
     fn a_downgraded_version_or_lost_name_never_replaces_what_was_said() {
         let mut config = Config::default();
         config.vocabulary.terms = ["Supercortex", "PitchRail", "GPT-6.3 Astra"]

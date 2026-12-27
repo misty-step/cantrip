@@ -2,6 +2,7 @@
 //! is deliberately conservative about rejecting a rewrite. Overlap cannot prove
 //! its meaning, but a version, a name or a saved term the speaker said is either
 //! there or it isn't.
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
@@ -14,11 +15,7 @@ use crate::dictation::text_replacements::phrase_boundary;
 
 /// Why `candidate` can't stand in for `source`, or `None` when it can.
 pub(super) fn objection(source: &str, candidate: &str, terms: &[String]) -> Option<&'static str> {
-    if !recognizable(source, candidate) {
-        Some("Editor departed from transcript")
-    } else {
-        changed_names(source, candidate, terms)
-    }
+    check(source, candidate, terms, true)
 }
 
 /// The part of [`objection`] that holds whatever a mode was told to do with
@@ -28,8 +25,62 @@ pub(super) fn changed_names(
     candidate: &str,
     terms: &[String],
 ) -> Option<&'static str> {
-    (!keeps_terms(source, candidate, terms) || !keeps_names_and_numbers(source, candidate))
+    check(source, candidate, terms, false)
+}
+
+fn check(
+    source: &str,
+    candidate: &str,
+    terms: &[String],
+    require_overlap: bool,
+) -> Option<&'static str> {
+    let (said, edited) = (amounts(source), amounts(candidate));
+    let (said, edited) = (join_units(&said, &edited), join_units(&edited, &said));
+    if require_overlap && !recognizable(&said, &edited) {
+        return Some("Editor departed from transcript");
+    }
+    (!keeps_terms(source, candidate, terms) || !keeps_names_and_numbers(&said, &edited))
         .then_some(super::CHANGED_NAMES)
+}
+
+/// Comparison only. Keep the precision of a version like 5.00, but allow
+/// dropping zero cents and spelling a whole hour without the minutes.
+fn amounts(text: &str) -> Cow<'_, str> {
+    static FORMAT: OnceLock<Regex> = OnceLock::new();
+    FORMAT
+        .get_or_init(|| {
+            Regex::new(r"(\p{Sc}\d+)\.00\b|\b(\d{1,2}):00((?i:[ap]m)?)\b")
+                .expect("valid amount regex")
+        })
+        .replace_all(text, "$1$2$3")
+}
+
+/// Match "20 ms" to "20ms" only when the other text actually uses
+/// the joined form. Keep the unit so "20ms" cannot become "20 s".
+fn join_units<'a>(text: &'a str, other: &str) -> Cow<'a, str> {
+    static UNIT: OnceLock<Regex> = OnceLock::new();
+    static ATTACHED: OnceLock<Regex> = OnceLock::new();
+    let attached: HashSet<_> = ATTACHED
+        .get_or_init(|| {
+            Regex::new(r"\b\d+(?:\.\d+)*[a-zA-Z]+\b").expect("valid attached unit regex")
+        })
+        .find_iter(other)
+        .map(|m| m.as_str().to_ascii_lowercase())
+        .collect();
+    if attached.is_empty() {
+        return Cow::Borrowed(text);
+    }
+    UNIT.get_or_init(|| {
+        Regex::new(r"\b(\d+(?:\.\d+)*)[ \u{a0}]+([a-zA-Z]+)\b").expect("valid unit regex")
+    })
+    .replace_all(text, |m: &regex::Captures<'_>| {
+        let joined = format!("{}{}", &m[1], &m[2]);
+        if attached.contains(&joined.to_ascii_lowercase()) {
+            joined
+        } else {
+            m[0].to_owned()
+        }
+    })
 }
 
 /// Saved terms worth guarding, in the form both texts are compared in.
@@ -54,13 +105,23 @@ fn keeps_terms(source: &str, candidate: &str, terms: &[String]) -> bool {
     })
 }
 
-/// The speaker took it back: "in Parlor, no, Frantic".
+/// A correction can withdraw the entire name before the cue, including
+/// the version and suffix. Never look past punctuation or into a new sentence.
 fn withdrawn(rest: &str) -> bool {
     static CUE: OnceLock<Regex> = OnceLock::new();
-    CUE.get_or_init(|| {
-        Regex::new(r"(?i)^(?:[,;:—]\s*|\s+)(?:(?:uh|um|oh|or)\W+)*(?:no|wait|sorry|actually|rather|scratch that|correction|make that|i mean)\b")
-            .expect("valid correction regex")
-    }).is_match(rest)
+    let cue = CUE.get_or_init(|| {
+        Regex::new(concat!(
+            r"^((?:[ -]+(?:[vV]?\d+(?:\.\d+)*|\p{Lu}[\p{L}\p{N}]+)){0,3})",
+            r"(?i)(?:[,;:—]\s*|\s+)(?:(?:uh|um|oh|or)\W+)*",
+            r"(?:no(?:\W+wait)?|wait|sorry|actually|rather|scratch that|correction|make that|i mean)\b",
+        )).expect("valid correction regex")
+    });
+    let Some(found) = cue.captures(rest) else {
+        return false;
+    };
+    // "Sonnet 5.5, no, 5.6" withdraws only the version.
+    let replacement = rest[found[0].len()..].trim_start_matches(|c: char| !c.is_alphanumeric());
+    found[1].is_empty() || !replacement.starts_with(char::is_numeric)
 }
 
 /// One word or number, and how it touches the one before it.
@@ -92,7 +153,7 @@ fn tokens(text: &str) -> Vec<Token<'_>> {
     static WORD: OnceLock<Regex> = OnceLock::new();
     let word = WORD.get_or_init(|| {
         Regex::new(
-            r"[vV]?\d+(?:,\d{3})+(?:\.\d+)?|[vV]?\d+(?:\.\d+)*[a-zA-Z]*|\p{L}[\p{L}\p{M}\p{N}'’]*",
+            r"\d{1,2}:\d{2}|[vV]?\d+(?:,\d{3})+(?:\.\d+)?|[vV]?\d+(?:\.\d+)*[a-zA-Z]*|\p{L}[\p{L}\p{M}\p{N}'’]*",
         )
         .expect("valid token regex")
     });
@@ -103,7 +164,11 @@ fn tokens(text: &str) -> Vec<Token<'_>> {
         let joined = last > 0 && gap.chars().all(|c| matches!(c, ' ' | '-' | '‑' | '\u{a0}'));
         let opens_sentence = last == 0 || gap.contains(['.', '!', '?', '\n', ':']);
         last = m.end();
-        let lower = m.as_str().to_lowercase();
+        let mut lower = m.as_str().to_lowercase();
+        if lower.ends_with("'s") || lower.ends_with("’s") {
+            lower.pop();
+            lower.pop();
+        }
         let digits = lower.trim_start_matches('v');
         let exact = digits.starts_with(|c: char| c.is_ascii_digit());
         let spoken = small_number(&lower);
@@ -156,13 +221,14 @@ fn tokens(text: &str) -> Vec<Token<'_>> {
 }
 
 impl Token<'_> {
-    /// Written as a name: "Sonnet", "GPT". A first word may only look like one.
+    fn title(&self) -> bool {
+        let stem = self.text.split(['\'', '’']).next().unwrap_or_default();
+        !self.number && stem.chars().count() > 2 && stem.starts_with(char::is_uppercase)
+    }
+
+    /// A first word may only look like a name.
     fn name(&self) -> bool {
-        let mut capitals = self.text.chars().map(char::is_uppercase);
-        !self.number
-            && self.text.chars().count() > 2
-            && capitals.next() == Some(true)
-            && (!self.opens_sentence || capitals.any(|upper| upper))
+        self.title() && (!self.opens_sentence || self.text.chars().skip(1).any(char::is_uppercase))
     }
 }
 
@@ -178,19 +244,37 @@ fn beside<'t, 'a>(all: &'t [Token<'a>], at: usize) -> [Option<&'t Token<'a>>; 2]
 fn keeps_names_and_numbers(source_text: &str, candidate: &str) -> bool {
     let (source, edited) = (tokens(source_text), tokens(candidate));
     let words: HashSet<_> = edited.iter().map(|t| t.value.as_str()).collect();
-    // A name can stand alone, or follow a family name without a version.
-    // Compare words, so “Claude Fable” cannot silently become “Claude Opus”
-    // and “Opus” inside “octopus” never counts as a match.
+    // Capitalization alone is weak evidence (German nouns, weekdays in
+    // translation, sentence openings). Keep compounds, distinctive casing
+    // and model suffixes. For a lone name, catch a direct substitution in
+    // the same phrase rather than vetoing every paraphrase.
+    let original: HashSet<_> = source.iter().map(|t| t.value.as_str()).collect();
     for (i, token) in source.iter().enumerate() {
-        let starts_name = token.text.starts_with(char::is_uppercase)
-            && source
-                .get(i + 1)
-                .is_some_and(|next| next.joined && (next.name() || next.value.contains('.')));
-        if (token.name() || starts_name)
-            && !is_short_english_stopword(&token.value)
-            && !words.contains(token.value.as_str())
-            && !withdrawn(&source_text[token.end..])
+        if !token.title()
+            || words.contains(token.value.as_str())
+            || is_short_english_stopword(&token.value)
+            || withdrawn(&source_text[token.end..])
         {
+            continue;
+        }
+        let previous = i
+            .checked_sub(1)
+            .filter(|_| token.joined)
+            .map(|j| &source[j]);
+        let next = source.get(i + 1).filter(|t| t.joined);
+        let compound = next.is_some_and(|t| t.name() || (t.exact && t.value.contains('.')))
+            || (token.name()
+                && (token.text.chars().skip(1).any(char::is_uppercase)
+                    || previous.is_some_and(|t| t.title() || t.exact)));
+        let swapped = token.name()
+            && previous.is_some_and(|before| {
+                edited.windows(2).any(|pair| {
+                    pair[0].value == before.value
+                        && pair[1].name()
+                        && !original.contains(pair[1].value.as_str())
+                })
+            });
+        if compound || swapped {
             return false;
         }
     }
@@ -454,6 +538,42 @@ mod tests {
             ("use scry", "Use scrying."),
         ] {
             assert!(changed_names(said, changed, &terms).is_some(), "{changed}");
+        }
+    }
+
+    #[test]
+    fn formatting_is_distinct_from_changing_the_value() {
+        for (said, edit) in [
+            ("3pm", "3:00 PM"),
+            ("20ms", "20 ms"),
+            ("$5.00", "$5"),
+            ("meet at 2:00", "Meet at 2 PM."),
+            ("the wait was 20 ms", "The wait was 20ms."),
+            (
+                "Prüfe die Änderung der Einstellungen",
+                "Prüfe die Einstellungen.",
+            ),
+        ] {
+            assert_eq!(objection(said, edit, &[]), None, "{edit}");
+        }
+        assert_eq!(
+            changed_names("Call me on Monday", "Llámame el lunes.", &[]),
+            None
+        );
+        for (said, wrong) in [
+            ("Claude Fable is ready", "Claude is ready."),
+            ("Ask Sonnet 5.5, no wait, 5.6", "Ask Opus 5.6."),
+            ("meet at 2:00", "Meet at 2:30."),
+            ("meet at 3pm", "Meet at 3 AM."),
+            ("meet at 3pm", "Meet at 3:30 PM."),
+            ("latency was 20ms", "Latency was 20 s."),
+            ("it costs $5.00", "It costs $6."),
+            ("use Sonnet 5.00", "Use Sonnet 5."),
+            ("Ask Sonnet 5.5, no wait, Opus 5.6", "Ask Opus 5.5."),
+            ("Ask Sonnet 5.5, no wait, Opus 5.6", "Ask Sonnet 5.6."),
+            ("I checked Kit’s request", "I checked Sam’s request."),
+        ] {
+            assert!(changed_names(said, wrong, &[]).is_some(), "{wrong}");
         }
     }
 
