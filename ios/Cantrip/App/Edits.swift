@@ -35,20 +35,30 @@ enum EditMode: String, CaseIterable, Sendable {
 
     /// Check both on-device and cloud edits before creating a new revision.
     static func keepsNames(_ edit: String, from source: String, terms: [String] = []) -> Bool {
+        // A hesitation can precede the cue, but a new paragraph cannot.
+        let cue = #/
+            (?i)[\h,;:—]+(?:(?:um|uh|oh)[\h,;:—]+)*
+            (?:no(?:[^\w\v]+wait)?|wait|actually|sorry|rather|scratch\h+that|correction|make\h+that|i\h+mean)
+            \b[\h,;:—]*
+            /#
         // "Sonnet 5.5, no wait, Opus 5.6" withdraws both Sonnet and 5.5.
         func withdrawn(_ rest: Substring) -> Bool {
             let name = /(?:[ -]+(?:[vV]?\d+(?:\.\d+)*|\p{Lu}[\p{L}\p{N}]+)){1,3}/
-            let cue = /(?i)[ ,;:—]+(?:no(?:\W+wait)?|wait|actually|sorry|rather|scratch that|correction|make that|i mean)\b/
             if rest.prefixMatch(of: cue) != nil { return true }
             guard let tail = rest.prefixMatch(of: name),
                   let change = rest[tail.range.upperBound...].prefixMatch(of: cue) else { return false }
             // A replacement number alone keeps the original family name.
             return rest[change.range.upperBound...].prefixMatch(of: /\W*\d/) == nil
         }
-        // Ignore zero cents and whole-hour minutes for comparison only.
+        // For comparison only, attach AM/PM like a unit before dropping
+        // whole-hour minutes. Keep the period at the end of a sentence.
         func amounts(_ text: String) -> String {
-            text.replacingOccurrences(of: #"(\p{Sc}\d+)\.00\b|\b(\d{1,2}):00((?i:[ap]m)?)\b"#,
-                                      with: "$1$2$3", options: .regularExpression)
+            let joined = text.replacingOccurrences(
+                of: #"(?i)\b(\d{1,2}(?::\d{2})?)\h*([ap])\.?m\b"#,
+                with: "$1$2m", options: .regularExpression)
+            return joined.replacingOccurrences(
+                of: #"(\p{Sc}\d+(?:,\d{3})*)\.00\b|\b(\d{1,2}):00((?i:[ap]m)?)\b"#,
+                with: "$1$2$3", options: .regularExpression)
         }
         let original = amounts(source), result = amounts(edit)
         let lower = source.lowercased()
@@ -64,12 +74,18 @@ enum EditMode: String, CaseIterable, Sendable {
         }
         // Keep whole numbers and versions even if the product name is
         // missing. A speaker can take a number back in the same sentence.
-        let numeric = /\d{1,2}:\d{2}|\d+(?:\.\d+)*/
-        let numbers = Set(result.matches(of: numeric).map { String($0.0) })
+        // Compare grouped currency as a whole so $1,000 can't match $1,000,000.
+        let numeric = /\p{Sc}\d+(?:,\d{3})+(?:\.\d+)*|\d{1,2}:\d{2}|\d+(?:\.\d+)*/
+        let editedNumbers = result.matches(of: numeric)
+        let numbers = Set(editedNumbers.map { String($0.0) })
         // When a unit is attached in the recording, allow spacing it
         // out while keeping both the value and the unit together.
-        let quantities = Set(result.matches(of: /\b(\d+(?:\.\d+)*)\h*([a-zA-Z]+)\b/).map {
-            $0.1 + $0.2.lowercased()
+        let quantities = Set(editedNumbers.compactMap { number -> String? in
+            // A suffix of an identifier like v20ms isn't a separate quantity.
+            guard !result[..<number.range.lowerBound].suffix(1).contains(/\w/) else { return nil }
+            let rest = result[number.range.upperBound...]
+            guard let unit = rest.prefixMatch(of: /\h*([a-zA-Z]+)\b/) else { return nil }
+            return number.0 + unit.1.lowercased()
         })
         let words = Set(result.lowercased().matches(of: /\p{L}+/).map { String($0.0) })
         let small = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
@@ -85,6 +101,7 @@ enum EditMode: String, CaseIterable, Sendable {
             if let n = Int(match.0), small.indices.contains(n), words.contains(small[n]) { continue }
             return false
         }
+        var correctedName: String.Index?
         // Capitalization alone is also common at paragraph openings and
         // on ordinary nouns. Look for a version, compound or distinctive case.
         let openers: Set<Substring> = [
@@ -94,8 +111,20 @@ enum EditMode: String, CaseIterable, Sendable {
         ]
         for match in original.matches(of: /\b\p{Lu}\p{L}{2,}\b/) {
             let suffix = original[match.range.upperBound...]
+            // Even without saved vocabulary, keep the last name in a correction.
+            if let change = suffix.prefixMatch(of: cue) {
+                correctedName = change.range.upperBound
+                continue
+            }
             if words.contains(match.0.lowercased()) || withdrawn(suffix) { continue }
+            if match.range.lowerBound == correctedName { return false }
             let prefix = original[..<match.range.lowerBound]
+            // In "About 20 people", the number is already checked above.
+            if match.0.wholeMatch(of: /About|Around|Roughly|Approximately/) != nil,
+               suffix.prefixMatch(of: /\h\d+\b(?!\.\d)/) != nil,
+               prefix.last(where: { !$0.isWhitespace || $0.isNewline })?.isNewline ?? true {
+                continue
+            }
             let numbered = suffix.prefixMatch(of: /[ -]v?\d/) != nil
             let followsName = prefix.suffix(80).contains(/\b(?:\p{Lu}\p{L}{2,}|\d+)[ -]\z/)
             let followingName = suffix.prefixMatch(of: /([ -])(\p{Lu}\p{L}{2,})\b/)
