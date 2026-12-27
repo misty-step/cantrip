@@ -244,13 +244,22 @@ pub(crate) fn merged(first: &[VocabularyEntry], then: &[VocabularyEntry]) -> Vec
     list
 }
 
-/// The saved terms, as last applied from settings.
+/// The terms of [`entries`].
 pub fn terms() -> Vec<String> {
     entries().into_iter().map(|entry| entry.term).collect()
 }
 
-/// The saved entries, as last applied from settings.
+/// Every word this device knows: Cantrip's config.toml, then the saved
+/// entries as last applied from settings.
 pub fn entries() -> Vec<VocabularyEntry> {
+    let own = saved_entries();
+    match crate::cantrip::config::Config::load_for_runtime_hook() {
+        Some(file) => crate::cantrip::config::shared::words(&file.vocabulary, &own).0,
+        None => own,
+    }
+}
+
+fn saved_entries() -> Vec<VocabularyEntry> {
     SAVED
         .get_or_init(Default::default)
         .read()
@@ -744,16 +753,15 @@ pub(crate) fn spell(text: &str) -> String {
     if VocabularyBoost::from_index(BOOST.load(Ordering::Relaxed)) == VocabularyBoost::Off {
         return text.to_owned();
     }
-    let mut words = crate::cantrip::config::Config::load_for_runtime_hook()
-        .map(|config| config.deduplicated_vocabulary())
-        .unwrap_or_default();
-    for term in terms() {
-        if !words.iter().any(|word| same(word, &term)) {
-            words.push(term);
-        }
-    }
+    // The sheet's row limit and providers' prompt limits must never
+    // truncate local corrections on a Raw take.
+    let own = saved_entries();
+    let config = crate::cantrip::config::Config::load_for_runtime_hook().unwrap_or_default();
+    let rules =
+        crate::cantrip::config::shared::with_spellings(&config.vocabulary.replacements, &own);
+    let mut words = config.editing_vocabulary_with(&own);
     words.retain(|word| !crate::dictation::short_terms::is_short_english_stopword(word));
-    crate::cantrip::stage1::spell(text, &words)
+    crate::cantrip::stage1::Spellings::new(&words, &rules).apply(text)
 }
 
 /// The entries saved in `root/settings.json`, read without loading

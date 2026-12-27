@@ -302,14 +302,16 @@ fn command(host: &dyn Host, command: ControlCommand) -> ControlReply {
         }
         ControlCommand::LaunchAtLogin { enabled } => launch_at_login(host, enabled),
         ControlCommand::VocabularyList => reply(load().map(|settings| ControlReply::Vocabulary {
-            entries: settings.vocabulary,
+            entries: super::known_vocabulary(&settings.vocabulary),
         })),
         ControlCommand::VocabularyAdd { .. } | ControlCommand::VocabularyRemove { .. } => {
             reply(load().and_then(|mut settings| {
                 let base = settings.clone();
-                let reply = super::edit_vocabulary(&mut settings.vocabulary, &command)?;
+                let (reply, filed) =
+                    super::edit_known_vocabulary(&mut settings.vocabulary, &command)?;
                 if matches!(reply, ControlReply::Done { changed: true, .. }) {
                     host.save(&base, settings)?;
+                    super::file_vocabulary(&filed)?;
                 }
                 Ok(reply)
             }))

@@ -4780,6 +4780,7 @@ fn goldens() {
             "cantrip-ready",
             "cantrip-settings",
             "cantrip-eddy",
+            "cantrip-vocabulary",
             "cantrip-local",
             "cantrip-settings-recording",
             "cantrip-settings-recovery",

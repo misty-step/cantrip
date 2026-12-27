@@ -77,6 +77,7 @@ pub(crate) fn start(
     if symbolic.present {
         spec = spec.icon_name(crate::linux::icons::TRAY_ICON);
     }
+    let new_term = control.clone();
     let show = move |token| {
         let activation = Activation {
             token,
@@ -88,6 +89,9 @@ pub(crate) fn start(
         rune::TrayEvent::Activate { token } => show(token),
         rune::TrayEvent::Menu(id) => match TrayCommand::from_id(&id) {
             Some(TrayCommand::Show) => show(None),
+            Some(TrayCommand::AddTerm) => {
+                let _ = new_term.try_send(Control::NewTerm);
+            }
             // As the window's Quit Hex: drains accepted work, then exits.
             Some(TrayCommand::Quit) => shutdown.store(true, Ordering::Release),
             Some(command) => perform(&host, &published, command),
@@ -238,7 +242,7 @@ fn perform(host: &HostHandle, published: &Published, command: TrayCommand) {
         }
         TrayCommand::CopyLastMeeting => crate::meeting::runtime::copy_last_transcript()
             .map_err(|error| color_eyre::eyre::eyre!(error)),
-        TrayCommand::Show | TrayCommand::Quit => Ok(()),
+        TrayCommand::Show | TrayCommand::AddTerm | TrayCommand::Quit => Ok(()),
     };
     if let Err(error) = result {
         tracing::warn!(

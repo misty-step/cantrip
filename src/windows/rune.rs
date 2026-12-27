@@ -994,6 +994,12 @@ fn create_tray(window: rune::AppHandle<Ui>) -> Result<rune::Tray> {
         rune::TrayEvent::Activate { .. } => window.open(),
         rune::TrayEvent::Menu(id) => match TrayCommand::from_id(&id) {
             Some(TrayCommand::Show) => window.open(),
+            Some(TrayCommand::AddTerm) => {
+                window.update(|ui, tx| {
+                    crate::rune_ui::show(ui, crate::rune_ui::Destination::NewTerm, tx);
+                });
+                window.open();
+            }
             Some(TrayCommand::Quit) => window.quit(),
             Some(
                 command @ (TrayCommand::RecordMeeting
@@ -1046,6 +1052,7 @@ fn create_tray(window: rune::AppHandle<Ui>) -> Result<rune::Tray> {
                         Request::Desktop(action)
                     }
                     TrayCommand::Show
+                    | TrayCommand::AddTerm
                     | TrayCommand::Quit
                     | TrayCommand::RecordMeeting
                     | TrayCommand::StopMeeting

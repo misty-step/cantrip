@@ -183,6 +183,10 @@ pub(crate) fn run_app(
                         show(Activation::default());
                         window.update(move |ui, tx| self::show(ui, destination(pane), tx));
                     }
+                    Control::NewTerm => {
+                        show(Activation::default());
+                        window.update(|ui, tx| self::show(ui, Destination::NewTerm, tx));
+                    }
                     Control::Hide => window.close(),
                     Control::OnboardingReset(answer) => {
                         show(Activation::default());
@@ -336,6 +340,9 @@ pub(crate) enum Destination {
     Settings,
     /// Settings with the transcription picker open.
     Models,
+    /// Settings with the Vocabulary sheet open on a new row.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    NewTerm,
     /// The Meetings pane, with a meeting selected when given.
     Meetings(Option<String>),
     Modes,
@@ -362,7 +369,7 @@ pub(crate) fn destination(pane: Option<crate::control::Pane>) -> Destination {
 /// Shows `destination` in the window (the caller opens it).
 pub(crate) fn show(ui: &mut Ui, destination: Destination, tx: &mut Tx) {
     let pane = match &destination {
-        Destination::Settings | Destination::Models => Pane::General,
+        Destination::Settings | Destination::Models | Destination::NewTerm => Pane::General,
         Destination::Meetings(_) => Pane::Meetings,
         Destination::Modes => {
             if crate::labs::Feature::ModesEditor.on(&ui.settings) {
@@ -381,6 +388,7 @@ pub(crate) fn show(ui: &mut Ui, destination: Destination, tx: &mut Tx) {
     }
     match destination {
         Destination::Models => picker::open(ui),
+        Destination::NewTerm => vocabulary::open_new_term(ui, tx),
         Destination::Meetings(Some(id)) => {
             ui.meetings.view = meetings::View::Recordings;
             ui.meetings.select(id);
@@ -848,6 +856,7 @@ impl Ui {
 
     fn commit(&mut self, mut candidate: AppSettings) -> bool {
         let submitted = candidate.clone();
+        let filed = vocabulary::edits(self).1;
         match &mut self.service {
             Service::Live(backend) => match backend.save(&self.settings, &candidate) {
                 Ok(saved) => candidate = saved,
@@ -860,9 +869,6 @@ impl Ui {
             Service::Pending(_) => {}
         }
         self.error = None;
-        if candidate.vocabulary != submitted.vocabulary {
-            self.vocabulary.reload(&candidate.vocabulary);
-        }
         self.lab_store.rebase_labs(&submitted.labs, &candidate.labs);
         self.meetings.radar_terms.rebase(
             &submitted.labs.meeting_radar_terms,
@@ -870,9 +876,13 @@ impl Ui {
         );
         self.settings = candidate;
         self.modes.committed(&self.settings);
-        self.vocabulary.committed();
         self.draft_since = None;
         self.settings_changed();
+        if vocabulary::saved(self, &filed).is_err() {
+            self.error =
+                Some(tr("Couldn’t save to config.toml. Check the file, then try again.").into());
+            return false;
+        }
         true
     }
 
@@ -892,16 +902,18 @@ impl Ui {
     fn drafted_inner(&self, check_all: bool) -> AppSettings {
         let mut candidate = self.settings.clone();
         self.modes.project(&mut candidate);
-        if (check_all || self.vocabulary.drafts_dirty)
-            && !self.vocabulary.matches_saved(&self.settings.vocabulary)
-        {
-            candidate.vocabulary = self.vocabulary.project();
+        if self.vocabulary_drafted(check_all) {
+            candidate.vocabulary = vocabulary::edits(self).0;
         }
         self.lab_store.project(&mut candidate);
         if let Some(terms) = self.meetings.radar_terms.project() {
             candidate.labs.meeting_radar_terms = terms;
         }
         candidate
+    }
+
+    fn vocabulary_drafted(&self, check_all: bool) -> bool {
+        (check_all || self.vocabulary.drafts_dirty) && !self.vocabulary.unchanged()
     }
 
     /// Which editors hold typing the saved settings don't have yet.
@@ -911,8 +923,7 @@ impl Ui {
         self.modes.project(&mut modes);
         Drafts {
             modes: modes.dictation_processing != settings.dictation_processing,
-            vocabulary: self.vocabulary.drafts_dirty
-                && !self.vocabulary.matches_saved(&settings.vocabulary),
+            vocabulary: self.vocabulary_drafted(false),
             labs: self.lab_store.drafts(settings),
         }
     }
@@ -920,7 +931,7 @@ impl Ui {
     /// Saves text-field edits once typing pauses for [`DRAFT_DELAY`].
     fn save_drafts(&mut self, now: Instant) -> bool {
         let candidate = self.drafted_inner(false);
-        if candidate == self.settings {
+        if candidate == self.settings && !self.vocabulary_drafted(false) {
             self.draft_since = None;
             return false;
         }
@@ -935,7 +946,7 @@ impl Ui {
     /// when a save failed, with `error` saying why.
     fn flush_drafts(&mut self) -> bool {
         let candidate = self.drafted_inner(true);
-        candidate == self.settings || self.commit(candidate)
+        candidate == self.settings && !self.vocabulary_drafted(true) || self.commit(candidate)
     }
 
     /// Asks the OS host for something only it can do.
@@ -1096,7 +1107,8 @@ impl Ui {
                 self.open = None;
             }
             if !drafts.vocabulary && service.vocabulary != self.settings.vocabulary {
-                self.vocabulary.reload(&service.vocabulary);
+                let file = self.cantrip_config().vocabulary;
+                self.vocabulary.follow(file, &service.vocabulary);
             }
             // A lab field follows its lab and its saved text: only a saved
             // text that actually changed may reset the field, so any other
