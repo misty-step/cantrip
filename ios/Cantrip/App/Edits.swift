@@ -45,10 +45,15 @@ enum EditMode: String, CaseIterable, Sendable {
             // A replacement number alone keeps the original family name.
             return rest[change.range.upperBound...].prefixMatch(of: /\W*\d/) == nil
         }
-        // Ignore zero cents and whole-hour minutes for comparison only.
+        // For comparison only, attach AM/PM like a unit before dropping
+        // whole-hour minutes. Keep the period at the end of a sentence.
         func amounts(_ text: String) -> String {
-            text.replacingOccurrences(of: #"(\p{Sc}\d+)\.00\b|\b(\d{1,2}):00((?i:[ap]m)?)\b"#,
-                                      with: "$1$2$3", options: .regularExpression)
+            let joined = text.replacingOccurrences(
+                of: #"(?i)\b(\d{1,2}(?::\d{2})?)\h*([ap])\.?m\b"#,
+                with: "$1$2m", options: .regularExpression)
+            return joined.replacingOccurrences(
+                of: #"(\p{Sc}\d+(?:,\d{3})*)\.00\b|\b(\d{1,2}):00((?i:[ap]m)?)\b"#,
+                with: "$1$2$3", options: .regularExpression)
         }
         let original = amounts(source), result = amounts(edit)
         let lower = source.lowercased()
@@ -64,12 +69,18 @@ enum EditMode: String, CaseIterable, Sendable {
         }
         // Keep whole numbers and versions even if the product name is
         // missing. A speaker can take a number back in the same sentence.
-        let numeric = /\d{1,2}:\d{2}|\d+(?:\.\d+)*/
-        let numbers = Set(result.matches(of: numeric).map { String($0.0) })
+        // Compare grouped currency as a whole so $1,000 can't match $1,000,000.
+        let numeric = /\p{Sc}\d+(?:,\d{3})+(?:\.\d+)*|\d{1,2}:\d{2}|\d+(?:\.\d+)*/
+        let editedNumbers = result.matches(of: numeric)
+        let numbers = Set(editedNumbers.map { String($0.0) })
         // When a unit is attached in the recording, allow spacing it
         // out while keeping both the value and the unit together.
-        let quantities = Set(result.matches(of: /\b(\d+(?:\.\d+)*)\h*([a-zA-Z]+)\b/).map {
-            $0.1 + $0.2.lowercased()
+        let quantities = Set(editedNumbers.compactMap { number -> String? in
+            // A suffix of an identifier like v20ms isn't a separate quantity.
+            guard !result[..<number.range.lowerBound].suffix(1).contains(/\w/) else { return nil }
+            let rest = result[number.range.upperBound...]
+            guard let unit = rest.prefixMatch(of: /\h*([a-zA-Z]+)\b/) else { return nil }
+            return number.0 + unit.1.lowercased()
         })
         let words = Set(result.lowercased().matches(of: /\p{L}+/).map { String($0.0) })
         let small = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
