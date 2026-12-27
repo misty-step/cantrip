@@ -658,6 +658,9 @@ mod tests {
                     "Hey Sam, I've been looking at the logs",
                     "Hey Sam, I checked the logs.",
                 ),
+                ("Thanks Kit", "Thank you, Kit"),
+                ("Could Sam", "Can Sam"),
+                ("Looks good. Would Sam join?", "Looks good. Can Sam join?"),
                 (
                     "I checked Kit's pull request",
                     "I checked the pull request from Kit.",

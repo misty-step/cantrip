@@ -230,6 +230,18 @@ impl Token<'_> {
     fn name(&self) -> bool {
         self.title() && (!self.opens_sentence || self.text.chars().skip(1).any(char::is_uppercase))
     }
+
+    /// "Thanks Kit" can lose "Thanks", but "Claude Fable" needs both words.
+    /// Keep this local to editing so saved terms and acoustic biasing still apply.
+    fn ordinary_opener(&self) -> bool {
+        #[rustfmt::skip]
+        const OPENERS: &[&str] = &[
+            "Hello", "Greetings", "Thanks", "Sorry", "Welcome", "Please", "Congrats", "Congratulations",
+            "Could", "Would", "Should", "Might", "Shall", "Maybe", "Perhaps", "Actually", "Hopefully",
+            "Email", "Message", "Contact", "Remind", "Invite", "Notify",
+        ];
+        self.opens_sentence && OPENERS.contains(&self.text)
+    }
 }
 
 /// The word joined before `at`, and the one joined after it.
@@ -262,6 +274,13 @@ fn keeps_names_and_numbers(source_text: &str, candidate: &str) -> bool {
             .filter(|_| token.joined)
             .map(|j| &source[j]);
         let next = source.get(i + 1).filter(|t| t.joined);
+        if token.ordinary_opener()
+            && let Some(name) = next.filter(|t| t.name())
+            && words.contains(name.value.as_str())
+            && source_text[token.end..name.end].trim_start() == name.text
+        {
+            continue;
+        }
         let compound = next.is_some_and(|t| t.name() || (t.exact && t.value.contains('.')))
             || (token.name()
                 && (token.text.chars().skip(1).any(char::is_uppercase)
@@ -522,6 +541,23 @@ mod tests {
         for source in ["ask Sonnet 5.6 to check it", "ask Opus 5.5 to check it"] {
             assert!(!check(source, "Ask Opus 5.6 to check it."), "{source}");
         }
+    }
+
+    #[test]
+    fn rewording_an_opener_still_requires_the_name() {
+        assert_eq!(changed_names("Hello Kit", "Hi, Kit.", &[]), None);
+        for (said, changed) in [
+            ("Thanks Kit for this", "Thank you, Sam for this."),
+            ("Could Sam join?", "Can we join?"),
+            ("Claude Fable", "Gemini Fable"),
+            ("Hello-Kit", "Hi-Kit"),
+            ("We use Hello Kit", "We use Hi Kit"),
+            ("HELLO Kit", "Hi, Kit"),
+        ] {
+            assert!(changed_names(said, changed, &[]).is_some(), "{changed}");
+        }
+        let saved = terms(&["Hello Kit".into()]);
+        assert!(changed_names("Hello Kit", "Hi, Kit.", &saved).is_some());
     }
 
     #[test]

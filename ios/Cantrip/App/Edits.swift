@@ -87,14 +87,25 @@ enum EditMode: String, CaseIterable, Sendable {
         }
         // Capitalization alone is also common at paragraph openings and
         // on ordinary nouns. Look for a version, compound or distinctive case.
+        let openers: Set<Substring> = [
+            "Hello", "Greetings", "Thanks", "Sorry", "Welcome", "Please", "Congrats", "Congratulations",
+            "Could", "Would", "Should", "Might", "Shall", "Maybe", "Perhaps", "Actually", "Hopefully",
+            "Email", "Message", "Contact", "Remind", "Invite", "Notify",
+        ]
         for match in original.matches(of: /\b\p{Lu}\p{L}{2,}\b/) {
             let suffix = original[match.range.upperBound...]
             if words.contains(match.0.lowercased()) || withdrawn(suffix) { continue }
             let prefix = original[..<match.range.lowerBound]
             let numbered = suffix.prefixMatch(of: /[ -]v?\d/) != nil
             let followsName = prefix.suffix(80).contains(/\b(?:\p{Lu}\p{L}{2,}|\d+)[ -]\z/)
-            let startsName = suffix.prefixMatch(of: /[ -]\p{Lu}\p{L}{2,}\b/) != nil
-            if numbered || followsName || startsName || match.0.dropFirst().contains(where: \.isUppercase) {
+            let followingName = suffix.prefixMatch(of: /([ -])(\p{Lu}\p{L}{2,})\b/)
+            // "Thanks Kit" can lose "Thanks", but "Claude Fable" needs both words.
+            if let next = followingName, next.1 == " ",
+               openers.contains(match.0), words.contains(next.2.lowercased()) {
+                let before = prefix.last { $0.isLetter || $0.isNumber || $0.isNewline || ".!?:".contains($0) }
+                if before?.isLetter != true && before?.isNumber != true { continue }
+            }
+            if numbered || followsName || followingName != nil || match.0.dropFirst().contains(where: \.isUppercase) {
                 return false
             }
         }

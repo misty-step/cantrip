@@ -26,6 +26,16 @@ import NaturalLanguage
     }
 
     private static func versions() {
+        precondition(EditMode.keepsNames("Thank you, Kit", from: "Thanks Kit"))
+        precondition(EditMode.keepsNames("Can Sam", from: "Could Sam"))
+        precondition(EditMode.keepsNames("Looks good. Can Sam join?", from: "Looks good. Would Sam join?"))
+        precondition(!EditMode.keepsNames("Thank you, Sam for this.", from: "Thanks Kit for this"))
+        precondition(!EditMode.keepsNames("Can we join?", from: "Could Sam join?"))
+        precondition(!EditMode.keepsNames("Gemini Fable", from: "Claude Fable"))
+        precondition(!EditMode.keepsNames("Hi-Kit", from: "Hello-Kit"))
+        precondition(!EditMode.keepsNames("We use Hi Kit", from: "We use Hello Kit"))
+        precondition(!EditMode.keepsNames("Hi, Kit", from: "HELLO Kit"))
+        precondition(!EditMode.keepsNames("Hi, Kit", from: "Hello Kit", terms: ["Hello Kit"]))
         let said = "um ask Sonnet 5.6 and Gemini 4 Helium, then GPT-6.3 Astra, in 2 days"
         for edit in ["Ask Sonnet 5.6 and Gemini 4 Helium, then GPT-6.3 Astra, in two days."] {
             precondition(EditMode.keepsNames(edit, from: said))
