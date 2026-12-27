@@ -3,11 +3,22 @@ use crate::rune_ui::offscreen;
 use rune::{Env, Runtime, ScreenEdge};
 
 fn fixture(edge: ScreenEdge, dark: bool) -> (Runtime<Picker>, Take) {
+    #[cfg(target_os = "macos")]
+    let take = Take::Recording {
+        id: crate::audio::CaptureInstant::ZERO,
+        output: DictationFlavour::Clean,
+        allow_audio: false,
+    };
+    #[cfg(not(target_os = "macos"))]
     let take = Take::new(DictationFlavour::Clean).unwrap();
     let mut rt = offscreen::runtime(
         Picker {
+            #[cfg(not(target_os = "macos"))]
             hud: None,
+            #[cfg(not(target_os = "macos"))]
             take: Some(take.clone()),
+            #[cfg(target_os = "macos")]
+            take: Some(take),
             spot: Some(Spot::Edge(edge, 48.)),
             selected: 1,
             highlight: None,
@@ -27,6 +38,7 @@ fn fixture(edge: ScreenEdge, dark: bool) -> (Runtime<Picker>, Take) {
     (rt, take)
 }
 
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn wedges_choose_the_current_take_only() {
     for edge in [ScreenEdge::Top, ScreenEdge::Bottom] {
@@ -54,6 +66,7 @@ fn wedges_choose_the_current_take_only() {
     assert!(Take::new(DictationFlavour::Audio).is_none());
 }
 
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn escape_pivot_outside_and_second_click_keep_the_take() {
     for click in [
@@ -79,6 +92,7 @@ fn escape_pivot_outside_and_second_click_keep_the_take() {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn keyboard_choices_are_local_and_arrows_wrap() {
     for (sequence, expected) in [

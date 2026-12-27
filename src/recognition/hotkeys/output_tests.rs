@@ -364,3 +364,58 @@ fn radial_changes_a_held_take_without_latching_or_moving_release() {
     assert!(l.keys.choose(choice).is_empty());
     assert!(!l.keys.any_recording());
 }
+
+#[test]
+fn hands_free_shortcuts_and_menus_share_one_recording_palette() {
+    use crate::dictation::indicator::{
+        DictationIndicatorEvent as Event, IndicatorModel, ListeningOutput as Output, Readout,
+    };
+    use std::time::Instant;
+
+    let mut listener = Listener::new();
+    listener.chord(CTRL, 8);
+    let id = listener.keys.active.as_ref().unwrap().id;
+    let start = Instant::now();
+    let mut hud = IndicatorModel::new(Default::default(), start);
+    hud.handle(Event::Started, start, false);
+    let mut now = start;
+    let mut check = |keys: &Hotkeys, expected, ink: [f32; 4]| {
+        assert_eq!(keys.active.as_ref().unwrap().id, id);
+        let flavour = keys.listening_output().unwrap().flavour();
+        let previous = hud.frame().ink_mix;
+        hud.handle(Event::ListeningOutput(flavour), now, false);
+        hud.handle(Event::meter(&[-0.2, 0.2]).unwrap(), now, false);
+        if now != start {
+            assert_eq!(hud.frame().ink_mix, previous);
+        }
+        now += Duration::from_millis(300);
+        let frame = hud.step(now, 0.016, false);
+        assert_eq!(frame.readout, Readout::HandsFree(expected));
+        assert_eq!(frame.ink_mix, ink);
+        assert_eq!(frame.output_mix, [0., 0., 1., 0.]);
+        assert_eq!(frame.flow_seconds, (now - start).as_secs_f32());
+    };
+
+    check(&listener.keys, Output::Clean, [0., 0., 1., 0.]);
+    listener.chord(OPTION, 14);
+    check(&listener.keys, Output::Elevate, [0., 0., 0., 1.]);
+    let pair = OPTION | crate::app_settings::LEFT_OPTION_MASK;
+    listener.send([Flags(OPTION), Flags(pair), Flags(0)]);
+    check(&listener.keys, Output::Audio, [1., 0., 0., 0.]);
+
+    let keys = &mut listener.keys;
+    let status = output_menu::Selection {
+        menu: keys.output_menu().unwrap(),
+        output: Some(Output::Raw),
+    };
+    assert!(keys.choose(status).is_empty());
+    check(keys, Output::Raw, [0., 1., 0., 0.]);
+    let fan = output_menu::Selection {
+        menu: keys.radial_menu().unwrap(),
+        output: Some(Output::Clean),
+    };
+    assert!(keys.choose(fan).is_empty());
+    check(keys, Output::Clean, [0., 0., 1., 0.]);
+    assert_eq!(listener.starts, [Clean]);
+    assert!(listener.finishes.is_empty());
+}

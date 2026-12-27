@@ -9,6 +9,7 @@
 use crate::control::PrintReply;
 use crate::dictation::{DictationFlavour, ReleaseWait};
 use crate::paste::AudioTarget;
+use crate::rune_hud::{HudSender, radial::Take};
 use crate::windows::context::PendingContext;
 use crate::windows::paste::CaptureWindow;
 
@@ -175,6 +176,23 @@ impl CapturePhase {
         }
     }
 
+    /// Both release and microphone loss must use the last choice shown by
+    /// the picker, before deciding whether to read context or apply editing.
+    pub(super) fn take_for_delivery(
+        &mut self,
+        take: Option<Take>,
+        indicator: Option<&HudSender>,
+    ) -> Option<ActiveCapture> {
+        let mut active = self.take_recording()?;
+        if let Some(take) = take {
+            active.flavour = take.mode();
+            if let Some(sender) = indicator {
+                sender.finish_take();
+            }
+        }
+        Some(active)
+    }
+
     /// Re-arms a tentative `Recording` whose stream failed before the hold
     /// threshold, preserving `flavour`, `by_shortcut`, and `return_to` while
     /// resetting tone/feedback state.
@@ -235,6 +253,20 @@ mod tests {
     use super::*;
     use crate::audio::CaptureInstant;
     use crate::dictation::DictationCapture;
+
+    #[test]
+    fn interrupted_recording_keeps_the_picker_choice_and_destination() {
+        use DictationFlavour::{Clean, Elevate, Raw};
+        let mut phase = CapturePhase::default();
+        let window = Some(CaptureWindow::for_test(42, 7));
+        for (start, selected) in [(Clean, Raw), (Raw, Elevate), (Elevate, Clean)] {
+            phase.begin_recording(start, true, window, true, true);
+            let active = phase.take_for_delivery(Take::new(selected), None).unwrap();
+            assert_eq!(active.flavour, selected);
+            assert_eq!(active.return_to, window);
+            assert!(phase.is_idle());
+        }
+    }
 
     #[test]
     fn cancel_and_finish_clear_return_to_and_start_tone() {
