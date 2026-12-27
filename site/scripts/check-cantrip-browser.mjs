@@ -181,6 +181,46 @@ try {
     await page.close()
     console.log(`Passed motion, themes, media, guide, comparisons, policies, downloads and error page at ${width}px`)
   }
+  // Hold both asynchronous operations open. Feedback should be synchronous,
+  // even when a permission prompt or the first download takes much longer.
+  const touch = await browser.newPage({ viewport: { width: 390, height: 844 },
+    hasTouch: true, isMobile: true, reducedMotion: "reduce" })
+  const beacons = []
+  touch.on("request", r => { if (new URL(r.url()).pathname === "/api/t") beacons.push(r.method()) })
+  let release
+  const waiting = new Promise(resolve => { release = resolve })
+  await touch.route("**/review.wav", async route => { await waiting; await route.continue() })
+  await touch.goto(base.href)
+  await touch.locator("#tab-raw").tap()
+  await touch.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { value: {
+      writeText: text => new Promise(resolve => { window.copy = { text, resolve } }),
+    } })
+  })
+  const copy = touch.locator("#demo .copy")
+  await copy.tap()
+  assert.equal(await copy.innerText(), "Copying…")
+  assert.equal(await touch.evaluate(() => window.copy.text), await touch.locator("#example-raw").textContent())
+  await touch.locator("#tab-clean").tap()
+  await touch.locator("#tab-raw").tap()
+  await touch.evaluate(() => window.copy.resolve())
+  assert.equal(await copy.innerText(), "Copy text", "Stale clipboard feedback")
+  await copy.tap()
+  await touch.evaluate(() => window.copy.resolve())
+  assert.equal(await copy.innerText(), "Copied")
+  await touch.locator(".wave input").press("End")
+  assert.match(await touch.locator(".transport time").innerText(), /^0:06 /)
+  release()
+  await touch.waitForFunction(() => document.querySelector("audio").currentTime > 6)
+  await touch.locator(".listen").tap()
+  await touch.waitForFunction(() => {
+    const sample = document.querySelector("audio")
+    return !sample.paused && sample.currentTime < 6
+  })
+  if (base.origin !== "https://cantrip.mistystep.io") assert.deepEqual(beacons, [])
+  await touch.close()
+  console.log("Passed pending copy, stale feedback, seek before download and replay on touch")
+
   const moving = await browser.newPage({ reducedMotion: "no-preference" })
   const transitionErrors = []
   moving.on("pageerror", error => transitionErrors.push(error.message))

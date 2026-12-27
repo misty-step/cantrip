@@ -2,8 +2,11 @@
 // this site's own /api/t, which forwards a closed set of fields. No cookies,
 // storage or third-party scripts. Global Privacy Control and Do Not Track
 // turn it off.
-const off = navigator.globalPrivacyControl === true || navigator.doNotTrack === "1" || !location.protocol.startsWith("http")
-const path = location.pathname
+const off = location.origin !== "https://cantrip.mistystep.io" ||
+  document.querySelector('meta[name="cantrip-site-release"]')?.content === "cantrip-site@preview" ||
+  navigator.globalPrivacyControl === true || navigator.doNotTrack === "1"
+// A missing page can be served at an arbitrary, potentially private path.
+const path = document.querySelector("main.missing") ? "/404" : location.pathname
 
 function send(event, fields = {}) {
   if (off) return
