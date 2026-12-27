@@ -796,7 +796,7 @@ pub fn run(
                     emit_current_state(&mut events, phase.is_recording(), pending, &device_label)?;
                 }
                 HotkeyAction::Finish if phase.is_recording() => {
-                    let Some(active) = phase.take_for_delivery(take.take(), indicator.as_ref())
+                    let Some(mut active) = phase.take_for_delivery(take.take(), indicator.as_ref())
                     else {
                         unreachable!("checked above");
                     };
