@@ -5,6 +5,7 @@ import NaturalLanguage
     static func main() async throws {
         try inputBoundary()
         versions()
+        sentenceOpenings()
         correctionsAndParagraphs()
         amountsAndTimes()
         titles()
@@ -28,16 +29,6 @@ import NaturalLanguage
     }
 
     private static func versions() {
-        precondition(EditMode.keepsNames("Thank you, Kit", from: "Thanks Kit"))
-        precondition(EditMode.keepsNames("Can Sam", from: "Could Sam"))
-        precondition(EditMode.keepsNames("Looks good. Can Sam join?", from: "Looks good. Would Sam join?"))
-        precondition(!EditMode.keepsNames("Thank you, Sam for this.", from: "Thanks Kit for this"))
-        precondition(!EditMode.keepsNames("Can we join?", from: "Could Sam join?"))
-        precondition(!EditMode.keepsNames("Gemini Fable", from: "Claude Fable"))
-        precondition(!EditMode.keepsNames("Hi-Kit", from: "Hello-Kit"))
-        precondition(!EditMode.keepsNames("We use Hi Kit", from: "We use Hello Kit"))
-        precondition(!EditMode.keepsNames("Hi, Kit", from: "HELLO Kit"))
-        precondition(!EditMode.keepsNames("Hi, Kit", from: "Hello Kit", terms: ["Hello Kit"]))
         let said = "um ask Sonnet 5.6 and Gemini 4 Helium, then GPT-6.3 Astra, in 2 days"
         for edit in ["Ask Sonnet 5.6 and Gemini 4 Helium, then GPT-6.3 Astra, in two days."] {
             precondition(EditMode.keepsNames(edit, from: said))
@@ -66,6 +57,53 @@ import NaturalLanguage
         precondition(!EditMode.keepsNames("Use Sonnet 5.", from: "Use Sonnet 5.00"))
         precondition(EditMode.keepsNames("Prüfe die Einstellungen.", from: "Prüfe die Änderung der Einstellungen"))
         print("PASS spoken versions are never swapped for another")
+    }
+
+    private static func sentenceOpenings() {
+        for (source, edit) in [
+            ("Thanks Kit", "Thank you, Kit"),
+            ("Could Sam", "Can Sam"),
+            ("Looks good. Would Sam join?", "Looks good. Can Sam join?"),
+            ("Right Kit I think we should ship", "Kit, I think we should ship."),
+            ("Basically Sam told me we could go", "Sam told me we could go."),
+            ("Honestly Kit I don't think so", "Kit, I don't think so."),
+            ("Literally Sam did it", "Sam did it."),
+            ("Anyway Sam was right", "Sam was right."),
+            ("Alright Kit can you go", "Kit, can you go?"),
+            ("Didn't Sam send the slides?", "Did Sam not send the slides?"),
+            ("Doesn't Kit know the answer?", "Does Kit not know the answer?"),
+            ("Wouldn’t Sam prefer that?", "Would Sam not prefer that?"),
+            ("First Kit should review it, second Sam should deploy it.", "1. Kit should review it.\n2. Sam should deploy it."),
+            ("Since Kit asked about it", "Because Kit asked about it."),
+            ("While Kit was out", "When Kit was out."),
+            ("After Sam finished", "Once Sam finished."),
+            ("Check Kit's PR before lunch", "Review Kit's PR before lunch."),
+            ("Frankly Sam deserves better", "Sam deserves better."),
+            ("Review Kit’s plan", "Check Kit’s plan."),
+            ("Before Sam left", "Earlier, Sam left."),
+        ] {
+            precondition(EditMode.keepsNames(edit, from: source), source)
+        }
+        for (source, edit) in [
+            ("Thanks Kit for this", "Thank you, Sam for this."),
+            ("Could Sam join?", "Can we join?"),
+            ("Claude Fable", "Gemini Fable"),
+            ("Hello-Kit", "Hi-Kit"),
+            ("We use Hello Kit", "We use Hi Kit"),
+            ("HELLO Kit", "Hi, Kit"),
+            ("Didn't Sam send the slides?", "Did Alex not send the slides?"),
+            ("Wouldn’t Sam prefer that?", "Would Alex not prefer that?"),
+            ("Check Kit's PR", "Review Lou's PR"),
+            ("Check Kit’s PR", "Check Lou’s PR"),
+            ("Basically Sam called", "Alex called."),
+            ("Alice Smith called", "Betty Smith called."),
+            ("Grant Smith was here", "Alice Smith was here"),
+            ("Claude Fable", "Claude Opus"),
+        ] {
+            precondition(!EditMode.keepsNames(edit, from: source), source)
+        }
+        precondition(!EditMode.keepsNames("Hi, Kit", from: "Hello Kit", terms: ["Hello Kit"]))
+        print("PASS sentence openings keep the following name")
     }
 
     private static func correctionsAndParagraphs() {

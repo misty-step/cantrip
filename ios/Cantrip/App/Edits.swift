@@ -33,6 +33,20 @@ enum EditMode: String, CaseIterable, Sendable {
         hint.isEmpty ? instructions : "\(instructions)\n\(hint)"
     }
 
+    // Shared with desktop. See scripts/english-openers.py for the keyboard
+    // corpus evidence. If unavailable, keep the stricter compound-name check.
+    private static let openers: Set<String> = {
+        guard let file = Bundle.main.url(forResource: "english-openers", withExtension: "txt"),
+              let text = try? String(contentsOf: file, encoding: .utf8) else { return [] }
+        let lines = text.split(separator: "\n").filter { !$0.hasPrefix("#") }
+        return Set(lines.flatMap { $0.split(separator: " ").map(String.init) })
+    }()
+
+    private static func ordinaryOpener(_ word: Substring) -> Bool {
+        guard !word.dropFirst().contains(where: \.isUppercase) else { return false }
+        return openers.contains(word.lowercased())
+    }
+
     /// Check both on-device and cloud edits before creating a new revision.
     static func keepsNames(_ edit: String, from source: String, terms: [String] = []) -> Bool {
         // A hesitation can precede the cue, but a new paragraph cannot.
@@ -101,22 +115,25 @@ enum EditMode: String, CaseIterable, Sendable {
             if let n = Int(match.0), small.indices.contains(n), words.contains(small[n]) { continue }
             return false
         }
+        // "Grant" can be a verb, but "Grant Smith" -> "Alice Smith" still
+        // substitutes a name. Check the replacement's first word as well.
+        let pair = /\b(\p{Lu}\p{L}{2,})[ -](?=(\p{Lu}\p{L}{2,})(?:['’][sS])?\b)/
+        let compoundTails = Set(result.matches(of: pair).compactMap {
+            ordinaryOpener($0.1) ? nil : $0.2.lowercased()
+        })
         var correctedName: String.Index?
         // Capitalization alone is also common at paragraph openings and
         // on ordinary nouns. Look for a version, compound or distinctive case.
-        let openers: Set<Substring> = [
-            "Hello", "Greetings", "Thanks", "Sorry", "Welcome", "Please", "Congrats", "Congratulations",
-            "Could", "Would", "Should", "Might", "Shall", "Maybe", "Perhaps", "Actually", "Hopefully",
-            "Email", "Message", "Contact", "Remind", "Invite", "Notify",
-        ]
-        for match in original.matches(of: /\b\p{Lu}\p{L}{2,}\b/) {
+        // Swift word boundaries include apostrophes. Match the stem of "Kit's"
+        // and protect Sam even when "Didn't Sam" becomes "Did Sam not".
+        for match in original.matches(of: /\b(\p{Lu}\p{L}{2,})(?:['’][sS])?\b/) {
             let suffix = original[match.range.upperBound...]
             // Even without saved vocabulary, keep the last name in a correction.
             if let change = suffix.prefixMatch(of: cue) {
                 correctedName = change.range.upperBound
                 continue
             }
-            if words.contains(match.0.lowercased()) || withdrawn(suffix) { continue }
+            if words.contains(match.1.lowercased()) || withdrawn(suffix) { continue }
             if match.range.lowerBound == correctedName { return false }
             let prefix = original[..<match.range.lowerBound]
             // In "About 20 people", the number is already checked above.
@@ -126,11 +143,12 @@ enum EditMode: String, CaseIterable, Sendable {
                 continue
             }
             let numbered = suffix.prefixMatch(of: /[ -]v?\d/) != nil
-            let followsName = prefix.suffix(80).contains(/\b(?:\p{Lu}\p{L}{2,}|\d+)[ -]\z/)
-            let followingName = suffix.prefixMatch(of: /([ -])(\p{Lu}\p{L}{2,})\b/)
+            let followsName = prefix.suffix(80).contains(/\b(?:\p{Lu}\p{L}{2,}(?:['’]t)?|\d+)[ -]\z/)
+            let followingName = suffix.prefixMatch(of: /([ -])(\p{Lu}\p{L}{2,})(?:['’][sS])?\b/)
             // "Thanks Kit" can lose "Thanks", but "Claude Fable" needs both words.
             if let next = followingName, next.1 == " ",
-               openers.contains(match.0), words.contains(next.2.lowercased()) {
+               ordinaryOpener(match.0), words.contains(next.2.lowercased()),
+               !compoundTails.contains(next.2.lowercased()) {
                 let before = prefix.last { $0.isLetter || $0.isNumber || $0.isNewline || ".!?:".contains($0) }
                 if before?.isLetter != true && before?.isNumber != true { continue }
             }
