@@ -664,6 +664,13 @@ mod tests {
                 ),
                 ("meet me at 3pm", "Meet me at 3:00 PM."),
                 ("meet me at 3pm", "Meet me at 3 PM."),
+                ("3 pm, sorry, 4 pm", "4 PM"),
+                ("10 minutes, actually 15 minutes", "15 minutes"),
+                ("meet at 3 pm, sorry, 4 pm", "Meet at 4:00 PM."),
+                (
+                    "send 3 draft copies, no, 4 final copies",
+                    "Send 4 final copies.",
+                ),
                 ("latency was 20ms", "Latency was 20 ms."),
                 ("it costs $5.00", "It costs $5."),
                 ("Ask Sonnet 5.5, no wait, Opus 5.6", "Ask Opus 5.6."),
