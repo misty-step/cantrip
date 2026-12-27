@@ -1,5 +1,5 @@
 // cantrip.mistystep.io: Cloudflare Assets serve every page and file. This
-// Worker runs only for /api/* and turns first-party beacons into PostHog
+// Worker serves the build revision and turns first-party beacons into PostHog
 // events and Sentry errors. Visitors load no third-party script and get no
 // cookie. Export only the handler: workerd treats named exports as entrypoints.
 import {
@@ -60,6 +60,13 @@ export default {
   async fetch(request: Request, env: Env, ctx: Wait): Promise<Response> {
     const url = new URL(request.url)
     try {
+      if (url.pathname === "/api/health") {
+        if (request.method !== "GET" && request.method !== "HEAD") {
+          return new Response(null, { status: 405, headers: { allow: "GET, HEAD" } })
+        }
+        // Overmind Watch reads the same revision stamped into the pages.
+        return await env.ASSETS.fetch(new Request(new URL("/health.json", url), { method: request.method }))
+      }
       if (url.pathname === "/api/t") return await beacon(request, env, ctx)
       if (url.pathname.startsWith("/api/")) return new Response("Not found\n", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } })
       return await env.ASSETS.fetch(request)

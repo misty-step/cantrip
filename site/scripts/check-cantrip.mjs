@@ -15,6 +15,12 @@ async function check(path, status, headers) {
   return response
 }
 
+const health = await check("/api/health", 200)
+assert.match(health.headers.get("content-type") ?? "", /^application\/json\b/)
+assert.match(health.headers.get("cache-control") ?? "", /\bmust-revalidate\b/)
+assert.deepEqual(await health.json(), expected, "Watch must see the same build as health.json")
+if (expected.environment === "production") assert.match(expected.revision, /^[a-f0-9]{40}$/)
+
 const files = readdirSync(out, { recursive: true })
   .filter(name => !name.startsWith("_") && statSync(new URL(name, out)).isFile())
 for (const relative of files) {
