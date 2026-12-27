@@ -28,6 +28,8 @@ function updateTheme() {
     const anchor = img.closest("a")
     if (enlarged?.src === anchor.href) enlarged.src = src
     img.src = anchor.href = src
+    // The initial picture follows the OS before the explicit preference loads.
+    img.closest("picture")?.querySelector("source")?.remove()
   }
   switcher.hidden = false
 }

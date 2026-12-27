@@ -1,5 +1,6 @@
 // Static Cantrip build, isolated from the inherited Hex Worker and its release feeds.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { createHash } from "node:crypto"
 import { execFileSync } from "node:child_process"
 import { strict as assert } from "node:assert"
 
@@ -87,8 +88,53 @@ const previewFiles = previews.flatMap(scene => ["dark", "light"].map(theme => {
   return file
 }))
 
+// Keep the original public paths for old links. A content-addressed copy
+// preserves relative module imports and CSS font URLs without a bundler.
+const media = [...assets.filter(file => /\.(?:css|m?js|svg|woff2|wav|png)$/.test(file)),
+  "cantrip-hud.mp4", "listening.png", ...previewFiles]
+const digest = createHash("sha256")
+for (const file of media.sort()) {
+  const bytes = readFileSync(new URL(file, out))
+  digest.update(file + "\0" + bytes.length + "\0").update(bytes)
+}
+const prefix = "assets/" + digest.digest("hex").slice(0, 20) + "/"
+// A wildcard would also cache the HTML 404 for a missing or retired asset.
+const headers = new URL("_headers", out)
+assert(media.length + 1 <= 100, "Too many Cloudflare header rules")
+writeFileSync(headers, readFileSync(headers, "utf8") + media.map(file =>
+  `/${prefix}${file}\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable, no-transform\n`
+).join(""))
+
+const directories = ["", "manaburn/", "manaburn/fonts/", ...iphoneDirs.map(dir => dir + "/")]
+const snapshot = [...directories.slice(1).map(dir => dir.slice(0, -1)), ...media]
+const generated = new URL("assets/", out)
+mkdirSync(generated, { recursive: true })
+for (const dir of readdirSync(generated)) {
+  assert.match(dir, /^[a-f0-9]{20}$/)
+  if (prefix === "assets/" + dir + "/") continue
+  const stale = new URL(dir + "/", generated)
+  for (const file of readdirSync(stale, { recursive: true })) {
+    assert(snapshot.includes(file), "Unexpected file in old snapshot: " + file)
+  }
+  rmSync(stale, { recursive: true })
+}
+for (const dir of directories) mkdirSync(new URL(prefix + dir, out), { recursive: true })
+for (const file of media) copyFileSync(new URL(file, out), new URL(prefix + file, out))
+for (const file of [...pages, ...iphoneAssets.filter(name => name.endsWith(".html"))]) {
+  const path = new URL(file, out)
+  const base = file === "404.html" ? "/" : file.includes("/") ? "../" : ""
+  const html = readFileSync(path, "utf8").replace(/\b(href|src|srcset|poster)="([^"]+)"/g, (attr, key, value) => {
+    const resolved = value.startsWith("/") ? new URL(value.slice(1), out) : new URL(value, path)
+    if (!resolved.href.startsWith(out.href)) return attr
+    const name = resolved.href.slice(out.href.length)
+    return media.includes(name) ? `${key}="${base}${prefix}${name}"` : attr
+  })
+  writeFileSync(path, html)
+}
+
 // Refuse to publish leftover previews or unexpected files from earlier builds.
-const expected = [...iphoneDirs, ...assets, ...pages, "manaburn", "manaburn/fonts", "evals", "cantrip-hud.mp4", "listening.png", "health.json", ...previewFiles]
+const expected = [...iphoneDirs, ...assets, ...pages, "manaburn", "manaburn/fonts", "evals", "cantrip-hud.mp4", "listening.png", "health.json", ...previewFiles,
+  "assets", prefix.slice(0, -1), ...snapshot.map(file => prefix + file)]
 assert.deepEqual(readdirSync(out, { recursive: true }).sort(), expected.sort())
 const read = file => readFileSync(new URL(file, out), "utf8")
 for (const file of [...pages, "style.css"]) {

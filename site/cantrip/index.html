@@ -15,6 +15,8 @@
   <meta property="og:image" content="https://cantrip.mistystep.io/horizon.png">
   <meta property="og:image:alt" content="A voice traced in vermilion, blue and gold dots">
   <meta name="twitter:card" content="summary_large_image">
+  <link rel="preload" as="image" href="paper.png" media="(prefers-color-scheme: light)">
+  <link rel="preload" as="image" href="horizon.png" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="mark.svg">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -33,7 +35,7 @@
     <div class="print">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="paper.png">
-        <img src="horizon.png" width="960" height="248" alt="">
+        <img src="horizon.png" loading="lazy" width="960" height="248" alt="">
       </picture>
       <canvas class="voice" width="960" height="248" aria-hidden="true" hidden></canvas>
     </div>
@@ -104,7 +106,7 @@
           <span>On Mac, choose when to record a call. Follow the transcript as you talk, or let a local agent read along.</span>
         </label>
         <figure>
-          <a class="general" href="local.png"><img width="1960" height="1520" loading="lazy" src="local.png" alt="Enlarge General with cloud transcription and editing turned off"></a>
+          <a class="general" href="local.png"><picture><source media="(prefers-color-scheme: light)" srcset="local-light.png"><img width="1960" height="1520" loading="lazy" src="local.png" alt="Enlarge General with cloud transcription and editing turned off"></picture></a>
           <a class="models" href="cloud-picker.png"><img width="1960" height="1520" loading="lazy" src="cloud-picker.png" alt="Enlarge the speech model picker"></a>
           <a class="prompts" href="prompts.png"><img width="1960" height="1520" loading="lazy" src="prompts.png" alt="Enlarge the prompt editor for Clean and Elevate"></a>
           <a class="history" href="history-fallback.png"><img width="1960" height="1520" loading="lazy" src="history-fallback.png" alt="Enlarge History with a saved take ready for another cleanup attempt"></a>
