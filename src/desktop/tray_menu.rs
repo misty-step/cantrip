@@ -1,8 +1,8 @@
 //! What the tray menu offers: the downloaded models the macOS menu bar and
 //! the Linux and Windows trays list, and the tray menu those two share
-//! (status, Show Hex, Paste last dictation, Add to vocabulary, the meeting items, the model
-//! picker, the update, Enable / Disable Hex, Quit Hex). Each tray maps a picked [`TrayCommand`]
-//! onto its own runtime.
+//! (status, Show Cantrip, Paste last dictation, Add to vocabulary, the meeting
+//! items, the model picker, the update, Enable / Disable Cantrip, Quit Cantrip).
+//! Each tray maps a picked [`TrayCommand`] onto its own runtime.
 
 use crate::app_settings::AppSettings;
 use crate::transcription::models::{
@@ -159,13 +159,13 @@ mod tray {
 
         pub(crate) fn tooltip(&self) -> &'static str {
             if self.recording() {
-                tr("Hex Dictation: recording")
+                tr("Cantrip Dictation: recording")
             } else if self.transcribing() {
-                tr("Hex Dictation: transcribing")
+                tr("Cantrip Dictation: transcribing")
             } else if self.update.is_some() {
-                tr("Hex Dictation: update available")
+                tr("Cantrip Dictation: update available")
             } else {
-                tr("Hex Dictation")
+                tr("Cantrip Dictation")
             }
         }
 
@@ -183,7 +183,7 @@ mod tray {
                 menu.push(TrayItem::action("status", status).enabled(false));
                 menu.push(TrayItem::Separator);
             }
-            menu.push(TrayItem::action("show", tr("Show Hex")));
+            menu.push(TrayItem::action("show", tr("Show Cantrip")));
             menu.push(
                 TrayItem::action("paste-last", tr("Paste last dictation")).enabled(self.listening),
             );
@@ -249,8 +249,8 @@ mod tray {
                     TrayItem::action("update", offer.label.clone())
                 }
             }));
-            menu.push(TrayItem::action("toggle", tr("Enable / Disable Hex")));
-            menu.push(TrayItem::action("quit", tr("Quit Hex")));
+            menu.push(TrayItem::action("toggle", tr("Enable / Disable Cantrip")));
+            menu.push(TrayItem::action("quit", tr("Quit Cantrip")));
             menu
         }
     }
@@ -302,6 +302,30 @@ mod tests {
 
     #[cfg(not(target_os = "macos"))]
     #[test]
+    fn tray_actions_name_cantrip_in_every_language() {
+        use crate::desktop::i18n;
+
+        for code in i18n::LANGUAGE_CHOICES.iter().filter_map(|&(code, _)| code) {
+            i18n::apply(Some(code));
+            let menu = TrayView::default().menu();
+            for (id, english) in [
+                ("show", "Show Cantrip"),
+                ("toggle", "Enable / Disable Cantrip"),
+                ("quit", "Quit Cantrip"),
+            ] {
+                let label = i18n::tr(english);
+                assert!(label.contains("Cantrip"), "{code}: {label}");
+                assert!(
+                    menu.contains(&rune::TrayItem::action(id, label)),
+                    "{code}: {label}"
+                );
+            }
+        }
+        i18n::apply(Some("en"));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
     fn tray_menu_ids_round_trip_and_show_the_state() {
         use crate::desktop::events::VoiceState;
         use crate::desktop::host::DesktopUpdateStatus;
@@ -348,7 +372,7 @@ mod tests {
         );
         assert_eq!(TrayCommand::from_id("add-term"), Some(TrayCommand::AddTerm));
         assert_eq!(TrayCommand::from_id("status"), None);
-        assert_eq!(view.tooltip(), "Hex Dictation: recording");
+        assert_eq!(view.tooltip(), "Cantrip Dictation: recording");
         // Meetings on adds its items after Paste last dictation.
         let meeting = TrayView {
             meetings: Some(MeetingTray::Recording),
@@ -451,6 +475,10 @@ mod tests {
             meetings: Some(MeetingTray::Recording),
             ..TrayView::new(true, None, &DesktopUpdateStatus::Available, Vec::new())
         };
+        assert_eq!(
+            download_in_meeting.tooltip(),
+            "Cantrip Dictation: update available"
+        );
         assert!(matches!(
             download_in_meeting.menu().into_iter().find(|item| matches!(
                 item,
@@ -458,12 +486,17 @@ mod tests {
             )),
             Some(rune::TrayItem::Action { enabled: true, .. })
         ));
+        let transcribing = TrayView {
+            state: Some(VoiceState::Transcribing),
+            ..view
+        };
+        assert_eq!(transcribing.tooltip(), "Cantrip Dictation: transcribing");
         let stopped = TrayView::new(
             false,
             Some(VoiceState::Dictating),
             &DesktopUpdateStatus::Current,
             Vec::new(),
         );
-        assert_eq!(stopped.tooltip(), "Hex Dictation");
+        assert_eq!(stopped.tooltip(), "Cantrip Dictation");
     }
 }
