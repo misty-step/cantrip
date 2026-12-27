@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export GITHUB_REPOSITORY=misty-step/cantrip GITHUB_REF=refs/heads/master GITHUB_EVENT_NAME=workflow_dispatch
-export RUNNER_TEMP="$work" GITHUB_OUTPUT="$work/output" GITHUB_RUN_ID=1
+export TMPDIR="$work" RUNNER_TEMP="$work" GITHUB_OUTPUT="$work/output" GITHUB_RUN_ID=1
 GITHUB_SHA=$(git rev-parse HEAD)
 VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
 export GITHUB_SHA VERSION
@@ -14,14 +14,50 @@ cat > "$work/git" <<'GIT'
 #!/usr/bin/env bash
 [[ $1 == ls-remote ]] || exit 99
 echo "$HEAD_SHA refs/heads/master"
-echo "$TAG_SHA refs/tags/v$VERSION"
+if [[ -f $RUNNER_TEMP/created ]]; then
+  echo "$GITHUB_SHA refs/tags/v$VERSION"
+elif [[ -n $TAG_SHA ]]; then
+  echo "$TAG_SHA refs/tags/v$VERSION"
+  if [[ -n ${PEELED:-} ]]; then echo "$PEELED refs/tags/v$VERSION^{}"; fi
+fi
+echo "older refs/tags/v0.1.15"
+if [[ -n ${NEWER:-} ]]; then echo "later refs/tags/$NEWER"; fi
 GIT
 cat > "$work/gh" <<'GH'
 #!/usr/bin/env bash
+set -eu
 case "$*" in
+  api*contents/Cargo.toml*ref="${BEFORE:-unused}") printf '[package]\nversion = "%s"\n' "$PREVIOUS" ;;
   api*contents/Cargo.toml*) if [[ -n ${PLANNED:-} ]]; then printf '[package]\nversion = "%s"\n' "$PLANNED"; else cat Cargo.toml; fi ;;
   api*contents/docs/releases/*) cat "docs/releases/$VERSION.md" ;;
   api*releases?per_page=100*) echo "$EXISTING" ;;
+  "attestation verify "*)
+    [[ $* == *"--source-ref refs/heads/master --source-digest $GITHUB_SHA --deny-self-hosted-runners" ]]
+    echo "$3" >> "$RUNNER_TEMP/verified"
+    ;;
+  "api --method POST "*"/git/refs -f ref=refs/tags/v$VERSION -f sha=$GITHUB_SHA")
+    touch "$RUNNER_TEMP/created" ;;
+  "release create v$VERSION "*" --verify-tag --draft "*)
+    mkdir "$RUNNER_TEMP/draft"
+    while [[ $1 != --notes-file ]]; do shift; done
+    shift 2
+    [[ $# == 6 ]]
+    cp "$@" "$RUNNER_TEMP/draft/" ;;
+  "release view v$VERSION "*) echo 42 ;;
+  "release download v$VERSION "*)
+    cp "$RUNNER_TEMP/draft/"* "${!#}/"
+    if [[ ${FAULT:-} == missing ]]; then rm "${!#}/"*.zip; fi ;;
+  "api repos/$GITHUB_REPOSITORY/releases/42"|"api --method PATCH repos/$GITHUB_REPOSITORY/releases/42 -F draft=false -f make_latest=true")
+    draft=true
+    if [[ $2 == --method ]]; then
+      touch "$RUNNER_TEMP/published"
+      draft=false
+    fi
+    cd "$RUNNER_TEMP/draft"
+    shasum -a 256 * | jq -Rn --arg tag "v$VERSION" --arg fault "${FAULT:-}" --argjson draft "$draft" '
+      {draft:$draft, prerelease:false, tag_name:$tag, html_url:"fixture", assets:[inputs | split("  ") |
+        {name:.[1], state:"uploaded", digest:("sha256:"+.[0])}]}
+      | if $fault=="empty" then .assets=[] elif $fault=="tampered" then .assets[0].digest="changed" else . end' ;;
   *) echo 'Unexpected call' >&2; exit 99 ;;
 esac
 GH
@@ -38,6 +74,27 @@ refuse() {
 bad_version() { PLANNED=$1 refuse plan "$2"; }
 run plan
 grep -Fx "version=$VERSION" "$GITHUB_OUTPUT"
+# Mac launch services should prefer the new bundle even across the v0 reset.
+# shellcheck source=scripts/macos-signing.sh
+. scripts/macos-signing.sh
+unset HEX_BUILD_NUMBER
+test "$(hex_build_number "$VERSION")" -gt "$(hex_build_number 3.8.2)"
+test "$(hex_build_number "$VERSION")" -gt "$(hex_build_number 3.12.4)"
+
+# A reviewed version bump can start without a tag. A dependency-only
+# change emits no version output, so protected jobs and builds are skipped.
+export BEFORE=0000000000000000000000000000000000000001 PREVIOUS=0.1.15
+: > "$GITHUB_OUTPUT"
+GITHUB_EVENT_NAME=push PREVIOUS="$VERSION" run plan
+test ! -s "$GITHUB_OUTPUT"
+GITHUB_EVENT_NAME=push TAG_SHA='' run plan
+grep -Fx "version=$VERSION" "$GITHUB_OUTPUT"
+test ! -e "$work/created"
+GITHUB_EVENT_NAME=push PREVIOUS=0.99.0 refuse plan "must increase"
+TAG_SHA=annotated PEELED="$GITHUB_SHA" run plan
+NEWER=v0.99.0 refuse plan "newer v0 tag"
+GITHUB_EVENT_NAME=release refuse plan "from master"
+GITHUB_REF=refs/tags/v"$VERSION" refuse plan "from master"
 GITHUB_REF=refs/heads/other refuse plan "from master"
 HEAD_SHA=changed refuse plan "master moved"
 TAG_SHA=changed refuse plan "must already point"
@@ -81,4 +138,40 @@ grep -Fq "Checksum mismatch" "$work/log"
 bash .github/release/write-checksums.sh "$dir" >/dev/null
 if check >"$work/log" 2>&1; then exit 1; fi
 grep -Fq "reported digest" "$work/log"
-echo 'Release planning, identity diagnostics, missing identity and artifact substitution checks passed.'
+
+# Exercise the real assembly, checksum, draft download and publication logic.
+# Only the network, Git refs and macOS verification tools are simulated here.
+cat > "$work/apple" <<'APPLE'
+#!/usr/bin/env bash
+case "${0##*/}:$*" in
+  plutil:*CFBundleIdentifier*) echo io.mistystep.cantrip ;;
+  plutil:*CFBundleExecutable*) echo Cantrip ;;
+  plutil:*CFBundleShortVersionString*) echo "$VERSION" ;;
+  codesign:-dv*) echo "Authority=Developer ID Application: Fixture" ;;
+  codesign:--verify*|ditto:*|xcrun:stapler*|spctl:--assess*) ;;
+  *) exit 99 ;;
+esac
+APPLE
+chmod +x "$work/apple"
+for command in plutil codesign ditto xcrun spctl; do ln -s apple "$work/$command"; done
+mkdir -p "$work/in/package-mac"
+echo mac > "$work/in/package-mac/cantrip-v$VERSION-aarch64-apple-darwin.zip"
+echo linux > "$dir/cantrip-v$VERSION-x86_64-unknown-linux-gnu.tar.gz"
+run assemble
+MANIFEST=$(sed -n 's/^digest=//p' "$GITHUB_OUTPUT")
+export MANIFEST
+echo bundle > "$work/release/cantrip.sigstore.json"
+for fault in missing empty tampered; do
+  if FAULT="$fault" run publish > "$work/log" 2>&1 || [[ -e $work/published || ! -d $work/draft ]]; then
+    cat "$work/log" >&2
+    echo "Expected $fault draft to stay private" >&2
+    exit 1
+  fi
+  mv "$work/draft" "$work/$fault"
+done
+: > "$work/verified"
+TAG_SHA='' GITHUB_EVENT_NAME=push run publish
+test -e "$work/created"
+test -e "$work/published"
+test "$(wc -l < "$work/verified")" -eq 10
+echo 'Release planning, identity, transport and draft publication checks passed.'

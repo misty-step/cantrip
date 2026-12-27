@@ -1,6 +1,18 @@
 # Cantrip releases
 
-Cantrip has its own version numbers. v0.1.x came first, 3.x carried the upstream Hex number, and v0.2.0 returns to Cantrip’s. **v0.2.0 is newer than every 3.x release.** Old tags and downloads stay where they are.
+Cantrip is still pre-1.0. After v0.1.15, the fork inherited Hex’s 3.x numbers. Our own sequence resumed with the v0.2.0 source tag. Look for both desktop packages and the verification files on [GitHub Releases](https://github.com/misty-step/cantrip/releases) before installing. [Changelog](../CHANGELOG.md)
+
+## v0.3.0 · Choose an edit from the overlay
+
+Click the recording overlay to choose Raw, Clean or Elevate. Saved vocabulary and settings can follow you between devices. See the [installation and rollback instructions](releases/0.3.0.md) before upgrading from [v3.8.2](#cantrip-v382). Mac and Linux upgrades are manual. The Mac build number increases from 30802 to 40300 even though the displayed major version drops. Cantrip leaves the inherited Hex update feed disabled by default.
+
+### Why there was a gap in downloads
+
+The v3.8.3 tag explicitly covered website and source changes only. Its Cargo version was still 3.8.2. The guarded Cantrip workflow replaced the inherited Hex workflow later. Manual dispatch on master kept the signing environment, tag and attestation tied to the same reviewed commit. It defaulted to verification only.
+
+A separate publisher created [v3.8.3](https://github.com/misty-step/cantrip/releases/tag/v3.8.3) through [v3.8.9](https://github.com/misty-step/cantrip/releases/tag/v3.8.9) directly via the GitHub Releases API. It posted notes without uploading packages. The last six tags all point to Cargo version 0.2.0. None triggered the desktop workflow. Keep Overmind on `publishes=merge` so only the guarded workflow creates new desktop releases.
+
+The [v0.2.0 run](https://github.com/misty-step/cantrip/actions/runs/51033949731) passed both builds, both test suites and the Linux candidate checks. [Signing](https://github.com/misty-step/cantrip/actions/runs/51033949731/job/157594114164) found a valid Developer ID Application certificate but no match for the configured team. The team setting was updated afterward. The next protected run checks the match before starting builds.
 
 ## v0.2.0 · One account, every device equal
 
@@ -113,7 +125,7 @@ These downloads use a different interface, storage layout and command set. [Brow
 
 ## Desktop release procedure
 
-Use the [Cantrip workflow](../.github/workflows/release.yml), not the inherited Hex release service. Only a maintainer may authorize publication. Protect the GitHub Actions environment `cantrip-release` with required reviewers and **master only**. Configure these environment secrets before dispatch:
+Use the [Cantrip workflow](../.github/workflows/release.yml), not the inherited Hex release service. Only a maintainer may authorize publication. Protect the GitHub Actions environment `cantrip-release` with required reviewers and **master only**. Configure these environment secrets before requesting a release.
 
 | Name | Value |
 | --- | --- |
@@ -124,9 +136,11 @@ Use the [Cantrip workflow](../.github/workflows/release.yml), not the inherited 
 
 No stored Linux key is needed. GitHub signs provenance for each archive, installation notes, provenance file and checksum manifest using the workflow identity. Allow GitHub Actions attestations and release writes. Do not reuse the upstream signing key or its updater feed.
 
-1. Complete the release checks below. Keep the Cargo version, lockfile, release notes in `docs/releases/X.Y.Z.md` and tag in sync. Put the **new** tag on the reviewed master commit.
-2. Run **Release Cantrip desktop** from master. With publish off it checks signatures and Gatekeeper but does not publish. Inspect the resulting packages on clean desktops. Do not distribute intermediate build artifacts.
-3. For publication dispatch with publish on and review the environment approvals. This builds and verifies the pair, creates a draft, downloads and verifies the actual assets on a fresh Mac, and publishes only if the tag, master and release assets still match. If it stops after draft creation, inspect that draft manually. Never rerun blindly or replace a published asset.
+1. Complete the release checks below. Advance the root Cargo version and lockfile together, update [CHANGELOG.md](../CHANGELOG.md) and add `docs/releases/0.Y.Z.md` headed `# Cantrip 0.Y.Z`. Use a fresh version above the previous v0 tag. Keep the public download links on the last verified pair.
+2. A push to master changing the Cargo version requests publication. A dependency-only edit stops at planning. The guarded environment checks the signing identity before builds and again when signing. Review the environment requests. For a rehearsal, dispatch **Release Cantrip desktop** from master with publish off. It verifies the pair through Gatekeeper without creating a tag or release.
+3. After verification, the publish job creates the matching tag at the exact master commit or checks an existing tag there. It uploads six files to a new draft, downloads and verifies them, rechecks master, the tag and all six server digests, then marks the release Latest. Never create an empty release to start the workflow.
+4. If signing stops, check the approved Developer ID team, certificate and notarization credentials in `cantrip-release`. Keep the team check enabled. If no draft or release exists and the tag is absent or matches master, dispatch on master with publish enabled to retry. If master moved past an already tagged commit, use a fresh version. Inspect any held draft before proceeding. Never move a tag or replace published assets.
+5. From a clean checkout of the released commit, run `bash scripts/promote-cantrip-downloads.sh`. It checks the public files and attestations before updating README and website download links. Review the changes and follow the [site deployment guide](../site/README.md#cantrip-deployment).
 
 ## Before publishing a new version
 

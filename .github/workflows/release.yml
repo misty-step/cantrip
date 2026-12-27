@@ -1,7 +1,11 @@
 name: Release Cantrip desktop
 
-# Dispatch on master after tagging its exact commit. No ref or version override.
+# Keep the environment and attestations bound to reviewed master. A version
+# bump requests publication. Dispatch also supports verification without writes.
 on:
+  push:
+    branches: [master]
+    paths: [Cargo.toml]
   workflow_dispatch:
     inputs:
       publish:
@@ -26,7 +30,6 @@ jobs:
     if: github.repository == 'misty-step/cantrip' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    environment: cantrip-release
     outputs:
       version: ${{ steps.plan.outputs.version }}
     steps:
@@ -39,8 +42,18 @@ jobs:
           sparse-checkout: /.github/release/
       - id: plan
         env:
+          BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
         run: bash .github/release/cantrip-release.sh plan
+
+  preflight:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    environment: cantrip-release
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - *trusted
       - name: Require signing setup before starting builds
         env:
           CANTRIP_TEAM: ${{ secrets.CANTRIP_TEAM != '' }}
@@ -55,9 +68,16 @@ jobs:
           done
           exit "${missing:-0}"
 
+      - name: Check the Developer ID identity against the approved team
+        env:
+          CANTRIP_TEAM: ${{ secrets.CANTRIP_TEAM }}
+          CANTRIP_DEVELOPER_ID_P12: ${{ secrets.CANTRIP_DEVELOPER_ID_P12 }}
+          CANTRIP_DEVELOPER_ID_PASSWORD: ${{ secrets.CANTRIP_DEVELOPER_ID_PASSWORD }}
+        run: bash .github/release/cantrip-sign-mac.sh --preflight
+
   # No environment, secrets, write access or identity tokens in builds/tests.
   linux:
-    needs: plan
+    needs: [plan, preflight]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     outputs:
@@ -98,7 +118,7 @@ jobs:
           path: ${{ runner.temp }}/package
 
   mac:
-    needs: plan
+    needs: [plan, preflight]
     runs-on: macos-26
     timeout-minutes: 120
     outputs:
@@ -125,7 +145,7 @@ jobs:
 
   # Repository tests start with the builds. Signing waits for all three checks.
   check-mac:
-    needs: plan
+    needs: [plan, preflight]
     runs-on: macos-26
     timeout-minutes: 120
     env: &check-env
@@ -148,7 +168,7 @@ jobs:
         run: scripts/check
 
   check-linux:
-    needs: plan
+    needs: [plan, preflight]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     outputs:
@@ -294,7 +314,7 @@ jobs:
         run: bash .github/release/cantrip-release.sh verify
 
   publish:
-    if: inputs.publish && github.repository == 'misty-step/cantrip' && github.ref == 'refs/heads/master'
+    if: (github.event_name == 'push' || inputs.publish) && github.repository == 'misty-step/cantrip' && github.ref == 'refs/heads/master'
     needs: [plan, attest, verify]
     environment: cantrip-release
     runs-on: macos-15
@@ -304,6 +324,6 @@ jobs:
     steps:
       - *trusted
       - *downloads
-      - name: Verify assets, create a new draft and verify downloaded bytes before publication
+      - name: Verify assets, tag the candidate, create a draft and verify downloaded bytes before publication
         env: *verify
         run: bash .github/release/cantrip-release.sh publish
