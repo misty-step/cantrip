@@ -66,6 +66,21 @@ pub(super) fn item(ui: &Ui, p: Paint, index: usize, note: &Note) -> El {
 pub(super) fn detail(ui: &Ui, p: Paint, note: &Note) -> El {
     let key = note.key;
     let mut body = col().gap(16.0);
+    if let Some(summary) = &note.summary {
+        body = body.child(
+            col()
+                .key("shared-summary")
+                .gap(4.0)
+                .child(ld::meta_text(p, tr("Summary")))
+                .child(
+                    text(summary.clone())
+                        .key("words")
+                        .font(p.k.ty.body)
+                        .color(p.text())
+                        .wrap(),
+                ),
+        );
+    }
     for (i, version) in note.versions.iter().enumerate() {
         let glyph = if ui.history.shared.copied == Some((key, i)) {
             p.k.glyph.check_small

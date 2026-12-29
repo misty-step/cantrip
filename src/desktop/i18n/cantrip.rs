@@ -2,6 +2,8 @@
 /// Polish, Simplified Chinese, Japanese, German, Spanish, Ukrainian.
 #[rustfmt::skip]
 pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
+    ("Sends meeting and saved dictation text to OpenRouter", ["Wysyła tekst spotkań i zapisanych dyktowań do OpenRouter", "将会议和已保存的听写文本发送到 OpenRouter", "会議と保存した音声入力のテキストを OpenRouter に送信します", "Sendet Texte aus Besprechungen und gespeicherten Diktaten an OpenRouter", "Envía el texto de las reuniones y los dictados guardados a OpenRouter", "Надсилає текст зустрічей і збережених диктувань до OpenRouter"]),
+    ("Writing a title and summary with Gemini Helium…", ["Gemini Helium tworzy tytuł i podsumowanie…", "正在使用 Gemini Helium 生成标题和摘要…", "Gemini Helium でタイトルと要約を作成中…", "Gemini Helium erstellt Titel und Zusammenfassung…", "Gemini Helium está creando el título y el resumen…", "Gemini Helium створює назву й підсумок…"]),
     ("Add to vocabulary…", ["Dodaj do słownictwa…", "添加到词汇表…", "語彙に追加…", "Zum Vokabular hinzufügen…", "Añadir al vocabulario…", "Додати до словника…"]),
     ("{} more entries in config.toml.", ["Pozostałe wpisy w config.toml ({}).", "config.toml 中还有 {} 个条目。", "config.toml にあと {} 件の項目があります。", "{} weitere Einträge in config.toml.", "{} entradas más en config.toml.", "Ще {} записів у config.toml."]),
     ("Couldn’t save to config.toml. Check the file, then try again.", ["Nie udało się zapisać w config.toml. Sprawdź plik i spróbuj ponownie.", "无法保存到 config.toml。请检查该文件后重试。", "config.toml に保存できませんでした。ファイルを確認してもう一度お試しください。", "Speichern in config.toml fehlgeschlagen. Prüfe die Datei und versuche es erneut.", "No se pudo guardar en config.toml. Revisa el archivo e inténtalo de nuevo.", "Не вдалося зберегти в config.toml. Перевірте файл і спробуйте ще раз."]),

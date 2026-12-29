@@ -1091,7 +1091,7 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "meetings.summaries",
         SUMMARIES,
-        "Who titles and summarizes meetings: off, mac (Apple Intelligence, nothing leaves this Mac), or opencode (sends the transcript to the OpenCode model)",
+        "Who titles and summarizes meetings: off, mac (Apple Intelligence, nothing leaves this Mac), opencode (OpenCode model), or helium (sends finished meeting and saved dictation transcripts to Gemini Helium via OpenRouter)",
     ),
     optional(
         "meetings.opencode_model",
@@ -1323,9 +1323,9 @@ pub(super) const CAPTURE_KEYS: &[Key] = &[];
 const RETENTION_DAYS: Kind = Kind::Integer { min: 1, max: 3650 };
 
 #[cfg(target_os = "macos")]
-const SUMMARIES: Kind = Kind::Choice(&["off", "mac", "opencode"]);
+const SUMMARIES: Kind = Kind::Choice(&["off", "mac", "opencode", "helium"]);
 #[cfg(not(target_os = "macos"))]
-const SUMMARIES: Kind = Kind::Choice(&["off", "opencode"]);
+const SUMMARIES: Kind = Kind::Choice(&["off", "opencode", "helium"]);
 
 /// Keys that were replaced, and what replaced them.
 pub(super) const RETIRED: &[(&str, &str)] = &[

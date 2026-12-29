@@ -396,3 +396,42 @@ fn open_async_loads_off_thread_and_blocks_early_callers_without_losing_entries()
         .collect();
     assert_eq!(texts, ["existing", "fresh"]);
 }
+
+#[test]
+fn summaries_survive_reopen_without_changing_paste_or_reviving_deleted_text() {
+    let store = store("generated");
+    let path = store.path.clone();
+    let history = History::new(store);
+    let id = history
+        .record(draft("Bring plates", false))
+        .unwrap()
+        .unwrap();
+    let notes = crate::cantrip::summaries::Summary {
+        title: "Picnic".into(),
+        summary: "Pack crockery.".into(),
+    };
+    assert!(history.attach_summary(id, notes.clone()).unwrap());
+    assert_eq!(history.final_text(id).as_deref(), Some("Bring plates"));
+    history.flush();
+    let saved = HistoryStore::open(path, HistoryRetention::Forever, now_ms());
+    assert_eq!(
+        saved.search("crockery", now_ms())[0].raw_text,
+        "Bring plates"
+    );
+    assert_eq!(saved.search("Picnic", now_ms())[0].id, id);
+    history
+        .replace_text(
+            id,
+            Transcript {
+                processing: None,
+                text: "Bring skates".into(),
+                model: None,
+                language: None,
+            },
+        )
+        .unwrap();
+    assert!(!history.attach_summary(id, notes.clone()).unwrap());
+    assert!(history.search("crockery").is_empty());
+    history.clear().unwrap();
+    assert!(!history.attach_summary(id, notes).unwrap());
+}

@@ -229,11 +229,13 @@ pub(super) fn setup_shown(ui: &Ui) -> bool {
     !available(ui) && !crate::policy::Policy::current().locks(crate::policy::Lock::Meetings)
 }
 
-/// Whether something can write a meeting's notes when asked: OpenCode once
-/// Summaries chooses it, otherwise Apple Intelligence on a Mac that has it.
+/// A selected cloud writer or Apple Intelligence can generate notes on demand.
 fn notes_available(ui: &Ui) -> bool {
-    ui.settings.meetings.summaries == crate::app_settings::MeetingSummaries::OpenCode
-        || apple_intelligence_here(ui)
+    matches!(
+        ui.settings.meetings.summaries,
+        crate::app_settings::MeetingSummaries::OpenCode
+            | crate::app_settings::MeetingSummaries::Helium
+    ) || apple_intelligence_here(ui)
 }
 
 /// Whether this Mac has Apple Intelligence: the other half of the writer

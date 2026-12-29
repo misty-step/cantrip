@@ -31,8 +31,28 @@ fn details(folder: &Path) -> Option<Value> {
 pub fn texts(folder: &Path) -> Result<Map> {
     let page = fs::read_to_string(folder.join("transcript.md")).map_err(|_| STORAGE)?;
     let (title, words) = page.split_once('\n').unwrap_or((&page, ""));
-    let summary = details(folder).and_then(|d| Some(d["notes"]["summary"].as_str()?.to_owned()));
-    let words = [summary.as_deref().unwrap_or_default().trim(), words.trim()];
+    let details = details(folder).unwrap_or_default();
+    let notes = &details["notes"];
+    if notes["written_by"]["writer"] == "helium" {
+        let title = if details["title_source"] == "default" {
+            &notes["title"]
+        } else {
+            &details["title"]
+        };
+        let mut texts = Map::new();
+        for (name, value) in [
+            ("title.txt", title.as_str()),
+            ("summary.txt", notes["summary"].as_str()),
+            ("final.txt", Some(words)),
+        ] {
+            if let Some(text) = value.map(str::trim).filter(|t| !t.is_empty()) {
+                texts.insert(name.into(), text.into());
+            }
+        }
+        return Ok(texts);
+    }
+    let summary = notes["summary"].as_str();
+    let words = [summary.unwrap_or_default().trim(), words.trim()];
     let words = words.into_iter().filter(|part| !part.is_empty());
     let mut texts = Map::new();
     for (name, text) in [

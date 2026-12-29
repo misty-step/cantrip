@@ -68,6 +68,7 @@ mod loopback_route;
 mod markdown;
 pub(crate) mod mcp;
 mod notes;
+pub(crate) use notes::{clean_summary, clean_title};
 mod notes_file;
 pub mod query;
 pub mod radar;
@@ -220,7 +221,7 @@ pub enum MeetingRequest {
     /// Start a manual meeting when idle, or stop the active recording
     /// (Labs › Meeting shortcut).
     Toggle,
-    /// Regenerate Apple Intelligence notes for a completed meeting.
+    /// Regenerate notes for a completed meeting with the chosen writer.
     Summarize(String),
     /// Import a local audio file as a meeting (macOS; Labs › Import audio).
     Import(PathBuf),
@@ -635,8 +636,9 @@ pub fn record(
             rolling.floor_transitions(),
         );
         let titles = notes::ProvisionalTitles::start(manifest.id.clone());
-        let live_chapters = crate::app_settings::meeting_live_chapters()
-            .then(|| chapters::LiveChapters::start(manifest.id.clone()));
+        let live_chapters = (crate::app_settings::meeting_live_chapters()
+            && !crate::cantrip::summaries::selected())
+        .then(|| chapters::LiveChapters::start(manifest.id.clone()));
         tracing::info!(meeting = manifest.id, "meeting recording started");
         let take_updates = |manifest: &mut MeetingManifest| {
             if let Some(title) = titles.take() {
@@ -807,6 +809,7 @@ fn record_speakers(directory: &Path, manifest: &mut MeetingManifest, speakers: S
 fn set_title_source(manifest: &mut MeetingManifest, source: TitleSource) {
     let source = title::source(&manifest.title, source);
     if manifest.title_source.is_some()
+        || crate::cantrip::summaries::selected()
         || manifest.title_source() != source
         || !manifest.chapters.is_empty()
         || crate::app_settings::meeting_live_chapters()

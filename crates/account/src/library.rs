@@ -150,6 +150,19 @@ fn words(folder: &Path) -> Result<Map> {
             texts.insert(name, text);
         }
     }
+    // Only the two display fields travel with the note. They are not edits.
+    let summary = folder.join("summary.json");
+    if !cfg!(target_os = "ios")
+        && texts.contains_key("final.txt")
+        && regular(&summary)
+        && summary.metadata().is_ok_and(|m| m.len() <= 4096)
+        && let Ok(bytes) = fs::read(summary)
+        && let Ok(notes) = serde_json::from_slice::<Value>(&bytes)
+        && let (Some(title), Some(body)) = (notes["title"].as_str(), notes["summary"].as_str())
+    {
+        texts.insert("title.txt".into(), title.into());
+        texts.insert("summary.txt".into(), body.into());
+    }
     let captured = folder.join("captured").metadata();
     let captured = captured.and_then(|m| m.modified()).ok();
     let settled = captured.is_some_and(|at| at.elapsed().is_ok_and(|age| age > SETTLED));

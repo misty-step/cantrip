@@ -48,6 +48,7 @@ pub(crate) struct Request {
     source: Source,
     take: Option<[u64; 3]>,
     mode: Option<PostProcMode>,
+    notes: bool,
 }
 
 impl Request {
@@ -60,6 +61,14 @@ impl Request {
             source: cli.map_or(Source::Desktop, |(source, _)| source),
             take: dir.and_then(take_id).or_else(|| cli.map(|(_, id)| id)),
             mode: None,
+            notes: false,
+        }
+    }
+
+    pub(crate) fn notes() -> Self {
+        Self {
+            notes: true,
+            ..Self::speech(None)
         }
     }
 
@@ -107,7 +116,9 @@ impl Request {
             timestamp_ms: crate::history::now_ms(),
             source: self.source,
             take: self.take.map(|[t, pid, n]| format!("{t}-{pid}-{n}")),
-            module: if self.mode.is_some() {
+            module: if self.notes {
+                Module::Notes
+            } else if self.mode.is_some() {
                 Module::Editing
             } else {
                 Module::Speech
@@ -141,6 +152,7 @@ fn take_id(dir: &Path) -> Option<[u64; 3]> {
 enum Module {
     Speech,
     Editing,
+    Notes,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -326,6 +338,7 @@ impl Report {
         let module = match r.module {
             Module::Speech => "speech",
             Module::Editing => "editing",
+            Module::Notes => "notes",
         };
         self.by_module.entry(module.to_owned()).or_default().add(r);
         let stage = if let Some(mode) = r.mode {

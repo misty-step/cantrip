@@ -29,7 +29,7 @@ cantrip meetings tags remove 1790000500000-1002 Kickoff
 
 `history` returns successful retained results, including Send and Voice Action.
 Each result has a timestamp, application, recorded processing mode if present,
-and final text. `--raw` adds the stored pre-processing transcript. Older entries
+and final text. In JSON, a generated title and summary appear as `notes.title` and `notes.summary` when available. `--raw` adds the stored pre-processing transcript. Older entries
 may have no app or mode; Cantrip does not infer missing metadata. With Labs › Keep
 recordings on, an entry whose WAV is still beside the store adds its absolute
 path as `recording` in JSON; every other entry omits it.
@@ -43,7 +43,7 @@ path as `recording` in JSON; every other entry omits it.
 - `--grep` matches a case-insensitive literal substring in raw or final text,
   including raw text when `--raw` is absent. It is not a regular expression.
 - `--search QUERY` ranks the remaining entries with the meeting search's
-  stemmed, fuzzy BM25 over final and raw text, so `bord` finds `board` and
+  stemmed, fuzzy BM25 over titles, summaries, final and raw text, so `bord` finds `board` and
   `scheduling` finds `schedule`. Quoted phrases are required, exact (stemmed)
   matches. Unmatched entries are dropped. It combines with the other filters and
   cannot be used with `--oldest-first`. Statistics cover only the filtered,

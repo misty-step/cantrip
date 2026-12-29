@@ -519,16 +519,10 @@ pub(super) const SCENES: &[Scene] = &[
     ("cantrip-transcribing", preview::transcribing),
     #[cfg(all(target_os = "macos", hex_capture))]
     ("cantrip-history-phone", preview::phone_history),
-    ("cantrip-history-audio", |ui| {
-        cantrip_fixture(ui);
-        ui.pane = Pane::History;
-        ui.history = history::HistoryPane::audio_fixture();
-    }),
-    ("cantrip-history-fallback", |ui| {
-        cantrip_fixture(ui);
-        ui.pane = Pane::History;
-        ui.history = history::HistoryPane::fallback_fixture();
-    }),
+    ("cantrip-history-audio", preview::history_audio),
+    ("cantrip-history-summary", preview::history_summary),
+    ("cantrip-summary-settings", preview::summary_settings),
+    ("cantrip-history-fallback", preview::history_fallback),
     ("mac-settings", |ui| *ui = mac_fixture()),
     // Paste last dictation changed from its default, then off: Reset brings
     // the default back.

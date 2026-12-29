@@ -301,19 +301,17 @@ pub(super) fn clean_up_note(availability: NotesAvailability) -> Option<String> {
     Some(reason.to_owned())
 }
 
-/// Meetings › Settings › After a meeting › Summaries: who writes a meeting's
-/// title and summary, with the OpenCode model nested under it while OpenCode
-/// writes them. A Mac picks Off, On this Mac, or OpenCode; elsewhere a
-/// switch turns OpenCode on. Nothing falls back: an unavailable choice stays
-/// chosen and says how to fix it.
+/// The transcript destination is visible before the user selects a writer.
 fn summaries_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
     let chosen = ui.settings.meetings.summaries;
     let managed = opencode_managed();
     let mut rows: Vec<CardRow> = Vec::new();
-    if ui.platform.caps.os == Os::Macos {
+    let cloud_notice = tr("Sends meeting and saved dictation text to OpenRouter");
+    {
         let notes = ui.platform.notes;
         let (description, color) = match chosen {
             MeetingSummaries::Off => (tr("No titles or summaries"), p.muted()),
+            MeetingSummaries::Helium => (cloud_notice, p.muted()),
             MeetingSummaries::Mac if notes.is_available() => (notes_description(notes), p.muted()),
             MeetingSummaries::Mac => (notes_description(notes), p.warning()),
             MeetingSummaries::OpenCode => {
@@ -324,8 +322,8 @@ fn summaries_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
             MeetingSummaries::Off => tr("Off"),
             MeetingSummaries::Mac => tr("On this Mac"),
             MeetingSummaries::OpenCode => "OpenCode",
+            MeetingSummaries::Helium => "Gemini Helium",
         };
-        #[cfg_attr(test, allow(unused_mut))]
         let mut options = vec![
             SummariesOption {
                 choice: MeetingSummaries::Off,
@@ -346,9 +344,19 @@ fn summaries_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
                 }),
                 disabled: managed,
             },
+            SummariesOption {
+                choice: MeetingSummaries::Helium,
+                detail: Some(cloud_notice),
+                disabled: false,
+            },
         ];
+        if ui.platform.caps.os != Os::Macos {
+            options.retain(|opt| opt.choice != MeetingSummaries::Mac);
+        }
         #[cfg(not(test))]
-        options.retain(|opt| opt.choice != MeetingSummaries::OpenCode);
+        if ui.platform.caps.os == Os::Macos {
+            options.retain(|opt| opt.choice != MeetingSummaries::OpenCode);
+        }
         let menu = Menu::Pick("meeting-summaries");
         let labels: Vec<&str> = options.iter().map(|option| label(option.choice)).collect();
         let trigger = rune_kit::Select::new("meeting-summaries-control", &labels)
@@ -390,35 +398,6 @@ fn summaries_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
                 tr("Summaries"),
                 Some((description.to_owned(), color)),
                 picker.build(p.k, layer).mr(-8.0),
-            )
-            .into(),
-        );
-    } else if managed {
-        rows.push(
-            super::controls::managed_row(
-                p,
-                "meeting-summaries",
-                Some(&icons::SPARKLES),
-                tr("Summaries"),
-            )
-            .into(),
-        );
-    } else {
-        rows.push(
-            icon_toggle_row(
-                p,
-                "meeting-summaries",
-                &icons::SPARKLES,
-                tr("Summaries"),
-                tr("Titles and short summaries. Sends the transcript to your OpenCode model"),
-                chosen == MeetingSummaries::OpenCode,
-                |ui: &mut Ui| {
-                    let summaries = match ui.settings.meetings.summaries {
-                        MeetingSummaries::OpenCode => MeetingSummaries::Off,
-                        _ => MeetingSummaries::OpenCode,
-                    };
-                    ui.update(|settings| settings.meetings.summaries = summaries);
-                },
             )
             .into(),
         );
@@ -562,21 +541,23 @@ pub(super) fn meetings_settings(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<E
                 .into(),
             );
         }
-        rows.push(
-            icon_toggle_row(
-                p,
-                "meeting-live-chapters",
-                &icons::LIST,
-                tr("Live chapters"),
-                tr("Split a meeting's text into chapters while it records"),
-                meetings.live_chapters,
-                |ui: &mut Ui| {
-                    let on = !ui.settings.meetings.live_chapters;
-                    ui.update(|settings| settings.meetings.live_chapters = on);
-                },
-            )
-            .into(),
-        );
+        if meetings.summaries != MeetingSummaries::Helium {
+            rows.push(
+                icon_toggle_row(
+                    p,
+                    "meeting-live-chapters",
+                    &icons::LIST,
+                    tr("Live chapters"),
+                    tr("Split a meeting's text into chapters while it records"),
+                    meetings.live_chapters,
+                    |ui: &mut Ui| {
+                        let on = !ui.settings.meetings.live_chapters;
+                        ui.update(|settings| settings.meetings.live_chapters = on);
+                    },
+                )
+                .into(),
+            );
+        }
         // Labs › Meeting shortcut: start or stop recording a meeting with a
         // keyboard shortcut.
         if Feature::MeetingShortcut.on(&ui.settings) && ui.records_shortcuts() {

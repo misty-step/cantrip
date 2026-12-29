@@ -135,6 +135,8 @@ pub type HistoryProcessing = crate::desktop::events::DictationProcessing;
 /// One retained successful result.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct HistoryEntry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) notes: Option<crate::cantrip::summaries::Summary>,
     /// The local transcript of a deliberate cancel. Never inserted automatically.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cancelled: bool,
@@ -191,6 +193,10 @@ impl HistoryEntry {
         self.raw_text.len()
             + self.final_text.len()
             + self
+                .notes
+                .as_ref()
+                .map_or(0, |n| n.title.len() + n.summary.len())
+            + self
                 .versions
                 .iter()
                 .map(HistoryVersion::text_bytes)
@@ -204,6 +210,10 @@ impl HistoryEntry {
         let mut matches_field = |field: &str| field_contains(field, needle, scratch);
         (self.raw_text != self.final_text && matches_field(&self.raw_text))
             || matches_field(&self.final_text)
+            || self
+                .notes
+                .as_ref()
+                .is_some_and(|n| matches_field(&n.title) || matches_field(&n.summary))
             || self.application.as_deref().is_some_and(&mut matches_field)
             || self.model.as_deref().is_some_and(&mut matches_field)
             || self.processing.as_ref().is_some_and(|processing| {
@@ -580,6 +590,7 @@ impl HistoryStore {
             }
         });
         self.entries_mut().push(HistoryEntry {
+            notes: None,
             cancelled,
             id,
             timestamp_ms: now_ms,

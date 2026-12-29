@@ -18,6 +18,8 @@ pub(crate) struct Note {
     pub key: Key,
     pub id: String,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
     #[serde(default)]
     pub source: Option<String>,
     pub timestamp: u64,
@@ -32,6 +34,10 @@ impl Note {
         let title = self.title.to_lowercase();
         terms.iter().all(|term| {
             title.contains(term)
+                || self
+                    .summary
+                    .as_ref()
+                    .is_some_and(|s| s.to_lowercase().contains(term))
                 || self
                     .source
                     .as_deref()

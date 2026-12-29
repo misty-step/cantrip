@@ -56,6 +56,7 @@ impl HistoryEntry {
     }
 
     fn adopt(&mut self, version: HistoryVersion) {
+        self.notes = None;
         self.raw_text = version.raw_text;
         self.final_text = version.final_text;
         self.processing = version.processing;
@@ -79,6 +80,7 @@ impl HistoryEntry {
             self.push(self.current());
         }
         if let Some(processing) = transcript.processing {
+            self.notes = None;
             self.final_text = text;
             self.text_ms = Some(now_ms);
             self.processing = Some(processing);

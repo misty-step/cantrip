@@ -138,11 +138,13 @@ pub enum MeetingSummaries {
     /// The OpenCode model, which the transcript is sent to.
     #[serde(rename = "opencode")]
     OpenCode = 2,
+    /// Finished meetings and archived dictations via OpenRouter.
+    Helium = 3,
 }
 
 impl MeetingSummaries {
     #[cfg(test)]
-    pub const ALL: [Self; 3] = [Self::Off, Self::Mac, Self::OpenCode];
+    pub const ALL: [Self; 4] = [Self::Off, Self::Mac, Self::OpenCode, Self::Helium];
 
     /// On this Mac on macOS, otherwise off.
     pub const fn platform_default() -> Self {
@@ -157,6 +159,7 @@ impl MeetingSummaries {
         match value {
             1 => Self::Mac,
             2 => Self::OpenCode,
+            3 => Self::Helium,
             _ => Self::Off,
         }
     }

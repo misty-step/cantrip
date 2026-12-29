@@ -477,6 +477,7 @@ pub(crate) fn record_history(
     input: &mut DeliveryInput,
 ) -> Option<u64> {
     let kind = target.history_kind(sent)?;
+    let folder = Recording::dir(&input.recording).map(std::path::Path::to_owned);
     let draft = HistoryDraft {
         kind,
         raw_text: input.raw_text.clone(),
@@ -489,13 +490,19 @@ pub(crate) fn record_history(
         recording: input.recording.take(),
         model: crate::history::dictation_model(),
     };
-    match history.record(draft) {
+    let id = match history.record(draft) {
         Ok(id) => id,
         Err(error) => {
             tracing::warn!(%error, "could not record dictation history");
             None
         }
+    };
+    if let Some(folder) = folder
+        && crate::cantrip::summaries::selected()
+    {
+        crate::cantrip::summaries::enqueue(folder, id.map(|id| (history.clone(), id)));
     }
+    id
 }
 
 /// Resolves the dictation Paste Last should reinsert, or the canonical error

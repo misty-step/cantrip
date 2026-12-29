@@ -345,6 +345,7 @@ impl HistoryPane {
         let entry =
             |id: u64, minutes: u64, kind, raw: &str, final_text: &str, app: Option<&str>| {
                 HistoryEntry {
+                    notes: None,
                     cancelled: false,
                     id,
                     timestamp_ms: now - minutes * 60_000 - 30_000,
@@ -1128,6 +1129,8 @@ fn detail(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
                 p,
                 if audio_only {
                     tr("Audio file")
+                } else if let Some(notes) = &entry.notes {
+                    &notes.title
                 } else {
                     tr(entry.kind.label())
                 },

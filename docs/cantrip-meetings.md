@@ -2,7 +2,7 @@
 
 Open **Meetings**. Allow microphone and **System audio** access so Cantrip can hear you and the other participants. Calendar access is optional. A calendar reminder can help you join a call.
 
-Before enabling Meetings, check **General → More settings → Speech model**. Meetings uses the same speech selection and audio permission as dictation. With cloud transcription enabled, your speech providers can receive audio from both sides of the call. Choose a local speech model or deny cloud audio to keep the recording on this device. Check **Meetings → Settings** separately for summaries. If you choose OpenCode, its configured model receives transcript text.
+Before enabling Meetings, check **General → More settings → Speech model**. Meetings uses the same speech selection and audio permission as dictation. With cloud transcription enabled, your speech providers can receive audio from both sides of the call. Choose a local speech model or deny cloud audio to keep the recording on this device. Check **Meetings → Settings** separately for summaries. Choosing Gemini Helium shares transcript excerpts with OpenRouter. Choosing OpenCode shares meeting text with its configured model.
 
 The screenshots show the current source build. The published Mac app has an earlier interface.
 
@@ -46,7 +46,18 @@ Words arrive in chunks and can change after Stop. To locate the file, use `cantr
 
 With **Summaries** on, an unnamed call gets a short title about the discussion, such as **Fixing duplicate order emails**. Cantrip uses an early title, chapter or phrase from the transcript while the notes writer finishes. If the writer is unavailable, that local title stays. A silent recording keeps its original name. You can rename a meeting at any time after it finishes. Cantrip keeps your name when you generate notes again.
 
-Choose **On this Mac** for Apple Intelligence or **OpenCode** to send the transcript to your configured OpenCode model. Cantrip never switches between them automatically. **Off** disables automatic titles and summaries. On Linux and Windows, enable OpenCode summaries to turn on automatic titles. The Markdown heading follows the title unless you edited it. Enable **Descriptive meeting file names** if you want the filename to follow it too.
+In **Meetings → Settings → Summaries**, choose **Gemini Helium** to give new meetings, voice memos and archived dictations a title and a short summary. You can also run `cantrip settings set meetings.summaries helium`. This requires an OpenRouter key and cloud text permission. Provider charges may apply.
+
+Cantrip sends a bounded excerpt of the finished transcript to `google/gemini-helium` through OpenRouter. Long recordings are sampled, so check the original for details. This writer runs after recording ends and skips live chapters. It leaves your speech, Clean and Elevate models alone. Existing recordings stay as they are. Choose **Off** to stop automatic titles and summaries.
+
+In **History**, search for a subject or a phrase in the summary. Copy and Paste Last still use the dictation. If generation fails, the transcript and original audio follow your existing retention settings. Cantrip never switches to another writer. Other choices include **On this Mac** for Apple Intelligence and **OpenCode** where available.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../tests/golden/rune-cantrip-history-summary-dark.png">
+  <img src="../tests/golden/rune-cantrip-history-summary-light.png" alt="History showing the subject, summary, final text and raw transcript for one dictation">
+</picture>
+
+The Markdown heading follows the title unless you edited it. Enable **Descriptive meeting file names** if you want the filename to follow it too.
 
 The meeting list and search are separate from dictation History. If you see **No speech was transcribed**, choose **Reveal files** to open the folder with the saved audio. The recording stays in Meetings, including when a final pass after a restart finds no words. If Cantrip quit during capture, reopen it with Meetings enabled and the speech model ready so it can finish the transcript.
 

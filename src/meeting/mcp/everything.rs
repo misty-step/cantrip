@@ -90,6 +90,7 @@ struct Note {
     at: u64,
     kind: &'static str,
     title: String,
+    summary: Option<String>,
     /// The text to read first, then what was heard before editing.
     texts: Vec<String>,
     /// Where the sound is, for a note made on this device.
@@ -136,7 +137,23 @@ fn own(base: &Path) -> Vec<Note> {
             let title = texts.first().map_or("Audio recording".into(), |text| {
                 first_words(text.lines().next().unwrap_or_default())
             });
+            let (title, summary) = if kind == "meeting" {
+                crate::meeting::read_manifest(&folder).ok().map(|m| {
+                    (
+                        crate::meeting::display_title(&m),
+                        m.notes.map(|n| n.summary),
+                    )
+                })
+            } else {
+                read(&folder, "summary.json")
+                    .and_then(|data| {
+                        serde_json::from_str::<crate::cantrip::summaries::Summary>(&data).ok()
+                    })
+                    .map(|n| (n.title, Some(n.summary)))
+            }
+            .unwrap_or((title, None));
             notes.push(Note {
+                summary,
                 id: id.to_owned(),
                 at,
                 kind,
@@ -183,6 +200,7 @@ fn synced(library: &Value) -> Vec<Note> {
                 id: note["id"].as_str()?.to_owned(),
                 at: note["timestamp"].as_u64()?,
                 kind: "other device",
+                summary: note["summary"].as_str().map(str::to_owned),
                 title: note["title"].as_str().unwrap_or_default().to_owned(),
                 texts,
                 folder: None,
@@ -211,7 +229,7 @@ fn find(notes: &[Note], args: &FindNotesArgs, now: u64) -> Result<Value> {
     let inside: Vec<_> = notes.iter().filter(|n| range.contains(n.at)).collect();
     let row = |note: &Note, snippet: String| {
         json!({"id":note.id, "time":iso_local(note.at), "kind":note.kind,
-            "title":note.title, "text":snippet})
+            "title":note.title, "summary":note.summary, "text":snippet})
     };
     let query = args.query.as_deref().unwrap_or_default().trim();
     let mut rows: Vec<_> = if query.is_empty() {
@@ -223,7 +241,14 @@ fn find(notes: &[Note], args: &FindNotesArgs, now: u64) -> Result<Value> {
     } else {
         let texts: Vec<Vec<&str>> = inside
             .iter()
-            .map(|note| note.texts.iter().map(String::as_str).collect())
+            .map(|note| {
+                note.texts
+                    .iter()
+                    .chain(note.summary.iter())
+                    .chain(std::iter::once(&note.title))
+                    .map(String::as_str)
+                    .collect()
+            })
             .collect();
         let hits = search_texts(&texts, query, &[])?;
         let hits = hits.into_iter();
@@ -240,7 +265,7 @@ fn show(note: &Note, start: usize) -> Value {
     let part: String = text.chars().skip(start).take(LONGEST).collect();
     let end = start + part.chars().count();
     let mut shown = json!({"id":note.id, "time":iso_local(note.at), "kind":note.kind,
-        "title":note.title, "text":part});
+        "title":note.title, "summary":note.summary, "text":part});
     if end < text.chars().count() {
         shown["next_start"] = json!(end);
     }
@@ -456,6 +481,38 @@ mod tests {
         std::fs::create_dir_all(base.join(folder)).unwrap();
         for (name, text) in files {
             std::fs::write(base.join(folder).join(name), text).unwrap();
+        }
+    }
+
+    #[test]
+    fn generated_metadata_is_searchable_without_replacing_the_original() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            "archive/1797000000000-1-0",
+            &[
+                ("raw.txt", "uh send the plates"),
+                ("final.txt", "Send the plates."),
+                (
+                    "summary.json",
+                    r#"{"title":"Crockery","summary":"Ship ceramics."}"#,
+                ),
+            ],
+        );
+        let notes = own(dir.path());
+        let shown = show(&notes[0], 0);
+        assert_eq!(shown["title"], "Crockery");
+        assert_eq!(shown["summary"], "Ship ceramics.");
+        assert_eq!(shown["text"], "Send the plates.");
+        assert_eq!(shown["before_editing"], "uh send the plates");
+        for word in ["ceramics", "crockery", "plates"] {
+            let args = FindNotesArgs {
+                query: Some(word.into()),
+                since: None,
+                until: None,
+                limit: None,
+            };
+            assert_eq!(find(&notes, &args, 1797001000000).unwrap()["found"], 1);
         }
     }
 

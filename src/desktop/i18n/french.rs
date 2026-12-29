@@ -52,6 +52,8 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Use this version", "Utiliser cette version"),
     ("Transcribe", "Transcrire"),
     ("Writing a title and summary with OpenCode…", "Rédaction d'un titre et d'un résumé avec OpenCode…"),
+    ("Writing a title and summary with Gemini Helium…", "Rédaction d'un titre et d'un résumé avec Gemini Helium…"),
+    ("Sends meeting and saved dictation text to OpenRouter", "Envoie le texte des réunions et des dictées enregistrées à OpenRouter"),
     ("Hex is up to date", "Hex est à jour"),
     ("Couldn't check for updates", "Impossible de rechercher les mises à jour"),
     ("{model} · Language: {language}", "{model} · Langue : {language}"),

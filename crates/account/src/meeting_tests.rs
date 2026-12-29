@@ -421,3 +421,53 @@ fn deleting_a_recording_removes_its_account_copy_and_nothing_else() {
         assert!(one.call("forget", bad, None).is_err());
     }
 }
+
+#[test]
+fn summaries_arrive_after_the_words_without_replacing_them() {
+    let service = RefCell::default();
+    let [one, two] = pair(&service);
+    let base = one.dir.path();
+    record(base, "Bring plates");
+    one.act("sync", "");
+    let original = received(&two);
+    fs::write(
+        base.join("archive/1697445513059-1-0/final.txt"),
+        "Bring plates.",
+    )
+    .unwrap();
+    fs::write(
+        base.join("archive/1697445513059-1-0/summary.json"),
+        r#"{"title":"Picnic","summary":"Pack crockery."}"#,
+    )
+    .unwrap();
+    one.act("sync", "");
+    let updated = received(&two);
+    assert_eq!(updated.len(), 1);
+    assert_eq!(updated[0]["id"], original[0]["id"]);
+    assert_eq!(updated[0]["texts"]["raw.txt"], "Bring plates");
+    assert_eq!(updated[0]["texts"]["title.txt"], "Picnic");
+    assert_eq!(updated[0]["texts"]["summary.txt"], "Pack crockery.");
+    meeting(
+        base,
+        START,
+        "complete",
+        "# Meeting\n\nBring forks.",
+        &[],
+        &[],
+    );
+    let folder = base.join(format!("meetings/{START}-42"));
+    let path = folder.join("manifest.json");
+    let mut m: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    m["notes"] = json!({"title":"Lunch","summary":"Pack forks.","written_by":{"writer":"helium"}});
+    m["title"] = json!("My title");
+    for (source, title) in [("default", "Lunch"), ("user", "My title")] {
+        m["title_source"] = json!(source);
+        fs::write(&path, m.to_string()).unwrap();
+        one.act("sync", "");
+        let notes = received(&two);
+        let t = &notes.iter().find(|n| n["id"] != original[0]["id"]).unwrap()["texts"];
+        assert_eq!(t["final.txt"], "Bring forks.");
+        assert_eq!(t["title.txt"], title);
+        assert_eq!(t["summary.txt"], "Pack forks.");
+    }
+}

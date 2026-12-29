@@ -789,9 +789,9 @@ fn the_stop_every_call_recording_lab_shows_on_every_os() {
     }
 }
 
-/// Off a Mac, Summaries is a switch that turns OpenCode on.
+/// Off a Mac, both cloud choices are visible and neither is the default.
 #[test]
-fn summaries_are_a_switch_off_a_mac() {
+fn summaries_offer_helium_and_opencode_off_a_mac() {
     use crate::app_settings::MeetingSummaries;
     for scene in ["portal", "windows-settings"] {
         let mut rt = runtime(scene, true, (980.0, 2400.0));
@@ -804,7 +804,16 @@ fn summaries_are_a_switch_off_a_mac() {
             MeetingSummaries::Off,
             "{scene}"
         );
-        tap(&mut rt, "meeting-summaries");
+        tap(&mut rt, "meeting-summaries-control-trigger");
+        tap(&mut rt, "meeting-summaries-menu-item3");
+        assert_eq!(
+            rt.state.settings.meetings.summaries,
+            MeetingSummaries::Helium
+        );
+        settle(&mut rt);
+        assert!(rt.find("meeting-summary-model").is_none());
+        tap(&mut rt, "meeting-summaries-control-trigger");
+        tap(&mut rt, "meeting-summaries-menu-item2");
         assert_eq!(
             rt.state.settings.meetings.summaries,
             MeetingSummaries::OpenCode,
@@ -2655,6 +2664,15 @@ fn visible_untrusted_permission_rows_are_reported_for_legacy_cleanup() {
             rt.state.platform.permissions_shown,
             [PermissionKind::ScreenRecording]
         );
+    }
+}
+
+#[test]
+fn summary_goldens() {
+    let _goldens = Goldens::collect();
+    for dark in [true, false] {
+        check_golden("cantrip-history-summary", dark, PANE_SIZE);
+        check_golden("cantrip-summary-settings", dark, (980.0, 1400.0));
     }
 }
 

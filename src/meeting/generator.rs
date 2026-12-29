@@ -1,6 +1,6 @@
 //! What writes meeting titles, summaries, and live chapters: exactly the
 //! writer Meetings › Settings › Summaries names, Apple Intelligence on this
-//! Mac or the OpenCode model, with no fallback from one to the other.
+//! Mac, OpenCode, or Gemini Helium via OpenRouter for finished transcripts.
 //! OpenCode receives the transcript excerpt, so it is opt-in on every OS.
 
 use std::sync::RwLock;
@@ -32,6 +32,7 @@ pub struct GeneratedNotes {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "writer", rename_all = "snake_case")]
 pub enum NotesWriter {
+    Helium,
     AppleIntelligence,
     #[serde(rename = "opencode")]
     OpenCode {
@@ -80,6 +81,7 @@ impl std::fmt::Display for GenerationError {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Writer {
+    Helium,
     #[cfg(target_os = "macos")]
     AppleIntelligence,
     OpenCode,
@@ -104,6 +106,7 @@ fn decide(
     opencode_running: impl FnOnce() -> bool,
 ) -> Result<Writer, String> {
     match summaries {
+        MeetingSummaries::Helium => Ok(Writer::Helium),
         MeetingSummaries::Mac => on_this_mac(),
         MeetingSummaries::OpenCode if opencode_running() => Ok(Writer::OpenCode),
         MeetingSummaries::OpenCode => Err("OpenCode isn't running".into()),
@@ -152,7 +155,7 @@ pub(crate) fn context_tokens() -> usize {
     match writer() {
         #[cfg(target_os = "macos")]
         Ok(Writer::AppleIntelligence) => crate::apple_intelligence::context_tokens(),
-        Ok(Writer::OpenCode) => OPENCODE_CONTEXT_TOKENS,
+        Ok(Writer::OpenCode | Writer::Helium) => OPENCODE_CONTEXT_TOKENS,
         Err(_) => 0,
     }
 }
@@ -170,6 +173,15 @@ pub(crate) fn generate_notes(
             Ok(GeneratedNotes {
                 written_by: Some(NotesWriter::AppleIntelligence),
                 ..notes
+            })
+        }
+        Writer::Helium => {
+            let notes = crate::cantrip::summaries::generate(instructions, prompt, timeout)
+                .map_err(|reason| GenerationError::Failed(reason.to_owned()))?;
+            Ok(GeneratedNotes {
+                title: notes.title,
+                summary: notes.summary,
+                written_by: Some(NotesWriter::Helium),
             })
         }
         Writer::OpenCode => {
@@ -200,6 +212,9 @@ pub(crate) fn generate_title(
         Writer::AppleIntelligence => {
             crate::apple_intelligence::generate_title(instructions, prompt, timeout)
         }
+        Writer::Helium => Err(GenerationError::Failed(
+            "Gemini Helium writes notes after recording".into(),
+        )),
         Writer::OpenCode => {
             opencode::<GeneratedNotes>(instructions, prompt, r#"{"title": "..."}"#, timeout)
                 .map(|notes| notes.title)
@@ -218,6 +233,9 @@ pub(crate) fn generate_chapter(
         Writer::AppleIntelligence => {
             crate::apple_intelligence::generate_chapter(instructions, prompt, timeout)
         }
+        Writer::Helium => Err(GenerationError::Failed(
+            "Gemini Helium writes notes after recording".into(),
+        )),
         Writer::OpenCode => opencode(
             instructions,
             prompt,
@@ -238,6 +256,9 @@ pub(crate) fn generate_chapter_lines(
         Writer::AppleIntelligence => {
             crate::apple_intelligence::generate_chapter_lines(instructions, prompt, timeout)
         }
+        Writer::Helium => Err(GenerationError::Failed(
+            "Gemini Helium writes notes after recording".into(),
+        )),
         Writer::OpenCode => opencode::<GeneratedChapterLines>(
             instructions,
             prompt,

@@ -416,6 +416,13 @@ frames a call, and prints each path. With `--json`, `zoom` prints one object
 same guide the Annotate pane's Agents section writes into a coding agent's
 folder while Labs › Install agent skill from Annotate is on.
 
+For a Linux voice memo, install [cantrip-memo](../scripts/cantrip-memo) on
+your PATH and bind it to a non-repeating shortcut. With Cantrip running
+and Meetings enabled, press once to record and again to stop and transcribe.
+It uses the meeting microphone and system audio settings. An unrelated
+recording stays active. The helper uses Bash, jq, flock and notify-send.
+See [titles and summaries](cantrip-meetings.md#find-the-recording-again).
+
 A CLI-started meeting is the same recording the menu bar starts: the menu-bar
 state, the recording capsule, and Stop & Transcribe all apply to it.
 `meetings record` replies once the recording has started (or after 8 s), and
@@ -961,11 +968,12 @@ comma-separated, and `set` (or `apply`) adds the comma-separated names to it;
 (true where the model reads the vocabulary as its prompt) beside the newer
 `vocabulary`: `prompt`, `bias`, or `none`.
 
-`meetings.summaries` chooses who titles and summarizes meetings: `off`, `mac`
-(Apple Intelligence; nothing leaves this Mac, and nothing falls back to
-OpenCode), or `opencode` (sends the transcript to `meetings.opencode_model`,
-or OpenCode's own default model when that is `none`, never another provider).
-Off a Mac it is `off` or `opencode`. The retired
+Set `meetings.summaries` to `off` to disable automatic notes or to `helium`
+to send excerpts of finished meetings and saved dictations to Gemini Helium
+via OpenRouter. Cloud text permission and an OpenRouter key are required.
+The `opencode` option sends meeting text to `meetings.opencode_model` or to
+OpenCode's default model if that is `none`. On macOS, `mac` runs Apple
+Intelligence locally. Cantrip never switches writers automatically. The retired
 `meetings.summarize_with_apple_intelligence` and
 `meetings.summarize_with_opencode` are refused with the `meetings.summaries`
 command to use instead.

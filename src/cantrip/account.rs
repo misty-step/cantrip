@@ -181,7 +181,7 @@ fn project(notes: &Value) -> Vec<Value> {
         let source = source(texts);
         let timestamp = ((note["date"].as_f64().unwrap_or_default() + 978307200.) * 1000.) as u64;
         output.push(
-            json!({"id":note["id"], "title":title, "source":source, "versions":versions, "timestamp":timestamp}),
+            json!({"id":note["id"], "title":title, "summary":texts.get("summary.txt"), "source":source, "versions":versions, "timestamp":timestamp}),
         );
     }
     output

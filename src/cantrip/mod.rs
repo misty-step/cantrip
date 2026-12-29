@@ -14,6 +14,7 @@ pub(crate) mod offline;
 pub mod postproc;
 pub mod secrets;
 pub mod stage1;
+pub(crate) mod summaries;
 pub mod transcribe;
 pub(crate) mod usage;
 mod vocabulary;

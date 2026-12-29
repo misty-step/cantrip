@@ -106,3 +106,29 @@ pub(super) fn transcribing(ui: &mut Ui) {
     cantrip_fixture(ui);
     ui.view.as_mut().unwrap().listener.status = crate::desktop::host::ListenerStatus::Transcribing;
 }
+
+pub(super) fn history_summary(ui: &mut Ui) {
+    cantrip_fixture(ui);
+    ui.pane = Pane::History;
+    ui.history = history::HistoryPane::summary_fixture();
+}
+
+pub(super) fn summary_settings(ui: &mut Ui) {
+    cantrip_fixture(ui);
+    ui.settings.meetings.enabled = true;
+    ui.settings.meetings.summaries = crate::app_settings::MeetingSummaries::Helium;
+    ui.pane = Pane::Meetings;
+    ui.meetings.view = meetings::View::Settings;
+}
+
+pub(super) fn history_audio(ui: &mut Ui) {
+    cantrip_fixture(ui);
+    ui.pane = Pane::History;
+    ui.history = history::HistoryPane::audio_fixture();
+}
+
+pub(super) fn history_fallback(ui: &mut Ui) {
+    cantrip_fixture(ui);
+    ui.pane = Pane::History;
+    ui.history = history::HistoryPane::fallback_fixture();
+}

@@ -9,6 +9,7 @@ use crate::desktop::i18n::tr;
 /// where it can write, otherwise OpenCode.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum NotesWriter {
+    Helium,
     AppleIntelligence,
     OpenCode,
 }
@@ -17,7 +18,9 @@ impl NotesWriter {
     /// The writer for a Summaries choice on a computer with (or without)
     /// Apple Intelligence. Summaries › OpenCode always uses OpenCode.
     pub(super) fn for_choice(summaries: MeetingSummaries, apple_intelligence: bool) -> Self {
-        if summaries != MeetingSummaries::OpenCode && apple_intelligence {
+        if summaries == MeetingSummaries::Helium {
+            Self::Helium
+        } else if summaries != MeetingSummaries::OpenCode && apple_intelligence {
             Self::AppleIntelligence
         } else {
             Self::OpenCode
@@ -27,6 +30,7 @@ impl NotesWriter {
     /// What a pane or capsule says while this writer writes the notes.
     pub(super) fn running_label(self) -> &'static str {
         match self {
+            Self::Helium => tr("Writing a title and summary with Gemini Helium…"),
             Self::AppleIntelligence => tr("Writing a title and summary with Apple Intelligence…"),
             Self::OpenCode => tr("Writing a title and summary with OpenCode…"),
         }

@@ -231,6 +231,8 @@ pub enum MeetingsCommand {
 
 #[derive(Serialize)]
 struct HistoryRow<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notes: Option<&'a crate::cantrip::summaries::Summary>,
     id: u64,
     timestamp_ms: u64,
     application: Option<&'a str>,
@@ -304,6 +306,7 @@ fn history_output<'a>(
         .into_iter()
         .take(args.limit as usize)
         .map(|(entry, hit)| HistoryRow {
+            notes: entry.notes.as_ref(),
             id: entry.id,
             timestamp_ms: entry.timestamp_ms,
             application: entry.application.as_deref(),
@@ -338,6 +341,9 @@ fn rank_history<'a>(
         .iter()
         .map(|entry| {
             let mut texts = vec![entry.final_text.as_str()];
+            if let Some(notes) = &entry.notes {
+                texts.extend([notes.title.as_str(), notes.summary.as_str()]);
+            }
             if !entry.raw_text.is_empty() && entry.raw_text != entry.final_text {
                 texts.push(entry.raw_text.as_str());
             }

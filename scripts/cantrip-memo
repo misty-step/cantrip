@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Bind to a non-repeating shortcut. Never stop a call started elsewhere.
+set -eu
+umask 077
+memo="${XDG_RUNTIME_DIR:?}/cantrip-memo"
+exec 9>"$memo.lock"
+
+notice() {
+    notify-send -a Cantrip 'Voice memo' "$1" || true
+}
+
+# The CLI can take eight seconds to confirm startup. Queue a quick second
+# press until the recording id is available so it can stop the right memo.
+if ! flock -w 12 9; then
+    notice 'Cantrip is still busy. Check Meetings for the recording status.'
+    exit 1
+fi
+
+if ! status=$(cantrip status --json); then
+    notice 'Open Cantrip to record a memo.'
+    exit 1
+fi
+case $(jq -r '.meeting.state' <<<"$status") in
+    idle)
+        if ! reply=$(cantrip meetings record --json); then
+            notice 'Could not start a memo. Check Meetings in Cantrip.'
+            exit 1
+        fi
+        if ! id=$(jq -er 'select(.changed == true) | .id | strings | select(length > 0)' <<<"$reply"); then
+            notice 'Recording not confirmed. Use Cantrip to check or stop it.'
+            exit 1
+        fi
+        printf '%s\n' "$id" >"$memo"
+        notice 'Recording. Press the shortcut again to save.'
+        ;;
+    recording)
+        id=$(jq -er '.meeting.id | strings | select(length > 0)' <<<"$status")
+        if [[ ! -f $memo || $(<"$memo") != "$id" ]]; then
+            notice 'Another meeting is recording. Use Cantrip to stop it.'
+            exit 0
+        fi
+        if ! cantrip meetings stop --id "$id" --json >/dev/null ||
+           ! status=$(cantrip status --json); then
+            notice 'Could not confirm the stop. Check Cantrip.'
+            exit 1
+        fi
+        # A stop can time out successfully before the microphone closes.
+        case $(jq -r '.meeting.state' <<<"$status") in
+            idle|transcribing)
+                : >"$memo"
+                notice 'Recording stopped. Check Meetings for the transcript.'
+                ;;
+            stopping) notice 'Cantrip is still stopping your memo.' ;;
+            *) notice 'Could not confirm the stop. Check Cantrip.'; exit 1 ;;
+        esac
+        ;;
+    *) notice 'Cantrip is busy. Check Meetings before recording again.' ;;
+esac

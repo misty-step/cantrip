@@ -1,8 +1,6 @@
-//! Meeting titles and short summaries from the notes writer (`generator`:
-//! Apple Intelligence, or OpenCode when turned on). A
-//! provisional title is written while the meeting records; after final
-//! publication one call over a bounded excerpt writes the final title and a
-//! summary of at most two sentences. Agents read the transcript for detail.
+//! After publication, one bounded transcript excerpt yields a title and up to
+//! two sentences. Helium only runs on finished transcripts. Other writers
+//! can also suggest a provisional title while recording.
 
 use std::collections::BTreeSet;
 #[cfg(any(debug_assertions, test))]
@@ -96,6 +94,15 @@ pub struct MeetingNotes {
 }
 
 impl MeetingNotes {
+    pub(super) fn attribution(&self) -> &'static str {
+        match self.written_by.as_ref() {
+            Some(NotesWriter::Helium) => " by Gemini Helium via OpenRouter",
+            Some(NotesWriter::OpenCode { .. }) => " by OpenCode",
+            Some(NotesWriter::AppleIntelligence) => " by Apple Intelligence",
+            None => "",
+        }
+    }
+
     pub fn excerpted(&self) -> bool {
         self.excerpt_chars < self.transcript_chars
     }
@@ -373,7 +380,7 @@ pub(super) fn summarize_with_calendar(
     }
 }
 
-pub(super) fn clean_title(title: &str) -> String {
+pub(crate) fn clean_title(title: &str) -> String {
     let words = title
         .trim()
         .trim_matches(['"', '\'', '“', '”', '#', '*'])
@@ -385,11 +392,14 @@ pub(super) fn clean_title(title: &str) -> String {
 }
 
 /// One paragraph of at most two sentences and `MAX_SUMMARY_CHARS`.
-fn clean_summary(summary: &str) -> String {
+pub(crate) fn clean_summary(summary: &str) -> String {
     let text = summary
-        .split_whitespace()
-        .map(|word| word.trim_start_matches(['-', '*', '•']))
-        .filter(|word| !word.is_empty())
+        .lines()
+        .flat_map(|line| {
+            let mut words = line.split_whitespace().peekable();
+            words.next_if(|word| matches!(*word, "-" | "*" | "•"));
+            words
+        })
         .collect::<Vec<_>>()
         .join(" ");
     // Guided generation sometimes leaks a closing brace from its JSON.
@@ -503,6 +513,9 @@ pub(super) fn notes_file_footer(writer: Option<&NotesWriter>) -> String {
 
 fn notes_footer_for(writer: Option<&NotesWriter>, details: &str, without_a_writer: &str) -> String {
     match writer {
+        Some(NotesWriter::Helium) => {
+            format!("Written by Gemini Helium via OpenRouter. {without_a_writer}")
+        }
         Some(NotesWriter::AppleIntelligence) => {
             format!("Written on this Mac by Apple Intelligence; {details}")
         }
@@ -637,7 +650,7 @@ fn name_while_recording(id: &str, stop: &AtomicBool, latest: &Mutex<Option<Strin
             }
         };
         let progress = Progress::of(&entries);
-        if !plan.due(progress) || !notes_wanted() {
+        if !plan.due(progress) || !notes_wanted() || crate::cantrip::summaries::selected() {
             continue;
         }
         if !wait_for_dictation(stop) {
@@ -965,16 +978,24 @@ fn summarize_with(
         return Err(eyre!("{reason}"));
     }
     let never = AtomicBool::new(false);
-    if crate::app_settings::meeting_live_chapters() {
+    if crate::app_settings::meeting_live_chapters() && !crate::cantrip::summaries::selected() {
         super::chapters::refine_meeting(directory, &entries, &never);
     }
     // Read at each generation, so Regenerate summary uses the current list.
-    let terms = crate::dictation::vocabulary::terms();
+    // Helium only receives the transcript, without calendar or vocabulary context.
+    let (calendar, terms) = if crate::cantrip::summaries::selected() {
+        (None, Vec::new())
+    } else {
+        (
+            manifest.calendar.as_ref(),
+            crate::dictation::vocabulary::terms(),
+        )
+    };
     let started = Instant::now();
     let result = summarize_with_calendar(
         &entries,
         Labels::by_track(&manifest.speakers),
-        manifest.calendar.as_ref(),
+        calendar,
         &terms,
         excerpt_budget(generator::context_tokens(), FINAL_EXCERPT_CHARS),
         started + TOTAL_DEADLINE,
@@ -1524,6 +1545,10 @@ mod tests {
         );
         assert_eq!(clean_summary("No end punctuation"), "No end punctuation");
         assert_eq!(
+            clean_summary("- Returns fell to -9% at -20°C.\n• Use --dry-run to check 9 - 2."),
+            "Returns fell to -9% at -20°C. Use --dry-run to check 9 - 2."
+        );
+        assert_eq!(
             clean_summary("The team shipped. Docs were discussed.}"),
             "The team shipped. Docs were discussed."
         );
@@ -1643,6 +1668,8 @@ mod tests {
         let mut notes = meeting_notes();
         assert!(!render_notes_block(&notes).contains("Apple Intelligence"));
 
+        notes.written_by = Some(NotesWriter::Helium);
+        assert!(render_notes_block(&notes).contains("Gemini Helium via OpenRouter"));
         notes.written_by = Some(NotesWriter::AppleIntelligence);
         assert!(render_notes_block(&notes).contains("Written on this Mac by Apple Intelligence"));
 

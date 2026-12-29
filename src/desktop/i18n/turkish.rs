@@ -53,6 +53,8 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Use this version", "Bu sürümü kullan"),
     ("Transcribe", "Yazıya dök"),
     ("Writing a title and summary with OpenCode…", "OpenCode ile başlık ve özet yazılıyor…"),
+    ("Writing a title and summary with Gemini Helium…", "Gemini Helium ile başlık ve özet yazılıyor…"),
+    ("Sends meeting and saved dictation text to OpenRouter", "Toplantı ve kaydedilen dikte metinlerini OpenRouter’a gönderir"),
     ("Hex is up to date", "Hex güncel"),
     ("Couldn't check for updates", "Güncellemeler denetlenemedi"),
     ("{model} · Language: {language}", "{model} · Dil: {language}"),

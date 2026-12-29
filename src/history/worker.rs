@@ -266,6 +266,20 @@ impl History {
         self.synced().clear()
     }
 
+    pub(crate) fn attach_summary(
+        &self,
+        id: u64,
+        notes: crate::cantrip::summaries::Summary,
+    ) -> io::Result<bool> {
+        self.synced().change(id, |entry| {
+            if entry.text_ms.is_some() || !entry.versions.is_empty() || entry.notes.is_some() {
+                return false;
+            }
+            entry.notes = Some(notes);
+            true
+        })
+    }
+
     pub fn replace_text(&self, id: u64, transcript: Transcript) -> io::Result<bool> {
         self.synced().replace_text(id, transcript, now_ms())
     }

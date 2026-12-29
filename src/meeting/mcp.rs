@@ -299,7 +299,7 @@ continue.",
     }
 
     #[tool(
-        description = "The stored Apple Intelligence title and summary (at most two sentences) \
+        description = "The stored title and summary (at most two sentences) \
 for a meeting. Only a short overview: read the transcript with get_transcript or \
 search_transcripts for details, decisions, and action items. Never generates notes; when none \
 are stored it says so.",

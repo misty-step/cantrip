@@ -6,6 +6,18 @@ use super::super::lists::{Tone, error_panel, section_label};
 use super::*;
 
 impl HistoryPane {
+    pub(in crate::rune_ui) fn summary_fixture() -> Self {
+        let mut pane = Self::fixture();
+        let entry = &mut pane.entries[1];
+        entry.notes = Some(crate::cantrip::summaries::Summary {
+            title: "Deployment failed after cache key change".into(),
+            summary: "Changing the cache key broke the deployment. Restore the previous key and try again.".into(),
+        });
+        entry.raw_text = "so um the deploy failed because the the cache key changed let's restore the old one and try again".into();
+        entry.final_text = "The deploy failed because the cache key changed. Let's restore the old one and try again.".into();
+        pane
+    }
+
     pub(in crate::rune_ui) fn audio_fixture() -> Self {
         let mut pane = Self::fixture();
         let entry = &mut pane.entries[0];
@@ -99,7 +111,8 @@ pub(in crate::rune_ui::history) fn entry_list_fields(
     } else {
         None
     };
-    (entry.final_text.replace('\n', " "), meta, ink)
+    let title = entry.notes.as_ref().map_or(&entry.final_text, |n| &n.title);
+    (title.replace('\n', " "), meta, ink)
 }
 
 pub(in crate::rune_ui::history) fn installed_models_cloud_first(
@@ -133,6 +146,21 @@ pub(in crate::rune_ui::history) fn append_detail_body(
 ) -> El {
     let changed = entry.raw_text.trim() != entry.final_text.trim();
     let mut body = col().key("detail-body").gap(16.0);
+    if let Some(notes) = &entry.notes {
+        body = body.child(
+            col()
+                .key("generated-notes")
+                .gap(6.0)
+                .child(section_label(p, "notes-label", tr("Summary")))
+                .child(
+                    text(notes.summary.clone())
+                        .key("summary")
+                        .font(p.k.ty.body)
+                        .color(p.text())
+                        .wrap(),
+                ),
+        );
+    }
     if let Some(fallback) = entry
         .processing
         .as_ref()

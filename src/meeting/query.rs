@@ -396,10 +396,7 @@ impl Library {
                     status_name(meeting.status)
                 );
             } else {
-                let _ = writeln!(
-                    output,
-                    "No Apple Intelligence notes are stored for this meeting."
-                );
+                let _ = writeln!(output, "No notes are stored for this meeting.");
                 if let Some(error) = &meeting.manifest.notes_error {
                     let _ = writeln!(output, "Last notes attempt failed: {error}");
                 }
@@ -412,7 +409,8 @@ impl Library {
         };
         let _ = writeln!(
             output,
-            "Apple Intelligence title and summary, generated {}{}",
+            "Title and summary generated{} at {}{}",
+            notes.attribution(),
             iso_local(notes.generated_at_ms),
             if notes.excerpted() {
                 " from an excerpt of the transcript"
