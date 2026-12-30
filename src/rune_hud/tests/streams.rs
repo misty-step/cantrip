@@ -187,6 +187,7 @@ fn listening_ink_goldens_keep_the_same_coverage() {
                 gpu.queue.submit([encoder.finish()]);
                 target.read(&gpu.device)
             };
+            check_work_motion(render);
             for reduce in [true, false] {
                 let signature = listening_frame(reduce, None, None);
                 let original = render(&signature);
@@ -221,5 +222,57 @@ fn listening_ink_goldens_keep_the_same_coverage() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join(format!("tests/golden/rune-{name}.png"));
         offscreen::compare_golden(&name, &path, w, 16 * h, &sheet).unwrap();
+    }
+}
+
+// Change only the stage at the same instant in the same take. A color
+// change alone cannot move the alpha mask; a different clock alone
+// cannot change the dominant ink from blue to green.
+fn check_work_motion(render: impl Fn(&DotFrame) -> Vec<u8>) {
+    let start = Instant::now();
+    let mut model = IndicatorModel::new(Tuning::default(), start);
+    let frames = timeline(&mut model, start, false);
+    let mut recording = frames[500].clone();
+    let mut speech = frames[780].clone();
+    let mut edit = frames[1050].clone();
+    let mut save = frames[1500].clone();
+    let mut masks: Vec<Vec<u8>> = Vec::new();
+    for frame in [&mut recording, &mut speech, &mut edit, &mut save] {
+        frame.flow_seconds = 1.;
+        let first = render(frame);
+        let mut rgb = [0i64; 3];
+        for p in first.as_chunks::<4>().0 {
+            for i in 0..3 {
+                rgb[i] += i64::from(p[i]);
+            }
+        }
+        let [r, g, b] = rgb;
+        use crate::dictation::indicator::Readout;
+        match frame.readout {
+            Readout::HandsFree(_) => assert!(b > g && b > r),
+            Readout::Transcribing => assert!(g > b && g > r),
+            Readout::Editing => assert!(r > g && b > g),
+            Readout::Saving => assert!(r > g && g > b),
+            _ => unreachable!(),
+        }
+        frame.flow_seconds += 0.25;
+        let second = render(frame);
+        let alpha = |v: &[u8]| v.iter().skip(3).step_by(4).copied().collect::<Vec<_>>();
+        let delta = |a: &[u8], b: &[u8]| {
+            a.iter()
+                .zip(b)
+                .map(|(x, y)| u32::from(x.abs_diff(*y)))
+                .sum::<u32>()
+        };
+        let mask = alpha(&first);
+        let mass = mask.iter().map(|&a| u32::from(a)).sum::<u32>();
+        // Even a quiet recording must move; the stationary sections of
+        // a scan need not move as far as the waves passing through them.
+        let moved = delta(&mask, &alpha(&second));
+        assert!(moved > mass / 10, "{:?}: {moved}/{mass}", frame.readout);
+        for other in &masks {
+            assert!(delta(&mask, other) > mass / 2, "{:?}", frame.readout);
+        }
+        masks.push(mask);
     }
 }

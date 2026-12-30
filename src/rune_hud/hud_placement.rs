@@ -126,6 +126,17 @@ pub struct Layout {
     pub island: Option<Island>,
 }
 
+impl Layout {
+    /// Shared by the grains, their hit region and the hover readout.
+    pub(super) fn signal_center(self) -> [f32; 2] {
+        let mut center = self.center;
+        if self.anchor_left {
+            center[0] += 144. * self.fit;
+        }
+        center
+    }
+}
+
 impl Default for Layout {
     fn default() -> Self {
         Self {

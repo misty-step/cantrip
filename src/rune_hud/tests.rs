@@ -1157,6 +1157,7 @@ pub(super) fn hud(shown: bool) -> Hud {
         #[cfg(not(target_os = "macos"))]
         take: None,
         model: IndicatorModel::new(Default::default(), Instant::now()),
+        hovered: false,
 
         drawn: None,
         layout: Layout::default(),

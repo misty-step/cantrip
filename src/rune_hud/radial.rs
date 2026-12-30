@@ -234,39 +234,21 @@ fn open(hud: &mut Hud) {
     handle.request_keys();
 }
 
-pub(super) fn trigger(hud: &Hud, status: rune::El) -> rune::El {
+pub(super) fn trigger(hud: &Hud, signal: rune::El) -> rune::El {
     #[cfg(not(target_os = "macos"))]
-    if hud.take.is_none() {
-        return status;
-    }
+    let available = hud.take.is_some();
     #[cfg(target_os = "macos")]
-    if output_menu::radial().is_none() {
-        return status;
-    }
-    if !hud.model.recording() {
-        return status;
-    }
-    let [mut x, y] = hud.layout.center;
-    let fit = hud.layout.fit;
-    if hud.layout.anchor_left {
-        x += 144. * fit;
-    }
-    let width = 280. * fit;
-    let height = 48. * fit;
-    status.child(
-        rune::el()
-            .key("pick-cleanup")
-            .absolute(
-                x + (super::WINDOW.0 - width) * 0.5,
-                y + (super::WINDOW.1 - height) * 0.5,
-            )
-            .size(width, height)
+    let available = output_menu::radial().is_some();
+    if hud.model.recording() && available {
+        signal
             .role("button")
             .label(crate::desktop::i18n::tr("Cleanup"))
             .cursor(rune::Cursor::Pointer)
             .hit()
-            .on_press(open),
-    )
+            .on_press(open)
+    } else {
+        signal
+    }
 }
 
 pub(super) fn input() -> OverlayInput {

@@ -137,7 +137,7 @@ struct PendingJob {
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
-enum Work {
+pub(crate) enum Work {
     Transcribing,
     Editing,
     Saving,
@@ -333,11 +333,12 @@ pub struct DotFrame {
     pub no_audio: bool,
     /// Starting strand geometry in Audio, Raw, Clean, Elevate order.
     pub(crate) output_mix: [f32; 4],
-    /// Same order, color only. Zero leaves the preview's signature inks alone.
+    /// Listening ink only. Work phases have their own palettes.
     pub(crate) ink_mix: [f32; 4],
     /// How far the listening strands have changed into the working texture.
     pub work_mix: f32,
-    pub saving: bool,
+    /// Last non-terminal work state, retained through the delivery glint.
+    pub(crate) work: Option<Work>,
     /// Time from the start of this take, continuous across stage changes.
     /// A negative time requests a stationary composition.
     pub flow_seconds: f32,
@@ -356,7 +357,7 @@ pub struct IndicatorModel {
     strands: [f32; 4],
     ink: Blend,
     work_mix: f32,
-    saving: bool,
+    work: Option<Work>,
     flow_seconds: f32,
     edit_mix: f32,
     readout: Readout,
@@ -378,7 +379,7 @@ impl IndicatorModel {
             strands: SIGNATURE,
             ink: Blend::new([0.; 4]),
             work_mix: 0.,
-            saving: false,
+            work: None,
             flow_seconds: 0.,
             edit_mix: 0.,
             readout: Readout::Recording,
@@ -424,7 +425,7 @@ impl IndicatorModel {
             output_mix: self.strands,
             ink_mix: self.ink.value,
             work_mix: self.work_mix,
-            saving: self.saving,
+            work: self.work,
             flow_seconds: self.flow_seconds,
             edit_mix: self.edit_mix,
             pose: self.motion.pose(),
@@ -476,7 +477,7 @@ impl IndicatorModel {
                 self.last_signal = None;
                 self.no_audio = false;
                 self.work_mix = 0.;
-                self.saving = false;
+                self.work = None;
                 self.edit_mix = 0.;
                 self.loudness = SILENT;
                 self.motion.restart();
@@ -592,14 +593,14 @@ impl IndicatorModel {
                 self.work_mix = if reduce {
                     1.
                 } else {
-                    (age.as_secs_f32() / 0.46).min(1.)
+                    (age.as_secs_f32() / 0.16).min(1.)
                 };
-                self.saving = job.step == Work::Saving;
+                self.work = Some(job.step);
                 let editing = f32::from(job.step == Work::Editing);
                 if reduce {
                     self.edit_mix = editing;
                 } else {
-                    self.edit_mix += (editing - self.edit_mix) * (1. - (-dt / 0.14).exp());
+                    self.edit_mix += (editing - self.edit_mix) * (1. - (-dt / 0.06).exp());
                 }
                 self.readout = match job.step {
                     Work::Editing => Readout::Editing,
@@ -833,7 +834,7 @@ mod tests {
         assert_eq!(m.status(), Some("Saving…"));
         let save = m.step(now, 0.016, true);
         assert_eq!(save.readout, Readout::Saving);
-        assert!(save.saving);
+        assert_eq!(save.work, Some(Work::Saving));
         m.handle(E::JobCompleted { job_id: 1 }, now, true);
         let save = m.step(now + Duration::from_secs(6), 0.016, true);
         assert_eq!(save.readout, Readout::Saving);
@@ -846,7 +847,7 @@ mod tests {
         let mut m = IndicatorModel::new(Tuning::default(), start);
         m.handle(E::Started, start, false);
         m.handle(E::Submitted { job_id: 1 }, start, false);
-        let half = m.step(start + Duration::from_millis(230), 0.016, false);
+        let half = m.step(start + Duration::from_millis(80), 0.016, false);
         assert!((half.work_mix - 0.5).abs() < 0.001);
         m.handle(
             E::Processing { job_id: 1 },

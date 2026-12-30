@@ -48,7 +48,7 @@ struct DotUniforms {
     scale: f32,
     dark: f32,
     output_mix: vec4f,
-    listening_palette: array<vec4f, 3>,
+    palette: array<vec4f, 3>,
     time: f32,
     level: f32,
     work: f32,

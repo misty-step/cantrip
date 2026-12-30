@@ -50,3 +50,5 @@
         size = 1.06;
         edit_ink = mix(FIRE, GOLD, 0.14 + 0.84*puff);
     }
+    let cool = select(blue, pearl, i % 4u == 0u);
+    let ink = listen_ink*talk + cool*speech + edit_ink*edit + mix(gold, pearl, salt*0.49)*save;

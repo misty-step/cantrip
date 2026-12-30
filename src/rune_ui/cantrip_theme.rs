@@ -57,6 +57,43 @@ pub(crate) fn listening_palette(dark: bool, weights: [f32; 4]) -> [[f32; 4]; 3] 
     palette
 }
 
+/// Work ink changes at release, ahead of the filaments settling into
+/// their new paths. Never inherit a blue microphone just because it was
+/// listening in Clean. The final glint starts on the last working palette.
+pub(crate) fn signal_palette(
+    dark: bool,
+    frame: &crate::dictation::indicator::DotFrame,
+) -> [[f32; 4]; 3] {
+    use crate::dictation::indicator::Work;
+    let [mint, orchid, amber]: [Palette; 3] = if dark {
+        [
+            [[25, 217, 153], [84, 252, 206], [190, 255, 229]],
+            [[228, 87, 206], [255, 149, 216], [252, 218, 243]],
+            [[255, 155, 30], [255, 206, 74], [255, 238, 164]],
+        ]
+    } else {
+        [
+            [[0, 100, 79], [0, 145, 98], [42, 168, 130]],
+            [[140, 27, 115], [188, 50, 145], [226, 111, 187]],
+            [[150, 73, 0], [196, 111, 0], [226, 161, 41]],
+        ]
+    };
+    let palette = match frame.work {
+        Some(Work::Saving) => amber,
+        Some(Work::Editing) => orchid,
+        Some(Work::Transcribing) => mint,
+        None => return listening_palette(dark, frame.ink_mix),
+    };
+    palette.map(|[r, g, b]| {
+        [
+            f32::from(r) / 255.,
+            f32::from(g) / 255.,
+            f32::from(b) / 255.,
+            1.,
+        ]
+    })
+}
+
 /// Match Manaburn's canvas, raised surface, ink, vermilion and rule tokens.
 /// Alpha overlays need solving separately for Rune's two compositor modes.
 pub(crate) fn kit(dark: bool) -> &'static Kit {

@@ -1,7 +1,8 @@
-//! An inexpensive backstop for unrecognizable replies and changed names. This
-//! is deliberately conservative about rejecting a rewrite. Overlap cannot prove
-//! its meaning, but a version, a name or a saved term the speaker said is either
-//! there or it isn't.
+//! Compare facts exactly, not the recognizer's guess at the spelling of
+//! a name. Both the overlap check and the name guard see the same repairs;
+//! user vocabulary is checked independently against the original text.
+mod repairs;
+
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -36,12 +37,24 @@ fn check(
 ) -> Option<&'static str> {
     let (said, edited) = (amounts(source), amounts(candidate));
     let (said, edited) = (join_units(&said, &edited), join_units(&edited, &said));
-    if require_overlap && !recognizable(&said, &edited) {
+    let output = tokens(&edited);
+    // Guard the original, not the comparison spelling: a saved name can
+    // be the destination of a repair but never its casualty.
+    if !keeps_terms(source, candidate, terms, &output) {
+        return Some(super::CHANGED_NAMES);
+    }
+    let input = tokens(&said);
+    let aligned = repairs::align(&said, &input, &edited, &output, terms);
+    if require_overlap && !recognizable(&aligned, &edited) {
         return Some("Editor departed from transcript");
     }
-    let edited = tokens(&edited);
-    (!keeps_terms(source, candidate, terms, &edited) || !keeps_names_and_numbers(&said, &edited))
-        .then_some(super::CHANGED_NAMES)
+    let input = match &aligned {
+        Cow::Borrowed(_) => input,
+        Cow::Owned(text) => tokens(text),
+    };
+    (!keeps_names(&aligned, &input, &output, require_overlap)
+        || !keeps_numbers(&aligned, &input, &edited, &output))
+    .then_some(super::CHANGED_NAMES)
 }
 
 /// Comparison only. Keep the precision of a version like 5.00, but allow
@@ -88,7 +101,7 @@ fn join_units<'a>(text: &'a str, other: &str) -> Cow<'a, str> {
 pub(super) fn terms(vocabulary: &[String]) -> Vec<String> {
     vocabulary
         .iter()
-        .filter(|term| !is_short_english_stopword(term))
+        .filter(|term| !term.trim().is_empty())
         .map(|term| heard(term))
         .collect()
 }
@@ -176,6 +189,7 @@ struct Token<'a> {
     /// Only a space or hyphen before it.
     joined: bool,
     opens_sentence: bool,
+    currency: Option<char>,
     end: usize,
 }
 
@@ -255,6 +269,11 @@ fn tokens(text: &str) -> Vec<Token<'_>> {
             exact,
             joined,
             opens_sentence,
+            currency: gap
+                .trim_end()
+                .chars()
+                .next_back()
+                .filter(|ch| matches!(ch, '$' | '€' | '£' | '¥')),
             end: m.end(),
         });
     }
@@ -301,10 +320,10 @@ fn beside<'t, 'a>(all: &'t [Token<'a>], at: usize) -> [Option<&'t Token<'a>>; 2]
     [before.map(|i| &all[i]), after].map(|t| t.filter(|t| !t.number))
 }
 
-/// Versions and numbers in names survive with the name they belong to, and no
-/// number takes the place of another. Other numbers may be reworded.
-fn keeps_names_and_numbers(source_text: &str, edited: &[Token<'_>]) -> bool {
-    let source = tokens(source_text);
+/// A capital in the recognition isn't proof of a name. Guard distinctive
+/// source forms against deletion, and check the other direction for inventions.
+/// Translation can introduce new capitals and different sentence openers.
+fn keeps_names(source_text: &str, source: &[Token<'_>], edited: &[Token<'_>], prose: bool) -> bool {
     let words: HashSet<_> = edited.iter().map(|t| t.value.as_str()).collect();
     // "Grant" can be a verb, but "Grant Smith" -> "Alice Smith" still
     // substitutes a name. Check the replacement's first word as well.
@@ -320,6 +339,39 @@ fn keeps_names_and_numbers(source_text: &str, edited: &[Token<'_>]) -> bool {
     // and model suffixes. For a lone name, catch a direct substitution in
     // the same phrase rather than vetoing every paraphrase.
     let original: HashSet<_> = source.iter().map(|t| t.value.as_str()).collect();
+    for (i, t) in edited.iter().enumerate() {
+        if !t.title()
+            || original.contains(t.value.as_str())
+            || t.ordinary_opener()
+            || is_short_english_stopword(&t.value)
+        {
+            continue;
+        }
+        // An introductory phrase can be recast before the same name:
+        // "Before Sam left" -> "Earlier, Sam left". Punctuation separates
+        // the new opener from the name; never exempt a compound head.
+        if !t.name()
+            && let Some(next) = edited.get(i + 1).filter(|n| n.name() && !n.joined)
+            && source
+                .windows(2)
+                .any(|p| p[0].ordinary_opener() && p[1].value == next.value)
+        {
+            continue;
+        }
+        // Outside Clean/Elevate only object to a direct substitution.
+        if prose
+            || source.iter().enumerate().any(|(j, old)| {
+                old.title()
+                    && !old.ordinary_opener()
+                    && !words.contains(old.value.as_str())
+                    && !withdrawn(&source_text[old.end..], edited, Subject::Name)
+                    && (i == 0 && j == 0
+                        || i > 0 && j > 0 && edited[i - 1].value == source[j - 1].value)
+            })
+        {
+            return false;
+        }
+    }
     for (i, token) in source.iter().enumerate() {
         if !token.title()
             || words.contains(token.value.as_str())
@@ -345,30 +397,33 @@ fn keeps_names_and_numbers(source_text: &str, edited: &[Token<'_>]) -> bool {
             || (token.name()
                 && (token.text.chars().skip(1).any(char::is_uppercase)
                     || previous.is_some_and(|t| t.title() || t.exact)));
-        let swapped = token.name()
-            && previous.is_some_and(|before| {
-                edited.windows(2).any(|pair| {
-                    pair[0].value == before.value
-                        && pair[1].name()
-                        && !original.contains(pair[1].value.as_str())
-                })
-            });
-        if compound || swapped {
+        if compound {
             return false;
         }
     }
+    true
+}
+
+/// Numbers never participate in spelling repairs. Versions must stay with
+/// their product, even when both products and versions occur elsewhere.
+fn keeps_numbers(
+    source_text: &str,
+    source: &[Token<'_>],
+    candidate: &str,
+    edited: &[Token<'_>],
+) -> bool {
     let exact = |all: &[Token<'_>]| {
         (0..all.len())
             .filter(|&i| all[i].number && all[i].exact)
             .collect::<Vec<_>>()
     };
-    let numbers = exact(&source);
+    let numbers = exact(source);
     for &at in &numbers {
         let token = &source[at];
         if withdrawn(&source_text[token.end..], edited, Subject::Number) {
             continue;
         }
-        let [before, after] = beside(&source, at);
+        let [before, after] = beside(source, at);
         // Keep the whole version and its adjacent name together, even
         // when both products and both versions appear elsewhere.
         let version = token.value.contains('.');
@@ -382,27 +437,45 @@ fn keeps_names_and_numbers(source_text: &str, edited: &[Token<'_>]) -> bool {
                             .windows(2)
                             .any(|pair| pair[1].value == token.value && pair[0].name())))
         });
-        if !words.contains(token.value.as_str())
-            || named.is_some_and(|name| {
-                !edited
-                    .windows(2)
-                    .any(|pair| pair[0].value == name.value && pair[1].value == token.value)
-            })
-        {
+        if !edited.iter().enumerate().any(|(j, other)| {
+            other.value == token.value
+                && token.currency == other.currency
+                && named.is_none_or(|name| j > 0 && edited[j - 1].value == name.value)
+                && after
+                    .filter(|t| matches!(t.value.as_str(), "am" | "pm"))
+                    .is_none_or(|unit| beside(edited, j)[1].is_some_and(|t| t.value == unit.value))
+        }) {
             return false;
         }
     }
-    // A repeated mention can introduce a wrong version even if another
-    // occurrence still has the right one. Leave list numbering alone.
+    // A retained number doesn't license a second, fabricated value.
+    // Allow list markers and expansions of ordinary spoken quantities
+    // ("two and a half", "twenty twenty-five"), but not new versions
+    // attached to a product already given a precise number.
+    let spoken = source.iter().any(|t| t.number && !t.exact);
     exact(edited).into_iter().all(|at| {
-        let [Some(name), _] = beside(edited, at) else {
+        let t = &edited[at];
+        if source
+            .iter()
+            .any(|s| s.number && s.value == t.value && s.currency == t.currency)
+        {
             return true;
-        };
-        let version = &edited[at].value;
-        source.iter().any(|t| t.number && t.value == *version)
-            || !numbers
-                .iter()
-                .any(|&i| beside(&source, i)[0].is_some_and(|owner| owner.value == name.value))
+        }
+        let tail = &candidate[t.end..];
+        if t.opens_sentence
+            && t.currency.is_none()
+            && t.value.chars().all(char::is_numeric)
+            && (tail.starts_with(". ") || tail.starts_with(") "))
+        {
+            return true;
+        }
+        spoken
+            && t.currency.is_none()
+            && beside(edited, at)[0].is_none_or(|name| {
+                !numbers
+                    .iter()
+                    .any(|&i| beside(source, i)[0].is_some_and(|owner| owner.value == name.value))
+            })
     })
 }
 
@@ -449,6 +522,78 @@ fn recognizable(source: &str, candidate: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repairs_count_as_evidence_even_in_short_takes() {
+        for (said, edit) in [
+            ("Myridian", "Mirrodin"),
+            ("Myriad Inn", "Mirrodin"),
+            ("Omachi", "Omarchy"),
+            ("Tach", "talk"),
+            ("Better Off", "Better Auth"),
+            ("better off", "Better Auth"),
+            ("open BetterAuth", "Open Better Auth."),
+            ("try Myridian 5.6", "Try Mirrodin 5.6."),
+            ("use post gre SQL", "Use PostgreSQL."),
+        ] {
+            for saved in [vec![], terms(&["Mirrodin".into(), "Better Auth".into()])] {
+                assert_eq!(objection(said, edit, &saved), None, "{said}");
+                assert_eq!(changed_names(said, edit, &saved), None, "{said}");
+            }
+        }
+        let saved = terms(&["Omarchy".into()]);
+        assert_eq!(
+            objection("install omachi", "Install omarchy.", &saved),
+            None
+        );
+    }
+
+    #[test]
+    fn a_repair_never_licenses_a_second_unrelated_change() {
+        let saved = terms(&[
+            "Mirrodin".into(),
+            "Better Auth".into(),
+            "Tach".into(),
+            "it".into(),
+        ]);
+        for (said, edit) in [
+            ("Alice will send the draft", "Bob will send the draft."),
+            ("please ask Alice today", "Please ask Bob today."),
+            ("send this to Eve", "Send this to Ava."),
+            (
+                "please send this today",
+                "Please send this to Eleanor today.",
+            ),
+            (
+                "send this to Myridian",
+                "Send this to Mirrodin and Tristan.",
+            ),
+            ("send this to Alice", "Send this to Mirrodin."),
+            ("install Myridian 5.6", "Install Mirrodin 5.7."),
+            ("install Myridian", "Install Mirrodin 5.7."),
+            ("pay Myridian today", "Pay Mirrodin $50 today."),
+            ("install Myridian v1.2.3", "Install Mirrodin v1.2.4."),
+            ("ship 12 to Myridian", "Ship 13 to Mirrodin."),
+            ("pay Myridian $5.25", "Pay Mirrodin $5.75."),
+            ("pay Myridian $5.25", "Pay Mirrodin 5.25."),
+            ("meet at 3 pm", "Meet at 3 AM."),
+            ("meet at 3:15 pm", "Meet at 3:45 PM."),
+            ("remove Better Auth today", "Remove authentication today."),
+            ("we should Tach now", "We should talk now."),
+            ("send it today", "Send that today."),
+            ("open Mirrodin now", "Open Myridian now."),
+            (
+                "try Myridian",
+                "Here is an unrelated paragraph about Mirrodin.",
+            ),
+        ] {
+            assert!(objection(said, edit, &saved).is_some(), "{edit}");
+        }
+        assert_eq!(
+            objection("open Mirrodin, sorry, Omachi", "Open Omarchy.", &saved),
+            None
+        );
+    }
 
     #[test]
     fn preserves_edits_but_declines_invention() {
@@ -708,7 +853,7 @@ mod tests {
             ),
             (
                 "put it in Parlor, sorry, Frantic please",
-                "Put that in Frantic, please.",
+                "Put it in Frantic, please.",
             ),
             (
                 "Sonnet 5.5 and 5.6 both work",

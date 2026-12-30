@@ -117,7 +117,9 @@ Compare frame 30 with [recording](../tests/golden/rune-cantrip-recording-dark.pn
 
 The first take switches from Audio to Clean at 2.5 seconds. Check that plum, lilac and pearl give way to cobalt, glacier blue and silver. No duration, mode or text should appear.
 
-At frame 444, cool transcription strands give way to faster, warm editing highlights. Saving a WAV sends an amber wave along the same path. Grains travel left to right through each change. Watch the final glint pass through the strands and dissipate after both deliveries. Check that no symbol interrupts the stream.
+At frame 360, the blue recording turns mint and settles into three narrow rails with a travelling compression. At frame 444, the rails give way to a fast orchid braid. Saving a WAV sends an amber ripple along one tight cord. Grains travel left to right through each change. Watch the final glint pass through the strands and dissipate after both deliveries. Check that no symbol interrupts the stream.
+
+Hover the signal and keep the pointer still through release. Check **Recording → Transcribing → Processing** and that completion clears the label. Fail a job, check **Failed**, then start a new audio take and check **Recording → Saving…**. Move outside the signal to hide the label. Compare the [dark](../tests/golden/rune-hud-hover-dark.png) and [light](../tests/golden/rune-hud-hover-light.png) sheets. Check both edges on macOS and native Linux overlays; the input-free XWayland fallback cannot receive hover.
 
 Repeat with `HEX_HUD_THEME=light HEX_HUD_REDUCE_MOTION=1` and default placement. Compare frame 534 with the [stationary gold finish](../tests/golden/rune-cantrip-success-light.png). It must appear immediately even though the animation clock is stopped. Use `CANTRIP_HUD_SCALE=1` to check the same sequence at one pixel per point.
 

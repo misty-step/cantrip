@@ -20,6 +20,7 @@ mod painter;
 pub(crate) mod radial;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) mod signal;
+mod status;
 pub(crate) use painter::Painter;
 use painter::clear_pass;
 #[cfg(target_os = "macos")]
@@ -57,15 +58,15 @@ pub(crate) type HudEvent = DictationIndicatorEvent;
 
 /// The window's margin from the top or bottom edge on Linux and Windows.
 #[cfg(not(target_os = "macos"))]
-pub(crate) const TOP_OFFSET: f32 = 12.0;
+pub(crate) const TOP_OFFSET: f32 = 0.0;
 #[cfg(not(target_os = "macos"))]
-pub(crate) const BOTTOM_OFFSET: f32 = 24.0;
-/// The HUD window: room for the signal's widest plate and drop shadow, and
+pub(crate) const BOTTOM_OFFSET: f32 = 12.0;
+/// Room for the signal and its hover label on either edge, and
 /// on macOS for an island grown out of the widest notch.
 #[cfg(target_os = "macos")]
 pub(crate) const WINDOW: (f32, f32) = (320.0, 128.0);
 #[cfg(not(target_os = "macos"))]
-pub(crate) const WINDOW: (f32, f32) = (304.0, 80.0);
+pub(crate) const WINDOW: (f32, f32) = (304.0, 104.0);
 
 /// The notice's gap from the HUD's plate.
 const NOTICE_GAP: f32 = 6.0;
@@ -305,6 +306,7 @@ pub(crate) struct Hud {
     #[cfg(not(target_os = "macos"))]
     take: Option<radial::Take>,
     model: IndicatorModel,
+    hovered: bool,
     drawn: Option<DotFrame>,
     /// Where the plate sits in the window (macOS placements).
     layout: Layout,
@@ -651,6 +653,7 @@ impl Hud {
             self.stepped_at = None;
         }
         let was_shown = self.is_shown();
+        self.hovered = false;
         self.set_presence(HudPresence::Hidden);
         self.animating.store(false, Ordering::Release);
         dock::release();
@@ -765,18 +768,7 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>) -> HudSender {
         align: rune::Align::Center,
         inset: 0.0,
         interactive: false,
-        view: |hud: &Hud, _| {
-            use crate::desktop::i18n::tr;
-            let status = rune::el()
-                .key("hud")
-                .w_full()
-                .h_full()
-                .role("status")
-                .label(hud.model.status().map_or("", tr))
-                .description(tr("Dictation"))
-                .live_region(rune::LiveRegion::Polite);
-            radial::trigger(hud, status)
-        },
+        view: status::view,
     }
     .options(OverlayOptions {
         // The first press never waits on the window: macOS keeps the
@@ -810,6 +802,7 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>) -> HudSender {
             #[cfg(not(target_os = "macos"))]
             take: None,
             model,
+            hovered: false,
             drawn: None,
             layout: Layout::default(),
             position: IndicatorPosition::Top,
@@ -879,7 +872,7 @@ pub(crate) struct DotUniforms {
     scale: f32,
     dark: f32,
     output_mix: [f32; 4],
-    listening_palette: [[f32; 4]; 3],
+    palette: [[f32; 4]; 3],
     time: f32,
     level: f32,
     work: f32,
@@ -904,28 +897,21 @@ impl DotUniforms {
         style: IndicatorStyle,
         dark: bool,
     ) -> Self {
-        use crate::dictation::indicator::Readout;
-        let mut center = layout.center;
-        if layout.anchor_left {
-            center[0] += 144.0 * layout.fit;
-        }
+        use crate::dictation::indicator::{Readout, Work};
         Self {
             resolution: [target.viewport[2], target.viewport[3]],
             backing_scale: target.scale,
             opacity: frame.pose.opacity,
-            center,
+            center: layout.signal_center(),
             scale: frame.pose.scale * layout.fit,
             dark: f32::from(dark),
             output_mix: frame.output_mix,
-            listening_palette: crate::rune_ui::cantrip_theme::listening_palette(
-                dark,
-                frame.ink_mix,
-            ),
+            palette: crate::rune_ui::cantrip_theme::signal_palette(dark, frame),
             time: frame.flow_seconds,
             level: if frame.no_audio { 0. } else { frame.pose.level },
             work: frame.work_mix,
             edit: frame.edit_mix,
-            saving: f32::from(frame.saving),
+            saving: f32::from(frame.work == Some(Work::Saving)),
             delivery: match frame.readout {
                 Readout::Done if frame.flow_seconds < 0. => 1.,
                 Readout::Done => (frame.pose.clock / 0.245).clamp(0.001, 1.),
@@ -1081,7 +1067,14 @@ fn paint(
         crate::app_settings::indicator_dark(system_dark(f.rt.env.system_dark)),
         |buffer, data| f.write_buffer(buffer, 0, data),
     );
-    painter.draw(f.encoder, f.target, &uniforms);
+    if f.rt.state.hovered {
+        // A custom compositor replaces Rune's entire draw. Keep the
+        // signal-only fast path, but paint the label when it is present.
+        f.draw_ui();
+        painter.draw_over(f.encoder, f.target, target, &uniforms);
+    } else {
+        painter.draw(f.encoder, f.target, &uniforms);
+    }
 }
 
 impl Compositor<Hud> for HudCompositor {

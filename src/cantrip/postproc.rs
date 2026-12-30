@@ -646,6 +646,18 @@ mod tests {
             config.post_processing.model = "test/editor".into();
             config.post_processing.elevate_model = "test/editor".into();
             for (source, reply) in [
+                ("um open Myridian now", "Open Mirrodin now."),
+                (
+                    "I installed Omachi yesterday",
+                    "I installed Omarchy yesterday.",
+                ),
+                ("we should Tach about this", "We should talk about this."),
+                (
+                    "we use Better Off for login",
+                    "We use Better Auth for login.",
+                ),
+                ("so Myriad Inn is ready", "Mirrodin is ready."),
+                ("use the open source tool", "Use the open-source tool."),
                 (
                     "So I'm going to fix the bug tomorrow",
                     "I am going to fix the bug tomorrow.",

@@ -101,29 +101,27 @@ fn stream(i: u32, t: f32, voice: f32, still: bool) -> Grain {
     let power = 0.10 + voice*1.10;
     let height = dot(mode, vec4f(0.91, 0.92, 0.8, 1.1));
     let scatter = dot(mode, vec4f(0.86, 1.35, 0.52, 0.95));
-    let cool = select(blue, pearl, i % 4u == 0u);
     let full = array<vec3f, 3>(fire, blue, gold)[i % 3u];
 
+    let scan = pow(0.5 + 0.5*cos(8.0*x - 6.0*t), 4.0);
     // Begin stream treatment
     // Anchor each ink to a filament, with a little spray crossing between
     // them. The assignment depends only on grain identity, never on time.
     let thread = select(i % 3u, 0u, grain_seed(i, 0u) < 0.25);
-    let pigment = u.listening_palette[thread];
-    let listen_ink = select(full, pigment.rgb, pigment.a > 0.0);
-    let edit_ink = array<vec3f, 3>(fire, gold, pearl)[i % 3u];
+    let pigment = u.palette[thread];
+    let ink = select(full, pigment.rgb, pigment.a > 0.0);
     // Three loose threads. Keep the live texture of the listening
-    // print. During recognition, draw them closer around a moving waist.
+    // print. Recognition straightens them into three narrow scan lines.
     let wind = sin(6.0*x - 1.45*t + k);
     let trace = array<f32, 3>(sin(8.4*x - 1.8*t + 0.45*sin(7.0*x-t)),
         0.85*cos(6.2*x - 1.4*t), 0.68*sin(7.0*x - 1.7*t + lane))[i % 3u];
     var listen = (10.5*trace + 4.6*wind)*height*power
         + lift*scatter*(0.27 + 0.57*abs(wind))*(0.24 + 0.76*voice);
-    let spread = 0.46 + 0.83*sstep(0.03, 0.58, abs(x + 0.26*lead));
-    let read = 4.7*lead + spread*((k-1.0)*7.0 + 6.4*sin(8.2*x - 2.8*t + lane + air))
-        + 0.53*lift;
-    let write = 6.8*lead + 8.6*sin(8.0*x - t*3.8 + lane + 1.45*air)
-        + lift*(0.3 + 0.28*swell);
-    let seal = 6.4*sin(14.0*x - 6.2*t + 0.64*k + noise) + 0.34*lift;
+    // A travelling compression sweeps down the rails. Editing braids
+    // them at twice the cadence; a WAV seals into a single rippling cord.
+    let read = (k-1.0)*(13.5 - 8.0*scan) + 0.23*lift + 1.1*wave;
+    let write = 13.0*sin(10.0*x - 6.8*t + lane + 0.52*air) + 0.33*lift;
+    let seal = 5.2*sin(17.0*x - 8.0*t + 0.36*k + noise) + 0.28*lift;
     var drift = 6.5*wind + 1.1*lift;
     if (u.eddy > 0.5) {
         // Tilt the loops differently on each filament so they fold
@@ -134,6 +132,7 @@ fn stream(i: u32, t: f32, voice: f32, still: bool) -> Grain {
         listen = 5.8*lead*power + 15.5*sin(turn)*curl*height
             + lift*scatter*(0.34 + 0.59*swell);
     }
+    drift = mix(drift, 2.5*wave, speech);
     let pulse = 0.94 + 0.36*cos(x*11.0 - t*3.2) + 0.16*edit*wave;
     let depth = 0.84 + 0.16*air;
     // Keep fine grains visible at one physical pixel per point.
@@ -145,9 +144,8 @@ fn stream(i: u32, t: f32, voice: f32, still: bool) -> Grain {
     var pos = vec2f(137.0*x + envelope*drift, envelope*path);
     // A highlight passes along the same grains. Its pace increases during
     // editing, without changing the phase or origin of an individual dot.
-    let light = speech*cos(x*6.6 - t*3.8 + noise) + edit*cos(x*10.8 - t*7.2 + 0.5*wave)
+    let light = speech*(3.0*scan - 0.3) + edit*cos(x*10.8 - t*7.2 + 0.5*wave)
         + save*cos(6.2*x - t*7.7);
-    let ink = listen_ink*talk + cool*speech + edit_ink*edit + mix(gold, pearl, salt*0.49)*save;
     var color = ink;
     var energy = 1.0 + 0.22*light;
     if (u.delivery > 0.0) {
