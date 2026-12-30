@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+fail() { echo "INFRA_BROKEN: $*" >&2; exit 78; }
+for tool in git cargo rustc cc pkg-config; do
+  command -v "$tool" >/dev/null || fail "missing $tool"
+done
+test -f Cargo.toml && test -w . || fail 'not a writable Cantrip checkout'
+echo 'cantrip env/smoke: PASS'
