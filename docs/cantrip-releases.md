@@ -2,6 +2,34 @@
 
 Cantrip is still pre-1.0. After v0.1.15, the fork inherited Hex’s 3.x numbers. Our own sequence resumed with the v0.2.0 source tag. Look for both desktop packages and the verification files on [GitHub Releases](https://github.com/misty-step/cantrip/releases) before installing. [Changelog](../CHANGELOG.md)
 
+## Following master
+
+Install a verified auto-update-capable release once. Earlier builds (including
+0.3.0) cannot bootstrap this feed themselves. On Linux x86-64 use a user-owned
+executable named `cantrip` in a private installation directory such as
+`~/.local/bin`. On Apple silicon use the entire signed Cantrip.app in a writable
+Applications folder. No administrator access is requested.
+
+The desktop checks GitHub Latest after 10 seconds, every four hours and on
+`cantrip update`. With the app closed the command installs without launching
+anything. With the app open it queues a check; see `cantrip status` and the
+app log for results. Only a higher stable v0 version is eligible. Errors
+are logged and retried after 15 minutes. Set `CANTRIP_DISABLE_UPDATES=1` in
+the launch environment to opt out or before restoring a previous verified
+installation. Test, debug, explicitly local and package-managed builds do not
+self-update. Do not enable the separate upstream Hex feed.
+
+Trust rests on GitHub HTTPS and the protected release workflow. The client
+checks all four SHA256SUMS entries against GitHub asset digests, the provenance
+commit and a successful master workflow run whose publish job independently
+records the SHA256SUMS digest. Missing receipts fail closed. Sigstore
+attestations are verified by the publisher, not by a local CLI dependency.
+The downloaded archive is checked before extraction. Mac updates also require
+the same Developer ID team, bundle ID, version, notarization and Gatekeeper.
+After active audio work drains, Cantrip closes admission, exchanges the files
+or bundles on the same filesystem and schedules a relaunch after normal
+shutdown. If scheduling fails the old installation is exchanged back.
+
 ## v0.3.0 · Choose an edit from the overlay
 
 Click the recording overlay to choose Raw, Clean or Elevate. Saved vocabulary and settings can follow you between devices. See the [installation and rollback instructions](releases/0.3.0.md) before upgrading from [v3.8.2](#cantrip-v382). Mac and Linux upgrades are manual. The Mac build number increases from 30802 to 40300 even though the displayed major version drops. Cantrip leaves the inherited Hex update feed disabled by default.
@@ -136,8 +164,8 @@ Use the [Cantrip workflow](../.github/workflows/release.yml), not the inherited 
 
 No stored Linux key is needed. GitHub signs provenance for each archive, installation notes, provenance file and checksum manifest using the workflow identity. Allow GitHub Actions attestations and release writes. Do not reuse the upstream signing key or its updater feed.
 
-1. Complete the release checks below. Advance the root Cargo version and lockfile together, update [CHANGELOG.md](../CHANGELOG.md) and add `docs/releases/0.Y.Z.md` headed `# Cantrip 0.Y.Z`. Use a fresh version above the previous v0 tag. Keep the public download links on the last verified pair.
-2. A push to master changing the Cargo version requests publication. A dependency-only edit stops at planning. The guarded environment checks the signing identity before builds and again when signing. Review the environment requests. For a rehearsal, dispatch **Release Cantrip desktop** from master with publish off. It verifies the pair through Gatekeeper without creating a tag or release.
+1. Each push to master requests a verified pair. The root Cargo version is a floor. The planner advances the latest immutable v0 patch for a new head and stamps the binaries and Mac bundle with `HEX_VERSION`. Automatic patches use the reviewed master installation notes. For a new series, advance Cargo and the lockfile together above published versions, update CHANGELOG.md and add matching docs/releases/0.Y.Z.md.
+2. Keep the environment guards and approve the requests. To rehearse, dispatch **Release Cantrip desktop** from master with publish off. It verifies the pair through Gatekeeper without creating a tag or release.
 3. After verification, the publish job creates the matching tag at the exact master commit or checks an existing tag there. It uploads six files to a new draft, downloads and verifies them, rechecks master, the tag and all six server digests, then marks the release Latest. Never create an empty release to start the workflow.
 4. If signing stops, check the approved Developer ID team, certificate and notarization credentials in `cantrip-release`. Keep the team check enabled. If no draft or release exists and the tag is absent or matches master, dispatch on master with publish enabled to retry. If master moved past an already tagged commit, use a fresh version. Inspect any held draft before proceeding. Never move a tag or replace published assets.
 5. From a clean checkout of the released commit, run `bash scripts/promote-cantrip-downloads.sh`. It checks the public files and attestations before updating README and website download links. Review the changes and follow the [site deployment guide](../site/README.md#cantrip-deployment).

@@ -186,7 +186,7 @@ fn key(picker: &mut Picker, event: &KeyEvent, _: &mut Tx) -> bool {
     true
 }
 
-fn open(hud: &mut Hud) {
+pub(super) fn open(hud: &mut Hud) {
     let Some(handle) = PICKER.get() else { return };
     if !hud.model.recording() || dismiss() {
         return;
@@ -213,6 +213,13 @@ fn open(hud: &mut Hud) {
     let spot = super::notice_place();
     #[cfg(not(target_os = "macos"))]
     let overlay = hud.this.clone();
+    #[cfg(target_os = "linux")]
+    handle.set_display(
+        hud.floating
+            .target
+            .clone()
+            .unwrap_or(rune::DisplayTarget::UnderPointer),
+    );
     OPEN.store(true, Ordering::Release);
     handle.update(move |picker, tx| {
         *picker = Picker {
@@ -240,12 +247,15 @@ pub(super) fn trigger(hud: &Hud, signal: rune::El) -> rune::El {
     #[cfg(target_os = "macos")]
     let available = output_menu::radial().is_some();
     if hud.model.recording() && available {
-        signal
+        let signal = signal
             .role("button")
             .label(crate::desktop::i18n::tr("Cleanup"))
             .cursor(rune::Cursor::Pointer)
-            .hit()
-            .on_press(open)
+            .hit();
+        #[cfg(target_os = "windows")]
+        return signal.on_press(open);
+        #[cfg(not(target_os = "windows"))]
+        signal.on_drag(super::floating::gesture)
     } else {
         signal
     }

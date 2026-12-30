@@ -48,7 +48,9 @@ pub(super) fn view(hud: &Hud, cx: &mut Cx<Hud>) -> El {
     let dark = crate::app_settings::indicator_dark(super::system_dark(cx.system_dark()));
     let kit = crate::rune_ui::cantrip_theme::kit(dark);
     let offset = height / 2. + GAP;
-    let top = if hud.position == IndicatorPosition::Bottom && y >= offset + LABEL_HEIGHT {
+    let top = if (hud.position == IndicatorPosition::Bottom || y + offset + LABEL_HEIGHT > WINDOW.1)
+        && y >= offset + LABEL_HEIGHT
+    {
         y - offset - LABEL_HEIGHT
     } else {
         y + offset
@@ -85,6 +87,10 @@ mod tests {
     fn fixture(dark: bool, position: IndicatorPosition) -> Runtime<Hud> {
         let mut state = hud(true);
         state.position = position;
+        #[cfg(target_os = "linux")]
+        {
+            state.layout = crate::rune_hud::floating::edge_layout(position);
+        }
         state.handle(E::Started);
         let mut rt = offscreen::runtime(
             state,
@@ -146,7 +152,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn hover_goldens() {
-        use crate::rune_hud::{Frame, Layout, Painter, Target, paint};
+        use crate::rune_hud::{Frame, Painter, Target, paint};
         use rune::render::Gpu;
         let Ok(gpu) = Gpu::try_new(Gpu::instance(), None) else {
             assert!(std::env::var_os("HEX_REQUIRE_GPU").is_none());
@@ -187,6 +193,7 @@ mod tests {
                 rt.invalidate();
                 rt.frame(0.016);
                 let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                let layout = rt.state.layout;
                 paint(
                     &painter,
                     &mut Frame {
@@ -202,7 +209,7 @@ mod tests {
                         ui: &mut ui,
                     },
                     &frame,
-                    Layout::default(),
+                    layout,
                     Target::whole((w, h), 2.),
                 );
                 target.copy(&mut encoder);

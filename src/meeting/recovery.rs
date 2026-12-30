@@ -235,6 +235,8 @@ pub(super) fn wants_recovery(directory: &Path, manifest: &MeetingManifest) -> bo
 /// longer eligible or another process holds it. A missing model leaves it for
 /// the next launch; any other failure keeps it Interrupted with its error.
 pub(super) fn recover(id: &str) -> Result<Option<MeetingManifest>> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let _activity = crate::updater::idle::enter()?;
     let directory = super::root()?.join(id);
     let Some(_active) = ActiveMeeting::try_acquire(&directory)? else {
         return Ok(None);

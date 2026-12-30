@@ -52,6 +52,7 @@ pub enum CantripCli {
         json: bool,
     },
     /// Inspect merged provider hints and omissions. Use `cantrip vocabulary` to edit.
+    #[command(visible_alias = "glossary")]
     Vocabulary {
         /// Output a versioned JSON object.
         #[arg(long)]
@@ -306,6 +307,8 @@ pub fn retry_cleanup(
     raw: &str,
     language: Option<&str>,
 ) -> Result<(String, crate::history::HistoryProcessing), String> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let _activity = crate::updater::idle::enter().map_err(|error| error.to_string())?;
     let mut cfg = config::Config::load_for_runtime_hook()
         .ok_or("Configure Cantrip cleanup before retrying.")?;
     if let Some(language) = language {

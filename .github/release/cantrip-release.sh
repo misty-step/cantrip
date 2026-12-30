@@ -24,23 +24,47 @@ if [[ $1 == plan ]]; then
   if [[ $GITHUB_EVENT_NAME == push ]]; then
     [[ ${BEFORE:-} =~ ^[0-9a-f]{40}$ ]] || die 'Missing previous master commit.'
     previous=$(version_at "$BEFORE")
-    if [[ $VERSION == "$previous" ]]; then
-      echo 'Desktop version unchanged. No release requested.'
-      exit 0
-    fi
     jq -en --arg old "$previous" --arg new "$VERSION" '
       def parts: split(".") | map(tonumber);
-      ($new | parts) > ($old | parts)' >/dev/null || die 'The desktop version must increase.'
+      ($new | parts) >= ($old | parts)' >/dev/null || die 'The desktop version must increase.'
   fi
 fi
 # Cantrip's own numbering continues from v0.1.15. The 3.x tags carried the
 # upstream Hex number and stay published; 1.0 needs its own decision.
 [[ "$VERSION" =~ ^0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die 'Expected a stable 0.Y.Z.'
 (( BASH_REMATCH[1] >= 2 )) || die 'Choose a version after the v0.1.15 release.'
+# Cargo is the floor. Once that version has shipped, allocate the next
+# patch from immutable tags. A retry of the same unshipped commit reuses
+# its tag. Serial planning and check_refs at publication close the race.
+if [[ $1 == plan ]]; then
+  refs=$(git ls-remote --exit-code "$repo.git" refs/heads/master 'refs/tags/v0.*')
+  VERSION=$(python3 -c '
+import re, sys
+floor = tuple(map(int, sys.argv[1].split(".")))
+refs = dict(line.split()[::-1] for line in sys.stdin if line.strip())
+tags = {tuple(map(int, ref.removeprefix("refs/tags/v").split("."))): ref
+        for ref in refs if re.fullmatch(r"refs/tags/v0[.][0-9]+[.][0-9]+", ref)}
+last = max(tags, default=(0, 0, 0))
+if last >= floor:
+    tag = tags[last]
+    same = refs.get(tag + "^{}", refs[tag]) == sys.argv[2]
+    floor = (0, last[1], last[2] + (not same))
+print(".".join(map(str, floor)))
+' "$VERSION" "$GITHUB_SHA" <<<"$refs")
+fi
 tag="v$VERSION"
 mac="cantrip-$tag-aarch64-apple-darwin.zip"
 linux="cantrip-$tag-x86_64-unknown-linux-gnu.tar.gz"
-notes="docs/releases/$VERSION.md"
+release_notes() {
+  local floor
+  floor=$(version_at "$GITHUB_SHA")
+  if [[ $floor == "$VERSION" ]]; then
+    read_source "docs/releases/$VERSION.md"
+  else
+    printf '# Cantrip %s\n\nVerified master build [%s](%s/commit/%s).\n\n' "$VERSION" "$GITHUB_SHA" "$repo" "$GITHUB_SHA"
+    cat .github/release/cantrip-master.md
+  fi
+}
 out="$RUNNER_TEMP/release"
 
 # Accept pre-existing lightweight or annotated tags only at this exact
@@ -75,7 +99,7 @@ new_release() {
 assemble() {
   mkdir "$out"
   cp "$RUNNER_TEMP/in/package-mac/$mac" "$RUNNER_TEMP/in/package-linux/$linux" "$out/"
-  read_source "$notes" > "$out/INSTALL.md"
+  release_notes > "$out/INSTALL.md"
   test -s "$out/INSTALL.md"
   jq -n --arg version "$VERSION" --arg commit "$GITHUB_SHA" --arg source "$repo" \
     --arg build "$repo/actions/runs/$GITHUB_RUN_ID" --arg mac "$mac" --arg linux "$linux" \
@@ -163,8 +187,8 @@ case "$1" in
   plan)
     check_refs optional
     new_release
-    body=$(read_source "$notes")
-    [[ ${body%%$'\n'*} == "# Cantrip $VERSION" ]] || die "Add matching release notes at $notes."
+    body=$(release_notes)
+    [[ ${body%%$'\n'*} == "# Cantrip $VERSION" ]] || die "Add matching release notes at docs/releases/$VERSION.md."
     echo "version=$VERSION" >> "$GITHUB_OUTPUT"
     ;;
   assemble) assemble ;;

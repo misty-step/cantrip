@@ -38,6 +38,8 @@ unsafe extern "C" {
 /// Imports `source` as a finished meeting. Runs on its own worker thread;
 /// the folder lock is held until its transcript is published.
 pub(crate) fn import(source: &Path) -> Result<MeetingManifest> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let _activity = crate::updater::idle::enter()?;
     if !crate::app_settings::meetings_enabled() {
         return Err(eyre!("{}", crate::app_settings::meetings_off_reason()));
     }

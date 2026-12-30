@@ -1,11 +1,10 @@
 name: Release Cantrip desktop
 
-# Keep the environment and attestations bound to reviewed master. A version
-# bump requests publication. Dispatch also supports verification without writes.
+# Each master head gets a fresh immutable v0 release. Dispatch also supports
+# verification without writes. Superseded candidates cannot become Latest.
 on:
   push:
     branches: [master]
-    paths: [Cargo.toml]
   workflow_dispatch:
     inputs:
       publish:
@@ -84,6 +83,7 @@ jobs:
       digest: ${{ steps.upload.outputs.digest }}
     env:
       VERSION: ${{ needs.plan.outputs.version }}
+      HEX_VERSION: ${{ needs.plan.outputs.version }}
       CANTRIP_BUILD: "1"
       TRANSCRIBE_CMAKE_ARGS: "-DGGML_NATIVE=OFF -DTRANSCRIBE_USE_SYSTEM_BLAS=OFF"
       OPENSSL_NO_VENDOR: "1"
@@ -130,7 +130,7 @@ jobs:
         env:
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          scripts/install-cantrip.sh --stage-release
+          HEX_VERSION="$VERSION" scripts/install-cantrip.sh --stage-release
           app=target/app/Cantrip.app
           bin="$app/Contents/MacOS/Cantrip"
           test "$("$bin" --version)" = "cantrip $VERSION"
@@ -314,6 +314,8 @@ jobs:
         run: bash .github/release/cantrip-release.sh verify
 
   publish:
+    # Public, independent receipt checked by src/updater/cantrip/feed.rs.
+    name: Publish verified SHA256SUMS ${{ needs.attest.outputs.digest }}
     if: (github.event_name == 'push' || inputs.publish) && github.repository == 'misty-step/cantrip' && github.ref == 'refs/heads/master'
     needs: [plan, attest, verify]
     environment: cantrip-release

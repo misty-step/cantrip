@@ -203,6 +203,8 @@ pub(super) fn sweep(directory: &Path, below: u64, keep: impl Fn(u64) -> bool) {
 /// when that is the one asked for, yielding to dictation, or loads its own
 /// copy for this run. Blocks; call it off the UI thread.
 pub fn retranscribe(path: &Path, selection: TranscriptionSelection) -> Result<String, String> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let _activity = crate::updater::idle::enter().map_err(|error| error.to_string())?;
     use crate::cantrip::config::{Config, TranscriptionProvider};
     use crate::transcription::models::TranscriptionModelId;
     let provider = match selection.model {

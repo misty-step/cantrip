@@ -624,6 +624,8 @@ impl Streams {
         if current.as_ref().is_some_and(|stream| !stream.ended()) {
             return Err(CreateError::Busy);
         }
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let activity = crate::updater::idle::enter().map_err(|_| CreateError::Busy)?;
         let partials = engine.streams();
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
@@ -650,7 +652,11 @@ impl Streams {
         });
         thread::Builder::new()
             .name(format!("transcription-stream-{}", stream.id))
-            .spawn(move || Worker::new(shared, engine).run())
+            .spawn(move || {
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
+                let _activity = activity;
+                Worker::new(shared, engine).run()
+            })
             .map_err(|_| CreateError::Spawn)?;
         *current = Some(stream.clone());
         Ok(stream)

@@ -296,7 +296,25 @@ pub fn listen(
 
     #[cfg(hex_capture)]
     let mut capture_was_recording = false;
+    let activity = crate::updater::idle::enter()?;
     while !shutdown.load(Ordering::Relaxed) {
+        if activity.restarting(|| {
+            #[cfg(hex_capture)]
+            if paste_lab.busy()
+                || capture_host
+                    .as_mut()
+                    .is_some_and(|host| host.recording_since(&input).is_some())
+            {
+                return true;
+            }
+            programmatic.is_some()
+                || !programmatic_results.is_empty()
+                || hotkeys.any_recording()
+                || input.is_recording()
+                || dictation_worker.is_busy()
+        }) {
+            break;
+        }
         release = warm_release.reconcile(&input, release);
         #[cfg(hex_capture)]
         crate::capture_host::CaptureHost::reconcile(

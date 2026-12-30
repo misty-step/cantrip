@@ -149,6 +149,10 @@ fn main() -> Result<()> {
     let cli = match cli.command {
         Some(Command::Account { args }) => return cantrip::account::cli(&args),
         Some(Command::Cantrip { command }) => return cantrip::run_cli(command),
+        Some(Command::Hud {
+            action: crate::rune_hud::floating::Action::Reset,
+        }) => return crate::rune_hud::floating::reset(),
+        Some(Command::Update) => return crate::updater::cantrip::cli(),
         Some(Command::Control(command)) => {
             control::cli::finish(control::cli::run(command, Cli::command))
         }
@@ -254,7 +258,11 @@ fn main() -> Result<()> {
             }
             local_api::run_service(&log_dir, event_path, embedded, &SHUTDOWN)
         }
-        Command::Account { .. } | Command::Cantrip { .. } | Command::Control(_) => {
+        Command::Update
+        | Command::Hud { .. }
+        | Command::Account { .. }
+        | Command::Cantrip { .. }
+        | Command::Control(_) => {
             unreachable!("handled before startup")
         }
         Command::Dev { command } => {

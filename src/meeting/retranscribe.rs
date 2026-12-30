@@ -242,6 +242,8 @@ pub fn start(id: &str, language: Option<String>) -> Result<(), Refusal> {
     if job.is_some() {
         return Err(Refusal::Running);
     }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let activity = crate::updater::idle::enter().map_err(|_| Refusal::Running)?;
     let (held, manifest) = claim(&root, id, Claim::Run)?;
     if manifest.audio_removed_at_ms.is_some() || !has_recorded_audio(&manifest) {
         return Err(Refusal::NoAudio);
@@ -267,6 +269,8 @@ pub fn start(id: &str, language: Option<String>) -> Result<(), Refusal> {
     let spawned = std::thread::Builder::new()
         .name("meeting-transcribe-again".into())
         .spawn(move || {
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            let _activity = activity;
             let (cancel, counters, id) = worker;
             let summarize = manifest.notes.is_some() || manifest.status == MeetingStatus::Failed;
             let result = run(&directory, &selection, language, counters, &cancel);

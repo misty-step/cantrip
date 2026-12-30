@@ -8,7 +8,7 @@ export GITHUB_REPOSITORY=misty-step/cantrip GITHUB_REF=refs/heads/master GITHUB_
 export TMPDIR="$work" RUNNER_TEMP="$work" GITHUB_OUTPUT="$work/output" GITHUB_RUN_ID=1
 GITHUB_SHA=$(git rev-parse HEAD)
 VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
-export GITHUB_SHA VERSION
+export GITHUB_SHA VERSION BASE_TAG="$VERSION"
 export HEAD_SHA="$GITHUB_SHA" TAG_SHA="$GITHUB_SHA" EXISTING=''
 cat > "$work/git" <<'GIT'
 #!/usr/bin/env bash
@@ -17,7 +17,7 @@ echo "$HEAD_SHA refs/heads/master"
 if [[ -f $RUNNER_TEMP/created ]]; then
   echo "$GITHUB_SHA refs/tags/v$VERSION"
 elif [[ -n $TAG_SHA ]]; then
-  echo "$TAG_SHA refs/tags/v$VERSION"
+  echo "$TAG_SHA refs/tags/v$BASE_TAG"
   if [[ -n ${PEELED:-} ]]; then echo "$PEELED refs/tags/v$VERSION^{}"; fi
 fi
 echo "older refs/tags/v0.1.15"
@@ -81,23 +81,27 @@ unset HEX_BUILD_NUMBER
 test "$(hex_build_number "$VERSION")" -gt "$(hex_build_number 3.8.2)"
 test "$(hex_build_number "$VERSION")" -gt "$(hex_build_number 3.12.4)"
 
-# A reviewed version bump can start without a tag. A dependency-only
-# change emits no version output, so protected jobs and builds are skipped.
+# An ordinary master push advances the last shipped patch; a reviewed
+# version bump can still start a new series without a tag.
 export BEFORE=0000000000000000000000000000000000000001 PREVIOUS=0.1.15
 : > "$GITHUB_OUTPUT"
-GITHUB_EVENT_NAME=push PREVIOUS="$VERSION" run plan
-test ! -s "$GITHUB_OUTPUT"
+GITHUB_EVENT_NAME=push PREVIOUS="$VERSION" TAG_SHA=older run plan
+grep -Fx "version=${VERSION%.*}.$((${VERSION##*.}+1))" "$GITHUB_OUTPUT"
+GITHUB_EVENT_NAME=push PREVIOUS="$VERSION" TAG_SHA=older BASE_TAG="${VERSION%.*}.99" run plan
+grep -Fx "version=${VERSION%.*}.100" "$GITHUB_OUTPUT"
 GITHUB_EVENT_NAME=push TAG_SHA='' run plan
 grep -Fx "version=$VERSION" "$GITHUB_OUTPUT"
 test ! -e "$work/created"
 GITHUB_EVENT_NAME=push PREVIOUS=0.99.0 refuse plan "must increase"
 TAG_SHA=annotated PEELED="$GITHUB_SHA" run plan
-NEWER=v0.99.0 refuse plan "newer v0 tag"
+NEWER=v0.99.0 run plan
+grep -Fx "version=0.99.1" "$GITHUB_OUTPUT"
 GITHUB_EVENT_NAME=release refuse plan "from master"
 GITHUB_REF=refs/tags/v"$VERSION" refuse plan "from master"
 GITHUB_REF=refs/heads/other refuse plan "from master"
 HEAD_SHA=changed refuse plan "master moved"
-TAG_SHA=changed refuse plan "must already point"
+TAG_SHA=changed run plan
+grep -Fx "version=${VERSION%.*}.$((${VERSION##*.}+1))" "$GITHUB_OUTPUT"
 EXISTING="v$VERSION" refuse plan "already exists"
 # Never return to the upstream number, repeat an old Cantrip one or ship a prerelease.
 for bad in 3.12.5 1.0.0 0.2 0.2.0-beta.1 00.2.0 0.02.0; do bad_version "$bad" "stable 0.Y.Z"; done
@@ -161,6 +165,8 @@ run assemble
 MANIFEST=$(sed -n 's/^digest=//p' "$GITHUB_OUTPUT")
 export MANIFEST
 echo bundle > "$work/release/cantrip.sigstore.json"
+NEWER=v0.99.0 refuse publish "newer v0 tag"
+TAG_SHA=changed refuse publish "must already point"
 for fault in missing empty tampered; do
   if FAULT="$fault" run publish > "$work/log" 2>&1 || [[ -e $work/published || ! -d $work/draft ]]; then
     cat "$work/log" >&2

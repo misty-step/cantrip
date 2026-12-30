@@ -29,6 +29,25 @@ Compare the [recording offer](../tests/golden/rune-cantrip-call-offer-light.png)
 
 ## Desktop dictation overlay
 
+### Placement and recovery
+
+During a synthetic Clean take, press the centre, move four logical pixels
+and release. Choose Raw. Press again, move six pixels and continue diagonally;
+the fan must stay closed and the grab point must follow the pointer. Restart,
+shrink the display and run `cantrip hud reset` before the next take. Check that
+a corrupt `hud-position.json` reports an error, uses the configured edge and
+can be repaired by a new drag. Repeat under the macOS menu bar and with a
+layer-shell panel on Wayland.
+
+Headless Sway verification (software Vulkan, synthetic levels, virtual pointer,
+no microphone): the 1024 × 640 surface started top-centre at (512, 37).
+A four-point gesture opened the fan and Raw changed the ink. At exactly six
+points the window switched to top-left anchoring. Successive left/top margins
+were (366, 0), (428, 36), (528, 128), (618, 226), (653, 310). The saved
+centre (805, 362) survived a relaunch. Resizing to 640 × 360 moved the
+window to (336, 256); reset returned it to top-centre on relaunch. This
+exercises the native Wayland protocol, not a physical Hyprland or Mac session.
+
 Run `scripts/check rune_hud:: dictation::indicator:: overlay_style` for job overlap, output changes, delivery, style persistence and reduced motion. Render `cantrip-advanced` and `cantrip-eddy` at 980 × 760 and 860 × 560. Select both styles. Only the preview and selected control should change. Confirm the transparent margins stay click-through on long recordings and the separate failure popover stays legible.
 
 Compare the [dark](../tests/golden/rune-listening-ink-dark.png) and [light](../tests/golden/rune-listening-ink-light.png) renders. Each shows Stipple first, then Eddy. Within each style, the first four rows use Reduce Motion and the next four show the same instant in motion. Each group shows Raw, Clean, Elevated and Audio file in order. The takes start in Elevated and switch halfway through. Within a group, all four rows should have identical particle positions and coverage. Only the three colors should change.

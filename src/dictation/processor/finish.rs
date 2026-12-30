@@ -4,16 +4,15 @@ use super::{Processed, ProcessingObservation};
 use crate::app_settings::DictationStyle;
 
 /// Every rewriter outside Clean and Elevate hands its text through here, as
-/// they do through `settle`. One that changed a version or a saved word gives
-/// way to what was `said`.
-pub(super) fn keep_names(
+/// they do through `settle`. Only a failed generation gives way to the input.
+pub(super) fn finish_rewrite(
     said: &str,
     (text, observation): (String, Option<ProcessingObservation>),
 ) -> (String, Option<ProcessingObservation>) {
     if text == said {
         return (text, observation);
     }
-    match crate::cantrip::postproc::keep_names(said, &text) {
+    match crate::cantrip::postproc::finish_rewrite(said, &text) {
         Ok(text) => (text, observation),
         Err(reason) => {
             tracing::warn!(reason, "dictation rewrite set aside");
@@ -52,7 +51,7 @@ mod tests {
     /// Neutral voice, Rewrite as a prompt, both cleanups and a mode's own
     /// rewrite share this step. Clean and Elevate have theirs in `postproc`.
     #[test]
-    fn a_rewrite_that_changes_a_version_gives_way_to_what_was_said() {
+    fn mode_rewrites_can_change_names_and_versions() {
         let said = "ask Sonnet 5.6 to review the plan then ship it";
         let seen = |fallback: Option<&str>| {
             Some(ProcessingObservation {
@@ -68,23 +67,18 @@ mod tests {
             "Pide a Sonnet 5.6 que revise el plan y publícalo.",
         ] {
             assert_eq!(
-                keep_names(said, (kept.into(), seen(None))),
+                finish_rewrite(said, (kept.into(), seen(None))),
                 (kept.to_owned(), seen(None))
             );
         }
-        for changed in [
-            "Ask Sonnet 3.5 to review the plan, then ship it.",
-            "Pide a Sonnet 3.5 que revise el plan y publícalo.",
-            "Ask Claude to review the plan, then ship it.",
-        ] {
-            assert_eq!(
-                keep_names(said, (changed.into(), seen(None))),
-                (
-                    said.to_owned(),
-                    seen(Some("editor changed a name or number"))
-                ),
-                "{changed}"
-            );
-        }
+        let changed = "Ask Claude 3.5 to review the plan.";
+        assert_eq!(
+            finish_rewrite(said, (changed.into(), seen(None))),
+            (changed.into(), seen(None))
+        );
+        assert_eq!(
+            finish_rewrite(said, (" ".into(), seen(None))),
+            (said.into(), seen(Some("Empty editor response")))
+        );
     }
 }

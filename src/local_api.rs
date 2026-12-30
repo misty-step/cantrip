@@ -858,6 +858,11 @@ fn http_worker(pending: Arc<Mutex<Receiver<TcpStream>>>, context: Arc<HttpContex
                 processing,
                 timestamps,
             } => {
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
+                let Ok(_activity) = crate::updater::idle::enter() else {
+                    let _ = write_response(&mut stream, HttpResponse::empty(503));
+                    continue;
+                };
                 let response = transcribe_audio(
                     &mut stream,
                     transcriptions::Admitted {

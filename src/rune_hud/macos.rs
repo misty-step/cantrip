@@ -467,7 +467,7 @@ impl Hud {
         if self.layout.anchor_left {
             center[0] += 144. * self.layout.fit;
         }
-        let below = self.position != IndicatorPosition::Bottom;
+        let below = self.floating.center.y <= screen.frame.height as f32 / 2.;
         let shift = 29. * self.layout.fit;
         Some(Spot::Global {
             x: x as f32 + WINDOW.0 / 2. + center[0],
@@ -501,7 +501,30 @@ impl Hud {
         let gap = crate::labs::hud_bottom_gap();
         // Beside the pointer it isn't on an edge; on one, the overlay dock
         // moves it past the meeting capsules and Annotate's surfaces there.
-        let placed = match follow {
+        let frame = metrics.frame;
+        let visible = metrics.visible;
+        let local = |x, y| hud_placement::local_rect((x, y), frame);
+        let (left, top) = local(visible.x, visible.y + visible.height);
+        let floating = self.floating.desired().map(|point| {
+            let top = top.max(metrics.safe_top);
+            let safe = super::floating::Point {
+                x: point.x - left as f32,
+                y: point.y - top as f32,
+            }
+            .clamp((
+                visible.width as f32,
+                (frame.y + frame.height - top - visible.y).max(0.) as f32,
+            ));
+            hud_placement::Placed {
+                top_left: (
+                    frame.x + left + f64::from(safe.x - width / 2.),
+                    frame.y + frame.height - top - f64::from(safe.y - height / 2.),
+                ),
+                layout: Default::default(),
+                over_menu_bar: false,
+            }
+        });
+        let placed = match floating.or(follow) {
             Some(placed) => {
                 super::dock::release();
                 placed
@@ -515,6 +538,12 @@ impl Hud {
                 display,
                 || hud_placement::place(Default::default(), &metrics, content, bottom, gap),
             ),
+        };
+        let (x, y) = hud_placement::local_rect(placed.top_left, frame);
+        let [dx, dy] = placed.layout.signal_center();
+        self.floating.center = super::floating::Point {
+            x: x as f32 + width / 2. + dx,
+            y: y as f32 + height / 2. + dy,
         };
         set_notice(notice_beside(&placed, &metrics, content, primary_top));
         // `placed` carries the display's absolute coordinates, so moving the

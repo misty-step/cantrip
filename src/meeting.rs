@@ -473,6 +473,8 @@ pub fn record(
     discard: Option<&AtomicBool>,
     updates: Option<SyncSender<RecordingUpdate>>,
 ) -> Result<MeetingManifest> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let _activity = crate::updater::idle::enter()?;
     if crate::desktop::process_exit::quitting() {
         return Err(eyre!("Hex is quitting"));
     }

@@ -19,7 +19,7 @@ mod processed;
 mod short_rewrite;
 mod voice_prompt;
 
-use self::finish::{keep_names, with_style};
+use self::finish::{finish_rewrite, with_style};
 pub use self::processed::{Processed, ProcessingObservation};
 use self::voice_prompt::voice_prompt_processed;
 #[cfg(test)]
@@ -649,7 +649,7 @@ impl Profiles {
             &profile.transformations,
         ) {
             let (text, observation) =
-                keep_names(&corrected, (processed.text, processed.observation));
+                finish_rewrite(&corrected, (processed.text, processed.observation));
             let processed = Processed {
                 text,
                 observation,
@@ -691,7 +691,7 @@ impl Profiles {
                     screen_terms: &context.screen_terms,
                 },
             );
-            let (cleaned, tagged) = keep_names(&corrected, tagged);
+            let (cleaned, tagged) = finish_rewrite(&corrected, tagged);
             (
                 crate::dictation::english_casing::apply_if(
                     &cleaned,
@@ -714,7 +714,8 @@ impl Profiles {
             profile.prompt_rewrite,
             source,
         ) {
-            let (text, observation) = keep_names(&corrected, (outcome.text, outcome.observation));
+            let (text, observation) =
+                finish_rewrite(&corrected, (outcome.text, outcome.observation));
             // Words that went back to what was said take the usual style.
             let rewritten = outcome.rewritten && text != corrected;
             return with_style(
@@ -778,7 +779,7 @@ impl Profiles {
             let (text, observation) = if profile.ai_enabled || source != Source::Dictation {
                 (corrected, None)
             } else {
-                keep_names(
+                finish_rewrite(
                     &corrected,
                     crate::dictation::apple_cleanup::stage(&corrected, numbers_only, cancelled),
                 )
@@ -817,7 +818,7 @@ impl Profiles {
             Instant::now(),
         );
         let (text, observation) = match text {
-            Some(text) => keep_names(&corrected, (text, Some(observation))),
+            Some(text) => finish_rewrite(&corrected, (text, Some(observation))),
             None => (corrected, Some(observation)),
         };
         let observation = observation.expect("a generation is always observed");

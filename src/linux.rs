@@ -60,6 +60,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Check for and install the latest verified Cantrip release.
+    Update,
+    /// Manage the floating dictation indicator.
+    Hud {
+        action: crate::rune_hud::floating::Action,
+    },
     /// Manage encrypted devices, provider keys and shared recordings.
     #[command(disable_help_flag = true)]
     Account {
@@ -163,6 +169,10 @@ pub(crate) fn run(shutdown: &'static AtomicBool) -> Result<()> {
     // Control and read commands talk to the running Hex or read files: no
     // log, lock, or Hex of their own.
     let command = match command {
+        Command::Hud {
+            action: crate::rune_hud::floating::Action::Reset,
+        } => return crate::rune_hud::floating::reset(),
+        Command::Update => return crate::updater::cantrip::cli(),
         Command::Control(command) => {
             crate::control::cli::finish(crate::control::cli::run(command, Cli::command))
         }
@@ -235,7 +245,12 @@ pub(crate) fn run(shutdown: &'static AtomicBool) -> Result<()> {
             }
             Ok(())
         }
-        Command::Account { .. } | Command::Cloud { .. } | Command::Control(_) | Command::Stop => {
+        Command::Update
+        | Command::Hud { .. }
+        | Command::Account { .. }
+        | Command::Cloud { .. }
+        | Command::Control(_)
+        | Command::Stop => {
             unreachable!("handled before logging")
         }
     }

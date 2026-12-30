@@ -154,6 +154,8 @@ pub fn transcribe_audio_file(
     if !crate::labs::drop_transcribe() {
         return Err(FileTranscriptError::Disabled);
     }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let _activity = crate::updater::idle::enter().map_err(transcription_failed)?;
     check_extension(source)?;
     let model = validate(&selection).map_err(model_unavailable)?;
     if !is_installed(&model, &selection.language) {

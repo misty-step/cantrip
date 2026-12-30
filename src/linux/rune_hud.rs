@@ -187,6 +187,13 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>) {
     let _ = HUD.set(sender);
 }
 
+/// Also enables Rune's display watcher when the settings window is closed.
+pub(crate) fn display_changed() {
+    if let Some(hud) = HUD.get() {
+        hud.display_changed();
+    }
+}
+
 /// Why the HUD can't show, logged once per reason: Hex reaches no display at
 /// all (a service started without the session's environment, #756), the
 /// Wayland compositor offers no layer-shell (GNOME's Mutter) and there is no

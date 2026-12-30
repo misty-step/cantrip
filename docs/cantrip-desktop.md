@@ -98,6 +98,31 @@ The list combines desktop and account words with terms and corrections from `~/.
 
 You can still edit the file by hand. The sheet picks up changes when your edits are saved. Removing a file term in the sheet removes it from the file. New terms go into desktop settings. [Agents](cantrip-agents.md) can work with the same list.
 
+### Personal glossary
+
+The glossary starts empty. In `~/.config/cantrip/config.toml`, edit the existing
+`[vocabulary]` section (or add it once). For example:
+
+```toml
+[vocabulary]
+terms = [
+  "Mirrodin", "Omarchy", "Overmind", "Manaburn", "Marmalade", "Cantrip",
+  "Scry", "Proviso", "PitchRail", "Better Auth", "TanStack", "Supercortex",
+  "Simulacra", "Misty Step", "Phaedrus", "Kaylee", "Hyprland",
+]
+```
+
+With the app running, `cantrip glossary add "Better Auth"`, `cantrip glossary list`
+and `cantrip glossary remove "Better Auth"` use the same authenticated
+`/control` vocabulary-add, vocabulary-list and vocabulary-remove operations as
+`cantrip vocabulary`. Use `cantrip cloud glossary --json` to inspect hints and
+omissions without a running app. File terms come first. Duplicate spellings
+ignore case. Gemini Transcribe, text-based speech prompts and generative Clean and Elevate
+share the same first 1,000 terms. Additional terms remain saved and are listed
+as omitted by `cantrip cloud vocabulary`. These are
+contextual hints, not mandatory replacements. Only include terms you are
+comfortable sending to the enabled providers.
+
 **Recent activity** counts recorded time in retained History. Today is on the right. With 24-hour retention it covers only that window. The chart disappears when there is no activity or History is off. It never scans the archive.
 
 ## Choose a model
@@ -142,6 +167,12 @@ While you speak, the signal shows your output. **Raw** mixes warm graphite, gold
 
 While recording, click the signal to choose **Raw**, **Clean** or **Elevated** for this take. Elevated uses your Elevate profile. Click a wedge or press **R**, **C** or **E**. You can also use the arrow keys and Enter. Click outside or press Escape to keep the current choice. Reopen the fan to see the check mark beside your choice. Your saved default stays the same.
 
+On macOS and Linux, drag the signal at least six logical pixels while recording
+text to move it. A shorter gesture opens the fan on release. The centre is
+saved in `hud-position.json` in Cantrip's application data directory, not
+synced between machines. The position is constrained to the current display.
+Run `cantrip hud reset` to use the configured edge again on the next recording.
+
 The picker is for text dictation. It stays closed during processing and on the input-free XWayland fallback used by GNOME.
 
 If something goes wrong, look for a separate notice. Check History for recoverable recordings. Neither style displays words or timers, even on long takes.
@@ -167,7 +198,7 @@ Preparation checks availability. Recognition and editing can still make mistakes
 
 Open General to change either model or switch between Raw, Clean and Elevate. Choose Vocabulary under Dictation. Language and shortcut behavior live in More settings. Missing required keys and an unassigned shortcut appear at the top. A configured key may still be rejected by the provider. Correct its source before retrying. A service rate limit calls for a later retry.
 
-Clean and Elevate quote your words for editing, even when you customize the instructions. The desktop app keeps the transcript if the result strays too far, drops the question mark from a standalone question, or reduces a longer request to a single word. **Kept your words** means that you can retry from History. A strong paraphrase can trigger this check and some misleading replies can slip through. If a provider fails, sends an empty or malformed response, or reports that it stopped early, Cantrip gives the next available editor the original section and the same instructions. If every editor fails, that section gets basic cleanup.
+Clean and Elevate quote your words for editing, even when you customize the instructions. The editor can correct names, spelling and wording. Cantrip does not compare the words or numbers to decide whether to accept the result. Check important details yourself. Empty responses, obvious assistant commentary and output longer than four times the original section are treated as generation failures. If a provider fails, sends an empty or malformed response, or reports that it stopped early, Cantrip gives the next available editor the original section and the same instructions. If every editor fails, that section gets basic cleanup.
 
 In the source build, a complete edit from a backup model finishes quietly. History shows the model used and the reason for switching. A partial edit or a fallback to basic cleanup still gets a warning.
 

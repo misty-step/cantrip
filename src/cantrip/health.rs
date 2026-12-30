@@ -123,18 +123,6 @@ pub fn cleanup_message(reason: &str, basic: usize) -> (&'static str, &'static st
     // The name of a routed OpenRouter model may also contain "gemini".
     // Use the actual provider error to identify the credential.
     let gemini = reason.contains("gemini http ") || reason.contains("gemini api key ");
-    if reason.contains("editor departed from transcript") {
-        return (
-            "Kept your words",
-            "The edit strayed from the transcript. Retry in History.",
-        );
-    }
-    if reason.contains(super::postproc::CHANGED_NAMES) {
-        return (
-            "Kept your words",
-            "The edit changed a name or number you said. Retry in History.",
-        );
-    }
     if basic == 0 && reason.contains("edited on device with cleanup v3") {
         (
             "Used local cleanup",

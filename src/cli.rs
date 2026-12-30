@@ -25,6 +25,12 @@ pub(super) struct Cli {
 #[cfg(target_os = "macos")]
 #[derive(Subcommand)]
 pub(super) enum Command {
+    /// Check for and install the latest verified Cantrip release.
+    Update,
+    /// Manage the floating dictation indicator.
+    Hud {
+        action: crate::rune_hud::floating::Action,
+    },
     /// Manage encrypted devices, provider keys and shared recordings.
     #[command(disable_help_flag = true)]
     Account {

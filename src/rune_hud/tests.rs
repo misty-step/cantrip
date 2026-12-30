@@ -1154,6 +1154,8 @@ pub(super) fn hud(shown: bool) -> Hud {
         HudPresence::Hidden
     };
     Hud {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        floating: Default::default(),
         #[cfg(not(target_os = "macos"))]
         take: None,
         model: IndicatorModel::new(Default::default(), Instant::now()),

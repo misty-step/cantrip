@@ -137,7 +137,8 @@ pub(crate) fn run_app(
     rune::set_app_id(crate::linux::portal::APP_ID);
     let mut app = self::app(Some(host.clone()))
         .args(window_args())
-        .windowless();
+        .windowless()
+        .on_displays(|_, _| crate::linux::rune_hud::display_changed());
     // Tiling window managers float a window that maps at a fixed size.
     // Desktops that float every window need no such map, and KWin on X11
     // keeps a fixed-size window from fitting a small screen, its title bar

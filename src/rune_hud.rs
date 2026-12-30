@@ -14,6 +14,8 @@
 
 /// Where the HUD sits beside the meeting capsules and Annotate's surfaces.
 mod dock;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) mod floating;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) mod hud_placement;
 mod painter;
@@ -303,6 +305,8 @@ impl HudPresence {
 
 /// The overlay's state: the model and what it last drew.
 pub(crate) struct Hud {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    floating: floating::Floating,
     #[cfg(not(target_os = "macos"))]
     take: Option<radial::Take>,
     model: IndicatorModel,
@@ -393,6 +397,8 @@ fn blocked_show_hides(fresh_start: bool, shown: bool) -> bool {
 
 impl Hud {
     fn close_picker(&mut self) {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        self.floating.cancel();
         radial::dismiss();
         #[cfg(not(target_os = "macos"))]
         {
@@ -563,7 +569,9 @@ impl Hud {
             let _ = position;
             self.place_on_pointer_screen(overlay);
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        self.place_linux(overlay, position);
+        #[cfg(target_os = "windows")]
         {
             let (edge, margin) = dock::edge_margin(position);
             // Placing picks the display again (`display`); while shown, the
@@ -607,6 +615,8 @@ impl Hud {
             return;
         }
         if fresh_start || !self.is_shown() {
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            self.floating.restore();
             self.set_presence(HudPresence::shown());
         }
         self.apply_placement(&overlay, position);
@@ -780,6 +790,8 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>) -> HudSender {
         display: display(),
         ..OverlayOptions::default()
     })
+    .pointer_dispatch(rune::PointerDispatch::Immediate)
+    .exclusive_zone(rune::ExclusiveZone::Ignore)
     // The shaders write display (sRGB-encoded) values.
     .srgb_blend(true)
     // On Linux a burst of dictations keeps the GPU surface, so each HUD
@@ -799,6 +811,8 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>) -> HudSender {
             animating: animating.clone(),
         }),
         Hud {
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            floating: Default::default(),
             #[cfg(not(target_os = "macos"))]
             take: None,
             model,

@@ -98,6 +98,7 @@ impl Spot {
         // lands under the HUD (#797).
         #[cfg(not(target_os = "macos"))]
         if let Self::Edge(edge, margin) = self {
+            overlay.set_placement(None);
             overlay.place(edge, margin - PAD);
             return;
         }
@@ -155,6 +156,7 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>, place: Place) {
         display: crate::rune_hud::display(),
         ..Default::default()
     })
+    .exclusive_zone(rune::ExclusiveZone::Ignore)
     // Hidden, it holds no GPU surface (nor, on Windows, a window), so it
     // never passes for a game to capture tools (#1308).
     .release_gpu_when_hidden();

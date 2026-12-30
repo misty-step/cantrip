@@ -3,10 +3,8 @@
 use color_eyre::eyre::{Result, eyre};
 use serde::Serialize;
 
-use super::config::{Config, MAX_GEMINI_VOCAB_TERMS, unique_terms};
+use super::config::{Config, MAX_GEMINI_VOCAB_TERMS};
 use crate::app_settings::AppSettings;
-
-pub(super) const PROMPT_TERMS: usize = 80;
 
 #[derive(Serialize)]
 struct Report {
@@ -20,21 +18,13 @@ struct Report {
 }
 
 fn report(cfg: &Config, settings: &AppSettings) -> Report {
-    let mut terms: Vec<_> = unique_terms(
-        cfg.vocabulary
-            .terms
-            .iter()
-            .map(String::as_str)
-            .chain(settings.vocabulary.iter().map(|e| e.term.as_str())),
-    )
-    .collect();
-    let omitted = terms.split_off(terms.len().min(MAX_GEMINI_VOCAB_TERMS));
+    let (terms, omitted) = cfg.provider_terms(&settings.vocabulary);
     Report {
         version: 1,
         terms,
         omitted,
         gemini_limit: MAX_GEMINI_VOCAB_TERMS,
-        prompt_limit: PROMPT_TERMS,
+        prompt_limit: MAX_GEMINI_VOCAB_TERMS,
         config_replacements: cfg.vocabulary.replacements.len(),
         desktop_entries: settings.vocabulary.len(),
     }
@@ -48,10 +38,10 @@ pub(super) fn command(json: bool) -> Result<()> {
         println!("{}", serde_json::to_string(&output)?);
     } else {
         println!(
-            "{} terms for Gemini Transcribe, {} omitted. Other cloud prompts use the first {}.",
+            "{} terms for speech and cleanup, {} omitted (limit {}).",
             output.terms.len(),
             output.omitted.len(),
-            output.terms.len().min(PROMPT_TERMS)
+            output.prompt_limit
         );
         for term in output.terms {
             println!("{term}");
@@ -88,7 +78,7 @@ mod tests {
             ..Default::default()
         };
         let result = report(&config, &settings);
-        assert_eq!(result.terms, config.deduplicated_vocabulary());
+        assert_eq!(result.terms, config.effective_vocabulary());
         assert_eq!(result.omitted, ["Ömega"]);
         assert_eq!(result.desktop_entries, 2);
     }

@@ -7,6 +7,9 @@ repo=misty-step/cantrip
 tag=v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
 sha=$(git rev-parse HEAD)
 if [[ ${1:-} != --preview ]]; then
+  # Automatic patch versions are stamped during the build, not committed.
+  tag=$(git describe --tags --exact-match --match 'v0.*' "$sha")
+  [[ "$tag" =~ ^v0\.[0-9]+\.[0-9]+$ ]]
   git diff --quiet HEAD -- README.md site/cantrip/releases.html
   gh release view "$tag" -R "$repo" --json isDraft,isPrerelease,tagName |
     jq -e --arg tag "$tag" '.tagName == $tag and (.isDraft or .isPrerelease | not)'

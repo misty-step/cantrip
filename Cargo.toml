@@ -99,6 +99,7 @@ ferrous-opencc = "0.4.0"
 # Inflates the cleanup tagger's model archive (`dictation/cleanup/archive.rs`).
 # Already in Cargo.lock through `png`, so it adds no crate.
 flate2 = "1.1.10"
+tempfile = "3"
 fs2 = "0.4.3"
 getrandom = "0.4.3"
 hound = "3.5.1"
@@ -158,6 +159,7 @@ security-framework = "3.7.0"
 security-framework-sys = "2.17.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+tar = "0.4.46"
 # The `xx-hotkey-v1` modifiers `wayland_scanner` generates in
 # `src/linux/input/compositor_hotkeys.rs` are `bitflags`; wayland-client
 # already depends on it, so this adds no crate to Cargo.lock.
@@ -271,6 +273,3 @@ unwrap_used = "allow"
 
 [lints]
 workspace = true
-
-[dev-dependencies]
-tempfile = "3"

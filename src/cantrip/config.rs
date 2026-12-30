@@ -367,25 +367,44 @@ impl Config {
         Ok(true)
     }
 
-    /// Returns deduplicated vocabulary terms, capped at Gemini's 1,000-term limit.
-    pub fn deduplicated_vocabulary(&self) -> Vec<String> {
-        deduplicate_terms(self.vocabulary.terms.iter().map(String::as_str))
+    /// One ordered set of provider hints for speech, both cleanup styles
+    /// and the CLI report. Never send more than the report says we send.
+    pub(super) fn provider_terms(
+        &self,
+        own: &[crate::dictation::vocabulary::VocabularyEntry],
+    ) -> (Vec<String>, Vec<String>) {
+        let mut words: Vec<_> = unique_terms(
+            self.vocabulary
+                .terms
+                .iter()
+                .map(String::as_str)
+                .chain(own.iter().map(|entry| entry.term.as_str())),
+        )
+        .collect();
+        let omitted = words.split_off(words.len().min(MAX_GEMINI_VOCAB_TERMS));
+        (words, omitted)
     }
 
-    /// Returns `config.toml` vocabulary merged with any user-added entries in
-    /// Cantrip's UI Vocabulary sheet (`app_settings::read()`), capped at 1,000 terms.
     pub fn effective_vocabulary(&self) -> Vec<String> {
         #[cfg(not(test))]
-        if let Ok(settings) = crate::app_settings::AppSettings::read() {
-            return deduplicate_terms(
-                self.vocabulary
-                    .terms
-                    .iter()
-                    .map(String::as_str)
-                    .chain(settings.vocabulary.iter().map(|entry| entry.term.as_str())),
+        let desktop = crate::app_settings::AppSettings::read()
+            .map(|s| s.vocabulary)
+            .unwrap_or_else(|_| {
+                tracing::warn!(
+                    "Could not read desktop vocabulary; only file terms will reach providers"
+                );
+                vec![]
+            });
+        #[cfg(test)]
+        let desktop = vec![];
+        let (terms, omitted) = self.provider_terms(&desktop);
+        if !omitted.is_empty() {
+            tracing::warn!(
+                count = omitted.len(),
+                "Provider vocabulary limit reached; inspect omissions with cantrip cloud vocabulary"
             );
         }
-        self.deduplicated_vocabulary()
+        terms
     }
 
     /// Local spelling checks are independent of provider budgets. A file
@@ -574,10 +593,6 @@ fn mutate_toml_file(
     Ok(parsed)
 }
 
-fn deduplicate_terms<'a>(terms: impl IntoIterator<Item = &'a str>) -> Vec<String> {
-    unique_terms(terms).take(MAX_GEMINI_VOCAB_TERMS).collect()
-}
-
 pub(super) fn unique_terms<'a>(
     terms: impl IntoIterator<Item = &'a str>,
 ) -> impl Iterator<Item = String> {
@@ -603,6 +618,8 @@ pub fn render_default_toml(config: &Config) -> Result<String> {
     Ok(format!(
         "# Cantrip configuration\n\
          # timeout_ms is the base for each attempt. Audio and text length add time.\n\
+         # Glossary: edit terms in [vocabulary] or use cantrip glossary add.\n\
+         # Enabled speech and cleanup providers receive these spelling hints.\n\
          # Override path with {ENV_CONFIG_PATH}=/path/to/config.toml\n\n\
          {body}"
     ))
@@ -755,7 +772,8 @@ mod tests {
         let mut cfg = Config::default();
         cfg.vocabulary.terms = (0..1200).map(|i| format!("Term{i}")).collect();
         cfg.vocabulary.terms.push("term0".to_owned());
-        let deduped = cfg.deduplicated_vocabulary();
+        let (deduped, omitted) = cfg.provider_terms(&[]);
+        assert_eq!(omitted.len(), 200);
         assert_eq!(deduped.len(), MAX_GEMINI_VOCAB_TERMS);
     }
 

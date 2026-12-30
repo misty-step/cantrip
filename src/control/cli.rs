@@ -168,6 +168,7 @@ pub enum ControlCli {
         output: Output,
     },
     /// List, add, and remove vocabulary terms.
+    #[command(visible_alias = "glossary")]
     Vocabulary {
         #[command(subcommand)]
         command: VocabularyCommand,

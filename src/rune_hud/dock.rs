@@ -105,6 +105,11 @@ pub(super) fn edge_margin(
         WINDOW,
         plate_height(),
     );
+    #[cfg(target_os = "linux")]
+    let natural = Claim {
+        margin: natural.margin + super::floating::edge_layout(position).center[1],
+        ..natural
+    };
     let shift = overlay_dock::clearance(Surface::Dictation, &natural);
     overlay_dock::claim(
         Surface::Dictation,

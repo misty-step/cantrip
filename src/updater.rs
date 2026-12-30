@@ -1,3 +1,5 @@
+//! Cantrip uses the GitHub master feed on supported installations (cantrip).
+//! The following describes the opt-in legacy protocol only.
 //! Hex's in-app updater on every OS, a client of the Anomaly release service
 //! (`docs/plans/release-service.md`). One worker polls the channel's manifest
 //! 10 seconds after launch, then hourly or on "Check for updates", decides with the
@@ -14,6 +16,10 @@
 //! manifest's SHA-256, and (macOS, Windows) the code signature are the
 //! integrity checks.
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) mod cantrip;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) mod idle;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod legacy;
 pub(crate) mod notes;
@@ -517,7 +523,16 @@ pub struct Updater {
 impl Updater {
     pub fn start() -> Self {
         let method = platform::method();
-        let disabled = if std::env::var("HEX_ENABLE_UPSTREAM_UPDATES").as_deref() != Ok("1") {
+        let upstream = std::env::var("HEX_ENABLE_UPSTREAM_UPDATES").as_deref() == Ok("1");
+        #[cfg(not(target_os = "windows"))]
+        let automatic = !upstream
+            && cantrip::enabled()
+            && !matches!(method, Method::Package(_) | Method::Source);
+        #[cfg(target_os = "windows")]
+        let automatic = false;
+        let disabled = if automatic {
+            None
+        } else if !upstream {
             Some(DesktopUpdateStatus::SourceBuild)
         } else if option_env!("HEX_TEST_BUILD") == Some("1") || updates_off_by_env() {
             Some(DesktopUpdateStatus::Unavailable)
@@ -556,6 +571,13 @@ impl Updater {
                 std::thread::Builder::new()
                     .name("updater".into())
                     .spawn(move || {
+                        #[cfg(not(target_os = "windows"))]
+                        if automatic {
+                            cantrip::run(&worker);
+                        } else {
+                            run(&worker, &method);
+                        }
+                        #[cfg(target_os = "windows")]
                         run(&worker, &method);
                         *lock(&worker.worker_done) = true;
                         worker.worker_done_signal.notify_all();

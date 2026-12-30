@@ -504,7 +504,22 @@ pub(crate) fn run(
         };
     }
 
+    let activity = crate::updater::idle::enter()?;
     while !shutdown.load(Ordering::Relaxed) {
+        if activity.restarting(|| {
+            let snapshot = service.snapshot(
+                capture.is_recording() || start_pending || finishing.is_some(),
+                pending,
+                false,
+            );
+            snapshot.recording.is_some()
+                || snapshot.pending_jobs != 0
+                || capture_host
+                    .as_mut()
+                    .is_some_and(|host| host.recording_since(&timeline).is_some())
+        }) {
+            break;
+        }
         // No microphone could be opened (none connected, or the default
         // went away): record why while it keeps retrying in the background.
         if let Some(error) = input.take_failure() {

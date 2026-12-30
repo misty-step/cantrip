@@ -21,7 +21,7 @@ use color_eyre::eyre::{Result, WrapErr, bail, eyre};
 use serde::Serialize;
 
 use super::catalog::{self, Provider, Task};
-use super::config::{Config, MAX_GEMINI_VOCAB_TERMS, TranscriptionProvider};
+use super::config::{Config, TranscriptionProvider};
 use super::secrets;
 use super::usage::Request;
 pub(crate) use cloud::model_not_found;
@@ -164,13 +164,7 @@ pub(crate) fn transcribe_samples_with_fallback(
                 && !super::offline::forced()
                 && local::can_check_names(tag, backup)
         })
-        .map(|_| {
-            config
-                .effective_vocabulary()
-                .into_iter()
-                .take(super::vocabulary::PROMPT_TERMS)
-                .collect::<Vec<_>>()
-        })
+        .map(|_| config.effective_vocabulary())
         .filter(|v| !v.is_empty())
         .map(names::Review::new);
     if samples.is_empty() || (review.is_none() && samples.len() <= WINDOW_SAMPLES) {
@@ -527,11 +521,7 @@ fn build_gemini_inline_payload<'a>(
                     language,
                     &config.transcription.language,
                 ),
-                custom_vocabulary: config
-                    .effective_vocabulary()
-                    .into_iter()
-                    .take(MAX_GEMINI_VOCAB_TERMS)
-                    .collect(),
+                custom_vocabulary: config.effective_vocabulary(),
             },
         })
     } else {
@@ -691,12 +681,7 @@ fn audio_prompt(language: Option<&str>, config: &Config) -> String {
         prompt.push_str(&format!(" Primary spoken language: {lang}."));
     }
     if !vocab.is_empty() {
-        let preview = vocab
-            .iter()
-            .take(super::vocabulary::PROMPT_TERMS)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(", ");
+        let preview = vocab.join(", ");
         prompt.push_str(&format!(" Domain vocabulary spellings: {preview}."));
     }
 
@@ -1180,6 +1165,22 @@ mod tests {
         assert_eq!(reader.spec().channels, 1);
         assert_eq!(reader.spec().bits_per_sample, 16);
         assert_eq!(reader.duration(), 5);
+    }
+
+    #[test]
+    fn file_glossary_reaches_both_speech_interfaces() {
+        let cfg: Config = toml::from_str(
+            r#"[vocabulary]
+terms = ["Better Auth", "Omarchy", "better auth"]"#,
+        )
+        .unwrap();
+        let payload =
+            serde_json::to_value(build_gemini_inline_payload(b"RIFF", None, &cfg, true)).unwrap();
+        assert_eq!(
+            payload["generationConfig"]["audioTranscriptionConfig"]["customVocabulary"],
+            serde_json::json!(["Better Auth", "Omarchy"])
+        );
+        assert!(audio_prompt(None, &cfg).contains("Better Auth, Omarchy"));
     }
 
     #[test]
