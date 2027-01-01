@@ -125,7 +125,13 @@ fn radial_goldens() {
     for (theme, dark) in [("dark", true), ("light", false)] {
         let (mut rt, _) = fixture(ScreenEdge::Top, dark);
         let pixels = offscreen::draw(&gpu, &mut rt, 640, 400);
-        let name = format!("cleanup-radial-{theme}");
+        // Metal renders the label glyphs differently from the Linux reference.
+        // Keep the same pixel tolerance for both renderers.
+        let name = if cfg!(target_os = "macos") {
+            format!("cleanup-radial-macos-{theme}")
+        } else {
+            format!("cleanup-radial-{theme}")
+        };
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join(format!("tests/golden/rune-{name}.png"));
         offscreen::compare_golden(&name, &path, 640, 400, &pixels).unwrap();

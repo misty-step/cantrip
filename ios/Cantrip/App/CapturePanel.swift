@@ -10,7 +10,7 @@ struct CapturePanel: View {
     let message: String?
     var linked = false
     var syncing = false
-    var paired = false
+    var compact = false
     var meter: InputMeter? = nil
     var saving = false
     var resting = false
@@ -20,23 +20,27 @@ struct CapturePanel: View {
     @Environment(\.verticalSizeClass) private var vertical
 
     private var storageHint: String {
-        if syncing {
-            return linked ? "New notes sync to your account and copy to Files." : "New notes sync to your account."
+        switch (syncing, linked) {
+        case (true, true): "Syncs to your account · Copies to Files"
+        case (true, false): "Syncs to your account"
+        case (false, true): "Copies to Files"
+        case (false, false): "Saved on this iPhone"
         }
-        if linked { return "Completed notes also copy to Files." }
-        return paired ? "New notes are saved on this iPhone." : "Notes are saved on this iPhone. Share a copy to keep a backup."
     }
 
     var body: some View {
-        VStack(spacing: seconds == nil ? 20 : 28) {
+        VStack(spacing: seconds == nil ? 14 : 24) {
             if let seconds {
                 recording(seconds)
             } else {
-                cover
+                signal
             }
             Button(action: press) {
                 if asking {
-                    ProgressView().accessibilityLabel(saving ? "Saving recording" : "Preparing microphone")
+                    HStack(spacing: 10) {
+                        ProgressView().tint(Color.canvas)
+                        Text(saving ? "Saving…" : "Preparing…")
+                    }
                 } else if seconds == nil {
                     Label("Record", systemImage: "mic.fill")
                 } else {
@@ -48,23 +52,22 @@ struct CapturePanel: View {
             }
             .buttonStyle(CantripButton(primary: true))
             .disabled(asking)
-            if let message { Text(message).font(.detail).foregroundStyle(Color.cantrip) }
+            if let message {
+                Text(message).font(.detail).foregroundStyle(Color.cantrip)
+            } else if seconds == nil && !asking {
+                Text(storageHint).font(.detail).foregroundStyle(Color.muted)
+            }
         }
         .foregroundStyle(Color.ink)
         .lineLimit(nil)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity)
         .multilineTextAlignment(.center)
-        .padding(.vertical, 24)
+        .padding(.vertical, seconds == nil && compact ? 12 : 24)
         .animation(reduce ? nil : .easeOut(duration: 0.22), value: asking)
     }
 
-    @ViewBuilder private var cover: some View {
-        let once = Text("once.").font(.custom(Manaburn.italic, size: 56, relativeTo: .largeTitle))
-            .foregroundStyle(Color.cantrip)
-        Text("Say it \(once)")
-            .font(.custom(Manaburn.display, size: 56, relativeTo: .largeTitle))
-            .tracking(-0.8)
+    private var signal: some View {
         Group {
             if asking {
                 ParticleSignal(time: 0, level: 0, silent: true)
@@ -74,10 +77,8 @@ struct CapturePanel: View {
                 ParticleSignal(time: 0, level: 0.72, silent: false, live: true)
             }
         }
-        .frame(height: 124).accessibilityHidden(true)
-        Text(asking ? (saving ? "Saving recording…" : "Preparing microphone…") : storageHint)
-            .font(.detail).foregroundStyle(Color.muted)
-            .frame(maxWidth: 268, minHeight: 40)
+        .frame(height: compact || vertical == .compact ? 88 : 144)
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder private func recording(_ seconds: Double) -> some View {

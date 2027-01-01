@@ -62,7 +62,7 @@ private struct NotesView: View {
         let key = IndexKey(takes: recorder.notes, transcripts: queue.revision, changes: book.revision, link: folder.revision)
         NavigationStack {
             Group {
-                if recorder.recording {
+                if recorder.recording || (!hasNotes && !showSearch) {
                     GeometryReader { bounds in
                         ScrollView {
                             capture.padding(.horizontal, 20)
@@ -80,7 +80,7 @@ private struct NotesView: View {
                         if showSearch {
                             HStack {
                                 Image(systemName: "magnifyingglass").foregroundStyle(Color.muted)
-                                TextField("Search titles and transcripts", text: $query)
+                                TextField("Search notes", text: $query)
                                     .focused($focused).submitLabel(.search)
                                     .autocorrectionDisabled()
                                     .accessibilityIdentifier("note-search")
@@ -91,7 +91,7 @@ private struct NotesView: View {
                             }
                             .listRowBackground(Color.surface)
                         }
-                        if hasNotes || showSearch { library }
+                        library
                     }
                     .scrollDismissesKeyboard(.interactively)
                     .scrollContentBackground(.hidden)
@@ -180,7 +180,7 @@ private struct NotesView: View {
             seconds: recorder.recording ? recorder.seconds : nil,
             level: 0, source: recorder.recording ? recorder.source : "",
             noSound: recorder.noSound, asking: recorder.asking, message: recorder.message, linked: folder.enabled,
-            syncing: account.enrolled && account.send != "off", paired: account.paired || !account.notes.isEmpty,
+            syncing: account.enrolled && account.send != "off", compact: hasNotes,
             meter: recorder.meter, saving: recorder.asking && recorder.activeID != nil,
             resting: showConnections || recorder.open != nil || selectedShared != nil
         ) {
@@ -222,7 +222,7 @@ private struct NotesView: View {
             if !term.isEmpty && searching {
                 ProgressView("Searching…").listRowBackground(Color.clear)
             } else if visible.isEmpty {
-                Text("No notes match this search.").foregroundStyle(Color.muted)
+                Text("No matching notes").foregroundStyle(Color.muted)
                     .listRowBackground(Color.clear)
             } else {
                 ForEach(visible) { row in

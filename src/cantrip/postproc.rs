@@ -185,7 +185,11 @@ fn process_with_policy(
     let started = Instant::now();
     let vocabulary = config.editing_vocabulary();
     let spellings = stage1::Spellings::new(&vocabulary, &config.effective_replacements());
-    let stage1_out = stage1::clean(text, &spellings);
+    let stage1_out = if config.post_processing.mode == PostProcMode::Raw {
+        spellings.apply(text)
+    } else {
+        stage1::clean(text, &spellings)
+    };
 
     let route = edit_route(config, local_shortcut);
     let word_count = stage1_out.split_whitespace().count();
@@ -236,7 +240,7 @@ fn process_with_policy(
             && saved.used_model
             && generation_failure(window, &saved.text).is_none()
         {
-            return saved;
+            return settle(saved, window, &spellings);
         }
         let mut result = if skip_cloud || offline {
             PostProcOutcome::basic(
@@ -333,7 +337,7 @@ fn settle(
         return result;
     }
     // An editor can undo a correction made before it ran.
-    result.text = spellings.apply(&result.text);
+    result.text = spellings.for_edit(&result.text);
     let Some(objection) = generation_failure(window, &result.text) else {
         return result;
     };
@@ -353,7 +357,7 @@ pub(crate) fn finish_rewrite(
     let config = Config::load_for_runtime_hook().unwrap_or_default();
     let vocabulary = config.editing_vocabulary();
     let edited =
-        stage1::Spellings::new(&vocabulary, &config.effective_replacements()).apply(edited);
+        stage1::Spellings::new(&vocabulary, &config.effective_replacements()).for_edit(edited);
     match generation_failure(said, &edited) {
         None => Ok(edited),
         Some(reason) => Err(reason),
@@ -806,6 +810,37 @@ mod tests {
                 assert_eq!(result.fallback_reason, None);
             }
         }
+    }
+
+    #[test]
+    fn editor_and_basic_cleanup_both_repair_joined_sentences() {
+        let mut cfg = Config::default();
+        cfg.vocabulary
+            .replacements
+            .push(crate::cantrip::config::ReplacementRule {
+                from: "sunveil".into(),
+                to: "SunVale".into(),
+            });
+        cfg.post_processing.min_words = 100;
+        let input = "Try sunveil.I agree.";
+        let basic = process(input, None, &cfg);
+        assert!(!basic.used_model);
+        assert_eq!(basic.text, "Try SunVale. I agree.");
+        let spellings =
+            stage1::Spellings::new(&cfg.editing_vocabulary(), &cfg.effective_replacements());
+        let edited = PostProcOutcome {
+            text: "Use sunveil.Then try again.".into(),
+            used_model: true,
+            ..basic
+        };
+        let result = settle(edited, input, &spellings);
+        assert_eq!(result.text, "Use SunVale. Then try again.");
+        assert!(result.used_model);
+        cfg.post_processing.mode = PostProcMode::Raw;
+        assert_eq!(
+            process("Done.We use sunveil.", None, &cfg).text,
+            "Done.We use SunVale."
+        );
     }
 
     #[test]

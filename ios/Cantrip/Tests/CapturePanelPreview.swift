@@ -64,7 +64,8 @@ import UIKit
         return HStack(spacing: 0) {
             ForEach(0..<2) { index in
                 VStack(alignment: .leading, spacing: 0) {
-                    CapturePanel(seconds: nil, level: 0, source: "", noSound: false, asking: false, message: nil) {}
+                    CapturePanel(seconds: nil, level: 0, source: "", noSound: false, asking: false, message: nil,
+                                 compact: true) {}
                     HStack(alignment: .firstTextBaseline) {
                         Text("Voice notes").font(.heading).foregroundStyle(Color.ink)
                         Spacer()
@@ -79,7 +80,7 @@ import UIKit
                         Divider()
                         NoteRow(title: "Where to plant the basil", date: date.addingTimeInterval(-7322),
                                 length: "03:36", interrupted: false,
-                                status: "No speech detected. Your audio is still available.", busy: false)
+                                status: "No speech detected. Audio saved.", busy: false)
                     }
                     .padding(.horizontal, 14).background(Color.surface, in: RoundedRectangle(cornerRadius: 22))
                 }

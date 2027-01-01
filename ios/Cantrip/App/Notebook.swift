@@ -110,7 +110,7 @@ import Foundation
                     guard let cloudModel else { throw Provider.Failure.unsupported }
                     return try await destination.send(.transcript(raw, mode: mode, model: cloudModel))
                 } local: {
-                    try await LocalEdits.make(mode, text: raw, spelling: Vocabulary.current.hint)
+                    try await LocalEdits.make(mode, text: raw, spelling: Vocabulary.current.localHint)
                 }
                 let words = Vocabulary.current.corrected(result.words)
                 guard EditMode.keepsNames(words, from: raw, terms: Vocabulary.current.words.map(\.term)) else {

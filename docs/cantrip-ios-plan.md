@@ -2,7 +2,7 @@
 
 Record a thought, find it later and share the recording or the words. The iOS 26+ [standalone app](../ios/Cantrip/project.yml) works without a Cantrip account, a Mac, an API key or a third-party keyboard.
 
-**Source preview.** There is no Cantrip TestFlight or App Store download yet. The first device test exposed issues with Stop, the meter and note titles. The fixes still need a physical retest. Use disposable notes until the [device checks](#verify-on-an-iphone) pass.
+**Private preview.** TestFlight is limited to internal testers. You can also [build from source](#build-and-sign). Stop, the meter and note titles still need a physical retest. Use disposable notes until the [device checks](#verify-on-an-iphone) pass.
 
 <p align="center">
   <img src="../ios/Cantrip/Tests/Library.png" width="680" alt="Capture and library components rendered in light and dark with a synthetic take that needs review and a silent recording">
@@ -15,9 +15,15 @@ Record a thought, find it later and share the recording or the words. The iOS 26
 3. Open the note to play it, share a WAV or copy text. **Clean** removes filler and repetition. **Elevate** reorganizes your words. Choose an edit and tap its action to run it locally with Apple Intelligence on a compatible, enabled device. Every edit starts from the selected **Raw** transcript. An unavailable editor leaves the other versions readable.
 4. Search by title or words in any saved transcript or edit. Cantrip requests a short, plain title in the transcript’s language. If the model is unavailable or the proposed title looks wrong, the first few words identify the note. This check also applies to older automatic titles. Open **Note options** to rename, transcribe again or delete a note. A name you choose wins over later automatic titles.
 
-### Record from another app
+### Record with the Action button
 
-Tap **Record** in Cantrip once and allow the microphone. Opening Cantrip alone doesn’t ask for it. Then assign **Toggle recording** in Shortcuts to the Action Button or add **Record with Cantrip** to Control Center. Press once to start and again to finish. You can also use **Stop** on the Lock Screen. The [Live Activity](https://developer.apple.com/documentation/appintents/audiorecordingintent) shows status and elapsed time without exposing your note. Enable Live Activities for shortcut recording. You can still use Record inside Cantrip if they’re off.
+1. Tap **Record** in Cantrip, allow the microphone and stop the first note. Open **Connections → Action button** to check microphone access and Live Activities.
+2. On a supported iPhone, open [Settings → Action Button](https://support.apple.com/guide/shortcuts/run-shortcuts-with-the-action-button-apdfea15680b/ios). Swipe to **Shortcut**, tap **Choose a Shortcut** and select **Cantrip → Toggle recording**.
+3. Press and hold to start. Hold again to save and queue transcription. Wait for the [Live Activity](https://developer.apple.com/documentation/appintents/audiorecordingintent) timer to start before speaking.
+
+[Watch the setup walkthrough in the simulator](images/iphone-action-button.mp4)
+
+You can also add **Record with Cantrip** to Control Center or use **Stop** on the Lock Screen. The shortcut requires Live Activities. The Record button in Cantrip works without them.
 
 Open the note and tap **Copy**, then paste into the destination. Only an explicit copy puts text on the clipboard. **Share WAV** and **Share** let you choose a destination for the audio or the selected text.
 
@@ -29,11 +35,12 @@ Open the note and tap **Copy**, then paste into the destination. Only an explici
 
 Open Cantrip on your iPhone, return to the notes list and finish recording or searching. Tap the **person icon at the top left** to open **Connections**. **Cantrip account** is the first row. You can still use Apple Speech and Apple Intelligence without pairing.
 
-If you see sliders or a list starting with Apple Speech, check which project Xcode ran. Older kits used the same app name, bundle identifier and version as the first account preview. The current build is **0.5.0 (9)**. Look for the build at the bottom of Connections. Close the older Cantrip project, open the project inside the newly extracted kit and run the Cantrip scheme on your phone. Keep the same signing team and bundle identifier. You do not need to delete the app or its notes.
+If you see sliders or a list starting with Apple Speech, check the build at the bottom of Connections. Older kits used the same app name, bundle identifier and version as the first account preview. Open the current project and run the Cantrip scheme with the same signing team and bundle identifier. Keep the installed app and its notes.
 
 <p align="center">
-  <img src="images/iphone-record.png" width="260" alt="The Cantrip home screen with the Stipple print, a Record button and one voice note">
-  <img src="images/iphone-connections.png" width="260" alt="Connections shows the Cantrip account, vocabulary, on-device models and API keys">
+  <img src="images/iphone-record.png" width="240" alt="The Record button and storage location on first launch">
+  <img src="images/iphone-connections.png" width="240" alt="Connections shows the account, vocabulary and Action button settings">
+  <img src="images/iphone-action-button.png" width="240" alt="Action button setup with microphone and Live Activities status">
 </p>
 
 ### Use a cloud model for one version
@@ -43,6 +50,8 @@ In **Connections**, turn on **On-device processing only** to block new cloud inf
 - For a new transcript, open **Note options → Transcribe with Gemini** and confirm **Send audio**. Cantrip sends up to three minutes per request to Gemini Transcribe 1. OpenRouter never receives a recording from this app.
 - For an edit, select the desired raw version and choose **Clean** or **Elevate**. Under **Connections → Cloud edits via OpenRouter**, Clean and Elevate start on **Automatic**, which uses the model from your other devices, or Gemini Helium. Choose Gemini Helium or GPT-6.1 Terra to set either one on this phone. Both use your OpenRouter key. On the note, **Send transcript to OpenRouter** shows the selected model. **Send text once** shares only the selected raw transcript, your vocabulary and editing instructions. Requests ask OpenRouter to deny data collection.
 - If the request fails, Cantrip tries the entire input locally. An unsuccessful edit leaves the original and all prior versions available. Cancellation or relaunch never replays a request you confirmed for one note. Note titles are generated locally.
+
+The cloud editor receives the same saved terms as cloud transcription. Apple Intelligence uses up to 80 terms in its instructions. Cantrip applies all saved mishearings on the phone, including those beyond the prompt limit.
 
 ### Use your models for every new recording
 
@@ -161,7 +170,7 @@ If the warning recurs, record the exact message and the stop action. When storag
 | --- | --- |
 | Record for 5, 15, 45 and 90 minutes, locking the phone during capture | Compare elapsed time, playback, first and last spoken markers and the last transcript words |
 | Switch Bluetooth routes, receive a call, force quit and reopen | A complete file or a clearly interrupted note with a playable prefix. No silent splice |
-| Start from the Action Button and Control Center | Time follows incoming frames. Silence is visible. An old Stop action cannot end a later recording |
+| Start from the Action button and Control Center, then repeat while locked | The second hold saves one note, even during slow startup. A failed start followed by a queued stop never starts another recording. Time follows incoming frames. Silence is visible. An old Stop action cannot end a later recording |
 | Deny microphone access, disable Live Activities or remove language assets | Specific instructions for recovery. The in-app recorder remains available when only Live Activities are off |
 | Interrupt recognition and editing, retry offline with downloaded assets | Audio and previous versions survive. Reopening restores pending recognition. No duplicate saved result |
 | Simulate storage pressure, upgrade and restore | Check write failures, remaining files, backup exclusion, export and confirmed single-note deletion |

@@ -165,10 +165,15 @@ import Foundation
             store.receive(level, sent: store.sending!)
             precondition(CloudEditModel.resolve("", for: .clean, vocabulary: store).effort(for: .clean) == sent)
         }
+        for n in 1...80 { precondition(store.add("Project\(n)")) }
+        precondition(store.add("SunVale", soundsLike: "sunveil"))
+        precondition(!store.localHint.contains("SunVale"))
+        precondition(store.corrected("Try sunveil.") == "Try SunVale.")
         let edit = try Provider.router.request(for: .transcript("Example", mode: .clean, model: shared), key: "test-key", vocabulary: store)
         let body = try JSONSerialization.jsonObject(with: edit.httpBody!) as! [String: Any]
         let prompt = (body["messages"] as! [[String: String]])[0]["content"]!
         precondition(body["model"] as? String == "one/editor" && prompt.contains("Manaburn, Misty Step"))
+        precondition(prompt.contains("SunVale") && !prompt.contains("sunveil"))
         precondition((body["provider"] as? [String: String])?["data_collection"] == "deny")
         print("PASS vocabulary and model choices in provider requests")
     }

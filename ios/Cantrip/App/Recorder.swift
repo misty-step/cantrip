@@ -66,6 +66,7 @@ private actor AudioSession {
     @Published var open: Take?
 
     private let activity = RecordingActivity()
+    private let shortcuts = RecordingShortcuts()
     private var monitoring: Task<Void, Never>?
     private var subscriptions = Set<AnyCancellable>()
     private var input: AVAudioRecorder?
@@ -205,9 +206,13 @@ private actor AudioSession {
     }
 
     func toggleFromShortcut() async throws {
+        try await shortcuts.perform { try await self.toggle() }
+    }
+
+    private func toggle() async throws {
         // A press right after Stop starts the next note.
         await finishing?.value
-        guard !asking else { throw ShortcutError("Finish granting microphone access in Cantrip.") }
+        guard !asking else { throw ShortcutError("Cantrip is preparing the microphone.") }
         if recording {
             stop()
             await finishing?.value

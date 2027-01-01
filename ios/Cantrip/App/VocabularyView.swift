@@ -19,7 +19,7 @@ struct VocabularyView: View {
                     .disabled(term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 if let problem { Text(problem).font(.detail).foregroundStyle(Color.cantrip) }
             } footer: {
-                Text("Separate misheard spellings with commas. Example: Overmind, misheard as over mind.")
+                Text("Separate misheard spellings with commas.")
             }.listRowBackground(Color.surface)
             if !words.isEmpty {
                 Section {

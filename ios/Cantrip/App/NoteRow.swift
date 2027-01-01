@@ -15,8 +15,16 @@ struct NoteRow: View {
                     .font(.control).foregroundStyle(Color.ink)
                     .lineLimit(2).multilineTextAlignment(.leading)
                 let stamp = date.formatted(date: .abbreviated, time: .shortened)
-                Text(length.map { "\(stamp)  ·  \($0)" } ?? stamp)
-                    .font(.metadata).foregroundStyle(Color.muted)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        Text(stamp).fixedSize()
+                        Spacer(minLength: 0)
+                        if let length { Text(length).font(.metadata).fixedSize() }
+                    }
+                    Text(length.map { "\(stamp) · \($0)" } ?? stamp)
+                }
+                .font(.detail).foregroundStyle(Color.muted)
+                .multilineTextAlignment(.leading)
                 if interrupted {
                     Label("Check audio", systemImage: "exclamationmark.triangle")
                         .font(.detail).foregroundStyle(Color.cantrip)
@@ -35,7 +43,7 @@ struct NoteRow: View {
             }
         }
         .frame(minHeight: 60)
-        .padding(.vertical, 5)
+        .padding(.vertical, 9)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
