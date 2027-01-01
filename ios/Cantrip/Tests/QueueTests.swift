@@ -17,6 +17,39 @@ private actor Recognizer {
 }
 
 @main @MainActor struct QueueTests {
+    // Hold the first press inside microphone preparation while a second arrives.
+    // An earlier failure must not make the second press start the microphone.
+    static func shortcutPresses() async throws {
+        for fail in [false, true] {
+            let shortcuts = RecordingShortcuts()
+            let (started, begin) = AsyncStream<Void>.makeStream()
+            let (ready, release) = AsyncStream<Void>.makeStream()
+            var events = [String]()
+            let first = Task {
+                try await shortcuts.perform {
+                    events.append("preparing")
+                    begin.finish()
+                    for await _ in ready {}
+                    if fail { throw NoteError.unavailable }
+                    events.append("recording")
+                }
+            }
+            for await _ in started {}
+            Task { @MainActor in release.finish() }
+            do {
+                try await shortcuts.perform { events.append("saved") }
+                try await first.value
+                precondition(!fail && events == ["preparing", "recording", "saved"])
+            } catch NoteError.unavailable {
+                _ = await first.result
+                precondition(fail && events == ["preparing"])
+            }
+            try await shortcuts.perform { events.append("next") }
+            precondition(events.last == "next")
+        }
+        print("PASS overlapping recording shortcuts and recovery after a failed start")
+    }
+
     static func main() async throws {
         if CommandLine.arguments.count == 2 {
             // Die while re-transcribing an existing take. No Swift cleanup runs.
@@ -30,6 +63,7 @@ private actor Recognizer {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
+        try await shortcutPresses()
         try await identity(root)
         try await automaticCapture(root)
         try await interruptedRetry(root)

@@ -1,6 +1,17 @@
 import XCTest
 
 final class CantripUITests: XCTestCase {
+    @MainActor func testCaptureHome() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Record"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["Saved on this iPhone"].firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["Say it once."].firstMatch.exists)
+        capture("Capture home")
+        app.terminate()
+    }
+
     @MainActor func testReviewPrivacyAndPermission() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -127,6 +138,14 @@ final class CantripUITests: XCTestCase {
         app.buttons["Connections"].firstMatch.tap()
         XCTAssertTrue(app.buttons["account-link"].firstMatch.waitForExistence(timeout: 8))
         capture("Connections")
+        app.buttons["action-button-link"].firstMatch.tap()
+        let instructions = app.staticTexts["action-button-instructions"].firstMatch
+        XCTAssertTrue(instructions.waitForExistence(timeout: 5))
+        XCTAssertTrue(instructions.label.contains("Toggle recording"))
+        XCTAssertTrue(app.staticTexts["Microphone"].firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["Live Activities"].firstMatch.exists)
+        capture("Action button")
+        app.navigationBars.buttons.firstMatch.tap()
         app.buttons["account-link"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Scan key or code"].firstMatch.waitForExistence(timeout: 8))
         capture("Account")

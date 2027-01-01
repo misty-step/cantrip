@@ -197,7 +197,7 @@ enum NoteError: LocalizedError {
         switch self {
         case .empty: "No playable audio found. You can still export the original file."
         case .incomplete: "The saved recording may end early. Check the audio."
-        case .noWords: "No speech detected. Your audio is still available."
+        case .noWords: "No speech detected. Audio saved."
         case .unavailable: "On-device transcription is unavailable for this device or language."
         }
     }

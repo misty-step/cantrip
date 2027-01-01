@@ -38,17 +38,12 @@ struct Connections: View {
                         Label("Cantrip account", systemImage: "person.crop.circle")
                             .accessibilityIdentifier("account-link")
                     }.accessibilityIdentifier("account-link")
-                } footer: {
-                    Text(account.paired ? "Manage your devices, notes, words and shared keys." :
-                        "Use the same notes, words and API keys on every device. Optional and end-to-end encrypted.")
-                }.listRowBackground(Color.surface)
-                Section {
                     NavigationLink { VocabularyView() } label: {
                         Label("Vocabulary", systemImage: "character.book.closed")
                     }.accessibilityIdentifier("vocabulary-link")
-                } footer: {
-                    Text(account.enrolled ? "Names and terms spelled your way on all your devices." :
-                        "Names and terms Cantrip should spell your way.")
+                    NavigationLink { ActionButtonSetup() } label: {
+                        Label("Action button", systemImage: "bolt.circle")
+                    }.accessibilityIdentifier("action-button-link")
                 }.listRowBackground(Color.surface)
                 Section {
                     Toggle("On-device processing only", isOn: inference.$localOnly)
@@ -62,8 +57,8 @@ struct Connections: View {
                     Text("On this iPhone").font(.heading)
                 } footer: {
                     Text(inference.localOnly
-                         ? "New cloud requests are blocked, even with shared keys. Account sync and Files are separate."
-                         : "Cantrip uses these unless you choose a provider. Cloud actions ask every time, except those you turn on for new recordings.")
+                         ? "Cloud processing is off. Account sync and Files are separate."
+                         : "Cloud processing asks each time unless you turn it on for new recordings.")
                 }.listRowBackground(Color.surface)
                 Section {
                     ForEach(Provider.allCases) { provider in
@@ -85,7 +80,7 @@ struct Connections: View {
                 } header: {
                     Text("API keys").font(.heading)
                 } footer: {
-                    Text("The Gemini key is for Gemini Transcribe 1 audio. Editing uses your OpenRouter key. Provider fees may apply.")
+                    Text("Gemini transcribes audio. OpenRouter edits text. Fees may apply.")
                 }.listRowBackground(Color.surface)
                 Section {
                     automatic("Transcribe with Gemini", .gemini, inference.$transcribing)
@@ -93,7 +88,7 @@ struct Connections: View {
                 } header: {
                     Text("New recordings").font(.heading)
                 } footer: {
-                    Text("Uses your saved or shared key without asking each time. Existing notes aren’t sent. If a provider fails, Cantrip tries on this iPhone.")
+                    Text("Uses your key automatically for new notes only. If a provider fails, Cantrip tries on this iPhone.")
                 }.listRowBackground(Color.surface)
                 Section {
                     modelPicker("Clean", selection: inference.$clean)
@@ -101,7 +96,7 @@ struct Connections: View {
                 } header: {
                     Text("Cloud edits via OpenRouter").font(.heading)
                 } footer: {
-                    Text("Automatic uses the model from your other devices, or Gemini Helium. Changing a model sends nothing.")
+                    Text("Automatic uses your shared model or Gemini Helium.")
                 }.disabled(inference.localOnly).listRowBackground(Color.surface)
                 Section {
                     if folder.enabled {
@@ -119,7 +114,7 @@ struct Connections: View {
                 } header: {
                     Text("Copies in Files").font(.heading)
                 } footer: {
-                    Text("Use a private folder in iCloud Drive or another account in Files. Cantrip copies completed recordings, titles and text versions while open. Restore adds missing notes. Deletions stay local.")
+                    Text("Choose a private folder. While open, Cantrip copies completed recordings, titles and transcripts. Deleting a note leaves its copy in Files.")
                 }.listRowBackground(Color.surface)
                 Section {
                     NavigationLink {

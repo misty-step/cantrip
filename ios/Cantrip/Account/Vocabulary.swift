@@ -132,8 +132,13 @@ struct Vocabulary: Sendable {
         return (name, level)
     }
 
-    var hint: String {
-        let terms = words.prefix(80).map(\.term)
+    // Keep the smaller instruction budget on device. The cloud editor can
+    // receive the same saved spellings as cloud transcription.
+    var hint: String { hint(for: words) }
+    var localHint: String { hint(for: words.prefix(80)) }
+
+    private func hint(for words: some Sequence<Word>) -> String {
+        let terms = words.map(\.term)
         return terms.isEmpty ? "" :
             "Preferred domain spellings when contextually appropriate: \(terms.joined(separator: ", "))."
     }
