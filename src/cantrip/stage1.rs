@@ -168,6 +168,104 @@ impl Spellings {
             out
         })
     }
+
+    /// Recognition and editors can both run sentences together. Split those
+    /// before matching spellings, or "sunveil.We" looks like one identifier.
+    pub(super) fn for_edit(&self, text: &str) -> String {
+        if !text
+            .as_bytes()
+            .windows(2)
+            .any(|pair| matches!(pair[0], b'.' | b'!' | b'?') && pair[1].is_ascii_uppercase())
+        {
+            return self.apply(text);
+        }
+        let quoted = QUOTED_RE.get_or_init(|| Regex::new(QUOTED).expect("valid quoted regex"));
+        let spaced = outside(quoted, text, |span| self.space_sentences(span));
+        self.apply(&spaced)
+    }
+
+    fn space_sentences(&self, span: &str) -> String {
+        // A saved phrase may span several words on either side of a join.
+        let terms: Vec<_> = self
+            .matcher
+            .iter()
+            .flat_map(|re| re.find_iter(span))
+            .filter(|m| phrase_boundary(span, m.start(), m.end()))
+            .collect();
+        let mut out = String::with_capacity(span.len());
+        let mut cursor = 0;
+        for (at, mark) in span.match_indices(['.', '!', '?']) {
+            let next = at + 1;
+            let tail = &span[next..];
+            if !tail.starts_with(|c: char| c.is_ascii_uppercase()) {
+                continue;
+            }
+            let head = &span[cursor..at];
+            let prefix = head.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+            let left = &head[prefix.len()..];
+            let end = tail
+                .find(|c: char| !c.is_ascii_alphabetic())
+                .unwrap_or(tail.len());
+            let (right, rest) = tail.split_at(end);
+            // Skip initials, paths, addresses, method calls and longer dotted names.
+            if left.len() < 2
+                || prefix.ends_with(|c: char| !c.is_whitespace() && c != '(')
+                || rest.starts_with(|c: char| !c.is_whitespace() && !".,:;!?')’".contains(c))
+                || rest
+                    .strip_prefix('.')
+                    .is_some_and(|s| s.starts_with(char::is_alphanumeric))
+                || self
+                    .written
+                    .contains_key(&heard(&span[at - left.len()..next + end]))
+            {
+                continue;
+            }
+            if mark == "." && !sentence_opener(left, right, &terms, at) {
+                continue;
+            }
+            out.push_str(&span[cursor..next]);
+            out.push(' ');
+            cursor = next;
+        }
+        out.push_str(&span[cursor..]);
+        out
+    }
+}
+
+// Keep ambiguous member names like time.Now or errors.Is intact. After
+// a pronoun we have stronger evidence of a sentence boundary.
+fn sentence_opener(left: &str, right: &str, terms: &[regex::Match<'_>], at: usize) -> bool {
+    const OPENERS: &str = "I We You They He She It This That These Those There Here The A An \
+        And But So If When Then Also Just Finally Actually However Maybe \
+        Are Was Does Did Have Can Could Will Would Should Let Please How What Why \
+        Who Where Which My Our Your Its Well Okay OK Yes No Yeah Oh Um Uh Hey \
+        Hi Thanks Hello Another Great Once After Before";
+    if OPENERS.split_ascii_whitespace().any(|w| w == right)
+        || terms
+            .binary_search_by_key(&(at + 1), |term| term.start())
+            .is_ok()
+    {
+        return true;
+    }
+    // Only use the broader keyboard corpus with evidence on the left too.
+    // Preserve mixed-case members, which are unlikely to begin prose.
+    if !(matches!(left, "it" | "that" | "this" | "them" | "us" | "me" | "you")
+        || terms.binary_search_by_key(&at, |term| term.end()).is_ok())
+        || right[1..].contains(char::is_uppercase)
+    {
+        return false;
+    }
+    static WORDS: OnceLock<std::collections::HashSet<&str>> = OnceLock::new();
+    matches!(right, "Is" | "Do" | "In" | "On" | "Go")
+        || WORDS
+            .get_or_init(|| {
+                include_str!("../../resources/english-openers.txt")
+                    .lines()
+                    .filter(|line| !line.starts_with('#'))
+                    .flat_map(str::split_ascii_whitespace)
+                    .collect()
+            })
+            .contains(right.to_ascii_lowercase().as_str())
 }
 
 /// Applies deterministic Stage-1 cleanup over non-literal spans.
@@ -178,7 +276,7 @@ pub fn clean(text: &str, spellings: &Spellings) -> String {
     let literals = LITERALS_RE.get_or_init(|| {
         Regex::new(&format!("{QUOTED}|{IDENTIFIER}")).expect("valid literals regex")
     });
-    outside(literals, &spellings.apply(text), clean_prose_span)
+    outside(literals, &spellings.for_edit(text), clean_prose_span)
 }
 
 fn outside(literals: &Regex, text: &str, edit: impl Fn(&str) -> String) -> String {
@@ -252,6 +350,62 @@ mod tests {
     fn ordinary_words_are_never_forced_into_product_names() {
         let input = "You can trip if you play right here. I left the spell book open.";
         assert_eq!(clean(input, &Spellings::new(&[], &[])), input);
+    }
+
+    #[test]
+    fn joined_sentences_do_not_hide_saved_spellings() {
+        let spellings = Spellings::new(
+            &["SunVale".into(), "Studio.We".into()],
+            &[
+                ReplacementRule {
+                    from: "sunveil".into(),
+                    to: "SunVale".into(),
+                },
+                ReplacementRule {
+                    from: "sky song".into(),
+                    to: "SkySong".into(),
+                },
+            ],
+        );
+        for (input, expected) in [
+            (
+                "Try sunveil.We can ship it.Then stop.",
+                "Try SunVale. We can ship it. Then stop.",
+            ),
+            (
+                "Done?I’m ready!Yeah, let’s go.",
+                "Done? I’m ready! Yeah, let’s go.",
+            ),
+            ("Ready?Yes!Then work.", "Ready? Yes! Then work."),
+            ("Try it.Now send it.", "Try it. Now send it."),
+            ("Use sky song.Now send it.", "Use SkySong. Now send it."),
+            ("Try sky song.Send it.", "Try SkySong. Send it."),
+            ("Use sunveil.Try again.", "Use SunVale. Try again."),
+            ("See SunVale.SendData here.", "See SunVale.SendData here."),
+            ("It works.Sky song is ready.", "It works. SkySong is ready."),
+            (
+                "Try sunveil.SunVale is ready.",
+                "Try SunVale. SunVale is ready.",
+            ),
+            ("It works.Sunveil is ready.", "It works. SunVale is ready."),
+            ("I said it.Um, let’s see.", "I said it. Um, let’s see."),
+        ] {
+            assert_eq!(clean(input, &spellings), expected);
+            assert_eq!(clean(expected, &spellings), expected);
+        }
+        let technical = r#"See time.Now and errors.Is, A.I., Studio.We, example.com, Foo.Bar, U.S.A., v2.1, a.b, ./notes.We, user@site.It and https://site.It/word.Then. Use `test.We` or "test.So" and keep obj.Do() intact."#;
+        assert_eq!(clean(technical, &spellings), technical);
+    }
+
+    #[test]
+    fn sentence_spacing_does_not_require_a_vocabulary() {
+        let input = "Ready.This works.\n\nNext?Yes, I think so.";
+        let spellings = Spellings::new(&[], &[]);
+        assert_eq!(spellings.apply(input), input);
+        assert_eq!(
+            clean(input, &spellings),
+            "Ready. This works.\n\nNext? Yes, I think so."
+        );
     }
 
     #[test]

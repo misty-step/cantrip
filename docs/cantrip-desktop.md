@@ -63,6 +63,8 @@ On Mac, Settings saves to Keychain under `io.mistystep.cantrip.api-keys`. On Lin
 
 Compare the original transcript with the edit in History. If the speech recognizer already got a name wrong, retrying only the edit gives the editor the same mistake. Check the recording before acting on a disputed detail. Add the preferred spelling under **Vocabulary**. Reserve “Misheard as” for spellings you always want replaced.
 
+Clean and Elevate check for missing spaces before applying your spellings and again after editing. For example, with “sunveil” saved as a mishearing of “SunVale”, “Try sunveil.We agree.” becomes “Try SunVale. We agree.” This also works during basic cleanup if an editor is unavailable. The check looks for common English sentence openings and saved terms. When a period could be part of a technical name, use backticks to keep the text literal. Raw skips sentence spacing.
+
 Clean and Elevate check each edit against the transcript on your device, including edits made in the cloud. If Cantrip detects a changed name, number or saved term, it keeps your words for that section and offers a retry in History. This catches changes like “Sonnet 5.6” becoming “Sonnet 3.5”. You can still correct yourself out loud, as in “in Parlor, no, Frantic”.
 
 On Mac, Elevate can use an installed Parakeet v3 model while it waits for cloud speech recognition. When both readings agree on the surrounding words but differ on a name, the editor can consider a matching spelling from your vocabulary. It gets the disputed passage and the suggested spelling. The second transcript stays in memory on the Mac. This adds no cloud request and never changes the original transcript. The check is best effort and can miss a name.
