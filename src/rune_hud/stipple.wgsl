@@ -235,15 +235,22 @@ fn stipple_fragment(grain: StippleVaryings) -> @location(0) vec4f {
     return for_target(result * grain.color.a);
 }
 
-// Linux: a feathered pool of paper or slate behind the filaments. It quiets
+// Linux: a soft-edged slab of paper or slate behind the filaments. It quiets
 // text underneath and keeps the inks legible when a window's own theme
-// disagrees with the desktop's. The falloff stays soft at the tips.
+// disagrees with the desktop's. The feather follows a rounded rectangle, so
+// the ground keeps its full height to the ends. A slow static drift in the
+// edge keeps it from reading as a drawn panel.
 @fragment
 fn veil_fragment(in: Varyings) -> @location(0) vec4f {
     let scale = max(0.01, u.scale * u.backing_scale);
     let p = ((in.uv - 0.5) * u.resolution - u.center * u.backing_scale) / scale;
-    let uv = p / vec2f(151.0, 34.0);
+    // Signed distance in points: negative inside. The drift stays within
+    // 1.5 pt, clear of the window's sides and a top-edge signal's 37 pt.
+    let corner = 24.0;
+    let q = abs(p) - vec2f(149.0, 35.0) + corner;
+    let box = length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - corner;
+    let drift = 0.9*sin(0.047*p.x + 0.09*p.y + 0.6) + 0.6*sin(0.083*p.x - 0.07*p.y + 2.1);
     let ground = select(PEARL, INK, u.dark > 0.5);
-    let alpha = 0.88 * sstep(1.0, 0.27, dot(uv, uv)) * u.opacity;
+    let alpha = 0.88 * sstep(0.0, -18.0, box + drift) * u.opacity;
     return for_target(vec4f(ground * alpha, alpha));
 }
