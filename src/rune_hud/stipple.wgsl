@@ -237,13 +237,15 @@ fn stipple_fragment(grain: StippleVaryings) -> @location(0) vec4f {
 
 // Linux: a feathered pool of paper or slate behind the filaments. It quiets
 // text underneath and keeps the inks legible when a window's own theme
-// disagrees with the desktop's. The falloff stays soft at the tips.
+// disagrees with the desktop's.
 @fragment
 fn veil_fragment(in: Varyings) -> @location(0) vec4f {
     let scale = max(0.01, u.scale * u.backing_scale);
     let p = ((in.uv - 0.5) * u.resolution - u.center * u.backing_scale) / scale;
-    let uv = p / vec2f(151.0, 34.0);
+    // Measure from a rectangular core in logical points. The same feather
+    // rounds all four corners and fades to zero at the 302 × 68 bounds.
+    let outside = max(abs(p) - vec2f(126.0, 9.0), vec2f(0.0));
     let ground = select(PEARL, INK, u.dark > 0.5);
-    let alpha = 0.88 * sstep(1.0, 0.27, dot(uv, uv)) * u.opacity;
+    let alpha = 0.88 * sstep(25.0, 5.0, length(outside)) * u.opacity;
     return for_target(vec4f(ground * alpha, alpha));
 }
