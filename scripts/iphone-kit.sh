@@ -7,7 +7,8 @@ mkdir -p "$out"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 git archive --format=tar --prefix=Cantrip/ HEAD LICENSE docs/cantrip-ios-plan.md docs/cantrip-account.md docs/cantrip-testflight.md intent/ios.md intent/account.md \
-    docs/images/iphone-{record,connections,account,library,shared-note}.png docs/images/mac-account-{light,dark}.png tests/golden/rune-cantrip-history-phone-{light,dark}.png scripts/{test-,}cantrip-files.py scripts/iphone-kit.sh \
+    docs/images/iphone-{record,connections,account,library,shared-note,action-button}.png docs/images/iphone-action-button.mp4 \
+    docs/images/mac-account-{light,dark}.png tests/golden/rune-cantrip-history-phone-{light,dark}.png scripts/{test-,}cantrip-files.py scripts/iphone-kit.sh \
     rust-toolchain.toml Cargo.lock crates/account ios/Cantrip scripts/install-iphone.sh assets/icons/cantrip-currents.png \
     assets/fonts/ibm-plex-sans-latin-{400,600}-normal.ttf \
     assets/fonts/ibm-plex-mono-latin-400-normal.ttf \
@@ -47,9 +48,10 @@ Connect an unlocked iPhone running iOS 26 or later. Trust the Mac, choose the
 phone as the destination and enable Developer Mode when prompted. Press Run.
 For Simulator, choose an iPhone running iOS 26 or later.
 
-On the iPhone, open Cantrip and return to the notes list. Tap the person icon
-at the top left. Cantrip account is the first row in Connections. If the icon
-is a set of sliders, check that Xcode ran the project from this folder.
+Tap Record once to allow the microphone, then stop the recording. Tap the
+person icon and open Action button to check permissions. In iPhone Settings,
+choose Action Button → Shortcut → Choose a Shortcut → Cantrip → Toggle recording.
+Hold to start a note. Hold again to save it.
 
 Use test notes until device checks pass. Read docs/cantrip-ios-plan.md for the
 checklist, optional providers, copies in Files and recovery.
