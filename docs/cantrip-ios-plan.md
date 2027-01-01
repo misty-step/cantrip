@@ -2,7 +2,7 @@
 
 Record a thought, find it later and share the recording or the words. The iOS 26+ [standalone app](../ios/Cantrip/project.yml) works without a Cantrip account, a Mac, an API key or a third-party keyboard.
 
-**Source preview.** There is no Cantrip TestFlight or App Store download yet. The first device test exposed issues with Stop, the meter and note titles. The fixes still need a physical retest. Use disposable notes until the [device checks](#verify-on-an-iphone) pass.
+**Private preview.** TestFlight is limited to internal testers. You can also [build from source](#build-and-sign). Stop, the meter and note titles still need a physical retest. Use disposable notes until the [device checks](#verify-on-an-iphone) pass.
 
 <p align="center">
   <img src="../ios/Cantrip/Tests/Library.png" width="680" alt="Capture and library components rendered in light and dark with a synthetic take that needs review and a silent recording">
