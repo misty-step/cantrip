@@ -9,7 +9,7 @@ trap 'rm -rf "$work"' EXIT
 git archive --format=tar --prefix=Cantrip/ HEAD LICENSE docs/cantrip-ios-plan.md docs/cantrip-account.md docs/cantrip-testflight.md intent/ios.md intent/account.md \
     docs/images/iphone-{record,connections,account,library,shared-note,action-button}.png docs/images/iphone-action-button.mp4 \
     docs/images/mac-account-{light,dark}.png tests/golden/rune-cantrip-history-phone-{light,dark}.png scripts/{test-,}cantrip-files.py scripts/iphone-kit.sh \
-    rust-toolchain.toml Cargo.lock crates/account ios/Cantrip scripts/install-iphone.sh assets/icons/cantrip-currents.png \
+    rust-toolchain.toml Cargo.lock crates/account ios/Cantrip scripts/install-iphone.sh resources/english-openers.txt assets/icons/cantrip-currents.png \
     assets/fonts/ibm-plex-sans-latin-{400,600}-normal.ttf \
     assets/fonts/ibm-plex-mono-latin-400-normal.ttf \
     assets/fonts/instrument-serif-latin-400-{normal,italic}.ttf \
